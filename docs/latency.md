@@ -245,6 +245,23 @@ before any change, two runs (`yes` only 0.7 s long in the first):
 No stage missed a refresh: the worker published a snapshot every refresh, each frame took one,
 and macOS showed every frame. A flood paints at 120 fps on this panel as it is.
 
-The 38 fps of ticket 056 was measured on the 60 Hz Samsung LS27D80 behind the dock's MST hub,
-where a frame took 56 ms from encoded to on screen against 27 ms here. It isn't measured again
-yet: that display wasn't connected. Until it is, what paces a flood at 60 Hz there is unknown.
+On the Samsung LS27D80 at 60 Hz, the main display, over the path it had that day: USB-C
+DisplayPort alt mode, 4 lanes at HBR2, not a Thunderbolt tunnel, through the dock as Eli set it
+up. macOS showed no separate MST device on that link, and no USB devices. Two runs, the same
+build:
+
+| flood | parsed | snapshots published | frames shown | refreshes shown |
+| --- | --- | --- | --- | --- |
+| `yes` | 21 MB/s | 65.3 / 65.6 fps | 59.4 / 59.7 fps | 99% / 100% |
+| `cat` | 49 MB/s | 60.0 / 60.0 fps | 59.7 / 60.0 fps | 99% / 100% |
+| `tui` | 31 to 33 MB/s | 60.1 / 60.0 fps | 60.0 / 59.7 fps | 100% / 99% |
+
+No stage missed a refresh there either. Snapshot build took 0.1 ms, update 0.9 to 1.4 ms and
+encode 0.1 ms. Each frame started 23.9 ms before its target refresh, as a frame that didn't
+wait for its drawable does. Encoded to on screen took 39 ms, and 56 ms in some floods.
+
+So on both displays a flood paints every refresh, with nothing between the worker and the screen
+holding it back. The 38 fps of ticket 056 isn't reproduced. That run had the Samsung on a direct
+Thunderbolt-to-DisplayPort cable, not this path, and a flood of 0.7 s read off the overall
+"frames shown in a run" figure, which counts the sparse frames of typing too. Whether the direct
+cable path draws a flood at 38 fps isn't measured yet.
