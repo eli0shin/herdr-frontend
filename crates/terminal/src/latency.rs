@@ -23,8 +23,11 @@
 //! terminal or a timer prints isn't taken for the answer. An interaction a new one starts before
 //! it finished is written as far as it got. Each drawn frame is written too, for the frame
 //! pacing: when it started and was drawn, the display link's target for it, when it was shown,
-//! how long its update and encode took, and the display's refresh rate. A frame that was due but
-//! not drawn (the window covered, minimised or occluded) is written as skipped.
+//! how long its update and encode took, the display's refresh rate, and how many terminal
+//! snapshots it took. A frame that was due but not drawn (the window covered, minimised or
+//! occluded) is written as skipped. So is every snapshot a worker publishes: when, for which
+//! terminal, how many bytes of output it folded in, and how long it took to build, so a flood's
+//! frames can be followed stage by stage (`docs/latency.md`, "Under a flood").
 //!
 //! The lines are JSON, written off the threads that record them. Times are milliseconds: an
 //! interaction's from its handler (so `os` is negative), a frame's from the trace's start.
@@ -158,6 +161,8 @@ pub struct Frame {
     /// Its update (events, poll, view, layout, paint) and encode, in milliseconds.
     pub update_ms: Option<f64>,
     pub encode_ms: Option<f64>,
+    /// The terminal snapshots the UI took since the frame before: the recorder counts them.
+    pub snapshots: u32,
 }
 
 impl Frame {
@@ -171,6 +176,7 @@ impl Frame {
             hz: None,
             update_ms: None,
             encode_ms: None,
+            snapshots: 0,
         }
     }
 }
@@ -185,6 +191,8 @@ pub struct Recorder {
     epoch: Instant,
     probe: Option<Probe>,
     frames: VecDeque<Frame>,
+    /// Snapshots taken since the last frame drawn.
+    taken: u32,
 }
 
 impl Recorder {
@@ -193,7 +201,29 @@ impl Recorder {
             epoch,
             probe: None,
             frames: VecDeque::new(),
+            taken: 0,
         }
+    }
+
+    /// A worker put a snapshot of `terminal` in its handoff at `now`, with `bytes` of output
+    /// parsed since its last one, built in `build`.
+    pub fn published(
+        &self,
+        terminal: u64,
+        bytes: usize,
+        build: std::time::Duration,
+        now: Instant,
+    ) -> Vec<String> {
+        vec![format!(
+            "{{\"publish\":{:.3},\"terminal\":{terminal},\"bytes\":{bytes},\"build_ms\":{:.3}}}",
+            signed_ms(now, self.epoch),
+            build.as_secs_f64() * 1e3
+        )]
+    }
+
+    /// The UI took a terminal's snapshot: the next frame drawn shows it.
+    pub fn taken(&mut self) {
+        self.taken += 1;
     }
 
     /// An input reached its handler at `now` (the OS stamped it `os`), for `terminal`. The
@@ -234,8 +264,9 @@ impl Recorder {
     }
 
     /// A frame was drawn. The interaction whose snapshot was taken is in it.
-    pub fn drawn(&mut self, frame: Frame) -> Vec<String> {
+    pub fn drawn(&mut self, mut frame: Frame) -> Vec<String> {
         let mut out = Vec::new();
+        frame.snapshots = std::mem::take(&mut self.taken);
         if let Some(probe) = &mut self.probe
             && probe.at(Stage::Taken).is_some()
             && probe.at(Stage::Drawn).is_none()
@@ -318,6 +349,9 @@ impl Recorder {
                 let _ = write!(line, ",\"{name}\":{v:.3}");
             }
         }
+        if frame.snapshots > 0 {
+            let _ = write!(line, ",\"snapshots\":{}", frame.snapshots);
+        }
         line.push('}');
         line
     }
@@ -398,6 +432,20 @@ pub fn begin(input: &'static str, terminal: u64, os: Option<Instant>) {
 pub fn mark(stage: Stage, terminal: u64) {
     with(|r| {
         r.mark(stage, terminal, Instant::now());
+        Vec::new()
+    });
+}
+
+/// A worker published a snapshot of `terminal`: `bytes` of output parsed since its last one,
+/// built in `build`.
+pub fn published(terminal: u64, bytes: usize, build: std::time::Duration) {
+    with(|r| r.published(terminal, bytes, build, Instant::now()));
+}
+
+/// The UI took a snapshot, for the frame it draws next.
+pub fn taken() {
+    with(|r| {
+        r.taken();
         Vec::new()
     });
 }
@@ -485,6 +533,27 @@ mod tests {
             [
                 "{\"frame\":1,\"drawn\":4.000}",
                 "{\"input\":\"key\",\"terminal\":1,\"handler\":0.000,\"encoded\":2.000}"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_frame_counts_the_snapshots_taken_since_the_one_before_and_publishes_are_written() {
+        let t0 = Instant::now();
+        let mut r = Recorder::new(t0);
+        assert_eq!(
+            r.published(4, 40_000, Duration::from_micros(500), t0 + ms(1)),
+            ["{\"publish\":1.000,\"terminal\":4,\"bytes\":40000,\"build_ms\":0.500}"]
+        );
+        r.taken();
+        r.taken();
+        r.drawn(Frame::at(1, t0 + ms(2)));
+        r.drawn(Frame::at(2, t0 + ms(3)));
+        assert_eq!(
+            r.finish(),
+            [
+                "{\"frame\":1,\"drawn\":2.000,\"snapshots\":2}",
+                "{\"frame\":2,\"drawn\":3.000}"
             ]
         );
     }
