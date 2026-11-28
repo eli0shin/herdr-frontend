@@ -270,8 +270,9 @@ missed a refresh while every flood showed 99% or more of its refreshes.
 So on both displays a flood paints every refresh, with nothing between the worker and the screen
 holding it back. The 38 fps of ticket 056 is unconfirmed: it isn't reproduced on either path
 measured here. It came from a 0.7 s flood read off that overall figure, on a link that is
-unknown (see [What the recording shows](#what-the-recording-shows)). What, if anything, paces a
-flood at 38 fps isn't found yet.
+unknown (see [What the recording shows](#what-the-recording-shows)). Its trace wasn't kept, so
+its flood can't be told apart from its typing after the fact. What, if anything, paces a flood at
+38 fps isn't found yet.
 
 The traces are kept outside the repo, in `~/.local/state/herdr-frontend-061-traces/` on Eli's
 Mac: `20261128-170400` and `20261128-170513` (the 120 Hz panel), `20261128-172941` and
