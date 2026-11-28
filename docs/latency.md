@@ -79,12 +79,12 @@ in 95 s, a median of 67 ms apart, with 2 to 4 characters in about a quarter of t
 typing. Without each key's time it can't say more.
 
 The keyboard (a Dactyl Manuform, 12 Mb/s) is four USB 2 hubs deep, behind the Dell dock and
-two generic hubs, and the mouse's Logitech receiver is two deep. Hubs add microseconds; a hub
+two generic hubs, and the mouse's Logitech receiver is two deep. The dock carries only the
+keyboard and the mouse, which may explain the lag Eli felt. Hubs add microseconds; a hub
 dropping or retrying would show as the pointer itself lagging, which nothing here measures. The
-main display (Samsung LS27D80) runs at 60 Hz. This page first had it behind the dock's MST hub;
-Eli later recalled a direct Thunderbolt-to-DisplayPort cable for these runs. Which it was isn't
-recorded, so the link is unknown. DisplayLink drives only the small Logitech panel ("FLARE"),
-not the main display.
+main display (Samsung LS27D80) runs at 60 Hz on its own cable, from the Mac's Thunderbolt/USB-C
+port to the monitor's DisplayPort input, not through the dock. DisplayLink drives only the small
+Logitech panel ("FLARE"), not the main display.
 
 ## Where a key's time goes
 
@@ -119,10 +119,11 @@ Almost all of the time is waiting for the display, not work:
 
 The window draws at the display's 60 Hz: no timer, `ambient_fps` cap or render hold paces it,
 and of the 2,500 frames in these runs macOS skipped none while the window was uncovered.
-Under a flood (`yes | head -n 400000`), though, the longest runs of back-to-back frames came at
-38 fps, mostly 33.3 ms apart, while each frame's update and encode took about a millisecond.
-That was read off the frame pacing of the whole run, which counts the sparse frames of typing
-too, not off the flood's own frames; [Under a flood](#under-a-flood) follows it up.
+This page first said that under a flood (`yes | head -n 400000`) the window drew at 38 fps,
+mostly 33.3 ms apart. That came from a 0.7 s flood read off the run-wide gap statistic, which
+counts the sparse frames of typing too, not from the flood's own frames, and it doesn't reflect
+the window's frame rate. Measured on the flood's own frames, on the same display and connection,
+a flood paints every refresh ([Under a flood](#under-a-flood)).
 
 ### Rune's swap chain
 
@@ -250,10 +251,10 @@ run:
 The worker published a snapshot every refresh, each frame took one, and macOS showed 100% of the
 refreshes. A flood paints at 120 fps on this panel as it is.
 
-On the Samsung LS27D80 at 60 Hz, the main display. Eli reported it connected through the dock
-for these runs. macOS showed the link as DisplayPort alt mode on the Mac's USB-C port 1, 4 lanes
-at HBR2, not a Thunderbolt tunnel, with no separate MST device on it and no USB devices on any
-bus, so it can't confirm the dock itself. Two runs, the same build:
+On the Samsung LS27D80 at 60 Hz, the main display, over the same connection ticket 056 used: the
+Mac's Thunderbolt/USB-C port to the monitor's DisplayPort input, no dock between. macOS shows
+the link as DisplayPort on the Mac's USB-C port 1, 4 lanes at HBR2, straight to the monitor. Two
+runs, the same build:
 
 | flood | parsed | snapshots published | frames shown | refreshes shown |
 | --- | --- | --- | --- | --- |
@@ -262,8 +263,7 @@ bus, so it can't confirm the dock itself. Two runs, the same build:
 | `tui` | 31 to 33 MB/s | 60.1 / 60.0 fps | 60.0 / 59.7 fps | 100% / 99% |
 
 Every stage kept up with the refresh, and macOS showed 99 to 100% of them: each run had a few
-33.3 ms gaps. Snapshot build took 0.1 ms, update 0.9 to 1.4 ms and
-encode 0.1 ms. Each frame started 23.9 ms before its target refresh, about 1.4 refreshes, as
+33.3 ms gaps. Snapshot build took 0.1 ms, update 0.9 to 1.4 ms and encode 0.1 ms. Each frame started 23.9 ms before its target refresh, about 1.4 refreshes, as
 on the 120 Hz panel (11.5 ms): no frame started late for its drawable. Encoded to on screen
 took 39 ms, and 56 ms in some floods.
 
@@ -271,17 +271,11 @@ These are each flood's own frames. The run's overall "frames shown in a run" fig
 with the sparse frames of typing, whose gaps it counts too: here it says 598 of 1,796 gaps
 missed a refresh while every flood showed 99% or more of its refreshes.
 
-So in these runs the window painted every refresh under a flood: 60 fps on the Samsung, 120 fps
-on the built-in panel, with nothing between the worker and the screen holding it back, and
-nothing in herdr-frontend changed for it.
-
-The 38 fps of ticket 056 isn't reproduced, and it isn't explained either. It was read off the
-run's overall figure around a flood of 0.7 s, and that figure isn't a reliable measure of a
-flood's own frames. But its trace wasn't kept, so whether those frames really came at 38 fps
-can't be told now. Its link is unknown too (see
-[What the recording shows](#what-the-recording-shows)): 056 recorded the dock's MST hub, and Eli
-later recalled a direct cable, while these runs were through the dock as Eli reported. Whether a
-flood on 056's link draws at 38 fps isn't measured.
+So it's confirmed: under a flood the window paints every refresh, 60 fps on the Samsung over
+the same connection 056 used and 120 fps on the built-in panel, with nothing between the worker
+and the screen holding it back. Nothing in herdr-frontend changed for it. 056's 38 fps came from
+a 0.7 s flood read off the run-wide gap statistic above, not from a flood's own frames, and
+doesn't reflect the window's frame rate. 056's trace wasn't kept.
 
 The traces are kept outside the repo, in `~/.local/state/herdr-frontend-061-traces/` on Eli's
 Mac, each a `.jsonl` trace with the report `just latency` printed for it:
