@@ -211,7 +211,16 @@ fn place_on(name: &str, home: &Path) -> Result<(), String> {
         .ok_or_else(|| format!("no display named {name:?} (displays: {})", names.join(", ")))?;
     let f = |s: &Value, k: &str| s[k].as_f64().unwrap_or(0.0);
     // A window's place is in the main display's pixels, from its top left, as winit makes it.
+    // The app checks it against each display in that display's own pixels, so a place on a
+    // display of another scale would read as off every display and open on the main one.
     let scale = f(main, "scale");
+    if f(screen, "scale") != scale {
+        return Err(format!(
+            "{} is at {}x and the main display at {scale}x: --display needs the same scale",
+            screen["name"].as_str().unwrap_or(name),
+            f(screen, "scale")
+        ));
+    }
     let top = f(main, "h") - (f(screen, "y") + f(screen, "h"));
     let (w, h) = (f(screen, "w"), f(screen, "h"));
     let placement = json!({
