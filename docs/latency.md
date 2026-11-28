@@ -34,7 +34,8 @@ follows one interaction at a time through every stage. A stage counts only after
 before it, on the same terminal, so output from another terminal or a timer isn't taken for
 the echo. It also writes every frame: when it started and was drawn, the display link's target
 for it, when it was shown, its update and encode times, the display's refresh rate, and the
-frames macOS skipped. With the variable unset, each stage costs one atomic load.
+frames macOS skipped. With the variable unset, each stage costs an atomic load or two, and the
+worker adds up the bytes it parses.
 
 `just latency` builds the release app, opens it on an isolated, seeded core with an isolated
 home (as `just e2e` does), raises its window, and types into the split tab's shell through the
@@ -228,7 +229,9 @@ unnoticed.
 ### What it measures
 
 On the built-in 120 Hz panel of this Mac (M1 Pro, release build, the panel the only display),
-before any change, two runs (`yes` only 0.7 s long in the first):
+before any change. Of two runs, the first was incomplete: its `cat` lasted 0.28 s, too short to
+count as a flood, so its check failed (2 floods found of 3). The table is the second, full-length
+run:
 
 | flood | parsed | snapshots published | frames shown | refreshes shown |
 | --- | --- | --- | --- | --- |
@@ -244,8 +247,8 @@ before any change, two runs (`yes` only 0.7 s long in the first):
 | frame start to its target refresh | 11.5 | 11.7 |
 | encoded to on screen | 26.7 to 27.3 | 26.8 to 27.6 |
 
-No stage missed a refresh: the worker published a snapshot every refresh, each frame took one,
-and macOS showed every frame. A flood paints at 120 fps on this panel as it is.
+The worker published a snapshot every refresh, each frame took one, and macOS showed 100% of the
+refreshes. A flood paints at 120 fps on this panel as it is.
 
 On the Samsung LS27D80 at 60 Hz, the main display. Eli reported it connected through the dock
 for these runs. macOS showed the link as DisplayPort alt mode on the Mac's USB-C port 1, 4 lanes
@@ -258,7 +261,8 @@ bus, so it can't confirm the dock itself. Two runs, the same build:
 | `cat` | 49 MB/s | 60.0 / 60.0 fps | 59.7 / 60.0 fps | 99% / 100% |
 | `tui` | 31 to 33 MB/s | 60.1 / 60.0 fps | 60.0 / 59.7 fps | 100% / 99% |
 
-No stage missed a refresh there either. Snapshot build took 0.1 ms, update 0.9 to 1.4 ms and
+Every stage kept up with the refresh, and macOS showed 99 to 100% of them: each run had a few
+33.3 ms gaps. Snapshot build took 0.1 ms, update 0.9 to 1.4 ms and
 encode 0.1 ms. Each frame started 23.9 ms before its target refresh, about 1.4 refreshes, as
 on the 120 Hz panel (11.5 ms): no frame started late for its drawable. Encoded to on screen
 took 39 ms, and 56 ms in some floods.
@@ -280,6 +284,13 @@ later recalled a direct cable, while these runs were through the dock as Eli rep
 flood on 056's link draws at 38 fps isn't measured.
 
 The traces are kept outside the repo, in `~/.local/state/herdr-frontend-061-traces/` on Eli's
-Mac: `20261128-170400` and `20261128-170513` (the 120 Hz panel), `20261128-172941` and
-`20261128-173036` (the Samsung), each a `.jsonl` trace and the report `just latency` printed.
+Mac, each a `.jsonl` trace with the report `just latency` printed for it:
+
+| trace | report | display | check |
+| --- | --- | --- | --- |
+| `20261128-170400.jsonl` | `lat-base2.txt` | 120 Hz panel | failed: incomplete, 2 floods of 3 |
+| `20261128-170513.jsonl` | `lat-base3.txt` | 120 Hz panel | passed |
+| `20261128-172941.jsonl` | `lat-sam1.txt` | Samsung | passed |
+| `20261128-173036.jsonl` | `lat-sam2.txt` | Samsung | passed |
+
 `just latency --summarize <trace>` reports any of them again.
