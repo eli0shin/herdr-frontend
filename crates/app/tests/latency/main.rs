@@ -81,8 +81,14 @@ const MIN_SHOWN: f64 = 0.9;
 /// and a prompt are less.
 const FLOOD_BYTES: u64 = 1024;
 
-/// Snapshots of one flood come at most this far apart; a longer gap ends it.
-const FLOOD_GAP_MS: f64 = 250.0;
+/// Snapshots of one flood come at most this far apart; a longer gap ends it. The harness leaves
+/// more quiet than this between floods ([`BETWEEN_FLOODS`]), so a flood whose frames stall for
+/// less stays one flood, and its stall counts as missed refreshes.
+const FLOOD_GAP_MS: f64 = 1000.0;
+
+/// The quiet the harness leaves after a flood ends, before the next one starts, on top of the
+/// second [`wait_quiet`] waits.
+const BETWEEN_FLOODS: Duration = Duration::from_secs(2);
 
 /// A flood lasts at least this long, so a burst (a prompt redrawn, a `clear`) isn't one.
 const FLOOD_MIN_MS: f64 = 500.0;
@@ -222,14 +228,15 @@ fn place_on(name: &str, home: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The regression check: every flood the run measured showed a new frame on at least
-/// [`MIN_SHOWN`] of its refreshes, and none was missed.
+/// The regression check: the trace has as many floods as the run ran, and each showed a new
+/// frame on at least [`MIN_SHOWN`] of its refreshes.
 fn check(text: &str, expected: usize) -> Result<(), String> {
     let lines = parse_lines(text);
     let floods = floods(&lines);
     if floods.len() != expected {
         return Err(format!(
-            "expected {expected} floods in the trace, found {} (was the window covered?)",
+            "expected {expected} floods in the trace, found {}: a flood's frames stalled for over \
+             a second, or the window was covered",
             floods.len()
         ));
     }
@@ -314,6 +321,7 @@ fn measure(
         app.probe(&json!({ "keys": "ctrl-u" }))?;
         app.probe(&json!({ "type": "clear\n" }))?;
         app.settle(Duration::from_secs(3));
+        std::thread::sleep(BETWEEN_FLOODS);
     }
     eprintln!("latency: typed {typed} keys");
     Ok(())

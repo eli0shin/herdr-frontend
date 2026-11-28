@@ -204,8 +204,10 @@ Besides the interactions and the frames, the trace has a line for every snapshot
 worker publishes: when, for which terminal, the bytes of output it folded in, and how long it
 took to build. Each frame line counts the snapshots that frame took (`snapshots`). A flood, in
 the report, is a run of snapshots of one terminal that each folded in at least 1 KiB of output,
-at most 250 ms apart, lasting at least 500 ms. So `just latency --summarize` finds the floods in
-a trace recorded by hand too (`cat` a big file in the app with `HERDR_FRONTEND_LATENCY` set).
+at most a second apart, lasting at least 500 ms. The harness leaves more quiet than that between
+floods, so a flood whose frames stall for less stays one flood, and the stall counts as missed
+refreshes. Since the floods come from the trace alone, `just latency --summarize` finds them in a
+trace recorded by hand too (`cat` a big file in the app with `HERDR_FRONTEND_LATENCY` set).
 
 For each flood the report gives, at each stage (snapshots published, frames drawn with a
 snapshot, frames shown), the frame rate, the count, and the refreshes it missed. It also gives
@@ -216,8 +218,10 @@ and encoded to on screen.
 ### The regression check
 
 The run fails if a flood showed a new frame on fewer than 90% of the refreshes between its
-first and last frame shown, or if it finds fewer floods than it ran (a covered window shows
-none).
+first and last frame shown, or if the trace has a different number of floods than it ran: a
+covered window shows none, and frames that stall for over a second split a flood in two. A part
+under 500 ms isn't a flood, so a stall that long within 500 ms of a flood's start or end goes
+unnoticed.
 
 ### What it measures
 
