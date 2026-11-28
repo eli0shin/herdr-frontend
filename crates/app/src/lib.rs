@@ -103,6 +103,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
                     hz: f.refresh_hz(),
                     update_ms: f.update_ms(),
                     encode_ms: f.encode_ms(),
+                    snapshots: 0,
                 }),
                 rune::FrameOutcome::Skipped => terminal::latency::skipped(f.seq(), f.at()),
                 _ => {}

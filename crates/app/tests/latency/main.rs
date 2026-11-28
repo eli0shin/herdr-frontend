@@ -1,7 +1,10 @@
 //! Input-to-frame latency on this Mac (`docs/latency.md`): herdr-frontend in a real window on an
 //! isolated, seeded herdr-core, with its latency trace on (`terminal::latency`), keys typed into a
 //! shell through its control socket, and a report of where each key's time went on its way to
-//! the screen, plus the frame pacing while a program floods the terminal.
+//! the screen. Then programs flood the terminal ([`FLOODS`]: `yes`, `cat` of a big file, a
+//! full-screen program repainting as fast as it can) and the report follows each flood's frames
+//! stage by stage. The run fails if a flood showed a new frame on fewer than [`MIN_SHOWN`] of the
+//! display's refreshes: the regression check for painting every refresh.
 //!
 //! It opens a window on the person's display, so plain `cargo test` only builds it: it runs when
 //! `HERDR_LATENCY=1` (`just latency`). Like the end-to-end harness it uses only its own core and
@@ -9,7 +12,8 @@
 //! (`HERDR_FRONTEND_LATENCY=<file> herdr-frontend`, typing and clicking by hand) and opens nothing.
 //!
 //! ```text
-//! just latency [--keys <n>] [--gap <ms>] [--no-flood] [--run <command>] [--app <herdr-frontend>]
+//! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
+//!              [--display <name>] [--run <command>] [--app <herdr-frontend>]
 //! just latency --summarize <trace.jsonl>
 //! ```
 
@@ -66,10 +70,35 @@ const STEPS: [(&str, &str); 10] = [
     ("presented", "encoded to on screen"),
 ];
 
+/// The floods, in the order they run: each prints faster than any display refreshes, so every
+/// refresh while it runs has something new to show.
+const FLOODS: [&str; 3] = ["yes", "cat", "tui"];
+
+/// The share of a flood's refreshes that must show a new frame, or the run fails.
+const MIN_SHOWN: f64 = 0.9;
+
+/// A snapshot that folded in at least this much output is part of a flood; a typed key's echo
+/// and a prompt are less.
+const FLOOD_BYTES: u64 = 1024;
+
+/// Snapshots of one flood come at most this far apart; a longer gap ends it. The harness leaves
+/// more quiet than this between floods ([`BETWEEN_FLOODS`]), so a flood whose frames stall for
+/// less stays one flood, and its stall counts as missed refreshes.
+const FLOOD_GAP_MS: f64 = 1000.0;
+
+/// The quiet the harness leaves after a flood ends, before the next one starts, on top of the
+/// second [`wait_quiet`] waits.
+const BETWEEN_FLOODS: Duration = Duration::from_secs(2);
+
+/// A flood lasts at least this long, so a burst (a prompt redrawn, a `clear`) isn't one.
+const FLOOD_MIN_MS: f64 = 500.0;
+
 struct Options {
     keys: usize,
     gap: Duration,
-    flood: bool,
+    floods: Vec<String>,
+    /// The display to open the window on, by a part of its name; the main one if `None`.
+    display: Option<String>,
     run: Option<String>,
     app: Option<PathBuf>,
     summarize: Option<PathBuf>,
@@ -137,9 +166,12 @@ fn run(options: &Options) -> Result<(), String> {
     let core = isolated::Core::start(&hc)?;
     assert!(core.session().starts_with("test-"));
     let world = seed::World::seed(&core)?;
+    if let Some(display) = &options.display {
+        place_on(display, &core.scratch.join("frontend"))?;
+    }
     let mut app = App::launch(Which::Frontend, &programs, &core, &log)?;
     app.wait_ready(&core, Some(&world.space_ids()))?;
-    let measured = measure(options, &app, &core);
+    let measured = measure(options, &app, &core, &trace);
     // Time for the last frames to be shown and written.
     std::thread::sleep(Duration::from_millis(500));
     app.quit(&core);
@@ -148,12 +180,105 @@ fn run(options: &Options) -> Result<(), String> {
     let text = std::fs::read_to_string(&trace).map_err(|e| format!("{}: {e}", trace.display()))?;
     print!("{}", summarize(&text));
     println!("trace: {}", trace.display());
+    if options.floods.is_empty() {
+        return Ok(());
+    }
+    check(&text, options.floods.len())
+}
+
+/// Opens the window on the display whose name has `name` in it, without touching the displays'
+/// arrangement: a saved place for it (`window.json`) in the app's isolated home, the middle 80%
+/// of that display. The window opens there as at any launch (`window::Keeper`).
+fn place_on(name: &str, home: &Path) -> Result<(), String> {
+    // NSScreen's frames, in points from the main display's bottom left.
+    let script = r#"ObjC.import("AppKit"); var s = $.NSScreen.screens; var out = [];
+        for (var i = 0; i < s.count; i++) { var d = s.objectAtIndex(i); var f = d.frame;
+          out.push({name: ObjC.unwrap(d.localizedName), x: f.origin.x, y: f.origin.y,
+            w: f.size.width, h: f.size.height, scale: d.backingScaleFactor}); }
+        JSON.stringify(out)"#;
+    let text = output("osascript", &["-l", "JavaScript", "-e", script])?;
+    let screens: Vec<Value> =
+        serde_json::from_str(&text).map_err(|e| format!("the displays ({text:?}): {e}"))?;
+    let names: Vec<&str> = screens.iter().filter_map(|s| s["name"].as_str()).collect();
+    let main = screens.first().ok_or("no displays")?;
+    let screen = screens
+        .iter()
+        .find(|s| {
+            s["name"]
+                .as_str()
+                .is_some_and(|n| n.to_lowercase().contains(&name.to_lowercase()))
+        })
+        .ok_or_else(|| format!("no display named {name:?} (displays: {})", names.join(", ")))?;
+    let f = |s: &Value, k: &str| s[k].as_f64().unwrap_or(0.0);
+    // A window's place is in the main display's pixels, from its top left, as winit makes it.
+    // The app checks it against each display in that display's own pixels, so a place on a
+    // display of another scale would read as off every display and open on the main one.
+    let scale = f(main, "scale");
+    if f(screen, "scale") != scale {
+        return Err(format!(
+            "{} is at {}x and the main display at {scale}x: --display needs the same scale",
+            screen["name"].as_str().unwrap_or(name),
+            f(screen, "scale")
+        ));
+    }
+    let top = f(main, "h") - (f(screen, "y") + f(screen, "h"));
+    let (w, h) = (f(screen, "w"), f(screen, "h"));
+    let placement = json!({
+        "position": [((f(screen, "x") + w * 0.1) * scale) as i32, ((top + h * 0.1) * scale) as i32],
+        "size": [(w * 0.8 * scale) as u32, (h * 0.8 * scale) as u32],
+    });
+    std::fs::create_dir_all(home).map_err(|e| format!("{}: {e}", home.display()))?;
+    let file = home.join(herdr_frontend::home::WINDOW);
+    std::fs::write(&file, placement.to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
+    eprintln!(
+        "latency: the window opens on {}",
+        screen["name"].as_str().unwrap_or(name)
+    );
     Ok(())
 }
 
-/// Types into the split tab's shell: keys one at a time with a gap, then more while a program
-/// floods the terminal.
-fn measure(options: &Options, app: &App, core: &isolated::Core) -> Result<(), String> {
+/// The regression check: the trace has as many floods as the run ran, and each showed a new
+/// frame on at least [`MIN_SHOWN`] of its refreshes.
+fn check(text: &str, expected: usize) -> Result<(), String> {
+    let lines = parse_lines(text);
+    let floods = floods(&lines);
+    if floods.len() != expected {
+        return Err(format!(
+            "expected {expected} floods in the trace, found {}: a flood's frames stalled for over \
+             a second, or the window was covered",
+            floods.len()
+        ));
+    }
+    let slow: Vec<String> = floods
+        .iter()
+        .filter(|f| f.shown_share() < MIN_SHOWN)
+        .map(|f| {
+            format!(
+                "flood {} showed {:.0}% of its refreshes",
+                f.index + 1,
+                f.shown_share() * 100.0
+            )
+        })
+        .collect();
+    if slow.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} (needs {:.0}%)",
+            slow.join(", "),
+            MIN_SHOWN * 100.0
+        ))
+    }
+}
+
+/// Types into the split tab's shell: keys one at a time with a gap, then the floods, with keys
+/// typed during the first.
+fn measure(
+    options: &Options,
+    app: &App,
+    core: &isolated::Core,
+    trace: &Path,
+) -> Result<(), String> {
     // A covered window draws nothing, so nothing would reach the screen: bring it forward, as
     // a second launch does. A tiling window manager may still leave it under others; the
     // report then counts the frames macOS skipped.
@@ -184,28 +309,115 @@ fn measure(options: &Options, app: &App, core: &isolated::Core) -> Result<(), St
     }
     app.probe(&json!({ "keys": "ctrl-u" }))?;
     std::thread::sleep(Duration::from_millis(300));
-    if options.flood {
-        app.probe(
-            &json!({ "type": "yes 0123456789abcdefghijklmnopqrstuvwxyz | head -n 400000\n" }),
-        )?;
-        std::thread::sleep(Duration::from_millis(200));
-        for i in 0..10 {
-            app.probe(&json!({ "keys": &letters[i..i + 1] }))?;
-            std::thread::sleep(Duration::from_millis(150));
+    for (n, flood) in options.floods.iter().enumerate() {
+        let command = flood_command(flood, &core.scratch)?;
+        eprintln!("latency: flood {}: {flood}", n + 1);
+        app.probe(&json!({ "type": format!("{command}\n") }))?;
+        if n == 0 {
+            // Keys typed while it floods: what typing behind a busy program costs.
+            std::thread::sleep(Duration::from_millis(200));
+            for i in 0..10 {
+                app.probe(&json!({ "keys": &letters[i..i + 1] }))?;
+                typed += 1;
+                std::thread::sleep(Duration::from_millis(150));
+            }
         }
-        app.settle(Duration::from_secs(10));
+        // Wait on the trace rather than the window: asking for its element tree while it
+        // floods would take UI time from the very frames being measured.
+        if !wait_quiet(trace, Duration::from_secs(60)) {
+            return Err(format!("flood {flood} didn't end within a minute"));
+        }
         app.probe(&json!({ "keys": "ctrl-u" }))?;
+        app.probe(&json!({ "type": "clear\n" }))?;
+        app.settle(Duration::from_secs(3));
+        std::thread::sleep(BETWEEN_FLOODS);
     }
     eprintln!("latency: typed {typed} keys");
     Ok(())
 }
 
+/// What's typed into the shell to run a flood, with the files it needs written under `dir`.
+fn flood_command(name: &str, dir: &Path) -> Result<String, String> {
+    let write = |file: &str, body: &[u8]| -> Result<String, String> {
+        let path = dir.join(file);
+        std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(format!("'{}'", path.display()))
+    };
+    Ok(match name {
+        // About 75 MB, as fast as the pipe goes: a few seconds.
+        "yes" => "yes 0123456789abcdefghijklmnopqrstuvwxyz | head -n 2000000".to_owned(),
+        // About 14 MB of numbered lines in colors, read ten times over: a few seconds.
+        "cat" => {
+            let mut body = Vec::with_capacity(15 << 20);
+            for n in 0..200_000u32 {
+                let line = format!(
+                    "\x1b[3{}m{n:>8}\x1b[0m the quick brown fox jumps over the lazy dog {:08x}\n",
+                    n % 8,
+                    n.wrapping_mul(2_654_435_761)
+                );
+                body.extend_from_slice(line.as_bytes());
+            }
+            let file = write("flood.txt", &body)?;
+            format!("cat {}", vec![file; 10].join(" "))
+        }
+        // A full-screen program on the alternate screen, repainting every row with new text
+        // inside synchronized output (mode 2026) as fast as it can, for four seconds.
+        "tui" => format!("perl {}", write("repaint.pl", REPAINT.as_bytes())?),
+        other => {
+            return Err(format!(
+                "no flood {other:?} (floods: {})",
+                FLOODS.join(", ")
+            ));
+        }
+    })
+}
+
+/// The `tui` flood.
+const REPAINT: &str = r#"$| = 1;
+my ($rows, $cols) = split ' ', `stty size`;
+print "\e[?1049h\e[?25l";
+my $end = time + 4;
+for (my $n = 0; time < $end; $n++) {
+    my $frame = "\e[?2026h";
+    for my $y (1 .. $rows) {
+        my $text = sprintf("frame %7d row %3d ", $n, $y) x 20;
+        $frame .= sprintf("\e[%d;1H\e[3%dm%s", $y, ($n + $y) % 8, substr($text, 0, $cols));
+    }
+    print $frame . "\e[0m\e[?2026l";
+}
+print "\e[?25h\e[?1049l";
+"#;
+
+/// Waits until the trace has had no flood-sized snapshot for a second, at most `max`: true once
+/// it has.
+fn wait_quiet(trace: &Path, max: Duration) -> bool {
+    let start = std::time::Instant::now();
+    let mut read = 0;
+    let mut last_busy = std::time::Instant::now();
+    while start.elapsed() < max {
+        std::thread::sleep(Duration::from_millis(200));
+        let Ok(text) = std::fs::read_to_string(trace) else {
+            continue;
+        };
+        // Only whole lines: the last may still be being written.
+        let end = text.rfind('\n').map_or(0, |i| i + 1);
+        let busy = text[read.min(end)..end]
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .any(|l| l["bytes"].as_u64().is_some_and(|b| b >= FLOOD_BYTES));
+        read = end;
+        if busy {
+            last_busy = std::time::Instant::now();
+        } else if last_busy.elapsed() >= Duration::from_secs(1) {
+            return true;
+        }
+    }
+    false
+}
+
 /// The report: each stage's share of an interaction's time, the totals, and the frame pacing.
 fn summarize(text: &str) -> String {
-    let lines: Vec<Value> = text
-        .lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
+    let lines = parse_lines(text);
     let probes: Vec<&Value> = lines.iter().filter(|l| l.get("input").is_some()).collect();
     let frames: Vec<&Value> = lines.iter().filter(|l| l.get("frame").is_some()).collect();
     let mut out = String::new();
@@ -281,6 +493,216 @@ fn summarize(text: &str) -> String {
         out.push('\n');
     }
     out.push_str(&pacing(&frames));
+    out.push_str(&flood_report(&lines));
+    out
+}
+
+fn parse_lines(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// One flood found in a trace: a run of flood-sized snapshots of one terminal
+/// ([`FLOOD_BYTES`], [`FLOOD_GAP_MS`], [`FLOOD_MIN_MS`]), and the frames drawn meanwhile.
+struct Flood<'a> {
+    index: usize,
+    terminal: u64,
+    /// From its first snapshot published to its last, ms on the trace's clock.
+    from: f64,
+    to: f64,
+    period: f64,
+    publishes: Vec<&'a Value>,
+    /// The frames that took a snapshot from it, drawn in the run (and up to a refresh after).
+    frames: Vec<&'a Value>,
+}
+
+impl Flood<'_> {
+    fn refreshes(&self) -> f64 {
+        (self.to - self.from) / self.period
+    }
+
+    /// The frames that reached the screen.
+    fn shown(&self) -> Vec<f64> {
+        self.frames
+            .iter()
+            .filter_map(|f| f["presented"].as_f64())
+            .collect()
+    }
+
+    /// The share of its refreshes that showed a new frame: frames shown over refreshes.
+    fn shown_share(&self) -> f64 {
+        let shown = self.shown();
+        match (shown.first(), shown.last()) {
+            (Some(first), Some(last)) if shown.len() > 1 => {
+                (shown.len() - 1) as f64 / ((last - first) / self.period)
+            }
+            _ => 0.0,
+        }
+    }
+}
+
+/// The floods in a trace, in the order they ran.
+fn floods(lines: &[Value]) -> Vec<Flood<'_>> {
+    let hz = lines
+        .iter()
+        .filter_map(|l| l["hz"].as_f64())
+        .next_back()
+        .unwrap_or(60.0);
+    let period = 1000.0 / hz;
+    let frames: Vec<&Value> = lines.iter().filter(|l| l.get("frame").is_some()).collect();
+    let busy: Vec<&Value> = lines
+        .iter()
+        .filter(|l| l["bytes"].as_u64().is_some_and(|b| b >= FLOOD_BYTES))
+        .collect();
+    let mut runs: Vec<Vec<&Value>> = Vec::new();
+    for publish in busy {
+        let at = publish["publish"].as_f64().unwrap_or(0.0);
+        match runs.last_mut() {
+            Some(run)
+                if run.last().is_some_and(|last| {
+                    last["terminal"] == publish["terminal"]
+                        && at - last["publish"].as_f64().unwrap_or(0.0) <= FLOOD_GAP_MS
+                }) =>
+            {
+                run.push(publish)
+            }
+            _ => runs.push(vec![publish]),
+        }
+    }
+    runs.into_iter()
+        .filter_map(|run| {
+            let from = run.first()?["publish"].as_f64()?;
+            let to = run.last()?["publish"].as_f64()?;
+            (to - from >= FLOOD_MIN_MS).then_some((from, to, run))
+        })
+        .enumerate()
+        .map(|(index, (from, to, publishes))| Flood {
+            index,
+            terminal: publishes[0]["terminal"].as_u64().unwrap_or(0),
+            from,
+            to,
+            period,
+            frames: frames
+                .iter()
+                .filter(|f| f["snapshots"].as_u64().is_some_and(|n| n > 0))
+                .filter(|f| {
+                    f["drawn"]
+                        .as_f64()
+                        .is_some_and(|d| d >= from && d <= to + period)
+                })
+                .copied()
+                .collect(),
+            publishes,
+        })
+        .collect()
+}
+
+/// Each flood's frames stage by stage: how many of the display's refreshes got a snapshot
+/// published, a frame drawn and a frame shown, and the gaps between them.
+fn flood_report(lines: &[Value]) -> String {
+    let mut out = String::new();
+    for flood in floods(lines) {
+        let span = flood.to - flood.from;
+        let refreshes = flood.refreshes();
+        let published: Vec<f64> = flood
+            .publishes
+            .iter()
+            .filter_map(|p| p["publish"].as_f64())
+            .collect();
+        let bytes: u64 = flood
+            .publishes
+            .iter()
+            .filter_map(|p| p["bytes"].as_u64())
+            .sum();
+        let drawn: Vec<f64> = flood
+            .frames
+            .iter()
+            .filter_map(|f| f["drawn"].as_f64())
+            .collect();
+        let shown = flood.shown();
+        out.push_str(&format!(
+            "\nflood {} (terminal {}): {:.1} s, {:.1} MB/s parsed, {refreshes:.0} refreshes\n",
+            flood.index + 1,
+            flood.terminal,
+            span / 1e3,
+            bytes as f64 / span / 1e3,
+        ));
+        out.push_str(&format!(
+            "{:<45}{:>5}  {:>7}  {:>8}\n",
+            "  stage", "fps", "count", "missed"
+        ));
+        let fps = |times: &[f64]| match (times.first(), times.last()) {
+            (Some(a), Some(b)) if b > a => (times.len() - 1) as f64 * 1e3 / (b - a),
+            _ => 0.0,
+        };
+        for (what, times) in [
+            ("snapshots published", &published),
+            ("frames drawn with a snapshot", &drawn),
+            ("frames shown", &shown),
+        ] {
+            let missed = (refreshes - times.len() as f64).max(0.0);
+            out.push_str(&format!(
+                "  {what:<43}{:>5.1}  {:>7}  {missed:>8.0}\n",
+                fps(times),
+                times.len()
+            ));
+        }
+        out.push_str(&format!(
+            "  shown on {:.0}% of the refreshes between its first and last frame shown\n",
+            flood.shown_share() * 100.0
+        ));
+        out.push_str(&header("  ms"));
+        let gaps = |times: &[f64]| -> Vec<f64> { times.windows(2).map(|w| w[1] - w[0]).collect() };
+        for (what, values) in [
+            ("between snapshots published", gaps(&published)),
+            ("between frames drawn", gaps(&drawn)),
+            ("between frames shown", gaps(&shown)),
+        ] {
+            if !values.is_empty() {
+                out.push_str(&row(what, &values));
+            }
+        }
+        let field = |name: &str| -> Vec<f64> {
+            flood
+                .frames
+                .iter()
+                .filter_map(|f| f[name].as_f64())
+                .collect()
+        };
+        let between = |a: &str, b: &str| -> Vec<f64> {
+            flood
+                .frames
+                .iter()
+                .filter_map(|f| Some(f[b].as_f64()? - f[a].as_f64()?))
+                .collect()
+        };
+        let build: Vec<f64> = flood
+            .publishes
+            .iter()
+            .filter_map(|p| p["build_ms"].as_f64())
+            .collect();
+        let kib: Vec<f64> = flood
+            .publishes
+            .iter()
+            .filter_map(|p| Some(p["bytes"].as_f64()? / 1024.0))
+            .collect();
+        for (what, values) in [
+            ("output per snapshot, KiB", kib),
+            ("snapshot build", build),
+            (
+                "frame start to its target refresh",
+                between("started", "target"),
+            ),
+            ("update (poll, view, paint)", field("update_ms")),
+            ("encode", field("encode_ms")),
+            ("encoded to on screen", between("drawn", "presented")),
+        ] {
+            if !values.is_empty() {
+                out.push_str(&row(what, &values));
+            }
+        }
+    }
     out
 }
 
@@ -355,12 +777,14 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut options = Options {
         keys: 60,
         gap: Duration::from_millis(150),
-        flood: true,
+        floods: Vec::new(),
+        display: None,
         run: None,
         app: None,
         summarize: None,
     };
     let mut args = args.peekable();
+    let mut all_floods = true;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
@@ -369,12 +793,24 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 let ms: u64 = value()?.parse().map_err(|_| "--gap takes milliseconds")?;
                 options.gap = Duration::from_millis(ms);
             }
-            "--no-flood" => options.flood = false,
+            "--no-flood" => all_floods = false,
+            "--flood" => {
+                let name = value()?;
+                if !FLOODS.contains(&name.as_str()) {
+                    return Err(format!("no flood {name:?} (floods: {})", FLOODS.join(", ")));
+                }
+                options.floods.push(name);
+                all_floods = false;
+            }
+            "--display" => options.display = Some(value()?),
             "--run" => options.run = Some(value()?),
             "--app" => options.app = Some(from_cwd(value()?)),
             "--summarize" => options.summarize = Some(from_cwd(value()?)),
             other => return Err(format!("unknown argument {other:?} (see docs/latency.md)")),
         }
+    }
+    if all_floods {
+        options.floods = FLOODS.iter().map(|f| f.to_string()).collect();
     }
     Ok(options)
 }

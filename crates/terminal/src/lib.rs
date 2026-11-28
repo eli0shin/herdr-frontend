@@ -188,6 +188,7 @@ impl Terminal {
                     handoff: shared,
                     waker,
                     changed: true,
+                    unshown: 0,
                     pending: worker_pending,
                     stopping: worker_stopping,
                 }
@@ -376,6 +377,7 @@ impl Terminal {
         }
         if snapshot.is_some() {
             latency::mark(latency::Stage::Taken, self.id);
+            latency::taken();
         }
         snapshot
     }
@@ -475,6 +477,8 @@ struct Worker {
     waker: Waker,
     /// Something changed since the last published snapshot.
     changed: bool,
+    /// Bytes of output parsed since the last published snapshot, for [`latency`].
+    unshown: usize,
     pending: Arc<AtomicUsize>,
     stopping: Arc<AtomicBool>,
 }
@@ -555,6 +559,7 @@ impl Worker {
                 if !bytes.is_empty() {
                     latency::mark(latency::Stage::Parsed, self.id);
                 }
+                self.unshown += bytes.len();
                 self.pending.fetch_sub(bytes.len(), Ordering::AcqRel);
                 if let Some(parsed) = parsed {
                     parsed();
@@ -764,10 +769,18 @@ impl Worker {
             }
         }
         // Build outside the lock: only this thread fills the slot, so it stays empty.
+        let started = latency::enabled().then(Instant::now);
         let snapshot = self.vt.snapshot();
         self.changed = false;
         self.handoff.lock().expect("handoff lock").snapshot = Some(snapshot);
         latency::mark(latency::Stage::Published, self.id);
+        if let Some(started) = started {
+            latency::published(
+                self.id,
+                std::mem::take(&mut self.unshown),
+                started.elapsed(),
+            );
+        }
         (self.waker)();
     }
 }

@@ -34,13 +34,19 @@ follows one interaction at a time through every stage. A stage counts only after
 before it, on the same terminal, so output from another terminal or a timer isn't taken for
 the echo. It also writes every frame: when it started and was drawn, the display link's target
 for it, when it was shown, its update and encode times, the display's refresh rate, and the
-frames macOS skipped. With the variable unset, each stage costs one atomic load.
+frames macOS skipped. With the variable unset, each stage costs an atomic load or two, and the
+worker adds up the bytes it parses.
 
 `just latency` builds the release app, opens it on an isolated, seeded core with an isolated
 home (as `just e2e` does), raises its window, and types into the split tab's shell through the
-control socket: 60 keys spaced like typing, then 10 more while `yes | head` floods the
-terminal. Then it prints each stage's p50, p90 and max, and the frame pacing. It sends no
-OS-level input, so its keys have no `os` stage.
+control socket: 60 keys spaced like typing. Then it runs three floods, 10 more keys typed during
+the first ([Under a flood](#under-a-flood)). It prints each stage's p50, p90 and max, the frame
+pacing, and each flood's frames stage by stage. It sends no OS-level input, so its keys have no
+`os` stage. `--keys <n>` sets the keys typed, `--flood <yes|cat|tui>` (repeatable) picks the
+floods, and `--no-flood` runs none. `--display <name>` opens the window on the display whose name
+has `<name>` in it (as System Settings names it), through a saved place in the app's isolated
+home, so the displays' arrangement and the main display stay as they are. The display must have
+the main display's scale (both Retina, say); otherwise it says so and stops.
 
 To time real keys and clicks, start the app with the variable set, use it, quit it, and read the
 trace:
@@ -73,10 +79,12 @@ in 95 s, a median of 67 ms apart, with 2 to 4 characters in about a quarter of t
 typing. Without each key's time it can't say more.
 
 The keyboard (a Dactyl Manuform, 12 Mb/s) is four USB 2 hubs deep, behind the Dell dock and
-two generic hubs, and the mouse's Logitech receiver is two deep. Hubs add microseconds; a hub
+two generic hubs, and the mouse's Logitech receiver is two deep. The dock carries only the
+keyboard and the mouse, which may explain the lag Eli felt. Hubs add microseconds; a hub
 dropping or retrying would show as the pointer itself lagging, which nothing here measures. The
-main display (Samsung LS27D80) is behind the dock's MST hub at 60 Hz. DisplayLink drives only
-the small Logitech panel ("FLARE"), not the main display.
+main display (Samsung LS27D80) runs at 60 Hz on its own cable, from the Mac's Thunderbolt/USB-C
+port to the monitor's DisplayPort input, not through the dock. DisplayLink drives only the small
+Logitech panel ("FLARE"), not the main display.
 
 ## Where a key's time goes
 
@@ -96,9 +104,9 @@ display), 73 keys typed into `sh` that reached the screen:
 | frame encoded to on screen | 56.2 | 56.8 | 64.5 |
 | **handler to on screen** | **72.8** | **81.6** | **107.3** |
 
-Two A/B runs of the same build earlier the same morning (100 keys each, 113 on screen) put
-handler to on screen at 57.5 and 59.5 ms p50: the presentation step moves by a refresh or so
-from run to run.
+Two runs earlier the same morning (100 keys each, 113 on screen) put handler to on screen at
+57.5 ms p50 with Rune's default three drawables and 59.5 ms with two (`frame_latency(1)`, [Rune's
+swap chain](#runes-swap-chain)): the presentation step moves by a refresh or so from run to run.
 
 Almost all of the time is waiting for the display, not work:
 
@@ -111,10 +119,11 @@ Almost all of the time is waiting for the display, not work:
 
 The window draws at the display's 60 Hz: no timer, `ambient_fps` cap or render hold paces it,
 and of the 2,500 frames in these runs macOS skipped none while the window was uncovered.
-Under a flood (`yes | head -n 400000`), though, the longest runs of back-to-back frames came at
-38 fps, mostly 33.3 ms apart, while each frame's update and encode took about a millisecond.
-Something between the snapshot handoff and the display link draws every other refresh while a
-terminal is busy. That doesn't touch a key typed into a quiet terminal; it's for a follow-up.
+This page first said that under a flood (`yes | head -n 400000`) the window drew at 38 fps,
+mostly 33.3 ms apart. That came from a 0.7 s flood read off the run-wide gap statistic, which
+counts the sparse frames of typing too, not from the flood's own frames, and it doesn't reflect
+the window's frame rate. Measured on the flood's own frames, on the same display and connection,
+a flood paints every refresh ([Under a flood](#under-a-flood)).
 
 ### Rune's swap chain
 
@@ -160,8 +169,7 @@ the wait off and on, 100 keys each:
 | without the wait | 0.3 | 9.7 | 58.0 |
 | with the wait | 0.1 | 0.6 | 5.8 |
 
-Nothing else on a key's path into a quiet terminal waits, throttles or batches (the flood's 38
-fps, above, is the exception to follow up):
+Nothing else on a key's path into a quiet terminal waits, throttles or batches:
 
 - The one-slot handoff waits only while the UI hasn't taken the last snapshot, and the UI takes
   one every frame.
@@ -174,3 +182,109 @@ Scrolling the scrollback had the same shape: UI, then the worker, then the hando
 next frame. The smooth-scrolling ticket (051) moved the screen in the frame the scroll arrives
 and measures it with `just scroll-latency`. The tracer follows keys, text and clicks, not the
 wheel.
+
+## Under a flood
+
+A terminal streaming output as fast as it can should show a new frame on every refresh of the
+display: 60 fps at 60 Hz, 120 fps on a ProMotion panel. Ticket 061 measures that.
+
+### The floods
+
+`just latency` types three floods into the shell, one after another, each printing faster than
+any display refreshes for about three seconds:
+
+| flood | what it runs |
+| --- | --- |
+| `yes` | `yes … \| head -n 2000000`: about 75 MB of one line |
+| `cat` | `cat` of a 14 MB file of numbered, colored lines, ten times over |
+| `tui` | a Perl program on the alternate screen repainting every row with new text, each repaint inside synchronized output (mode 2026), for four seconds |
+
+The harness waits for each flood to end by reading the trace, not by asking the window for its
+element tree: that request takes UI time from the very frames being measured.
+
+### What the trace adds
+
+Besides the interactions and the frames, the trace has a line for every snapshot a terminal's
+worker publishes: when, for which terminal, the bytes of output it folded in, and how long it
+took to build. Each frame line counts the snapshots that frame took (`snapshots`). A flood, in
+the report, is a run of snapshots of one terminal that each folded in at least 1 KiB of output,
+at most a second apart, lasting at least 500 ms. The harness leaves more quiet than that between
+floods, so a flood whose frames stall for less stays one flood, and the stall counts as missed
+refreshes. Since the floods come from the trace alone, `just latency --summarize` finds them in a
+trace recorded by hand too (`cat` a big file in the app with `HERDR_FRONTEND_LATENCY` set).
+
+For each flood the report gives, at each stage (snapshots published, frames drawn with a
+snapshot, frames shown), the frame rate, the count, and the refreshes it missed. It also gives
+the gaps between them, the output per snapshot, the snapshot's build time, the frame's update
+and encode, how long before its target refresh each frame started (after its drawable came),
+and encoded to on screen.
+
+### The regression check
+
+The run fails if a flood showed a new frame on fewer than 90% of the refreshes between its
+first and last frame shown, or if the trace has a different number of floods than it ran: a
+covered window shows none, and frames that stall for over a second split a flood in two. A part
+under 500 ms isn't a flood, so a stall that long within 500 ms of a flood's start or end goes
+unnoticed.
+
+### What it measures
+
+On the built-in 120 Hz panel of this Mac (M1 Pro, release build, the panel the only display),
+before any change. Of two runs, the first was incomplete: its `cat` lasted 0.28 s, too short to
+count as a flood, so its check failed (2 floods found of 3). The table is the second, full-length
+run:
+
+| flood | parsed | snapshots published | frames shown | refreshes shown |
+| --- | --- | --- | --- | --- |
+| `yes` | 22 MB/s | 125.5 fps | 119.7 fps | 100% |
+| `cat` | 50 MB/s | 119.7 fps | 119.7 fps | 100% |
+| `tui` | 33 MB/s | 120.0 fps | 120.0 fps | 100% |
+
+| per frame, ms (all three floods) | p50 | p90 |
+| --- | --- | --- |
+| snapshot build | 0.1 | 0.1 |
+| update (poll, view, paint) | 0.8 to 1.4 | 0.9 to 1.5 |
+| encode | 0.1 | 0.1 |
+| frame start to its target refresh | 11.5 | 11.7 |
+| encoded to on screen | 26.7 to 27.3 | 26.8 to 27.6 |
+
+The worker published a snapshot every refresh, each frame took one, and macOS showed 100% of the
+refreshes. A flood paints at 120 fps on this panel as it is.
+
+On the Samsung LS27D80 at 60 Hz, the main display, over the same connection ticket 056 used: the
+Mac's Thunderbolt/USB-C port to the monitor's DisplayPort input, no dock between. macOS shows
+the link as DisplayPort on the Mac's USB-C port 1, 4 lanes at HBR2, straight to the monitor. Two
+runs, the same build:
+
+| flood | parsed | snapshots published | frames shown | refreshes shown |
+| --- | --- | --- | --- | --- |
+| `yes` | 21 MB/s | 65.3 / 65.6 fps | 59.4 / 59.7 fps | 99% / 100% |
+| `cat` | 49 MB/s | 60.0 / 60.0 fps | 59.7 / 60.0 fps | 99% / 100% |
+| `tui` | 31 to 33 MB/s | 60.1 / 60.0 fps | 60.0 / 59.7 fps | 100% / 99% |
+
+Every stage kept up with the refresh, and macOS showed 99 to 100% of them: each run had a few
+33.3 ms gaps. Snapshot build took 0.1 ms, update 0.9 to 1.4 ms and encode 0.1 ms. Each frame started 23.9 ms before its target refresh, about 1.4 refreshes, as
+on the 120 Hz panel (11.5 ms): no frame started late for its drawable. Encoded to on screen
+took 39 ms, and 56 ms in some floods.
+
+These are each flood's own frames. The run's overall "frames shown in a run" figure mixes them
+with the sparse frames of typing, whose gaps it counts too: here it says 598 of 1,796 gaps
+missed a refresh while every flood showed 99% or more of its refreshes.
+
+So it's confirmed: under a flood the window paints every refresh, 60 fps on the Samsung over
+the same connection 056 used and 120 fps on the built-in panel, with nothing between the worker
+and the screen holding it back. Nothing in herdr-frontend changed for it. 056's 38 fps came from
+a 0.7 s flood read off the run-wide gap statistic above, not from a flood's own frames, and
+doesn't reflect the window's frame rate. 056's trace wasn't kept.
+
+The traces are kept outside the repo, in `~/.local/state/herdr-frontend-061-traces/` on Eli's
+Mac, each a `.jsonl` trace with the report `just latency` printed for it:
+
+| trace | report | display | check |
+| --- | --- | --- | --- |
+| `20261128-170400.jsonl` | `lat-base2.txt` | 120 Hz panel | failed: incomplete, 2 floods of 3 |
+| `20261128-170513.jsonl` | `lat-base3.txt` | 120 Hz panel | passed |
+| `20261128-172941.jsonl` | `lat-sam1.txt` | Samsung | passed |
+| `20261128-173036.jsonl` | `lat-sam2.txt` | Samsung | passed |
+
+`just latency --summarize <trace>` reports any of them again.
