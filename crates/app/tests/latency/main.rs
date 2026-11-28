@@ -346,9 +346,9 @@ fn flood_command(name: &str, dir: &Path) -> Result<String, String> {
     Ok(match name {
         // About 75 MB, as fast as the pipe goes: a few seconds.
         "yes" => "yes 0123456789abcdefghijklmnopqrstuvwxyz | head -n 2000000".to_owned(),
-        // About 16 MB of numbered lines in colors, read ten times over: a few seconds.
+        // About 14 MB of numbered lines in colors, read ten times over: a few seconds.
         "cat" => {
-            let mut body = Vec::with_capacity(16 << 20);
+            let mut body = Vec::with_capacity(15 << 20);
             for n in 0..200_000u32 {
                 let line = format!(
                     "\x1b[3{}m{n:>8}\x1b[0m the quick brown fox jumps over the lazy dog {:08x}\n",
