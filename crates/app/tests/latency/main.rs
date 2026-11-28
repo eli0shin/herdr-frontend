@@ -13,7 +13,7 @@
 //!
 //! ```text
 //! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
-//!              [--run <command>] [--app <herdr-frontend>]
+//!              [--display <name>] [--run <command>] [--app <herdr-frontend>]
 //! just latency --summarize <trace.jsonl>
 //! ```
 
@@ -91,6 +91,8 @@ struct Options {
     keys: usize,
     gap: Duration,
     floods: Vec<String>,
+    /// The display to open the window on, by a part of its name; the main one if `None`.
+    display: Option<String>,
     run: Option<String>,
     app: Option<PathBuf>,
     summarize: Option<PathBuf>,
@@ -158,6 +160,9 @@ fn run(options: &Options) -> Result<(), String> {
     let core = isolated::Core::start(&hc)?;
     assert!(core.session().starts_with("test-"));
     let world = seed::World::seed(&core)?;
+    if let Some(display) = &options.display {
+        place_on(display, &core.scratch.join("frontend"))?;
+    }
     let mut app = App::launch(Which::Frontend, &programs, &core, &log)?;
     app.wait_ready(&core, Some(&world.space_ids()))?;
     let measured = measure(options, &app, &core, &trace);
@@ -173,6 +178,48 @@ fn run(options: &Options) -> Result<(), String> {
         return Ok(());
     }
     check(&text, options.floods.len())
+}
+
+/// Opens the window on the display whose name has `name` in it, without touching the displays'
+/// arrangement: a saved place for it (`window.json`) in the app's isolated home, the middle 80%
+/// of that display. The window opens there as at any launch (`window::Keeper`).
+fn place_on(name: &str, home: &Path) -> Result<(), String> {
+    // NSScreen's frames, in points from the main display's bottom left.
+    let script = r#"ObjC.import("AppKit"); var s = $.NSScreen.screens; var out = [];
+        for (var i = 0; i < s.count; i++) { var d = s.objectAtIndex(i); var f = d.frame;
+          out.push({name: ObjC.unwrap(d.localizedName), x: f.origin.x, y: f.origin.y,
+            w: f.size.width, h: f.size.height, scale: d.backingScaleFactor}); }
+        JSON.stringify(out)"#;
+    let text = output("osascript", &["-l", "JavaScript", "-e", script])?;
+    let screens: Vec<Value> =
+        serde_json::from_str(&text).map_err(|e| format!("the displays ({text:?}): {e}"))?;
+    let names: Vec<&str> = screens.iter().filter_map(|s| s["name"].as_str()).collect();
+    let main = screens.first().ok_or("no displays")?;
+    let screen = screens
+        .iter()
+        .find(|s| {
+            s["name"]
+                .as_str()
+                .is_some_and(|n| n.to_lowercase().contains(&name.to_lowercase()))
+        })
+        .ok_or_else(|| format!("no display named {name:?} (displays: {})", names.join(", ")))?;
+    let f = |s: &Value, k: &str| s[k].as_f64().unwrap_or(0.0);
+    // A window's place is in the main display's pixels, from its top left, as winit makes it.
+    let scale = f(main, "scale");
+    let top = f(main, "h") - (f(screen, "y") + f(screen, "h"));
+    let (w, h) = (f(screen, "w"), f(screen, "h"));
+    let placement = json!({
+        "position": [((f(screen, "x") + w * 0.1) * scale) as i32, ((top + h * 0.1) * scale) as i32],
+        "size": [(w * 0.8 * scale) as u32, (h * 0.8 * scale) as u32],
+    });
+    std::fs::create_dir_all(home).map_err(|e| format!("{}: {e}", home.display()))?;
+    let file = home.join(herdr_frontend::home::WINDOW);
+    std::fs::write(&file, placement.to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
+    eprintln!(
+        "latency: the window opens on {}",
+        screen["name"].as_str().unwrap_or(name)
+    );
+    Ok(())
 }
 
 /// The regression check: every flood the run measured showed a new frame on at least
@@ -714,6 +761,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         keys: 60,
         gap: Duration::from_millis(150),
         floods: Vec::new(),
+        display: None,
         run: None,
         app: None,
         summarize: None,
@@ -737,6 +785,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 options.floods.push(name);
                 all_floods = false;
             }
+            "--display" => options.display = Some(value()?),
             "--run" => options.run = Some(value()?),
             "--app" => options.app = Some(from_cwd(value()?)),
             "--summarize" => options.summarize = Some(from_cwd(value()?)),

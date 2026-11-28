@@ -42,7 +42,9 @@ control socket: 60 keys spaced like typing. Then it runs three floods, 10 more k
 the first ([Under a flood](#under-a-flood)). It prints each stage's p50, p90 and max, the frame
 pacing, and each flood's frames stage by stage. It sends no OS-level input, so its keys have no
 `os` stage. `--keys <n>` sets the keys typed, `--flood <yes|cat|tui>` (repeatable) picks the
-floods, and `--no-flood` runs none.
+floods, and `--no-flood` runs none. `--display <name>` opens the window on the display whose name
+has `<name>` in it (as System Settings names it), through a saved place in the app's isolated
+home, so the displays' arrangement and the main display stay as they are.
 
 To time real keys and clicks, start the app with the variable set, use it, quit it, and read the
 trace:
