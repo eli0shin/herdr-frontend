@@ -19,7 +19,9 @@
 //! whenever its own reasons for it end (a live resize, a moving window frame). So
 //! [`frame_stage`] sets it as each frame enters [`FrameStage::Acquire`], after Rune's last word
 //! and before the drawable: set after a frame, it would miss the next one whenever Rune had just
-//! turned it off. Until the first ring has a layer, the window presents as Rune has it.
+//! turned it off. The layers' host is made on the window's first drawn frame, ring or not, so
+//! from the next frame on every frame presents in the transaction, and the first ring to come,
+//! at launch with an agent already working or when the first agent starts, lands with its row.
 //!
 //! Every layer shows the same step at the same moment: one timer steps them all, at
 //! [`STEPS`](crate::view::spinner::STEPS) a turn, on the step [`step_at`] reads from one clock.
@@ -165,29 +167,43 @@ mod mac {
     }
 
     thread_local! {
-        /// The window's layers, made on the first frame with a ring. On the UI thread only, as
-        /// Rune's frames and the step timer run.
+        /// The window's layers, made on its first drawn frame ([`place`]). On the UI thread only,
+        /// as Rune's frames and the step timer run.
         static LAYERS: RefCell<Option<Layers>> = const { RefCell::new(None) };
         static SCRATCH: RefCell<Vec<MotionElement>> = const { RefCell::new(Vec::new()) };
     }
 
     pub(super) fn frame_drawn(rt: &Runtime<State>) {
         let shown = SCRATCH.with_borrow_mut(|scratch| placements(rt, scratch));
+        let Some(handle) = rt.state.window.handle() else {
+            return;
+        };
+        let scale = handle.scale().unwrap_or(2.0);
+        let still = rt.system_reduced_motion();
         LAYERS.with_borrow_mut(|layers| {
-            if layers.is_none() && shown.is_empty() {
-                return;
-            }
-            let Some(handle) = rt.state.window.handle() else {
-                return;
-            };
-            if layers.is_none() {
-                *layers = content_layer(&handle).map(Layers::on);
-            }
-            let Some(l) = layers.as_mut() else { return };
-            let scale = handle.scale().unwrap_or(2.0);
-            let still = rt.system_reduced_motion();
-            l.show(&shown, rt.state.chrome.working, scale, still);
+            let root = || content_layer(&handle);
+            place(layers, root, &shown, rt.state.chrome.working, scale, still);
         });
+    }
+
+    /// A drawn frame's rings, `shown`, in `layers`. The first frame makes the layers' host in
+    /// `root`, the content view's layer, even with no ring to show: from then on every frame's
+    /// drawable presents in the transaction the layers move in ([`present_with_transaction`]),
+    /// so the first ring to come shows in the same refresh as its row.
+    fn place(
+        layers: &mut Option<Layers>,
+        root: impl FnOnce() -> Option<Retained<CALayer>>,
+        shown: &[Placement],
+        color: Color,
+        scale: f64,
+        still: bool,
+    ) {
+        if layers.is_none() {
+            *layers = root().map(Layers::on);
+        }
+        if let Some(l) = layers.as_mut() {
+            l.show(shown, color, scale, still);
+        }
     }
 
     /// [`super::frame_stage`]: the window's Metal layer presents in Core Animation's transaction,
@@ -595,13 +611,19 @@ mod mac {
         fn the_rings_move_in_the_transaction_rune_s_frame_presents_in() {
             let (root, metal) = window();
             let working = Theme::arctic().chrome().working;
-            // No ring has had a layer yet: the window presents as Rune has it.
+            // Before the window's first drawn frame there are no layers: it presents as Rune has it.
             super::super::stage(FrameStage::Acquire, StageBoundary::Begin);
             assert!(!presents_with_transaction(&metal));
-            LAYERS.set(Some(Layers::on(root.clone())));
-            LAYERS.with_borrow_mut(|l| l.as_mut().unwrap().show(&[ring(0.0)], working, 2.0, true));
-            // Each frame moves the ring a row (a scroll, a resize, the sidebar).
-            for row in 1..4 {
+            // The first frame, with no agent working yet, makes the layers' host all the same...
+            let draw = |shown: &[Placement]| {
+                LAYERS.with_borrow_mut(|l| {
+                    place(l, || Some(root.clone()), shown, working, 2.0, true)
+                });
+            };
+            draw(&[]);
+            // ...so the frame the first ring comes in, and each after it moving the ring a row (a
+            // scroll, a resize, the sidebar), presents in the transaction the ring moves in.
+            for row in 0..4 {
                 rune_turns_it_off(&metal);
                 // Rune's frame, up to the drawable: none of it sets the flag but taking it.
                 for (stage, boundary) in [
@@ -618,7 +640,7 @@ mod mac {
                 assert!(presents_with_transaction(&metal), "frame {row}");
                 // ...where the layers then move, after Rune drew the frame.
                 let p = ring(row as f32);
-                LAYERS.with_borrow_mut(|l| l.as_mut().unwrap().show(&[p], working, 2.0, true));
+                draw(&[p]);
                 LAYERS.with_borrow(|l| {
                     let frame = l.as_ref().unwrap().rings[0].clip.frame();
                     assert_eq!(frame.origin.y, f64::from(p.visible[1]), "frame {row}");
