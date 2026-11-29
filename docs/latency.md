@@ -522,5 +522,9 @@ in its AeroSpace workspace. Its shell runs each stream when the harness writes t
 file, so nothing is typed. The harness writes it beside that file and renames it into place, so
 the shell never reads it half written. `--no-shadow` turns its window shadow off, as
 herdr-frontend's window has none; it needs `--ghostty`. Only that instance is killed at the end.
+`--ghostty` needs `--idle`, and refuses `--run`, `--display`, `--fill` and `--app` before
+anything opens: its window always covers the main display, runs only the streams, and measures
+Ghostty rather than an app. `just latency` names the release build it measures by default in
+`HERDR_LATENCY_APP`, not as `--app`, so only an `--app` you give is refused.
 Ghostty writes no frame trace, so its frame columns read `-`: not measured, rather than none
 drawn. So do they in the row before the window opens, in every run.

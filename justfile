@@ -50,7 +50,7 @@ latency *args:
         *" --summarize "*) exec cargo test -q -p herdr-frontend --test latency -- {{args}} ;;
     esac
     cargo build --release -p herdr-frontend
-    HERDR_LATENCY=1 cargo test -p herdr-frontend --test latency -- --app "$PWD/target/release/herdr-frontend" {{args}}
+    HERDR_LATENCY=1 HERDR_LATENCY_APP="$PWD/target/release/herdr-frontend" cargo test -p herdr-frontend --test latency -- {{args}}
 
 # Compare the terminal renderer with Ghostty.app, pixel by pixel (opens a Ghostty window per screen).
 ghostty-diff *screens:
