@@ -155,6 +155,9 @@ struct Handoff {
     /// When the input the worker waits for the program to answer went out
     /// ([`Terminal::await_answer`]).
     awaiting: Option<Instant>,
+    /// The inputs the worker marked to wait for so far: the UI waits only for one marked since
+    /// it last waited, so input that isn't marked (the wheel, motion) never waits.
+    marked: u64,
     /// `snapshot` answers it.
     answer: bool,
     /// The UI is in [`Terminal::await_answer`]: a snapshot published meanwhile is taken in the
@@ -177,6 +180,8 @@ pub struct Terminal {
     handoff: Arc<Mutex<Handoff>>,
     /// Signalled when a snapshot is published while the UI waits for an answer.
     published: Arc<Condvar>,
+    /// [`Handoff::marked`] as the UI last waited for it.
+    waited: AtomicU64,
     output: Receiver<Output>,
     worker: Option<JoinHandle<()>>,
     /// The last [`Terminal::scroll_rows`] number given out.
@@ -236,6 +241,7 @@ impl Terminal {
             stopping,
             handoff,
             published,
+            waited: AtomicU64::new(0),
             output,
             worker: Some(worker),
             scrolls: AtomicU64::new(0),
@@ -439,10 +445,15 @@ impl Terminal {
 
     /// Waits up to `timeout` for the snapshot that answers the input the worker last encoded
     /// (as [`Terminal::spawn_urgent`] has it), so the frame that sends the input can draw its
-    /// echo. Returns at once when no input waits for an answer or a snapshot is ready to take;
-    /// true if that snapshot is the answer. Call it on the UI thread after sending the input.
+    /// echo. Returns at once when no input was marked to wait for since the last call (input
+    /// that isn't, the wheel or motion), when that input waits no more, or when a snapshot is
+    /// ready to take; true if that snapshot is the answer. Call it on the UI thread after
+    /// sending the input.
     pub fn await_answer(&self, timeout: Duration) -> bool {
         let mut handoff = self.handoff.lock().expect("handoff lock");
+        if self.waited.swap(handoff.marked, Ordering::Relaxed) == handoff.marked {
+            return handoff.answer;
+        }
         handoff.ui_waiting = true;
         let (mut handoff, _) = self
             .published
@@ -813,7 +824,9 @@ impl Worker {
     fn await_answer(&mut self) {
         let now = Instant::now();
         self.answering = Some(Answering::since(now));
-        self.handoff.lock().expect("handoff lock").awaiting = Some(now);
+        let mut handoff = self.handoff.lock().expect("handoff lock");
+        handoff.awaiting = Some(now);
+        handoff.marked += 1;
     }
 
     /// The person typed into the program ([`Worker::typed`]). True if that changed the screen,

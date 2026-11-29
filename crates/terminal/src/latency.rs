@@ -24,10 +24,11 @@
 //! it finished is written as far as it got. Each drawn frame is written too, for the frame
 //! pacing: when it started and was drawn, the display link's target for it, when it was shown,
 //! how long its update and encode took, the display's refresh rate, how many terminal
-//! snapshots it took, and whether it skipped the display link's wait (`urgent`). A frame that was due but not drawn (the window covered, minimised or
-//! occluded) is written as skipped. So is every snapshot a worker publishes: when, for which
-//! terminal, how many bytes of output it folded in, and how long it took to build, so a flood's
-//! frames can be followed stage by stage (`docs/latency.md`, "Under a flood").
+//! snapshots it took, and whether it skipped the display link's wait (`urgent`). A frame that
+//! was due but not drawn (the window covered, minimised or occluded) is written as skipped. So
+//! is every snapshot a worker publishes: when, for which terminal, how many bytes of output it
+//! folded in, and how long it took to build, so a flood's frames can be followed stage by stage
+//! (`docs/latency.md`, "Under a flood").
 //!
 //! The lines are JSON, written off the threads that record them. Times are milliseconds: an
 //! interaction's from its handler (so `os` is negative), a frame's from the trace's start.

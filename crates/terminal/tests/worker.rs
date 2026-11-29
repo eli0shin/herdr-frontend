@@ -707,3 +707,59 @@ fn the_ui_can_wait_for_the_echo_of_a_key_it_sent() {
     terminal.write(b"a".to_vec());
     assert_eq!(urgent_until(&terminal, &wakes, |s| s.line(0) == "aa"), 1);
 }
+
+/// Only input marked to wait for an echo waits: the wheel and motion a program tracks go out
+/// without waiting, even while a key sent just before still waits for its echo.
+#[test]
+fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
+    let (terminal, wakes) = spawn_urgent(config());
+    terminal.write(b"\x1b[?1002h\x1b[?1006h".to_vec());
+    started(&terminal, &wakes);
+
+    // A key whose echo doesn't come: the frame that sent it waits out its time.
+    terminal.key(KeyEvent::text(GHOSTTY_KEY_A, "a"));
+    assert!(terminal.handled(PATIENCE));
+    assert!(!terminal.await_answer(Duration::from_millis(1)));
+
+    // Within `ANSWER_WITHIN` of that key, the wheel and a drag go out: nothing new to wait for.
+    let wheel = MouseEvent {
+        action: MouseAction::Press,
+        button: Some(MouseButton::WheelUp),
+        mods: Mods::NONE,
+        x: 25.0,
+        y: 50.0,
+        any_button_pressed: false,
+    };
+    let drag = MouseEvent {
+        action: MouseAction::Motion,
+        button: Some(MouseButton::Left),
+        x: 45.0,
+        any_button_pressed: true,
+        ..wheel
+    };
+    for event in [wheel, drag] {
+        terminal.mouse(event);
+        assert!(terminal.handled(PATIENCE));
+        let start = Instant::now();
+        assert!(!terminal.await_answer(PATIENCE));
+        assert!(
+            start.elapsed() < terminal::ANSWER_WITHIN / 2,
+            "{:?} waited {:?}",
+            event.action,
+            start.elapsed()
+        );
+    }
+
+    // A click is marked: it waits for its answer, and gets it.
+    terminal.mouse(MouseEvent {
+        button: Some(MouseButton::Left),
+        ..wheel
+    });
+    assert!(terminal.handled(PATIENCE));
+    terminal.write(b"clicked".to_vec());
+    assert!(terminal.await_answer(PATIENCE));
+    assert_eq!(
+        terminal.take_snapshot().map(|s| s.line(0)),
+        Some("clicked".into())
+    );
+}
