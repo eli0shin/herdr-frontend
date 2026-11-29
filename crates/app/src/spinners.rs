@@ -77,6 +77,19 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
 
+/// `c` at `alpha` of its strength, as `CGColor`'s sRGB components: Rune's colours are linear
+/// light (`Rgba::color`), and Core Graphics takes them gamma-encoded, as the theme's hex has
+/// them. Alpha stays as it is, straight.
+pub fn srgb(c: rune::Color, alpha: f32) -> [f64; 4] {
+    let k = |v: f32| f64::from(rune::color::srgb_encode(v.clamp(0.0, 1.0)).clamp(0.0, 1.0));
+    [
+        k(c.r),
+        k(c.g),
+        k(c.b),
+        f64::from((c.a * alpha).clamp(0.0, 1.0)),
+    ]
+}
+
 /// `App::on_window`: the layers' clock starts with the window's, which Rune's `Cycle`s read.
 pub fn window_opened() {
     #[cfg(target_os = "macos")]
@@ -114,7 +127,7 @@ mod mac {
     use rune::raw_window_handle::RawWindowHandle;
     use rune::{Color, MotionElement, Runtime, WindowHandle};
 
-    use super::{Placement, placements, step_at};
+    use super::{Placement, placements, srgb, step_at};
     use crate::State;
     use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW};
 
@@ -192,8 +205,8 @@ mod mac {
     }
 
     fn cg(c: Color, alpha: f32) -> CFRetained<CGColor> {
-        let k = |v: f32| f64::from(v.clamp(0.0, 1.0));
-        CGColor::new_srgb(k(c.r), k(c.g), k(c.b), k(c.a * alpha))
+        let [r, g, b, a] = srgb(c, alpha);
+        CGColor::new_srgb(r, g, b, a)
     }
 
     /// The arc turned to `step`, clockwise from twelve o'clock (the host is top-down).
@@ -501,5 +514,30 @@ mod mac {
             self.stop();
             self.host.removeFromSuperlayer();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::theme::Theme;
+
+    #[test]
+    fn a_layer_paints_the_theme_s_working_colour_as_rune_does() {
+        // Arctic's working is #3794ff: Rune holds it in linear light, the layer takes it back
+        // as the hex says.
+        let working = Theme::arctic().chrome().working;
+        let [r, g, b, a] = srgb(working, 1.0);
+        for (got, want) in [(r, 0x37), (g, 0x94), (b, 0xff)] {
+            assert!(
+                (got - f64::from(want) / 255.0).abs() < 1e-3,
+                "{got} for {want:#x}"
+            );
+        }
+        assert_eq!(a, 1.0);
+        // The ring under the arc: the same colour at a quarter's strength.
+        let [r2, g2, b2, a2] = srgb(working, crate::view::spinner::RING_OPACITY);
+        assert_eq!([r2, g2, b2], [r, g, b]);
+        assert!((a2 - f64::from(crate::view::spinner::RING_OPACITY)).abs() < 1e-6);
     }
 }
