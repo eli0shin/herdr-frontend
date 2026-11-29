@@ -101,10 +101,10 @@ The tracker holds the dependency graph. These are the stages:
   an isolated herdr-frontend home.
 - UI is checked headlessly: Rune scenes, `--snap`, `--tree`, `--script`, and
   `App::headless_runtime` tests. Never drive input on Eli's real display.
-- A test where other threads spawn children (the app or a core connection in-process, or tests
-  running in parallel) never waits for a child's output pipe to close. On macOS a pipe is made
-  close-on-exec only after it is made, so a child that another thread spawns in between (a
-  window's `hc connect`, say) inherits its write end, and the pipe closes only when that child
+- A test where other threads spawn long-lived children (a window's or a core connection's
+  `hc connect`, in this test or one running beside it) never waits for a child's output pipe to
+  close. On macOS a pipe is made close-on-exec only after it is made, so a child that another
+  thread spawns in between inherits its write end, and the pipe closes only when that child
   exits too. Those test children write to files instead
   (`crates/herdr-client/tests/support/child.rs`), and are killed when the test lets go of them.
 - The window tests (`crates/app/tests/window/`) watch every step that can block: opening and
