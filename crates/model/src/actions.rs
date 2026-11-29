@@ -13,7 +13,7 @@ use herdr_shared::{Axis, Intent, Node, Size, fresh_id_on, labels, machine_of};
 use crate::action::{Action, CopyAction, Direction, Edge, Popup, PopupAction, Split};
 use crate::effect::{Effect, Effects, Level, Pick, Request, TerminalCommand, Toast};
 use crate::folders::{self, Lookup, NewSpace};
-use crate::geometry::{self, Rect};
+use crate::geometry::{self, Geometry, Rect};
 use crate::links;
 use crate::machines::{MachineAction, MachineCall};
 use crate::mode::{
@@ -861,15 +861,25 @@ impl Model {
 
     /// The dividers of the shown tab as drawn: none while it is zoomed.
     pub fn dividers(&self) -> Vec<geometry::Divider> {
+        self.dividers_in(&self.geometry)
+    }
+
+    /// [`Model::dividers`] in `geometry`, as [`Model::pane_rects_in`].
+    pub fn dividers_in(&self, geometry: &Geometry) -> Vec<geometry::Divider> {
         self.shown_tab()
-            .map(|tab| geometry::dividers(self.view.shown_root(tab), &self.geometry))
+            .map(|tab| geometry::dividers(self.view.shown_root(tab), geometry))
             .unwrap_or_default()
     }
 
     /// The gaps between the shown tab's panes as drawn, every split's: none while it is zoomed.
     pub fn gaps(&self) -> Vec<Rect> {
+        self.gaps_in(&self.geometry)
+    }
+
+    /// [`Model::gaps`] in `geometry`, as [`Model::pane_rects_in`].
+    pub fn gaps_in(&self, geometry: &Geometry) -> Vec<Rect> {
         self.shown_tab()
-            .map(|tab| geometry::gaps(self.view.shown_root(tab), &self.geometry))
+            .map(|tab| geometry::gaps(self.view.shown_root(tab), geometry))
             .unwrap_or_default()
     }
 

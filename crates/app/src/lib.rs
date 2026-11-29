@@ -98,12 +98,14 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
                 s
             }
         });
-    app = app.on_frame_drawn(move |rt| {
-        spinners::frame_drawn(rt);
-        if let Some(tap) = &tap {
-            tap.record(rt);
-        }
-    });
+    app = app
+        .on_frame_stage(spinners::frame_stage)
+        .on_frame_drawn(move |rt| {
+            spinners::frame_drawn(rt);
+            if let Some(tap) = &tap {
+                tap.record(rt);
+            }
+        });
     // `HERDR_FRONTEND_LATENCY=<file>`: each frame, for the input-to-frame trace (`docs/latency.md`).
     if terminal::latency::enabled() {
         app = app

@@ -324,7 +324,8 @@ Three things the window needs, all in the app:
 - **The host paints the terminals' background.** Main clears the window to it, and the app
   relies on that: after the tab area grows (a resize, a zoom step), the panes are laid out from the
   model's geometry, which `State::laid_out` updates from `on_layout_tx`, so they catch up a frame
-  later. For that one frame main shows the background where the panes will be. Transparent, that
+  later. For that one frame main shows the background where the panes will be (until ticket 071,
+  which lays them out in the frame the area changes). Transparent, that
   strip would show the desktop. The host's `backgroundColor` is the background, so it shows the
   same as main. (Making the `NSWindow` opaque again on top of that is possible, but it saves
   nothing: [GPU](#gpu-while-terminals-stream-isolated-under-rune).)
@@ -349,11 +350,14 @@ The first recording, before the host had a background, found a real desync: duri
 resize, in 2 frames a pane's layer was about 9 pt off its hole, its text over the split gap, and
 magenta where the hole had no layer. The cause: the layers present in Core
 Animation's transaction, after Rune's frame. Rune's layer joins that transaction only while
-`presentsWithTransaction` is on, and Rune sets it to "only while the window's frame moves" at the
-start of every frame (`window/host/stepping.rs` `step_frame`) and turns it off after every present
-(`window/host/render.rs`). So setting it from `on_frame_drawn` never reaches the next frame's
-present. The spike sets it from `on_frame_stage` as Rune enters `FrameStage::Acquire`, after
-Rune's reset and before it takes the drawable (`native_pane::frame_stage`).
+`presentsWithTransaction` is on. Rune asks for it "only while the window's frame moves" at the
+start of every frame (`window/host/stepping.rs` `step_frame`) and asks to turn it off after every
+present (`window/host/render.rs`), but writes the layer only when its own reasons change
+(`system_material::PresentFlag`): a live resize, a moving frame or native materials ending turn
+it off, whatever the app set. So setting it from `on_frame_drawn` doesn't reach the next frame's
+present whenever Rune has just turned it off. The spike sets it from `on_frame_stage` as Rune
+enters `FrameStage::Acquire`, after Rune's last word and before it takes the drawable
+(`native_pane::frame_stage`).
 
 ![the drag desync, before the fix: the frame before, then the pane's layer left of its gap](../images/native-under-desync.png)
 
@@ -369,7 +373,9 @@ After that, over 2,040 frames:
 The green frames are the app's own lag, the same on main, where they show the background
 instead. Fixing it means laying the panes out from the tab area's size in the frame it changes,
 not the next one. That's its own ticket, and it would help main too: its panes reach a resized
-edge a frame late.
+edge a frame late. Ticket 071 did that on main: the view reads the tab area's size
+(`Cx::layout_size`) and lays the panes out in it (`view::shell`), so they reach a resized or
+zoomed area's edges in its frame.
 
 Smooth scrolling draws the snapshot's rows above or below the screen at the grid's part-row
 offset, as the grid does (`nudge_px`). It lands in the transaction of the Rune frame that moved
@@ -377,9 +383,10 @@ the scrollbar. Through the same scrolls, the native panes changed on 24 frames a
 on 25, and both showed the same rows, down to a blank row an earlier resize's reflow left in the
 scrollback.
 
-The same applies to main's rings: `spinners` sets `presentsWithTransaction` in `on_frame_drawn`,
-so a ring's layer can land a refresh after the frame that moved its row, as the panes' did before
-the fix. At 12 pt nobody has reported it.
+The same applied to main's rings: `spinners` set `presentsWithTransaction` in `on_frame_drawn`,
+so a ring's layer could land a refresh after the frame that moved its row, as the panes' did
+before the fix. At 12 pt nobody reported it. Ticket 071 sets it from `on_frame_stage` at
+`FrameStage::Acquire`, as the spike does (`spinners::frame_stage`).
 
 ### GPU while terminals stream, isolated, under Rune
 

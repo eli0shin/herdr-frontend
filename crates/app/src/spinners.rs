@@ -15,6 +15,12 @@
 //! anything else over the shell (a popup, menu, dialog, copy mode's bar, the peek), Rune draws
 //! the rings itself (`State::spinners_native`), so a layer never draws over them.
 //!
+//! wgpu reads `presentsWithTransaction` as Rune takes the frame's drawable, and Rune turns it off
+//! whenever its own reasons for it end (a live resize, a moving window frame). So
+//! [`frame_stage`] sets it as each frame enters [`FrameStage::Acquire`], after Rune's last word
+//! and before the drawable: set after a frame, it would miss the next one whenever Rune had just
+//! turned it off. Until the first ring has a layer, the window presents as Rune has it.
+//!
 //! Every layer shows the same step at the same moment: one timer steps them all, at
 //! [`STEPS`](crate::view::spinner::STEPS) a turn, on the step [`step_at`] reads from one clock.
 //! That clock starts as the window opens ([`window_opened`]), close to the clock Rune samples
@@ -23,7 +29,7 @@
 //! The layers move with no animation: each change lands in the transaction that makes it.
 //! With motion reduced (System Settings), they hold still at the first step, as Rune's do.
 
-use rune::{MotionElement, Runtime};
+use rune::{FrameStage, FrameStageEvent, MotionElement, Runtime, StageBoundary};
 
 use crate::State;
 use crate::view::spinner::NATIVE;
@@ -96,6 +102,21 @@ pub fn window_opened() {
     std::sync::LazyLock::force(&mac::ORIGIN);
 }
 
+/// `App::on_frame_stage`: as a frame enters [`FrameStage::Acquire`], the Metal layer of a window
+/// with rings in layers presents in Core Animation's transaction, so the frame Rune is drawing and
+/// the layers [`frame_drawn`] moves after it reach the screen in the same refresh.
+pub fn frame_stage(e: &FrameStageEvent) {
+    stage(e.stage(), e.boundary());
+}
+
+/// [`frame_stage`] at `stage`'s `boundary`.
+fn stage(stage: FrameStage, boundary: StageBoundary) {
+    if stage == FrameStage::Acquire && boundary == StageBoundary::Begin {
+        #[cfg(target_os = "macos")]
+        mac::present_with_transaction();
+    }
+}
+
 /// `App::on_frame_drawn` in a window that draws its rings natively: puts the layers where this
 /// frame's boxes are.
 pub fn frame_drawn(rt: &Runtime<State>) {
@@ -160,12 +181,24 @@ mod mac {
                 return;
             };
             if layers.is_none() {
-                *layers = Layers::new(&handle);
+                *layers = content_layer(&handle).map(Layers::on);
             }
             let Some(l) = layers.as_mut() else { return };
             let scale = handle.scale().unwrap_or(2.0);
             let still = rt.system_reduced_motion();
             l.show(&shown, rt.state.chrome.working, scale, still);
+        });
+    }
+
+    /// [`super::frame_stage`]: the window's Metal layer presents in Core Animation's transaction,
+    /// once there are layers to move with it.
+    pub(super) fn present_with_transaction() {
+        LAYERS.with(|layers| {
+            if let Ok(mut layers) = layers.try_borrow_mut()
+                && let Some(l) = layers.as_mut()
+            {
+                l.present_with_transaction();
+            }
         });
     }
 
@@ -183,7 +216,8 @@ mod mac {
         host: Retained<CALayer>,
         /// The content view's layer.
         root: Retained<CALayer>,
-        /// Rune's Metal layer, which presents in the transaction that moves the rings.
+        /// Rune's Metal layer, which presents in the transaction that moves the rings
+        /// ([`Layers::present_with_transaction`]).
         metal: Option<Retained<AnyObject>>,
         rings: Vec<Ring>,
         /// How many of `rings` show.
@@ -258,8 +292,8 @@ mod mac {
     }
 
     impl Layers {
-        fn new(handle: &WindowHandle) -> Option<Layers> {
-            let root = content_layer(handle)?;
+        /// The layers' host in `root`, the content view's layer, with no rings yet.
+        fn on(root: Retained<CALayer>) -> Layers {
             let host = CALayer::new();
             // Siblings composite by zPosition first, and AppKit re-sorts the content view's
             // sublayers to its subviews' order when it updates its layer tree.
@@ -269,7 +303,7 @@ mod mac {
             host.setFrame(root.bounds());
             root.addSublayer(&host);
             let metal = metal_layer(&root);
-            Some(Layers {
+            Layers {
                 host,
                 root,
                 metal,
@@ -279,14 +313,13 @@ mod mac {
                 scale: 0.0,
                 step: 0,
                 timer: None,
-            })
+            }
         }
 
         /// The layers as this frame's `shown` boxes, in Core Animation's current transaction.
         fn show(&mut self, shown: &[Placement], color: Color, scale: f64, still: bool) {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
-            self.sync_present();
             self.host.setFrame(self.root.bounds());
             let restyle = self.color != Some(color) || self.scale != scale;
             self.color = Some(color);
@@ -319,14 +352,14 @@ mod mac {
             }
         }
 
-        /// The Metal layer presents in the current transaction: Rune turns it off again when a
-        /// live resize ends, and wgpu reads it for the next drawable.
-        fn sync_present(&mut self) {
+        /// The Metal layer presents in Core Animation's transaction: from the drawable Rune takes
+        /// next, which wgpu reads it for.
+        fn present_with_transaction(&mut self) {
             if self.metal.is_none() {
                 self.metal = metal_layer(&self.root);
             }
             let Some(metal) = &self.metal else { return };
-            // SAFETY: a live CAMetalLayer on the UI thread, between frames.
+            // SAFETY: a live CAMetalLayer on the UI thread, before Rune takes its drawable.
             unsafe {
                 let on: Bool = msg_send![&**metal, presentsWithTransaction];
                 if !on.as_bool() {
@@ -513,6 +546,85 @@ mod mac {
         fn drop(&mut self) {
             self.stop();
             self.host.removeFromSuperlayer();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use rune::{FrameStage, StageBoundary};
+
+        use super::*;
+        use crate::config::theme::Theme;
+
+        /// A content view's layer with a Metal layer in it, as Rune's window has them.
+        fn window() -> (Retained<CALayer>, Retained<CALayer>) {
+            let root = CALayer::new();
+            root.setBounds(rect(0.0, 0.0, 1200.0, 800.0));
+            let class = AnyClass::get(c"CAMetalLayer").expect("QuartzCore's CAMetalLayer");
+            // SAFETY: `+new` on a CALayer subclass returns a retained layer.
+            let metal: Retained<CALayer> = unsafe { msg_send![class, new] };
+            root.addSublayer(&metal);
+            (root, metal)
+        }
+
+        fn presents_with_transaction(metal: &CALayer) -> bool {
+            // SAFETY: a live CAMetalLayer, on this test's thread only.
+            let on: Bool = unsafe { msg_send![metal, presentsWithTransaction] };
+            on.as_bool()
+        }
+
+        /// What Rune does once its own reasons for transactions end: a live resize, a moving
+        /// window frame.
+        fn rune_turns_it_off(metal: &CALayer) {
+            // SAFETY: as above.
+            let _: () = unsafe { msg_send![metal, setPresentsWithTransaction: Bool::NO] };
+        }
+
+        /// A ring's box in the sidebar's row `row`.
+        fn ring(row: f32) -> Placement {
+            let r = [12.0, 50.0 + row * 30.0, 12.0, 12.0];
+            Placement {
+                rect: r,
+                visible: r,
+                opacity: 1.0,
+                covered: None,
+            }
+        }
+
+        #[test]
+        fn the_rings_move_in_the_transaction_rune_s_frame_presents_in() {
+            let (root, metal) = window();
+            let working = Theme::arctic().chrome().working;
+            // No ring has had a layer yet: the window presents as Rune has it.
+            super::super::stage(FrameStage::Acquire, StageBoundary::Begin);
+            assert!(!presents_with_transaction(&metal));
+            LAYERS.set(Some(Layers::on(root.clone())));
+            LAYERS.with_borrow_mut(|l| l.as_mut().unwrap().show(&[ring(0.0)], working, 2.0, true));
+            // Each frame moves the ring a row (a scroll, a resize, the sidebar).
+            for row in 1..4 {
+                rune_turns_it_off(&metal);
+                // Rune's frame, up to the drawable: none of it sets the flag but taking it.
+                for (stage, boundary) in [
+                    (FrameStage::Redraw, StageBoundary::Begin),
+                    (FrameStage::DisplayLink, StageBoundary::Begin),
+                    (FrameStage::DisplayLink, StageBoundary::End),
+                ] {
+                    super::super::stage(stage, boundary);
+                    assert!(!presents_with_transaction(&metal), "{stage:?} {boundary:?}");
+                }
+                super::super::stage(FrameStage::Acquire, StageBoundary::Begin);
+                // wgpu reads it as Rune takes the drawable: this frame presents in Core
+                // Animation's transaction...
+                assert!(presents_with_transaction(&metal), "frame {row}");
+                // ...where the layers then move, after Rune drew the frame.
+                let p = ring(row as f32);
+                LAYERS.with_borrow_mut(|l| l.as_mut().unwrap().show(&[p], working, 2.0, true));
+                LAYERS.with_borrow(|l| {
+                    let frame = l.as_ref().unwrap().rings[0].clip.frame();
+                    assert_eq!(frame.origin.y, f64::from(p.visible[1]), "frame {row}");
+                });
+            }
+            LAYERS.set(None);
         }
     }
 }

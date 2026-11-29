@@ -70,8 +70,9 @@ In the window, each ring is a small Core Animation layer of its own over Rune's 
 (`src/spinners.rs`), so a step redraws only that layer and the window presents nothing while
 nothing else changes (`docs/latency.md` "At rest"). Rune lays out an empty box where the ring
 goes; after every frame Rune draws, the layer moves onto that box in the same Core Animation
-transaction as the frame (the Metal layer presents with transactions), so it follows its row in
-the same refresh: a scroll, the sidebar shown or hidden, a resize, the zoom. A row the list cuts
+transaction as the frame (the Metal layer presents with transactions, set as each frame takes
+its drawable: Rune turns the flag off whenever its own reasons for it end), so it follows its
+row in the same refresh: a scroll, the sidebar shown or hidden, a resize, the zoom. A row the list cuts
 off shows only its visible part, and a hidden or off-screen row has no layer. The toasts are cut
 out of a layer they overlap. Every layer takes the theme's working color and turns on one timer,
 all at the same step. With motion reduced in System Settings, they hold still at the first step.

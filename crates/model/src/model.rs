@@ -499,8 +499,14 @@ impl Model {
 
     /// The panes on screen and where they sit (only the zoomed one when zoomed).
     pub fn pane_rects(&self) -> Vec<(String, Rect)> {
+        self.pane_rects_in(&self.geometry)
+    }
+
+    /// [`Model::pane_rects`] in `geometry` rather than the model's own: where the panes will sit
+    /// once the model has it, as a view that knows the tab area's new size first draws them.
+    pub fn pane_rects_in(&self, geometry: &Geometry) -> Vec<(String, Rect)> {
         self.shown_tab()
-            .map(|tab| geometry::blocks(self.view.shown_root(tab), &self.geometry))
+            .map(|tab| geometry::blocks(self.view.shown_root(tab), geometry))
             .unwrap_or_default()
     }
 

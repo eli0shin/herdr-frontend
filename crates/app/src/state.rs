@@ -970,19 +970,22 @@ impl State {
         self.set_geometry(self.now, area);
     }
 
-    /// The tab area as the model lays panes out in it: with the split gap, and the terminal's
-    /// cell in view points, so split panes are whole cells ([`model::geometry::snap`]).
+    /// The tab area as the model lays panes out in it.
     fn set_geometry(&mut self, now: f64, area: model::Rect) {
-        let cell = self.face(self.scale).cell_pt();
-        self.step(
-            now,
-            Event::Geometry(model::Geometry {
-                area,
-                gap: SPLIT_GAP,
-                zoom: 1.0,
-                cell,
-            }),
-        );
+        let geometry = self.tab_geometry(area, self.scale);
+        self.step(now, Event::Geometry(geometry));
+    }
+
+    /// How panes are laid out in the tab area `area` at display scale `scale`: with the split
+    /// gap, and the terminal's cell in view points, so split panes are whole cells
+    /// ([`model::geometry::snap`]).
+    pub fn tab_geometry(&self, area: model::Rect, scale: f32) -> model::Geometry {
+        model::Geometry {
+            area,
+            gap: SPLIT_GAP,
+            zoom: 1.0,
+            cell: self.face(scale).cell_pt(),
+        }
     }
 
     /// Puts a core in: the link starts at once if the app is set up, else at setup.
@@ -2491,7 +2494,7 @@ impl State {
     /// It goes by the rects the view draws the panes at, laid out or not yet: unlike a RESIZE,
     /// drawing on the first frame's estimate takes nothing.
     fn place_grids(&mut self) -> bool {
-        let cell = self.face(self.scale).metrics.cell_size();
+        let face = self.face(self.scale);
         let peeked = self.model.peeked().map(str::to_owned);
         let mut drawn: Vec<(String, f32)> = self
             .shown_panes()
@@ -2504,15 +2507,10 @@ impl State {
         }
         let mut changed = false;
         for (address, h) in drawn {
-            let height = self.px(h);
             let Some(pane) = self.viewers.get_mut(&address).and_then(|v| v.pane.as_mut()) else {
                 continue;
             };
-            let top = if height >= cell.height {
-                height % cell.height.max(1)
-            } else {
-                0
-            };
+            let top = crate::view::terminal::top_padding(h, &face);
             if pane.padding.top != top {
                 pane.padding.top = top;
                 changed = true;

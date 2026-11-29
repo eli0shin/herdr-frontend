@@ -20,8 +20,8 @@
 //! terminal's grid at the core's size, at the pane's left under what the pane's height leaves
 //! under whole rows, so at the pane's size it sits on the bottom edge; until its first snapshot
 //! it is the terminal's background. Only the gaps are the border color: the rest of the tab
-//! area is the terminal's background, so a frame drawn before the panes catch up with a grown
-//! tab area shows background there, not a flash of the border color.
+//! area is the terminal's background. The panes reach the tab area's new edges in the frame it
+//! changes size ([`laid`]): a resize, a zoom step, the sidebar shown or hidden.
 //!
 //! Colors are the theme's ([`crate::config::theme::Chrome`]), labels are in the settings'
 //! `ui_font`, and every size here is at zoom 1: Rune's zoom scales the whole view.
@@ -117,16 +117,57 @@ fn icon_in(
     })
 }
 
-/// The shown tab's panes where the model's geometry puts them, or what the core is doing.
+/// The shown tab's panes, gaps and dividers in the tab area as this frame lays it out.
+struct Laid {
+    panes: Vec<(String, model::Rect)>,
+    gaps: Vec<model::Rect>,
+    dividers: Vec<geometry::Divider>,
+}
+
+/// [`Laid`]: where the model's geometry puts them, in the tab area's size as this frame lays it
+/// out. The model hears of a new size only after a frame draws it ([`State::laid_out`]), so the
+/// frame a resize or the zoom changes the area lays the panes out in it here, as the model will
+/// once it hears: they reach the area's new edges in that frame. A view that reads the area's
+/// size runs again in the commit that changes it, before the frame draws.
+fn laid(s: &State, cx: &Cx<State>) -> Laid {
+    let geometry = match cx.layout_size(MAIN) {
+        Some([w, h]) => s.tab_geometry(model::Rect::new(0.0, 0.0, w, h), cx.env().scale),
+        // The first frame: the area from the window's size (`State::window_sized`).
+        None => *s.model.geometry(),
+    };
+    Laid {
+        panes: s.model.pane_rects_in(&geometry),
+        gaps: s.model.gaps_in(&geometry),
+        dividers: s.model.dividers_in(&geometry),
+    }
+}
+
+/// The tab area's key.
+const MAIN: &str = "main";
+
+/// The shown tab's panes where the model's geometry puts them ([`laid`]), or what the core is
+/// doing.
 fn main(s: &State, cx: &mut Cx<State>) -> El {
     let c = &s.chrome;
     let area = el()
-        .key("main")
+        .key(MAIN)
         .grow(1.0)
         .w_full()
         .clip_soft(0.0)
         .on_layout_tx(|s: &mut State, rect, tx| s.laid_out(rect, tx));
-    let shown = s.shown_panes();
+    let laid = laid(s, cx);
+    let world = s.model.world();
+    let shown: Vec<_> = laid
+        .panes
+        .iter()
+        .map(|(pane, rect)| {
+            (
+                pane.clone(),
+                *rect,
+                world.address_of(pane).map(str::to_owned),
+            )
+        })
+        .collect();
     if shown.is_empty() {
         let message = match &s.status {
             Status::Offline => "Not connected".to_owned(),
@@ -145,11 +186,11 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
     let panes = shown.into_iter().map(|(pane, rect, address)| {
         let viewer = address.as_deref().and_then(|a| s.viewers.get(a));
         let body = match viewer.and_then(|v| v.pane.as_ref()) {
-            Some(terminal) => terminal.view(&face, &s.look, background),
+            Some(terminal) => terminal.view_in(rect.h, &face, &s.look, background),
             None => el().key(pane_key(&pane)).w_full().h_full().fill(background),
         };
         let bars = address.as_deref().map(|a| {
-            let scrollbar = viewer.and_then(|v| scrollbar(s, v, a, rect.w, &face));
+            let scrollbar = viewer.and_then(|v| scrollbar(s, v, a, rect, &face));
             // A peeked terminal's find bar is over the peek.
             let find = (s.model.peeked() != Some(a))
                 .then(|| crate::view::find::view(s, &pane, a, rect.w))
@@ -166,7 +207,7 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             .children(scrollbar)
             .children(find)
     });
-    let rects = s.model.pane_rects();
+    let rects = &laid.panes;
     let grips = rects
         .iter()
         .filter(|(pane, _)| s.model.pane_movable(pane))
@@ -194,7 +235,7 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
     // The tab area follows the pointer for the grips: as the panes' parent it covers none of
     // them. Only a grip, drawn while the pointer is on its pane's top edge, covers a terminal's
     // top row; presses anywhere else on that row reach the terminal.
-    let gaps = s.model.gaps().into_iter().enumerate().map(|(i, r)| {
+    let gaps = laid.gaps.into_iter().enumerate().map(|(i, r)| {
         el().key(format!("gap-{i}"))
             .absolute(r.x, r.y)
             .size(r.w, r.h)
@@ -210,7 +251,7 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
         })
         .children(gaps)
         .children(panes)
-        .children(s.model.dividers().into_iter().map(divider))
+        .children(laid.dividers.into_iter().map(divider))
         .children(grips)
         .children(preview)
 }
@@ -296,12 +337,13 @@ fn grip(s: &State, pane: &str, rect: model::Rect) -> Option<El> {
 }
 
 /// The pane's scrollbar, with `pane_scrollbars` on (`view::terminal::scrollbar`): over the
-/// lane right of the grid, the height of the grid. Pressing or dragging scrolls there.
+/// lane right of the grid, the height of the grid, in a pane at `rect`. Pressing or dragging
+/// scrolls there.
 fn scrollbar(
     s: &State,
     viewer: &crate::state::Viewer,
     address: &str,
-    pane_w: f32,
+    rect: model::Rect,
     face: &crate::view::terminal::font::Face,
 ) -> Option<El> {
     use crate::view::terminal::scrollbar::{INSET, LANE, THUMB, thumb};
@@ -318,6 +360,9 @@ fn scrollbar(
     let track = f32::from(snap.rows) * cell_h;
     let sb = snap.scrollbar;
     let (top, len) = thumb(sb.total, sb.offset, sb.len, track, cell_h)?;
+    let pane_w = rect.w;
+    // On the grid, where the pane draws it ([`TerminalPane::view_in`]).
+    let grid_top = crate::view::terminal::top_padding(rect.h, face) as f32 / scale;
     let grid_right = pane.padding.left as f32 / scale + f32::from(snap.cols) * cell_w;
     let left = grid_right.min(pane_w - LANE).max(0.0);
     let lane_w = pane_w - left;
@@ -326,7 +371,7 @@ fn scrollbar(
     let dragging = address.to_owned();
     Some(
         el().key("scrollbar")
-            .absolute(left, pane.padding.top as f32 / scale)
+            .absolute(left, grid_top)
             .size(lane_w, track)
             .on_drag(move |s: &mut State, d, tx| s.scrollbar_drag(&dragging, d, track, tx))
             .child(

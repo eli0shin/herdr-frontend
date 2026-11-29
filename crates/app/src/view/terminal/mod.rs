@@ -144,23 +144,45 @@ impl TerminalPane {
     /// that shows it, and the split gap's border color behind it would flash through. Its own
     /// frame still follows its pane's, so a resize moves both edges together.
     pub fn view(&self, face: &Face, look: &Look, under: Color) -> El {
-        self.draw(&self.key, self.focused, face, look, under, true)
+        self.draw(
+            &self.key,
+            self.focused,
+            self.padding,
+            face,
+            look,
+            under,
+            true,
+        )
+        .transition(Transition::none())
+    }
+
+    /// [`TerminalPane::view`] in a pane `pane_h` points tall, its grid under the top padding
+    /// that height leaves ([`top_padding`]): the frame the pane changes size, before the app
+    /// places the grid for it (`State::place_grids`), the grid is already where that puts it.
+    pub fn view_in(&self, pane_h: f32, face: &Face, look: &Look, under: Color) -> El {
+        let padding = Padding {
+            top: top_padding(pane_h, face),
+            ..self.padding
+        };
+        self.draw(&self.key, self.focused, padding, face, look, under, true)
             .transition(Transition::none())
     }
 
     /// [`TerminalPane::view`] under another key, showing focus or not: the same terminal drawn
     /// a second time, as the peek draws one whose pane is on screen too.
     pub fn view_as(&self, key: &str, focused: bool, face: &Face, look: &Look, under: Color) -> El {
-        self.draw(key, focused, face, look, under, false)
+        self.draw(key, focused, self.padding, face, look, under, false)
     }
 
-    /// The terminal under `key`. `whole`: the grid mounts at once. What's drawn over it, and
-    /// its moves as it scrolls, always land at once: it moves with the fingers, never easing
-    /// after them.
+    /// The terminal under `key`, its grid after `padding`. `whole`: the grid mounts at once.
+    /// What's drawn over it, and its moves as it scrolls, always land at once: it moves with the
+    /// fingers, never easing after them.
+    #[allow(clippy::too_many_arguments)]
     fn draw(
         &self,
         key: &str,
         focused: bool,
+        padding: Padding,
         face: &Face,
         look: &Look,
         under: Color,
@@ -226,8 +248,8 @@ impl TerminalPane {
         let s = face.scale;
         let mut at_grid = el()
             .absolute(
-                self.padding.left as f32 / s,
-                (self.padding.top as f32 + self.nudge_px(face)) / s,
+                padding.left as f32 / s,
+                (padding.top as f32 + self.nudge_px(face)) / s,
             )
             .size(grid_w, grid_h)
             .instant_changes();
@@ -256,23 +278,7 @@ impl TerminalPane {
                     .children(layers.above_text)
                     .children(self.ime(focused, face)),
             )
-            .children(self.top_margin(snapshot, face))
-    }
-
-    /// The space above the grid, in the terminal's background over whatever a smooth scroll
-    /// slides into it: rows scroll under the grid's top edge, and it stays as bare as it is on
-    /// a screen sitting on its rows.
-    fn top_margin(&self, snapshot: &Snapshot, face: &Face) -> Option<El> {
-        (self.padding.top > 0).then(|| {
-            el().key("top-margin")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h(self.padding.top as f32 / face.scale)
-                .fill(color(snapshot.colors.background))
-                .a11y_hidden()
-                .inert()
-                .transition(Transition::none())
-        })
+            .children(top_margin(snapshot, padding.top, face))
     }
 
     /// The input method's caret at the cursor's cell while the pane has the keyboard, with what
@@ -326,6 +332,37 @@ impl TerminalPane {
         }
         Some(at)
     }
+}
+
+/// The top padding, in device pixels, of a pane `pane_h` points tall over a grid of `face`'s
+/// cells: what its height leaves under whole rows, so a grid at the pane's size has its bottom
+/// row on the pane's bottom edge. A pane shorter than a row has none.
+pub fn top_padding(pane_h: f32, face: &Face) -> u32 {
+    // Whole device pixels: a pane the layout made a whole number of rows tall is that many rows
+    // of pixels, though the float product may fall a hair short of it.
+    let height = (pane_h * face.scale + 1e-3).floor().max(0.0) as u32;
+    let cell = face.metrics.cell_height;
+    if height >= cell {
+        height % cell.max(1)
+    } else {
+        0
+    }
+}
+
+/// The `top` pixels above the grid, in the terminal's background over whatever a smooth scroll
+/// slides into it: rows scroll under the grid's top edge, and it stays as bare as it is on a
+/// screen sitting on its rows.
+fn top_margin(snapshot: &Snapshot, top: u32, face: &Face) -> Option<El> {
+    (top > 0).then(|| {
+        el().key("top-margin")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h(top as f32 / face.scale)
+            .fill(color(snapshot.colors.background))
+            .a11y_hidden()
+            .inert()
+            .transition(Transition::none())
+    })
 }
 
 /// Scrollback rows drawn beside the screen while it sits off its place: `rows` of `snapshot`
