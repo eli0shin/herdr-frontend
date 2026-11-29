@@ -675,7 +675,10 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   Dragging the grip 4 pt picks the pane under the pointer and the drop zone (outer quarter:
   beside, middle: swap), drawn as a tinted preview, and the release rearranges. The tab area's
   `on_layout_tx` reports the geometry; before the first layout it comes from the window size
-  (`App::on_window_geometry`, `SIZE` headless).
+  (`App::on_window_geometry`, `SIZE` headless). That report comes after the frame that drew the
+  new size, so the view also reads the area's size (`Cx::layout_size`, which re-runs the view in
+  the commit that changes it) and lays the panes out in it: a resize or zoom step moves them in
+  its own frame.
 - **No animations** (`AGENTS.md`). Rune animates by default: every element fades in and out
   in an input-caused commit (`El::transition`, 0.3 s in, 0.24 s out), layout springs (a
   resize, the sidebar's room, a split), colours spring, and a hover highlight fades out over

@@ -432,8 +432,10 @@ The rings also turn in 12 steps a turn instead of 36, about 13 steps a second in
 
 The layers follow their rows in the same refresh. After each frame Rune draws, they move to
 where that frame put their boxes, in the Core Animation transaction the Metal layer presents in
-(`presentsWithTransaction`, which the window now keeps on). `just latency` floods still show
-100% of the refreshes at 60 Hz on the Samsung, encoded to on screen in 38 to 39 ms, as before.
+(`presentsWithTransaction`, which the window now keeps on: since ticket 071 it's set as each
+frame takes its drawable, because Rune turns it off whenever its own reasons for it end).
+`just latency` floods still show 100% of the refreshes at 60 Hz on the Samsung, encoded to on
+screen in 38 to 39 ms, as before.
 
 Eli's setup, back to back: his herdr-frontend quit and each build opened full screen on the
 Samsung with his real spaces and core, 40 s each. "main" is the build before this ticket (062's
