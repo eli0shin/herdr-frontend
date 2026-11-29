@@ -2,21 +2,36 @@
 //!
 //! Each core gets its own `HC_SESSION=test-*` and scratch XDG directories under `/tmp` (short, as
 //! socket paths must be), with every inherited `HC_*` variable removed, so it never touches the
-//! person's core. Dropping it runs `hc server stop` under the same environment.
+//! person's core. Dropping it runs `hc server stop` under the same environment, and
+//! [`stop_all`] stops every core still alive in the process (the window tests' watchdog, before it
+//! exits).
 //!
 //! `hc` comes from `HERDR_TEST_HC`, else wherever `find_hc` finds it. Without one the tests skip,
 //! except under CI (`CI` set), where that is a failure.
 
 #![allow(dead_code)]
 
+pub mod child;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use herdr_client::{HcCommand, Transport, find_hc, hc_version};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// How long `hc <args>` may take before it's killed.
+const HC_WAIT: Duration = Duration::from_secs(60);
+
+/// The cores alive in this process: session, `hc` and scratch folder, for [`stop_all`].
+static LIVE: Mutex<Vec<(String, HcCommand, PathBuf)>> = Mutex::new(Vec::new());
+
+fn live() -> std::sync::MutexGuard<'static, Vec<(String, HcCommand, PathBuf)>> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub struct IsolatedCore {
     hc: HcCommand,
@@ -80,6 +95,7 @@ impl IsolatedCore {
             std::fs::create_dir_all(&path).unwrap();
             hc = hc.env(var, path);
         }
+        live().push((session.clone(), hc.clone(), scratch.clone()));
         Some(IsolatedCore {
             hc,
             scratch,
@@ -146,25 +162,15 @@ impl IsolatedCore {
         &self.scratch
     }
 
-    /// Runs `hc <args>` against this core, giving up after 60 s.
+    /// The session, `test-*`.
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    /// Runs `hc <args>` against this core. After 60 s it's killed, and its stderr ends with a
+    /// line that says so.
     pub fn hc(&self, args: &[&str]) -> Output {
-        let mut child = self
-            .hc
-            .command(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while child.try_wait().unwrap().is_none() {
-            if Instant::now() > deadline {
-                let _ = child.kill();
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        child.wait_with_output().unwrap()
+        hc_for(&self.hc, args, HC_WAIT)
     }
 
     /// A planned restart of this core: programs keep running and the next core adopts them.
@@ -180,9 +186,65 @@ impl IsolatedCore {
 
 impl Drop for IsolatedCore {
     fn drop(&mut self) {
-        self.hc(&["server", "stop"]);
+        live().retain(|(session, ..)| *session != self.session);
+        if let Err(why) = stop(&self.hc, &self.session, &self.scratch) {
+            eprintln!("{why}");
+        }
         let _ = std::fs::remove_dir_all(&self.scratch);
     }
+}
+
+/// `hc <args>` under `hc`'s environment, killed after `timeout`.
+fn hc_for(hc: &HcCommand, args: &[&str], timeout: Duration) -> Output {
+    child::run_for(&mut hc.command(args), timeout, || {
+        std::thread::sleep(Duration::from_millis(20))
+    })
+    .unwrap_or_else(|mut killed| {
+        killed.stderr.extend_from_slice(
+            format!("\n[hc {args:?} was still running after {timeout:?} and was killed]\n")
+                .as_bytes(),
+        );
+        killed
+    })
+}
+
+/// `hc server stop` for one core. `Err` says what still runs when it fails: the core's
+/// processes, found by its scratch folder (its holder's socket is in it).
+fn stop(hc: &HcCommand, session: &str, scratch: &Path) -> Result<(), String> {
+    let out = hc_for(hc, &["server", "stop"], HC_WAIT);
+    if out.status.success() {
+        return Ok(());
+    }
+    let left: Vec<String> = child::naming(&scratch.display().to_string())
+        .into_iter()
+        .map(|(pid, command)| format!("  {pid} {command}"))
+        .collect();
+    Err(format!(
+        "isolated core {session}: `hc server stop` failed ({}): {}\n  its processes still running:\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim(),
+        if left.is_empty() {
+            "  none found".to_owned()
+        } else {
+            left.join("\n")
+        }
+    ))
+}
+
+/// Stops every core alive in this process, for a test binary about to exit with tests still
+/// running. Returns a line per core.
+pub fn stop_all() -> Vec<String> {
+    let cores = std::mem::take(&mut *live());
+    cores
+        .iter()
+        .map(|(session, hc, scratch)| match stop(hc, session, scratch) {
+            Ok(()) => format!(
+                "isolated core {session}: stopped (its files are kept in {})",
+                scratch.display()
+            ),
+            Err(why) => why,
+        })
+        .collect()
 }
 
 /// Polls `f` until it returns `Some`, for up to `timeout`.

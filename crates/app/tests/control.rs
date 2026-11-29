@@ -3,11 +3,13 @@
 //! window's frame loop does (`State::pump`): drain the socket, carry out the effects, send the
 //! answers. `window_control.rs` runs the same CLI against the whole app.
 
+#[path = "../../herdr-client/tests/support/child.rs"]
+mod child;
 #[path = "../../model/tests/support/mod.rs"]
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -113,7 +115,8 @@ fn run_in(home: &Home, args: &[&str], pump: impl FnMut()) -> Output {
 }
 
 /// Runs `herdr-frontend <args>` with these variables set (`None`: unset), pumping until it
-/// exits.
+/// exits. Its output goes to files (`child`); one still running after 20 s fails the test with
+/// what it printed and the processes still alive, and is killed.
 fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-frontend"));
     for (name, value) in vars {
@@ -122,23 +125,31 @@ fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()
             None => command.env_remove(name),
         };
     }
+    command.args(args);
     let mut child = {
         let _fds = fds();
-        command
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap()
+        child::Captured::spawn(&mut command).unwrap()
     };
     let deadline = Instant::now() + Duration::from_secs(20);
-    while child.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline, "herdr-frontend {args:?} hangs");
+    while child.try_wait().is_none() {
+        if Instant::now() >= deadline {
+            let (out, err) = child.printed();
+            let alive: Vec<String> = child::descendants()
+                .into_iter()
+                .map(|(pid, command)| format!("    {pid} {command}"))
+                .collect();
+            panic!(
+                "timed out: herdr-frontend {args:?} with {vars:?} never exited\n  its stdout: \
+                 {:?}\n  its stderr: {:?}\n  child processes still alive:\n{}",
+                out.trim(),
+                err.trim(),
+                alive.join("\n")
+            );
+        }
         pump();
         std::thread::sleep(Duration::from_millis(2));
     }
-    child.wait_with_output().unwrap()
+    child.finish()
 }
 
 fn json_of(output: &Output) -> Value {

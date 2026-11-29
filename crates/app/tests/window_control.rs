@@ -11,14 +11,13 @@
 mod support;
 mod window;
 
-use herdr_client::{ConnectOptions, Connection};
 use herdr_frontend::control::SOCKET;
 use herdr_frontend::fixtures::{pane, split, tab};
 use serde_json::json;
 use support::IsolatedCore;
 use window::{
-    Scratch, cli, cli_without_window, fails, is_live, json_of, layout_until, ok, open, run,
-    set_layout, space_in, status, until,
+    Scratch, cli, cli_without_window, connect, fails, is_live, json_of, layout_until, ok, open,
+    run, set_layout, space_in, status, until,
 };
 
 #[test]
@@ -26,7 +25,7 @@ fn the_window_serves_every_cli_command_on_a_live_core() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
+    let conn = connect(&core);
     let (a, b, c, d) = (
         run(&conn, &core),
         run(&conn, &core),

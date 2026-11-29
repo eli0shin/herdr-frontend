@@ -19,15 +19,14 @@ mod window;
 
 use std::path::Path;
 
-use herdr_client::{ConnectOptions, Connection};
 use herdr_frontend::State;
 use herdr_frontend::fixtures::{pane, split, tab};
 use rune::Runtime;
 use serde_json::{Value, json};
 use support::IsolatedCore;
 use window::{
-    Scratch, bare_launch, cli, cli_without_window, is_live, json_of, layout_until, ls, ok, open,
-    run, run_sh, set_layout, space_in, status, until,
+    Scratch, bare_launch, cli, cli_without_window, connect, is_live, json_of, layout_until, ls, ok,
+    open, run, run_sh, set_layout, space_in, status, until,
 };
 
 /// A fake Pi: reports itself idle over OSC 7501, as Pi does, then waits.
@@ -101,7 +100,7 @@ fn repos_workspace_manager_calls() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
+    let conn = connect(&core);
     let a = run(&conn, &core);
     let folder = core.folder().display().to_string();
     let worktree = core.folder().join("repo-feature");
@@ -221,7 +220,7 @@ fn spawn_worker_calls() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
+    let conn = connect(&core);
     let orchestrator = run_sh(&conn, &core, PI);
     let folder = core.folder().display().to_string();
     let worktree = core.folder().join("repo-042-implement-widget");
@@ -344,7 +343,7 @@ fn agent_status_calls() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
+    let conn = connect(&core);
     let (pi, shell, claude) = (
         run_sh(&conn, &core, PI),
         run(&conn, &core),
@@ -470,7 +469,7 @@ fn code_review_tui_calls() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
+    let conn = connect(&core);
     let (queue, build) = (run(&conn, &core), run(&conn, &core));
     let folder = core.folder().display().to_string();
     set_layout(
@@ -595,7 +594,7 @@ fn auto_session_name_calls() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
+    let conn = connect(&core);
     let (lead, second) = (run_sh(&conn, &core, PI), run_sh(&conn, &core, PI));
     let folder = core.folder().display().to_string();
     set_layout(
