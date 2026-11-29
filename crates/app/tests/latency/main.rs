@@ -583,9 +583,10 @@ fn summarize(text: &str) -> String {
         .filter(|p| p.get("presented").is_some())
         .collect();
     let skipped = frames.iter().filter(|f| f.get("skipped").is_some()).count();
+    let urgent = frames.iter().filter(|f| f["urgent"] == true).count();
     out.push_str(&format!(
-        "{} interactions, {} reached the screen; {} frames drawn, {skipped} skipped \
-         (the window was covered)\n\n",
+        "{} interactions, {} reached the screen; {} frames drawn, {urgent} of them urgent \
+         (for an echo), {skipped} skipped (the window was covered)\n\n",
         probes.len(),
         complete.len(),
         frames.len() - skipped,

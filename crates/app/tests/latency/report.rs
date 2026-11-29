@@ -66,7 +66,12 @@ pub fn report(phases: &[Phase], window: Option<(f64, f64)>) -> String {
             .iter()
             .filter(|f| f.get("presented").is_some())
             .count();
+        let urgent = frames.iter().filter(|f| f["urgent"] == true).count();
         out.push_str(&format!("\n{}\n", p.name));
+        out.push_str(&format!(
+            "  frames drawn urgent (for an echo): {urgent} of {}\n",
+            frames.len()
+        ));
         if let Some(ms) = p.app_ms {
             out.push_str(&format!(
                 "  app GPU per frame drawn: {:.2} ms\n",

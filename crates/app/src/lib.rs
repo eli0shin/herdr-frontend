@@ -65,7 +65,9 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
     let saved = keeper.saved();
     let placed = saved.clone();
     let on_window = keeper.clone();
-    let mut app = app()
+    let app = app();
+    let handle = app.handle();
+    let mut app = app
         .window_options(window::options(saved.as_ref()))
         .macos_window(window::mac())
         .chrome(window::CHROME)
@@ -88,6 +90,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
             move || {
                 let mut s = State::new(Box::new(link::Offline), home, keeper);
                 s.reveal = Some(reveal);
+                s.urgent_waker = Some(std::sync::Arc::new(move || handle.wake_urgent()));
                 s.native_spinners = cfg!(target_os = "macos");
                 // An installed app checks GitHub for a newer release; a checkout's build doesn't.
                 s.updates = update::Updates::installed(state.as_deref());
@@ -118,6 +121,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
                     hz: f.refresh_hz(),
                     update_ms: f.update_ms(),
                     encode_ms: f.encode_ms(),
+                    urgent: f.urgent_admitted(),
                     snapshots: 0,
                 }),
                 rune::FrameOutcome::Skipped => terminal::latency::skipped(f.seq(), f.at()),

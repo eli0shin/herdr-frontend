@@ -62,7 +62,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ghostty_vt_sys::{GHOSTTY_KEY_C, GHOSTTY_KEY_V};
 use herdr_proto::Display;
@@ -132,6 +132,12 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// that poll sends them, instead of the next frame's a refresh later (`docs/latency.md`). An
 /// idle worker answers in microseconds; this bounds the wait behind a flood of output.
 const ENCODE_WAIT: Duration = Duration::from_millis(2);
+
+/// The most a frame that sends keys, commits or clicks waits for the program's echoes, to draw
+/// them (`Terminal::await_answer`), all its waits together. The core echoes in under a
+/// millisecond on most keys; one that takes longer draws in a frame of its own, urgent
+/// (`docs/latency.md`).
+const ECHO_WAIT: Duration = Duration::from_millis(4);
 
 /// The window points Rune gives a notched mouse wheel's step on macOS (its `LINE_POINTS`).
 const WHEEL_NOTCH: f32 = 40.0;
@@ -427,6 +433,13 @@ pub struct State {
     link: Box<dyn Link>,
     started: bool,
     waker: Option<rune::Waker>,
+    /// Wakes the UI for a frame that skips the display link's wait (Rune's
+    /// `AppHandle::wake_urgent`): a terminal's echo of a key, a commit or a click draws in it
+    /// ([`Terminal::spawn_urgent`], `docs/latency.md`). `None` headless, where the waker does.
+    pub urgent_waker: Option<rune::Waker>,
+    /// The frame (its clock) that waited for echoes, and how long: all its waits share
+    /// [`ECHO_WAIT`], so a burst of keys in one frame doesn't hold it up key by key.
+    echo_waited: (f64, Duration),
     pub status: Status,
     /// Terminals with a viewer, by address.
     pub viewers: BTreeMap<String, Viewer>,
@@ -664,6 +677,8 @@ impl State {
             link,
             started: false,
             waker: None,
+            urgent_waker: None,
+            echo_waited: (f64::NEG_INFINITY, Duration::ZERO),
             status: Status::Offline,
             viewers: BTreeMap::new(),
             panes: Vec::new(),
@@ -2283,7 +2298,8 @@ impl State {
             .waker
             .clone()
             .unwrap_or_else(|| std::sync::Arc::new(|| {}));
-        let terminal = Terminal::spawn(
+        let urgent = self.urgent_waker.clone().unwrap_or_else(|| waker.clone());
+        let terminal = Terminal::spawn_urgent(
             terminal::Config {
                 cols,
                 rows,
@@ -2294,6 +2310,7 @@ impl State {
                 ..terminal::Config::default()
             },
             waker,
+            urgent,
         );
         Viewer {
             address: address.to_owned(),
@@ -2541,6 +2558,7 @@ impl State {
         let mut links = Vec::new();
         let mut yanked = Vec::new();
         let mut reports_on = Vec::new();
+        let mut typed_into = Vec::new();
         let rounds = if self.synchronous { 4 } else { 1 };
         for _ in 0..rounds {
             if self.synchronous {
@@ -2581,7 +2599,10 @@ impl State {
             for (address, output) in outputs {
                 match output {
                     Output::Reply(bytes) => self.send_reply(&address, bytes),
-                    Output::Input(bytes) => self.send_data(&address, bytes),
+                    Output::Input(bytes) => {
+                        self.send_data(&address, bytes);
+                        typed_into.push(address);
+                    }
                     _ => {}
                 }
             }
@@ -2590,6 +2611,22 @@ impl State {
             }
         }
         if !self.synchronous {
+            // The program's echo of what was just sent usually comes within a millisecond: taken
+            // now, it draws in this frame, a refresh sooner than in the next one
+            // (`docs/latency.md` "An urgent frame for the echo").
+            if self.echo_waited.0 != self.now {
+                self.echo_waited = (self.now, Duration::ZERO);
+            }
+            for address in shown.iter().filter(|a| typed_into.contains(a)) {
+                let left = ECHO_WAIT.saturating_sub(self.echo_waited.1);
+                if let Some(viewer) = self.viewers.get(address)
+                    && !left.is_zero()
+                {
+                    let started = Instant::now();
+                    viewer.terminal.await_answer(left);
+                    self.echo_waited.1 += started.elapsed();
+                }
+            }
             for address in &shown {
                 if let Some(viewer) = self.viewers.get_mut(address)
                     && let Some(snapshot) = viewer.terminal.take_snapshot()
