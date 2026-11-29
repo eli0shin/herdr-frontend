@@ -144,6 +144,9 @@ struct Handoff {
     snapshot: Option<Snapshot>,
     /// The worker has a frame newer than `snapshot` and waits for the slot to empty.
     waiting: bool,
+    /// Called instead of the waker when a snapshot is ready, if set
+    /// ([`Terminal::set_snapshot_waker`]).
+    snapshot_waker: Option<Waker>,
 }
 
 /// Numbers each terminal, for [`latency`].
@@ -369,17 +372,24 @@ impl Terminal {
 
     /// The newest frame, if there is one the UI hasn't taken. Call it once per frame.
     pub fn take_snapshot(&self) -> Option<Snapshot> {
-        let mut handoff = self.handoff.lock().expect("handoff lock");
-        let snapshot = handoff.snapshot.take();
-        if snapshot.is_some() && std::mem::take(&mut handoff.waiting) {
-            drop(handoff);
-            self.send(Request::Publish);
+        take(self.id, &self.handoff, &self.requests)
+    }
+
+    /// Calls `waker` instead of the waker given at [`Terminal::spawn`] when a snapshot is ready
+    /// (`None`: the waker again), for a view that takes snapshots on its own ([`Taker`]).
+    /// Output still wakes the first waker.
+    pub fn set_snapshot_waker(&self, waker: Option<Waker>) {
+        self.handoff.lock().expect("handoff lock").snapshot_waker = waker;
+    }
+
+    /// A handle that takes this terminal's snapshots from any thread, as
+    /// [`Terminal::take_snapshot`] does.
+    pub fn taker(&self) -> Taker {
+        Taker {
+            id: self.id,
+            handoff: self.handoff.clone(),
+            requests: self.requests.clone(),
         }
-        if snapshot.is_some() {
-            latency::mark(latency::Stage::Taken, self.id);
-            latency::taken();
-        }
-        snapshot
     }
 
     /// A snapshot of everything this thread sent the worker so far, waiting up to `timeout` for
@@ -411,6 +421,42 @@ impl Terminal {
         // left to tell.
         let _ = self.requests.send(request);
     }
+}
+
+/// Takes a [`Terminal`]'s snapshots ([`Terminal::taker`]). Cheap to clone; once the terminal is
+/// dropped, it takes nothing.
+#[derive(Clone)]
+pub struct Taker {
+    id: u64,
+    handoff: Arc<Mutex<Handoff>>,
+    requests: Sender<Request>,
+}
+
+impl Taker {
+    /// The terminal it takes from ([`Terminal::id`]).
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// [`Terminal::take_snapshot`].
+    pub fn take(&self) -> Option<Snapshot> {
+        take(self.id, &self.handoff, &self.requests)
+    }
+}
+
+/// Empties the handoff, telling the worker when it waits to publish.
+fn take(id: u64, handoff: &Mutex<Handoff>, requests: &Sender<Request>) -> Option<Snapshot> {
+    let mut slot = handoff.lock().expect("handoff lock");
+    let snapshot = slot.snapshot.take();
+    if snapshot.is_some() && std::mem::take(&mut slot.waiting) {
+        drop(slot);
+        let _ = requests.send(Request::Publish);
+    }
+    if snapshot.is_some() {
+        latency::mark(latency::Stage::Taken, id);
+        latency::taken();
+    }
+    snapshot
 }
 
 /// Feeds a [`Terminal`]'s worker from another thread. Cheap to clone; once the terminal is
@@ -772,7 +818,11 @@ impl Worker {
         let started = latency::enabled().then(Instant::now);
         let snapshot = self.vt.snapshot();
         self.changed = false;
-        self.handoff.lock().expect("handoff lock").snapshot = Some(snapshot);
+        let snapshot_waker = {
+            let mut handoff = self.handoff.lock().expect("handoff lock");
+            handoff.snapshot = Some(snapshot);
+            handoff.snapshot_waker.clone()
+        };
         latency::mark(latency::Stage::Published, self.id);
         if let Some(started) = started {
             latency::published(
@@ -781,7 +831,10 @@ impl Worker {
                 started.elapsed(),
             );
         }
-        (self.waker)();
+        match snapshot_waker {
+            Some(wake) => wake(),
+            None => (self.waker)(),
+        }
     }
 }
 
