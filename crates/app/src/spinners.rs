@@ -86,11 +86,12 @@ pub fn window_opened() {
 /// `App::on_frame_drawn` in a window that draws its rings natively: puts the layers where this
 /// frame's boxes are.
 pub fn frame_drawn(rt: &Runtime<State>) {
-    if !rt.state.native_spinners {
-        return;
-    }
     #[cfg(target_os = "macos")]
-    mac::frame_drawn(rt);
+    if rt.state.native_spinners {
+        mac::frame_drawn(rt);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = rt;
 }
 
 #[cfg(target_os = "macos")]
