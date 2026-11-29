@@ -38,7 +38,7 @@ pub mod sprite;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use rune::{El, OptionAsAlt, Shape, Transition, canvas, el, grid, text};
+use rune::{Color, El, OptionAsAlt, Shape, Transition, canvas, el, grid, text};
 use terminal::{Padding, Row, Snapshot};
 
 use self::font::Face;
@@ -135,27 +135,37 @@ impl TerminalPane {
     }
 
     /// The pane: the terminal's background, the grid at its top left after the padding, and the
-    /// cursor.
+    /// cursor. `under` is the color the pane is drawn over: the pane fills its background only
+    /// where that differs (a program set its own, OSC 11), since a fill the same color as what's
+    /// under it costs the GPU the whole pane's pixels every frame and shows nothing.
     ///
     /// It shows whole the frame it comes into view and is gone the frame it leaves, grid and
     /// cursor included: Rune's default entrance would fade it in over 0.3 s on the click or key
     /// that shows it, and the split gap's border color behind it would flash through. Its own
     /// frame still follows its pane's, so a resize moves both edges together.
-    pub fn view(&self, face: &Face, look: &Look) -> El {
-        self.draw(&self.key, self.focused, face, look, true)
+    pub fn view(&self, face: &Face, look: &Look, under: Color) -> El {
+        self.draw(&self.key, self.focused, face, look, under, true)
             .transition(Transition::none())
     }
 
     /// [`TerminalPane::view`] under another key, showing focus or not: the same terminal drawn
     /// a second time, as the peek draws one whose pane is on screen too.
-    pub fn view_as(&self, key: &str, focused: bool, face: &Face, look: &Look) -> El {
-        self.draw(key, focused, face, look, false)
+    pub fn view_as(&self, key: &str, focused: bool, face: &Face, look: &Look, under: Color) -> El {
+        self.draw(key, focused, face, look, under, false)
     }
 
     /// The terminal under `key`. `whole`: the grid mounts at once. What's drawn over it, and
     /// its moves as it scrolls, always land at once: it moves with the fingers, never easing
     /// after them.
-    fn draw(&self, key: &str, focused: bool, face: &Face, look: &Look, whole: bool) -> El {
+    fn draw(
+        &self,
+        key: &str,
+        focused: bool,
+        face: &Face,
+        look: &Look,
+        under: Color,
+        whole: bool,
+    ) -> El {
         let snapshot = &self.snapshot;
         // Copy mode's cursor draws solid while its bar has the keyboard.
         let cursor_focused = focused || snapshot.copy.is_some();
@@ -224,11 +234,14 @@ impl TerminalPane {
         if whole {
             at_grid = at_grid.transition(Transition::none());
         }
-        el().key(key.to_owned())
-            .w_full()
-            .h_full()
-            .fill(color(snapshot.colors.background))
-            .clip_soft(0.0)
+        let background = color(snapshot.colors.background);
+        let pane = el().key(key.to_owned()).w_full().h_full();
+        let pane = if background == under {
+            pane
+        } else {
+            pane.fill(background)
+        };
+        pane.clip_soft(0.0)
             .child(
                 at_grid
                     .children(layers.below_background)

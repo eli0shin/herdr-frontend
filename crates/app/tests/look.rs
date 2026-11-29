@@ -91,13 +91,15 @@ fn with_no_settings_file_the_window_is_elis_arctic_at_zoom_1_1() {
         brand.rect
     );
 
-    // Arctic's panels and terminals.
+    // Arctic's panels and terminals. The sidebar and the tab area cover the root whole, so it
+    // draws no fill of its own.
     let arctic = Theme::arctic().chrome();
-    assert_eq!(element(&rt, "root").fill, arctic.canvas);
+    assert_eq!(element(&rt, "root").fill.a, 0.0);
     assert_eq!(element(&rt, "sidebar").fill, arctic.chrome);
-    // The tab area is the terminals' background; only the gaps between split panes are the
-    // border color.
+    // The tab area is the terminals' background, and a pane on it draws none of its own; only
+    // the gaps between split panes are the border color.
     assert_eq!(element(&rt, "main").fill, rt.state.background());
+    assert_eq!(element(&rt, "pane-pn-1").fill.a, 0.0);
     assert_eq!(element(&rt, "gap-0").fill, arctic.border);
     assert_eq!(element(&rt, "brand-title").text_color, Some(arctic.muted));
     let colors = rt.state.viewers["t1"]
@@ -290,8 +292,6 @@ fn settings_and_theme_files_reload_live() {
     until(&mut rt, "the new theme", |rt| {
         rt.state.config.theme.name == "mine"
     });
-    let chrome = rt.state.config.theme.chrome();
-    assert_eq!(element(&rt, "root").fill, chrome.canvas);
     assert_eq!(element(&rt, "sidebar").fill.hex(), "#202020ff");
     until(&mut rt, "the terminals' new background", |rt| {
         rt.state.viewers["t1"]
@@ -311,6 +311,33 @@ fn settings_and_theme_files_reload_live() {
     });
     assert_eq!(rt.state.config.theme.name, "mine");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_pane_fills_its_background_only_where_its_program_set_another() {
+    let home = scratch("osc11");
+    let fake = demo_core();
+    // `t2`'s program sets its own background (OSC 11), as a full-screen program may.
+    fake.core()
+        .screens
+        .get_mut("t2")
+        .unwrap()
+        .extend_from_slice(b"\x1b]11;rgb:40/00/00\x1b\\");
+    let mut rt = app()
+        .init(move || State::new(Box::new(Offline), Some(Home::at(&home)), Keeper::default()))
+        .headless_runtime(SIZE, Env::new(true, 2.0));
+    rt.state.connect(Box::new(fake));
+    rt.state.settle();
+    until(&mut rt, "t2's own background", |rt| {
+        rt.state.viewers["t2"]
+            .pane
+            .as_ref()
+            .is_some_and(|p| p.snapshot.colors.background == terminal::Rgb::new(0x40, 0, 0))
+    });
+    assert_eq!(element(&rt, "pane-pn-2").fill.hex(), "#400000ff");
+    // The others show the tab area's, under them.
+    assert_eq!(element(&rt, "pane-pn-1").fill.a, 0.0);
+    assert_eq!(element(&rt, "pane-pn-3").fill.a, 0.0);
 }
 
 #[test]

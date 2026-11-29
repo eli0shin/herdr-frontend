@@ -215,7 +215,7 @@ fn fixture_panes(s: &State, cx: &mut Cx<State>) -> El {
     let t = tokens(s, cx);
     let face = s.face(cx.env().scale);
     let gap = 1.0 / face.scale;
-    let pane = |p: &TerminalPane| el().grow(1.0).h_full().child(p.view(&face, &s.look));
+    let pane = |p: &TerminalPane| el().grow(1.0).h_full().child(p.view(&face, &s.look, t.bg));
     let per_row = (s.panes.len() as f32).sqrt().ceil() as usize;
     let rows = s.panes.chunks(per_row).map(|panes| {
         row()

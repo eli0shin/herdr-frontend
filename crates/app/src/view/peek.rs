@@ -48,7 +48,7 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     let focused = s.window_active() && !s.model.mode().holds_keyboard();
     let background = s.theme.background.map_or(c.canvas, color);
     let body = match viewer.and_then(|v| v.pane.as_ref()) {
-        Some(pane) => pane.view_as(PEEK_KEY, focused, &face, &s.look),
+        Some(pane) => pane.view_as(PEEK_KEY, focused, &face, &s.look, background),
         None => el().key(PEEK_KEY).w_full().h_full().fill(background),
     };
     let (vw, vh) = s.view_size();
