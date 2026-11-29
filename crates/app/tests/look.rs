@@ -91,14 +91,24 @@ fn with_no_settings_file_the_window_is_elis_arctic_at_zoom_1_1() {
         brand.rect
     );
 
-    // Arctic's panels and terminals. The sidebar and the tab area cover the root whole, so it
-    // draws no fill of its own.
+    // Arctic's panels and terminals. The window clears to the terminals' background and draws
+    // no fill for it: the root, the tab area and a pane on it draw none of their own.
     let arctic = Theme::arctic().chrome();
+    let background = rt.state.background();
+    // (The clear color is sRGB-encoded, as the hex is.)
+    let hex = background.hex();
+    let channel =
+        |i: usize| f32::from(u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap()) / 255.0;
+    let clear = rt.clear_color();
+    for i in 0..3 {
+        assert!((clear[i] - channel(i)).abs() < 1e-3, "{clear:?} for {hex}");
+    }
+    assert_eq!(clear[3], 1.0);
+    assert_eq!(element(&rt, "window").fill, background.alpha(0.0));
     assert_eq!(element(&rt, "root").fill.a, 0.0);
     assert_eq!(element(&rt, "sidebar").fill, arctic.chrome);
-    // The tab area is the terminals' background, and a pane on it draws none of its own; only
-    // the gaps between split panes are the border color.
-    assert_eq!(element(&rt, "main").fill, rt.state.background());
+    // Only the gaps between split panes are the border color.
+    assert_eq!(element(&rt, "main").fill.a, 0.0);
     assert_eq!(element(&rt, "pane-pn-1").fill.a, 0.0);
     assert_eq!(element(&rt, "gap-0").fill, arctic.border);
     assert_eq!(element(&rt, "brand-title").text_color, Some(arctic.muted));

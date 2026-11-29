@@ -201,8 +201,8 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             .fill(c.border)
             .inert()
     });
-    area.fill(background)
-        .on_pointer_move_local(|s: &mut State, p, tx| s.tab_area_pointer(Some((p.x, p.y)), tx))
+    // No fill: the window clears to `background` ([`crate::view`]).
+    area.on_pointer_move_local(|s: &mut State, p, tx| s.tab_area_pointer(Some((p.x, p.y)), tx))
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside {
                 s.tab_area_pointer(None, tx);
