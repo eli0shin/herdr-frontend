@@ -5,7 +5,8 @@
 //! parked off the window's edge, as Herdr app does: there are none), and a borderless window's
 //! corners are square. It stays resizable. It has no shadow ([`mac`]): Ghostty keeps one, but
 //! WindowServer renders it again for every frame the window presents, and the working spinners
-//! present 30 to 40 a second. The tab strip and the sidebar's top row drag it
+//! present 30 to 40 a second. Without the shadow there is no rim either, so the terminals'
+//! background runs up to SketchyBar with no line between them. The tab strip and the sidebar's top row drag it
 //! (`.window_drag()`), and only they do. A double click there does nothing ([`no_zoom`]).
 //!
 //! A tiling window manager (AeroSpace) places and sizes it. AeroSpace floats a window with no
@@ -42,8 +43,12 @@ pub fn options(saved: Option<&Placement>) -> WindowOptions {
 
 /// No shadow. WindowServer renders a window's shadow again in an offscreen pass for every frame
 /// the window presents, about 8 ms of GPU at 5K. With the spinners turning, the shadow took the GPU
-/// from 10% to 45% busy (`docs/latency.md` "At rest"). Tiled with no gaps, the shadow barely
-/// showed anyway.
+/// from 10% to 45% busy (`docs/latency.md` "At rest").
+///
+/// The shadow also brings the rim: WindowServer draws a 1 pt light line (#353535 on a #1e1e1e
+/// window) just inside the window's edge, with a darker pixel row under it. Tiled under
+/// SketchyBar, the rim was a line between the bar and the tab strip (ticket 063). Without the
+/// shadow, it's gone.
 pub fn mac() -> MacWindowOptions {
     MacWindowOptions::default().shadow(false)
 }
@@ -234,6 +239,14 @@ mod tests {
                 .to_json()
                 .contains("maximized")
         );
+    }
+
+    /// The shadow stays off: with it would come back its GPU cost and its rim, the line
+    /// where the window meets SketchyBar ([`mac`]).
+    #[test]
+    fn the_window_has_no_shadow_and_so_no_rim() {
+        let mac = format!("{:?}", mac());
+        assert!(mac.contains("shadow: Some(false)"), "{mac}");
     }
 
     /// What Rune reads for the double click: the app's default, unless System Settings set one.

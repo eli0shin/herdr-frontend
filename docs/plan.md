@@ -39,7 +39,10 @@ Scope rules are in `AGENTS.md`.
 - **Window like Eli's Ghostty** (`window-decoration = false`): borderless, square corners, no
   frame, no traffic lights, no title bar. Unlike Ghostty's, it has no shadow: WindowServer
   renders a shadow again for every frame the window presents, and with the working spinners
-  turning that kept the GPU 45% busy instead of 10% (ticket 062, `latency.md` "At rest"). AeroSpace floats a borderless window (it has no
+  turning that kept the GPU 45% busy instead of 10% (ticket 062, `latency.md` "At rest"). Without the
+  shadow there is no rim either: WindowServer draws a 1 pt light line just inside a window with a
+  shadow, which showed between SketchyBar and the tab strip (ticket 063,
+  [before and after](images/window-top-edge.png)). AeroSpace floats a borderless window (it has no
   full-screen button) unless it knows the app by ID (Ghostty, kitty, Alacritty, …), so Eli's
   `aerospace.toml` tiles `dev.herdr.frontend` with an `on-window-detected` rule (README "With
   AeroSpace"); a titled window with a hidden title bar would tile unasked but has rounded

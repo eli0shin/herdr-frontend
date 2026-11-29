@@ -46,7 +46,9 @@ downloaded from elsewhere.
 
 The window is borderless like Ghostty's with `window-decoration = false`: no title bar, no traffic
 lights, square corners. Unlike Ghostty's, it has no shadow, which would cost the GPU on every frame
-the working spinners draw (`docs/latency.md` "At rest"). [AeroSpace](https://github.com/nikitabobko/AeroSpace) floats a window that
+the working spinners draw (`docs/latency.md` "At rest"), and no rim, the light line macOS draws
+along a shadowed window's edge, so under a bar of the same color the terminal background runs right
+up to it. [AeroSpace](https://github.com/nikitabobko/AeroSpace) floats a window that
 has no full-screen button, as it does dialogs, unless it knows the app by its ID (Ghostty, kitty,
 Alacritty and a few more). herdr-frontend isn't one of them, so to have AeroSpace tile it like any
 other window, add this to `aerospace.toml`:
