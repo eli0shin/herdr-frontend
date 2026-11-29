@@ -26,6 +26,7 @@
 //! doesn't show yet ([`TerminalPane::ahead`]), so a trackpad moves the screen the frame its event
 //! lands, whole rows included.
 
+pub mod centered;
 pub mod cursor;
 pub mod font;
 pub mod glyph;

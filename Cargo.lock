@@ -1048,6 +1048,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "font-shift"
+version = "0.2.0"
+dependencies = [
+ "skrifa",
+]
+
+[[package]]
 name = "font-types"
 version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1322,6 +1329,7 @@ name = "herdr-frontend"
 version = "0.2.0"
 dependencies = [
  "base64",
+ "font-shift",
  "ghostty-vt-sys",
  "herdr-client",
  "herdr-proto",

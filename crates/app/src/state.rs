@@ -97,6 +97,7 @@ use crate::shared::{self, Shared};
 use crate::toast::{self, Toasts};
 use crate::update::{self, Updates};
 use crate::view::terminal::TerminalPane;
+use crate::view::terminal::centered::Centered;
 use crate::view::terminal::font::{Face, Font};
 use crate::view::terminal::look::Look;
 use crate::window::Keeper;
@@ -465,6 +466,8 @@ pub struct State {
     agents_refresh_at: f64,
     /// The font at the display scale the last frame drew at.
     face: RefCell<Option<Face>>,
+    /// The terminal font's faces centered in their cells, by size, made off the UI thread.
+    centered: RefCell<Centered>,
     scale: f32,
     area: Option<Area>,
     /// The peek's terminal area, as laid out, in view points.
@@ -683,6 +686,10 @@ impl State {
             agents_stale: true,
             agents_refresh_at: 0.0,
             face: RefCell::new(None),
+            centered: RefCell::new(Centered::new(
+                home.as_ref().map(|h| h.state()),
+                rune::is_headless(),
+            )),
             scale: 2.0,
             area: None,
             peek_area: None,
@@ -1009,6 +1016,8 @@ impl State {
                     .font
                     .at(scale)
                     .expect("the terminal font measures at every scale");
+                // Its centered faces once a thread made them (at once in a headless snap).
+                let made = self.centered.borrow_mut().face(made);
                 *face = Some(made.clone());
                 made
             }
@@ -1840,6 +1849,11 @@ impl State {
         }
         self.hear_keys();
         self.hear_updates();
+        // Centered faces another thread made: the face is made again to draw from them.
+        if self.centered.borrow_mut().take_built() {
+            *self.face.borrow_mut() = None;
+            changed = true;
+        }
         if self.machines.take_hosts() {
             self.redraw = true;
             self.relist(false);
@@ -2720,6 +2734,7 @@ impl State {
     /// open.
     pub fn setup(s: &mut State, waker: rune::Waker) {
         s.waker = Some(waker.clone());
+        s.centered.borrow_mut().start(waker.clone());
         s.serve(waker.clone());
         s.updates.start(waker.clone());
         s.images = Some(ImageCache::new(waker.clone()));

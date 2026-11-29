@@ -491,7 +491,8 @@ It does deliver the other two things the theory claimed, and one it didn't:
 Each of these could also come without the full move:
 
 - **Glyph centering:** not through Rune's grid as pinned, cheaply. Ticket 058 measured the
-  atlas route and found no other way within the pinned grid ([Cheaper routes](#cheaper-routes)).
+  atlas route, found no other way within the pinned grid, and built it in the font instead
+  ([Cheaper routes](#cheaper-routes)).
 - **Latency:** Rune has a one-shot urgent frame that skips the display-link wait
   (`AppHandle::wake_urgent`, `Tx::request_urgent_frame`). Asking for one when a typed key's echo
   arrives may take most of the 15 ms.
@@ -560,19 +561,72 @@ full row of the `long` screen (243 columns of 21 px, 45 px tall) is about 0.9 MB
 of 64 rows would upload about 59 MB a frame, and rows that wide don't fit an atlas page. I didn't
 build it.
 
-What's left, for Eli to choose from:
+What was left: shift the outlines inside the font, change Rune, or move to native panes. Eli chose
+the first.
 
-- **Outlines shifted in the font.** At each scale, register a private copy of each terminal face
-  with every outline moved by Ghostty's offset in font units (about 5.7 units for Operator Mono
-  at 37.4 ppem, so rounding stays under 0.01 px). Rune then draws the line exactly as now, at the
-  same pens and the same cost, and bold, italic, pinned cells and the text under a block cursor
-  all follow. TrueType `glyf` is simple: shift each simple glyph's first x and its bounds, then
-  rebuild `loca`. CFF, which Operator Mono is, is the hard part. Swash, which Rune rasterizes
-  through, reads no FontMatrix, so a FontMatrix translation does nothing. The charstrings would
-  have to be decoded (skrifa does that) and written back shifted, as a new CharStrings INDEX.
-- **A Rune change:** a grid row text offset whose pens skip the quantisation. Small, but it
-  needs a Rune pin bump or patch.
-- **Native panes,** above: exact, but the full move.
+#### Built: outlines shifted in the font
+
+The line draws from copies of the installed terminal faces with every outline moved by Ghostty's
+offset, `(cell − face width) / 2` ([`font-shift`](../../crates/font-shift/src/lib.rs),
+[`view::terminal::centered`](../../crates/app/src/view/terminal/centered.rs)). Rune draws the line
+exactly as before, on the same pens, at the same cost; only the outlines it rasterizes sit where
+Ghostty's do. Bold, italic, pinned cells and the text under a block cursor draw from the same
+faces and follow. The cell, the character map and the glyph atlas keep the installed faces: the
+atlas centers its own glyphs.
+
+**One file can't serve every zoom.** A shift baked into a font is a number of font units, so in
+pixels it grows with the size. The offset Ghostty wants depends on how the cell rounds, so it
+changes size and sign from one zoom step to the next (Operator Mono at 17 pt on the 2x display,
+all four faces alike):
+
+| zoom | ppem | face width px | cell | shift px | shift, font units |
+| --- | --- | --- | --- | --- | --- |
+| 0.9 | 30.694 | 16.882 | 17 | +0.059 | +1.92 |
+| 1.0 | 34.000 | 18.700 | 19 | +0.150 | +4.41 |
+| 1.1 | 37.306 | 20.518 | 21 | +0.241 | +6.46 |
+| 1.2 | 40.847 | 22.466 | 22 | −0.233 | −5.70 |
+| 1.3 | 44.153 | 24.284 | 24 | −0.142 | −3.22 |
+
+The file made for 1.1 would draw +0.26 px at 1.2, where Ghostty wants −0.23. So the faces are made
+per size. The first time the app draws a size, a thread builds the four styles into the state
+folder (`fonts/centered/`), or reads them back from an earlier run, and the line draws from them
+once they're registered. Until then it draws from the faces as they are, so no frame waits. A file
+is named by the face's PostScript name, a hash of its bytes and the shift in font units, so a
+changed font file makes new files and its old ones are removed. A size whose shift rounds to no
+font unit draws from the faces as they are. The bundled JetBrains Mono isn't centered: only an
+installed family is.
+
+**The rewrite.** For CFF, which Operator Mono is, every charstring is evaluated (subroutines,
+flex and `seac` resolved) and written again with its points and vertical stem hints moved, and
+its horizontal hints and hint masks kept. Swash reads no FontMatrix, so a FontMatrix translation
+wouldn't move anything. For TrueType, each simple glyph's points move, and so do scaled
+components' offsets, then `loca` is rebuilt. The shift is rounded to whole font units because
+skrifa, which Rune reads outlines through, drops the fractions of a CFF point, as FreeType does.
+That costs at most half a unit, 0.02 px at these sizes. On macOS, Rune draws from the unhinted
+outline, plus its own vertical autohint from font-wide metrics. So neither the shift nor the
+re-encoded hints change its hinting.
+
+**Against Ghostty** (`just ghostty-diff long` and `long-20.4`; main's snaps compared with the same
+captures), ink centroid dx in px, ours − Ghostty:
+
+| region | main, 18.7 pt | centered, 18.7 pt | main, 20.4 pt | centered, 20.4 pt |
+| --- | --- | --- | --- | --- |
+| regular | −0.214 | +0.010 | +0.221 | +0.019 |
+| bold | −0.215 | +0.010 | +0.224 | +0.020 |
+| italic | −0.205 | +0.015 | +0.215 | +0.019 |
+| bold italic | −0.207 | +0.008 | +0.207 | +0.019 |
+| `o` | −0.213 | +0.011 | +0.220 | +0.018 |
+| icons | −0.194 | +0.009 | +0.202 | +0.017 |
+| statusline | −0.206 | +0.010 | +0.212 | +0.018 |
+
+Text pixels off by more than 16 of 255 went from 6.69% to 0.07% at 18.7 pt, and from 6.55% to
+0.06% at 20.4 pt. What's left is the half unit of rounding.
+
+**Cost.** None on the frame: the line is the same line. `just pane-budget`, main and the branch run
+back to back in both orders, came out equal. Whichever ran second was up to 13% slower, the
+worker's untouched parse column included, so that was the machine, not the change. Every
+`just snap` scene draws byte-identical to main (they draw the bundled JetBrains Mono). Making a
+face's copy takes about 1.2 ms in a release build.
 
 ## Files
 
@@ -596,6 +650,10 @@ In `~/.local/state/herdr-frontend-058-traces/`:
 | file | what |
 | --- | --- |
 | `budget-main.txt`, `budget-hack.txt` | `just pane-budget` on main `8b15b90`, and with every regular glyph on the line drawn as an atlas image instead |
+| `shift-by-zoom.txt` | Ghostty's shift for Operator Mono's four faces at 17 pt, zoom 0.5 to 2.0 on the 2x display |
+| `glyphs/long`, `glyphs/long-20.4` | `just ghostty-diff` with the centered faces: Ghostty's capture, ours, the diff and the report, and main's snap and report (`main.png`, `report-main.md`) |
+| `budget-main-2.txt`, `budget-ours-2.txt`, `budget-ours-3.txt`, `budget-main-3.txt` | `just pane-budget`, main and the centered faces back to back, in both orders |
+| `idle-ours-1.txt`, `idle-main-1.txt` | `just latency --idle 20 --stream all`, centered and main |
 
 In `~/.local/state/herdr-frontend-070-traces/` (the scripts ran from `/tmp/hf070/`):
 

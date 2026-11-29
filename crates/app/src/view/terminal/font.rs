@@ -15,6 +15,10 @@
 //! JetBrains Mono Ghostty embeds as its backup (`ghostty:src/font/SharedGridSet.zig:260-316`),
 //! then what the system finds. The text style names both families, so Rune tries them in that
 //! order before its own fallback.
+//!
+//! An installed family's line can draw from copies of its faces centered as Ghostty centers
+//! glyphs ([`super::centered`], [`Face::drawn_from`]): the same faces, the same cell, only the
+//! family the style names differs.
 
 use std::sync::Arc;
 
@@ -51,6 +55,8 @@ pub struct Font {
     /// Ghostty's `adjust-cell-height` and `adjust-cell-width` (`terminal_line_height`,
     /// `terminal_cell_width`).
     pub modifiers: Modifiers,
+    /// The installed family it was made from, whose faces can be centered.
+    installed: Option<Arc<fonts::Family>>,
 }
 
 impl Font {
@@ -78,6 +84,7 @@ impl Font {
             index: 0,
             points,
             modifiers: Modifiers::default(),
+            installed: None,
         })
     }
 
@@ -103,6 +110,7 @@ impl Font {
             index: 0,
             points,
             modifiers: Modifiers::default(),
+            installed: Some(Arc::new(family.clone())),
         })
     }
 
@@ -161,6 +169,7 @@ impl Font {
             face_metrics: face,
             latin,
             regular: self.regular.clone(),
+            installed: self.installed.clone(),
         })
     }
 }
@@ -205,6 +214,7 @@ pub struct Face {
     pub face_metrics: FaceMetrics,
     latin: [bool; 256],
     regular: Arc<[u8]>,
+    installed: Option<Arc<fonts::Family>>,
 }
 
 impl Face {
@@ -236,6 +246,38 @@ impl Face {
             None => FontRef::from_index(&self.regular, self.index)
                 .map(|font| font.charmap().map(c).is_some())
                 .unwrap_or(false),
+        }
+    }
+
+    /// The families its style names, the font's own first.
+    pub fn families(&self) -> &'static str {
+        self.family
+    }
+
+    /// The installed family the face was made from, if it was: what [`super::centered`] centers.
+    pub fn installed(&self) -> Option<&Arc<fonts::Family>> {
+        self.installed.as_ref()
+    }
+
+    /// The families a style names to draw from `family`, a copy of this face's own faces
+    /// registered with Rune (its centered faces), with the backup behind it as before.
+    pub fn families_with(&self, family: &str) -> String {
+        if self.backup {
+            format!(
+                "\"{}\", \"{JETBRAINS_MONO_FAMILY}\"",
+                family.replace('"', "")
+            )
+        } else {
+            family.to_owned()
+        }
+    }
+
+    /// The face with its line drawn from `families` ([`Face::families_with`]). The cell, the
+    /// character map and the glyph atlas's faces stay the face's own.
+    pub fn drawn_from(&self, families: &'static str) -> Face {
+        Face {
+            family: families,
+            ..self.clone()
         }
     }
 
