@@ -5,8 +5,9 @@
 //! parked off the window's edge, as Herdr app does: there are none), and a borderless window's
 //! corners are square. It stays resizable. It has no shadow ([`mac`]): Ghostty keeps one, but
 //! WindowServer renders it again for every frame the window presents, and the working spinners
-//! present 30 to 40 a second. Without the shadow there is no rim either, so the terminals'
-//! background runs up to SketchyBar with no line between them. The tab strip and the sidebar's top row drag it
+//! presented 30 to 40 a second before they turned in layers of their own (`crate::spinners`).
+//! Without the shadow there is no rim either, so the terminals' background runs up to
+//! SketchyBar with no line between them. The tab strip and the sidebar's top row drag it
 //! (`.window_drag()`), and only they do. A double click there does nothing ([`no_zoom`]).
 //!
 //! A tiling window manager (AeroSpace) places and sizes it. AeroSpace floats a window with no

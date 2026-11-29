@@ -693,7 +693,10 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   allowed. They all point the same way at once, as Herdr app's do: `LoopSpec::rotation` starts
   each loop's turn when its element mounts, so a spinner is instead its frames stacked, each
   shown in its slot of the turn by a `Cycle`, which Rune samples from the window's one clock
-  (the ring's arc at 36 angles, the peek bar's ten braille frames). A mouse wheel's notch eases
+  (the ring's arc at 12 angles, the peek bar's ten braille frames). In the window the ring
+  turns in a Core Animation layer of its own instead (`src/spinners.rs`), on a clock started
+  as the window opens, close to Rune's; Rune's `Cycle`s draw it only while a popup, copy mode's
+  bar or the peek is open, and headless. A mouse wheel's notch eases
   over 100 to 200 ms in Rune's own scroll viewports, and the switch for that is out of an
   `App`'s reach ("Asks for Rune" above). So the Agents list, the popup lists, the keys help and
   the tab strip's pills take their notches in `El::on_wheel`, which runs before Rune scrolls, and move by the

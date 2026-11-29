@@ -67,7 +67,10 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
         .window_options(window::options(saved.as_ref()))
         .macos_window(window::mac())
         .chrome(window::CHROME)
-        .on_window(move |handle| on_window.created(handle, placed.as_ref()))
+        .on_window(move |handle| {
+            spinners::window_opened();
+            on_window.created(handle, placed.as_ref());
+        })
         .on_window_geometry(|s, geometry, _| {
             let scale = geometry.scale_factor as f32;
             let (w, h) = geometry.physical_size;

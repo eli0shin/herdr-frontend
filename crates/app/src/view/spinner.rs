@@ -16,13 +16,14 @@
 //! headless, in scenes and tests.
 //!
 //! Every spinner on screen points the same way at the same moment, as Herdr app's do, however
-//! long ago each one came: they all read one clock. Rune's rotating loop
+//! long ago each one came: they all read one clock, which starts when the window opens. Rune's rotating loop
 //! (`LoopSpec::rotation`) would start each spinner's turn when it mounts, so a sidebar of
 //! agents that started working at different times would turn out of step. A [`Cycle`] is
 //! sampled from the window's clock instead ("every cycle with the same period stays in
 //! phase"), so a spinner Rune draws is its frames stacked, each shown by a `Cycle` for its slot
 //! of the turn: the ring's arc at [`STEPS`] angles, the braille glyph's ten frames. The layers
-//! all turn together, on one timer.
+//! all turn together, on one timer, at the step [`step_at`] reads from a clock started with
+//! the window's (`crate::spinners`).
 
 use std::sync::LazyLock;
 

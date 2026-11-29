@@ -396,12 +396,9 @@ There are four causes:
 
 ### What's left
 
-- **A spinner step still presents the whole window.** It costs about 1.6 ms of herdr-frontend's
-  GPU (redrawing the spinners and copying the kept 5K frame to the drawable) and about 2.4 ms of
-  WindowServer's (compositing a full-window frame, as the bare Swift window costs it too), about
-  38 times a second with Eli's spinners: 13% busy. A Metal layer presents its whole drawable, so
-  each step costs that. Only fewer steps a second (the spinners' 36 a turn, Eli's call), or a
-  spinner on a layer of its own, which Rune can't draw, would make it cheaper.
+- **A spinner step presented the whole window** until ticket 064, below: about 1.6 ms of
+  herdr-frontend's GPU and 2.4 ms of WindowServer's per step. Now each ring is a layer of its
+  own and a step presents nothing.
 - **A frame drawn whole still costs about 3.3 ms.** That's text and the sidebar's fill through
   Rune's general shader. Streaming output into a terminal draws whole frames, since every row
   moves.
@@ -424,3 +421,63 @@ in `real/`.
 | `real-2.txt` | `real/v013.jsonl`, `real/pr.jsonl` | Eli's setup |
 | `idle-H.txt` | `20261128-221145.jsonl` | now, on Rune `15041b21` |
 | `idle-stream-H.txt` | `20261128-221259.jsonl` | now, on Rune `15041b21`, streaming |
+
+### Spinners in their own layers (ticket 064)
+
+A step of a working ring now redraws only that ring (`docs/sidebar.md` "Spinners",
+`src/spinners.rs`). Each ring is a Core Animation layer about 12 points square over Rune's Metal
+layer, turned by one timer, and Rune lays out an empty box where it goes. The Metal layer
+presents nothing while nothing else changes, and WindowServer composites only the ring's rect.
+The rings also turn in 12 steps a turn instead of 36, about 13 steps a second instead of 40.
+
+The layers follow their rows in the same refresh. After each frame Rune draws, they move to
+where that frame put their boxes, in the Core Animation transaction the Metal layer presents in
+(`presentsWithTransaction`, which the window now keeps on). `just latency` floods still show
+100% of the refreshes at 60 Hz on the Samsung, encoded to on screen in 38 to 39 ms, as before.
+
+Eli's setup, back to back: his herdr-frontend quit and each build opened full screen on the
+Samsung with his real spaces and core, 40 s each. "main" is the build before this ticket (062's
+changes), "PR" is this one. Only one agent was working, this ticket's own worker: Eli was away,
+so none could be started or stopped by hand, and the numbers for none and two working come from
+the isolated runs below.
+
+| Eli's setup, one agent working | GPU busy | herdr-frontend GPU, ms/s | WindowServer GPU, ms/s |
+| --- | --- | --- | --- |
+| closed | 0.0 to 0.6% | – | 14.1 to 17.2 |
+| main, open | 12.5%, 13.5% | 62, 66 | 88, 93 |
+| PR, open | 0.1%, 0.2% | 0.8, 0.9 | 11.8, 11.9 |
+
+Open minus closed went from about 13 points to under one. WindowServer took less with the PR's
+window open than with none: the full-screen window covers the desktop behind it.
+
+`just latency --idle 20 --fill`, each build's bundle given as `--app`, the window full screen on
+the Samsung on an isolated core, Eli's own herdr-frontend quit:
+
+| isolated, full screen | frames drawn per s | herdr-frontend GPU, ms/s | WindowServer GPU, ms/s | GPU busy |
+| --- | --- | --- | --- | --- |
+| before the window opens | – | – | 14 | 0% |
+| main, no agent working | 0.4 | 1 | 3 | 0% |
+| main, two agents working | 30.8 | 50 | 68 | 9% |
+| PR, no agent working | 0.4 | 1 | 3 | 0% |
+| PR, two agents working | 0.4 | 1 | 11 | 0% |
+
+A Metal System Trace (Instruments' template, all processes, 4 s, Eli's setup, one ring
+turning) shows the change per step:
+
+| 4 s, one ring turning | herdr-frontend presents | herdr-frontend GPU | WindowServer GPU |
+| --- | --- | --- | --- |
+| main | 175 | 524 intervals, 201 ms | 360 intervals, 294 ms (0.82 ms each) |
+| PR | 2 | 6 intervals, 2.9 ms | 50 intervals, 1.3 ms (0.03 ms each) |
+
+With the PR, herdr-frontend presented twice in 4 s: the window's 2.5 s refresh. WindowServer
+ran one 0.03 ms composite per step, 50 in 4 s at 13 steps a second, where each step had cost a
+full-window composite of about 0.8 ms on its GPU.
+
+While a popup, a dialog, copy mode's bar or the peek is open, Rune draws the rings again, so
+each step costs a frame as before until it closes.
+
+The reports and traces are kept outside the repo, in `~/.local/state/herdr-frontend-064-traces/`
+on Eli's Mac: `real.txt` (Eli's setup, from `real.sh` and `gpu.py`), `idle-main.txt` and
+`idle-pr.txt` with their traces `20261129-000730.jsonl` and `20261129-000842.jsonl`,
+`mst-before.trace` and `mst-after.trace` with `mst-summary.txt` (from `mst.py`), and
+`latency.txt` with `20261129-001241.jsonl`.

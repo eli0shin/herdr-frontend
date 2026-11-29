@@ -17,6 +17,9 @@
 //!
 //! Every layer shows the same step at the same moment: one timer steps them all, at
 //! [`STEPS`](crate::view::spinner::STEPS) a turn, on the step [`step_at`] reads from one clock.
+//! That clock starts as the window opens ([`window_opened`]), close to the clock Rune samples
+//! its `Cycle`s from, so when Rune takes the rings over for a popup and gives them back, they
+//! carry on near the angle they were at.
 //! The layers move with no animation: each change lands in the transaction that makes it.
 //! With motion reduced (System Settings), they hold still at the first step, as Rune's do.
 
@@ -74,6 +77,12 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
 
+/// `App::on_window`: the layers' clock starts with the window's, which Rune's `Cycle`s read.
+pub fn window_opened() {
+    #[cfg(target_os = "macos")]
+    std::sync::LazyLock::force(&mac::ORIGIN);
+}
+
 /// `App::on_frame_drawn` in a window that draws its rings natively: puts the layers where this
 /// frame's boxes are.
 pub fn frame_drawn(rt: &Runtime<State>) {
@@ -108,8 +117,8 @@ mod mac {
     use crate::State;
     use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW};
 
-    /// The clock every layer's step is read from.
-    static ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
+    /// The clock every layer's step is read from, from when the window opened.
+    pub(super) static ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
 
     fn now() -> f64 {
         ORIGIN.elapsed().as_secs_f64()

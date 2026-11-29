@@ -32,9 +32,9 @@ state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the `shell
   it has none, though it keeps its status mark. Its title and time keep its own status. The
   focused row gets a faint working-blue wash and outline, and an idle agent's title brightens
   while it's focused; both move to another row at once when the focus does.
-- **Status marks.** Working is a spinner that turns every 900 ms, at the same angle as every
-  other spinner on screen (`view::spinner`). Blocked is "Needs you", or a
-  compact "!" under a priority header. Done is a dot, idle a ring.
+- **Status marks.** Working is a spinner that turns every 900 ms in 12 steps, at the same angle
+  as every other spinner on screen (`view::spinner`; see [Spinners](#spinners)). Blocked is
+  "Needs you", or a compact "!" under a priority header. Done is a dot, idle a ring.
 - **Titles.** A named tab's name. For an unnamed tab, or one named after its program, the agent's
   live terminal title, with leading marks stripped. The title is ignored if it is a path,
   contains `@` or equals the program. A Pi session's name comes from its title (`π - <name> -
@@ -54,6 +54,28 @@ state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the `shell
 
 A click on a row focuses its agent's pane. `cmd-b` and `ctrl-g b` show and hide the sidebar. Its
 right edge drags its width between 200 and 600 pt.
+
+## Spinners
+
+The working ring (here, on the tab pills and in the picker) turns once every 900 ms, in 12 steps
+of 30°: about 13 steps a second (`view::spinner::STEPS`). It was 36 steps (40 a second). Each
+step costs WindowServer a composite, and 12 still read as turning, as the system's own
+twelve-spoke spinner does. The turn's period stayed.
+
+In the window, each ring is a small Core Animation layer of its own over Rune's Metal layer
+(`src/spinners.rs`), so a step redraws only that layer and the window presents nothing while
+nothing else changes (`docs/latency.md` "At rest"). Rune lays out an empty box where the ring
+goes; after every frame Rune draws, the layer moves onto that box in the same Core Animation
+transaction as the frame (the Metal layer presents with transactions), so it follows its row in
+the same refresh: a scroll, the sidebar shown or hidden, a resize, the zoom. A row the list cuts
+off shows only its visible part, and a hidden or off-screen row has no layer. The toasts are cut
+out of a layer they overlap. Every layer takes the theme's working color and turns on one timer,
+all at the same step. With motion reduced in System Settings, they hold still at the first step.
+
+While a popup, a menu, a dialog, copy mode's bar or the peek is open, Rune draws the rings itself
+instead, as before, since a layer would draw over them; the window then draws a frame for each
+step again until it closes. Headless runs (`--snap`, `--script`, the tests) draw them in Rune
+too. The peek bar's braille spinner is always Rune's: it shows only with the peek open.
 
 ## The sort menu
 
