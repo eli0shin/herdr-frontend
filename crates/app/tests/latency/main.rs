@@ -20,8 +20,8 @@
 //! ```text
 //! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
 //!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
-//! just latency --idle <seconds> [--stream <yes|cat|tui|agent|cargo|all>]... [--ghostty [--no-shadow]]
-//!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
+//! just latency --idle <seconds> [--run <command> | --stream <yes|cat|tui|agent|cargo|all>...]
+//!              [--ghostty [--no-shadow]] [--display <name>] [--fill] [--app <herdr-frontend>]
 //! just latency --summarize <trace.jsonl>
 //! ```
 
@@ -132,7 +132,17 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // `cargo test` hands every test binary its filter and flags: only a run or a summary reads them.
     if std::env::var_os(RUN_VAR).is_none() && !args.iter().any(|a| a == "--summarize") {
-        println!("latency: skipped: it opens a window on your display (`just latency` runs it)");
+        // Still check the options, so a regression in them fails `cargo test`.
+        match check_options() {
+            Ok(n) => println!(
+                "latency: {n} option checks passed; skipped measuring: it opens a window on \
+                 your display (`just latency` runs it)"
+            ),
+            Err(e) => {
+                eprintln!("latency: options: {e}");
+                std::process::exit(1);
+            }
+        }
         return;
     }
     let options = match parse(args.into_iter()) {
@@ -979,10 +989,92 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             other => return Err(format!("unknown argument {other:?} (see docs/latency.md)")),
         }
     }
+    if !options.streams.is_empty() && options.idle.is_none() {
+        return Err("--stream needs --idle".into());
+    }
+    if options.no_shadow && !options.ghostty {
+        return Err("--no-shadow needs --ghostty".into());
+    }
+    // `--run`'s program doesn't end: the first stream's command would be typed into it rather
+    // than the shell, and its phase would measure `--run`'s program under the stream's name.
+    if options.run.is_some() && !options.streams.is_empty() {
+        return Err(
+            "--run and --stream can't go together: --run's program would still be \
+                    running when the first stream is typed"
+                .into(),
+        );
+    }
     if all_floods {
         options.floods = FLOODS.iter().map(|f| f.to_string()).collect();
     }
     Ok(options)
+}
+
+/// Checks [`parse`] against invocations it must take and combinations it must refuse, so a
+/// regression fails plain `cargo test`, which opens no window.
+fn check_options() -> Result<usize, String> {
+    const TAKEN: &[&[&str]] = &[
+        &[],
+        &[
+            "--keys", "10", "--gap", "50", "--flood", "yes", "--run", "top",
+        ],
+        &["--no-flood", "--display", "LS27", "--fill"],
+        &["--idle", "5"],
+        &["--idle", "5", "--run", "top"],
+        &["--idle", "5", "--stream", "yes", "--stream", "agent"],
+        &["--idle", "5", "--stream", "all", "--fill"],
+        &["--idle", "5", "--stream", "all", "--ghostty"],
+        &["--idle", "5", "--stream", "cat", "--ghostty", "--no-shadow"],
+        &["--idle", "5", "--no-shadow", "--ghostty"],
+        &["--summarize", "trace.jsonl"],
+    ];
+    const REFUSED: &[(&[&str], &str)] = &[
+        (&["--stream", "yes"], "--stream needs --idle"),
+        (&["--stream", "all", "--ghostty"], "--stream needs --idle"),
+        (&["--no-shadow"], "--no-shadow needs --ghostty"),
+        (
+            &["--idle", "5", "--no-shadow"],
+            "--no-shadow needs --ghostty",
+        ),
+        (
+            &["--idle", "5", "--run", "top", "--stream", "yes"],
+            "--run and --stream",
+        ),
+        (
+            &["--idle", "5", "--stream", "all", "--run", "top"],
+            "--run and --stream",
+        ),
+        (
+            &[
+                "--idle",
+                "5",
+                "--stream",
+                "yes",
+                "--ghostty",
+                "--run",
+                "top",
+            ],
+            "--run and --stream",
+        ),
+    ];
+    let parsed = |args: &[&str]| parse(args.iter().map(|a| a.to_string()));
+    for args in TAKEN {
+        if let Err(e) = parsed(args) {
+            return Err(format!("{args:?} should be taken, but: {e}"));
+        }
+    }
+    for (args, expected) in REFUSED {
+        match parsed(args) {
+            Ok(_) => return Err(format!("{args:?} should be refused ({expected})")),
+            Err(e) if !e.contains(expected) => {
+                return Err(format!(
+                    "{args:?} should be refused with {expected:?}, not {e:?}"
+                ));
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(TAKEN.len() + REFUSED.len())
 }
 
 /// A path from the arguments, relative to where `just latency` ran ([`CWD_VAR`]).
