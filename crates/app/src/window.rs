@@ -160,6 +160,11 @@ impl Keeper {
         }
     }
 
+    /// The open window, once Rune made it.
+    pub fn handle(&self) -> Option<WindowHandle> {
+        self.handle.borrow().clone()
+    }
+
     /// The window's macOS CGWindowID (`screencapture -l`), once it's open.
     pub fn window_number(&self) -> Option<u32> {
         self.handle.borrow().as_ref()?.window_number()

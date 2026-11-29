@@ -230,7 +230,7 @@ fn header(s: &State, h: &Header) -> El {
 fn mark(s: &State, status: Option<Displayed>, compact: bool) -> El {
     let c = &s.chrome;
     match status {
-        Some(Displayed::Working) => spinner::ring("spinner", 12.0, c.working).mx(1.0),
+        Some(Displayed::Working) => spinner::ring(s, "spinner", 12.0).mx(1.0),
         Some(Displayed::Blocked) if compact => el()
             .key("needs-you")
             .size(14.0, 14.0)

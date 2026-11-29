@@ -483,6 +483,9 @@ pub struct State {
     /// the harness requests too (`crate::e2e`).
     tap: Option<Tap>,
     pub window: Keeper,
+    /// The window draws the working rings in layers of their own (`crate::spinners`): a live
+    /// window on macOS. Headless runs, scenes and tests draw them in Rune.
+    pub native_spinners: bool,
     ui: Ui,
     /// When the model asked to be stepped with [`Event::Tick`] ([`Effect::WakeAt`]).
     tick_at: Option<f64>,
@@ -688,6 +691,7 @@ impl State {
             control: None,
             tap: None,
             window,
+            native_spinners: false,
             ui: Ui::default(),
             tick_at: None,
             now: 0.0,
@@ -722,6 +726,19 @@ impl State {
         s.configure_all(config);
         s.window_sized(crate::SIZE.0, crate::SIZE.1);
         s
+    }
+
+    /// Whether this frame's working rings are layers of their own over the window
+    /// (`view::spinner`): in a window that draws them so, unless something Rune draws over the
+    /// shell is open, a popup or menu, a dialog, copy mode's bar or the peek, which a layer
+    /// would draw over. Rune draws them then, and the picker's.
+    pub fn spinners_native(&self) -> bool {
+        self.native_spinners
+            && !matches!(
+                self.model.mode(),
+                model::Mode::Popup(_) | model::Mode::Copy(_)
+            )
+            && self.model.peeked().is_none()
     }
 
     /// The window's size in view points (window points over the zoom).

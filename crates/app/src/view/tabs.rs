@@ -140,7 +140,7 @@ fn pill(s: &State, tab: &Tab, p: TabPill, cx: &Cx<State>) -> El {
         .truncate()
         .help(p.label.clone());
     let status = match p.status {
-        Some(Displayed::Working) => Some(spinner::ring("tab-working", MARK, c.working)),
+        Some(Displayed::Working) => Some(spinner::ring(s, "tab-working", MARK)),
         Some(state @ (Displayed::Blocked | Displayed::Done)) => Some(
             el().key(if state == Displayed::Blocked {
                 "tab-blocked"
