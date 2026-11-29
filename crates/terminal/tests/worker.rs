@@ -637,6 +637,17 @@ fn an_input_methods_commit_and_a_tracked_click_wake_it_urgently() {
         urgent_until(&terminal, &wakes, |s| s.line(2) == "dragged"),
         0
     );
+
+    // Nor is the wheel: what a program scrolls for it keeps the display's pace too.
+    terminal.mouse(MouseEvent {
+        button: Some(MouseButton::WheelUp),
+        ..click
+    });
+    terminal.write(b"\r\nscrolled".to_vec());
+    assert_eq!(
+        urgent_until(&terminal, &wakes, |s| s.line(3) == "scrolled"),
+        0
+    );
 }
 
 #[test]

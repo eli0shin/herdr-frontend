@@ -191,11 +191,11 @@ impl Terminal {
 
     /// [`Terminal::spawn`], with `urgent` called in place of `waker` for the first snapshot
     /// that answers a key press, an input method's commit or `send:` text ([`Terminal::input`]),
-    /// or a click or release the program tracks, if it comes within [`ANSWER_WITHIN`] of it
-    /// and the UI isn't waiting for it ([`Terminal::await_answer`]). Its answer is output
-    /// parsed after it, or the screen it changed itself (back to the bottom). One input wakes
-    /// it at most once: output with no input, a flood included, never does. Rune's
-    /// `AppHandle::wake_urgent` fits: that frame skips the display link's wait.
+    /// or a click or release the program tracks (not the wheel or motion), if it comes within
+    /// [`ANSWER_WITHIN`] of it and the UI isn't waiting for it ([`Terminal::await_answer`]). Its
+    /// answer is output parsed after it, or the screen it changed itself (back to the bottom).
+    /// One input wakes it at most once: output with no input, a flood included, never does.
+    /// Rune's `AppHandle::wake_urgent` fits: that frame skips the display link's wait.
     pub fn spawn_urgent(config: Config, waker: Waker, urgent: Waker) -> Terminal {
         let (requests, inbox) = mpsc::channel();
         let (outbox, output) = mpsc::channel();
@@ -673,7 +673,17 @@ impl Worker {
             Request::Mouse(event) => {
                 self.flush();
                 let bytes = self.vt.encode_mouse(&event);
-                if !bytes.is_empty() && event.action != MouseAction::Motion {
+                // A click or release: the wheel and dragging keep the display's pace.
+                let wheel = matches!(
+                    event.button,
+                    Some(
+                        MouseButton::WheelUp
+                            | MouseButton::WheelDown
+                            | MouseButton::WheelLeft
+                            | MouseButton::WheelRight
+                    )
+                );
+                if !bytes.is_empty() && event.action != MouseAction::Motion && !wheel {
                     self.await_answer();
                 }
                 self.input(bytes);

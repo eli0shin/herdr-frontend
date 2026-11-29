@@ -202,7 +202,9 @@ whose layer drew a snapshot as soon as it was published, put a key on screen 15 
   bytes go out. When `poll` sends that DATA, it waits for the worker to publish the snapshot that
   answers it (`Terminal::await_answer`), then takes it, so the key's own frame draws the echo.
   The answer is output parsed after the input, or the screen the input changed itself (back to
-  the bottom). All the waits in one frame share 4 ms (`ECHO_WAIT`), so a burst of keys in one
+  the bottom). Motion and the wheel reported to a program that tracks the mouse don't wait; the
+  arrow keys the wheel sends on the alternate screen of a program that doesn't track it are keys,
+  and do. All the waits in one frame share 4 ms (`ECHO_WAIT`), so a burst of keys in one
   frame doesn't hold it up key by key. The wait ends early when there's nothing to wait for, or
   a snapshot is ready anyway (output that was already coming).
 - **A later echo draws in an urgent frame.** An echo that misses the wait, but comes within
