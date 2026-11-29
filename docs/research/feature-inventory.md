@@ -113,8 +113,6 @@ tools.
   - `spawn-worker`: `ls`, `space.rename`.
   - `agent-status` skill: `pane.close`, `agent.focus`, `tab.rename`.
   - Pi `auto-session-name.ts`: `tab.rename` from a tab's first Pi pane.
-  - `dot stow` (`dot/scripts/configure-herdr-app.sh`): `status`, `layout.switch`,
-    `navigator-status.set-shared:<json>`.
 
 ## 1. Window chrome and layout regions
 
@@ -208,10 +206,9 @@ link_handlers: [nvim-links]    toast: eli-toast    preview: layouts/eli.svg
   (list, rename, remove, Add a machine), Alerts (sounds), Updates and Privacy (telemetry). It
   edits the same files (`cfg/frame/settings/main.js:9-16`; `app/src/window.rs` `app.settings`).
 - [ ] **[Eli] Preferences applied without a restart.** The app reads `shared.json` once and
-  rewrites it from memory, so `dot stow` sends `layout.switch` and
-  `navigator-status.set-shared:<json>` to the running app instead of editing the file
-  (`cfg/mods/navigator-status/preferences.js`, `dot/scripts/configure-herdr-app.sh`).
-  herdr-frontend needs its own answer to "dotfiles-managed preferences while running".
+  rewrites it from memory, so a changed preference has to be sent to the running app as a
+  command (`cfg/mods/navigator-status/preferences.js`). herdr-frontend reloads its own settings
+  files while running (`docs/settings.md` "Live reload").
 
 ## 3. Spaces
 

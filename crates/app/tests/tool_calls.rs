@@ -8,7 +8,6 @@
 //! - `agent-status`: `~/.dotfiles/home/.agents/skills/agent-status/` (`scripts/agent-status`,
 //!   `ACTIONS.md`).
 //! - Pi's `auto-session-name`: `~/.dotfiles/home/.pi/agent/extensions/auto-session-name.ts`.
-//! - `dot stow`: `~/.dotfiles/scripts/configure-herdr-app.sh`.
 //! - code-review-tui's `review`: `src/tools/herdr-adapter.ts` (`openFrontendTab`).
 //!
 //! Each runs the whole app headless on its own isolated core and home (`window`). Without an
@@ -27,8 +26,8 @@ use rune::Runtime;
 use serde_json::{Value, json};
 use support::IsolatedCore;
 use window::{
-    Scratch, bare_launch, cli, cli_without_window, fails, is_live, json_of, layout_until, ls, ok,
-    open, run, run_sh, set_layout, space_in, status, until,
+    Scratch, bare_launch, cli, cli_without_window, is_live, json_of, layout_until, ls, ok, open,
+    run, run_sh, set_layout, space_in, status, until,
 };
 
 /// A fake Pi: reports itself idle over OSC 7501, as Pi does, then waits.
@@ -648,40 +647,5 @@ fn auto_session_name_calls() {
     assert_eq!(
         ls(&mut rt, home)["spaces"][0]["tabs"][0]["name"],
         "Fix login flow"
-    );
-}
-
-/// `dot stow` (`configure-herdr-app.sh`): `status` to learn whether a window is live (`no Herdr
-/// window at ` on stderr when it isn't), then `do layout.switch --name <layout>`. Its
-/// `navigator-status.set-shared:<json>` is a Herdr app mod's command, which herdr-frontend
-/// doesn't serve.
-#[test]
-fn dot_stow_calls() {
-    let Some(core) = IsolatedCore::new() else {
-        return;
-    };
-    let scratch = Scratch::new("stow");
-    let home = scratch.0.as_path();
-    // Before the window opens.
-    let out = cli_without_window(home, &["status"]);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("no Herdr window at "),
-        "{out:?}"
-    );
-
-    let mut rt = open(&core, home);
-    assert_eq!(status(&mut rt, home)["layout"], "eli");
-    let out = cli(&mut rt, home, &["do", "layout.switch", "--name", "eli"]);
-    assert_eq!(out.status.code(), Some(0), "{out:?}");
-    fails(
-        &mut rt,
-        home,
-        &[
-            "do",
-            r#"navigator-status.set-shared:{"show_buttons":false}"#,
-        ],
-        "unknown command \"navigator-status.set-shared:{\\\"show_buttons\\\":false}\": see \
-         `herdr-frontend commands` for the ones it serves",
     );
 }

@@ -618,7 +618,7 @@ mod tests {
         let sources = sources(&home);
         let mut seen = sources.stamp();
         let mut settings = Settings::default();
-        // `dot stow`: settings.json names a theme, and the theme file lands while that load runs.
+        // settings.json names a theme, and the theme file lands while that load runs.
         std::fs::write(home.join(SETTINGS), r#"{"theme": "mine"}"#).unwrap();
         let first = look(&sources, &mut seen, &mut settings, |sources, previous| {
             let config = Config::load(sources, previous);
