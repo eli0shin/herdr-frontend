@@ -292,15 +292,19 @@ Mac, each a `.jsonl` trace with the report `just latency` printed for it:
 
 ## At rest
 
-With nothing typed or streaming, the window should cost about what Ghostty costs: nearly
-nothing. Ticket 062 found the GPU 79% busy at its top clock with two agents working and the
-window full screen on the 5K Samsung. Quitting the app took it to 0%.
+With nothing typed, the window should cost about what Ghostty costs: nearly nothing. And while
+a program streams output it should cost about what Ghostty costs to show it. Ticket 062 found the
+GPU 79% busy at its top clock with two agents working and the window full screen on the 5K
+Samsung, and Eli saw 90 to 98% in real use. Quitting the app took it to 0%, so all of it, the
+window server's share included, came from herdr-frontend.
 
 ### Measuring it
 
 `just latency --idle <seconds>` opens the window on an isolated, seeded core as the key runs
 do, and types nothing. `--fill` makes the window cover the display except the menu bar and the
-Dock, as a tiled window does. The harness measures three phases, each for that many seconds:
+Dock, as a tiled window does. `--run <command>` first types a command into the split tab's
+shell, a program streaming output, say. The harness measures three phases, each for that many
+seconds:
 
 1. Before the window opens.
 2. No agent working.
@@ -318,40 +322,66 @@ GPU time is each process's `accumulatedGPUTime` from its Metal clients in the I/
 `ioreg -l` line by line therefore credits a client's time to the process listed above it.
 The busy share is the accelerator's `Device Utilization %`, sampled every half second. Both are
 system-wide, so anything else on screen counts in WindowServer's time and in the busy share.
-The "before" phase is there to show that. On Eli's Mac it includes his own herdr-frontend,
-which draws whenever it's visible and stops once the measured window covers it.
+The "before" phase is there to show that. On Eli's Mac it includes his own herdr-frontend
+whenever that's visible, until the measured window covers it.
 
-### What it costs, and why
+### What it costs
 
 On this Mac (M1 Pro), release builds, the window full size on the Samsung (5120 × 2880, 60 Hz).
-Each build drew 30.3 to 30.9 frames a second with two agents working, all of them spinner steps
-with no terminal output. With no agent working, every build drew one frame every 2.5 s and kept
-the GPU at 0 to 14%.
+"main" is the build before ticket 062, "now" is with all of its changes. The "now" rows were
+measured with Rune at `79a187d0`; on `15041b21`, the rev pinned, the same runs gave the same
+numbers (10% and 24 to 26% busy; `idle-H.txt`, `idle-stream-H.txt`). With no agent working
+and nothing streaming, every build drew one frame every 2.5 s and kept the GPU at 0 to 14%.
 
-| two agents working | herdr-frontend GPU, ms/s (per frame) | WindowServer GPU, ms/s | GPU busy |
+| two agents working, nothing streaming | herdr-frontend GPU, ms/s (per frame) | WindowServer GPU, ms/s | GPU busy |
 | --- | --- | --- | --- |
 | main | 311 (10.2) | 206 | 61% |
 | Rune bumped | 39 (1.3) | 341 | 47% |
 | background painted once | 184 (6.0) | 320 | 56% |
 | both | 41 (1.3) | 335 | 45% |
-| all three: both, and no window shadow (this change) | 50 (1.6) | 77 | 10% |
+| both, and no window shadow | 50 (1.6) | 77 | 10% |
+| now | 48 (1.6) | 71 | 10% |
 
-There are three causes:
+Each build drew 30.3 to 30.9 frames a second, every one a spinner step with no terminal output.
+
+A line every 10 ms in one of the split tab's shells (`--run 'while :; do echo …; sleep 0.01;
+done'`) makes the window draw about 46 frames a second, each with output, so each drawn whole:
+
+| streaming, no agent working | herdr-frontend GPU, ms/s (per frame) | WindowServer GPU, ms/s | GPU busy |
+| --- | --- | --- | --- |
+| main | 382 (8.0) | 269 | 70% |
+| now, but the tab area still filled | 345 (7.6) | 94 | 47% |
+| now | 154 (3.3) | 105 | 25% |
+
+And Eli's own setup: his herdr-frontend full screen on the Samsung with his real spaces, his
+agents working (about 38 spinner frames a second, no output streaming at the time), 30 s each:
+
+| Eli's setup | GPU busy | herdr-frontend GPU, ms/s | WindowServer GPU, ms/s |
+| --- | --- | --- | --- |
+| v0.1.3 (installed) | 67% | 306 | 265 |
+| quit | 0% | – | 14 |
+| now | 13% | 64 | 92 |
+
+### Why
+
+There are four causes:
 
 - **Every spinner step drew the whole window.** At the Rune rev pinned before, Rune redrew only
-  what changed on Windows and the web, and drew every macOS frame whole. A spinner turning 40
+  what changed on Windows and the web, and drew every macOS frame whole. Spinners turning 40
   steps a second redrew all 5K 30 to 40 times a second, about 10 ms of GPU each time. Rune's
   macOS damage redraw (rune#2597, [`rune.md`](research/rune.md) §1) redraws only the changed
   rectangle into the frame it keeps and copies that to the drawable: 1.3 ms a frame.
-- **Each frame painted the background two or three times.** The shell's root filled the whole
-  window, and the sidebar and the tab area hid all of it. Each terminal pane filled its area
-  again, in the tab area's own color. Rune blends every fill through its general shader, so
-  each covered pixel costs again. The root has no fill now, and a pane fills its background only
-  where a program set another (OSC 11). Every `--snap` scene draws byte-identical. In a headless
-  Metal System Trace of the `shell` scene at 5K, the frame's fragment time drops from 8.7 to
-  3.9 ms. That headless path has a 2.6 ms floor of its own, so this removes most of the per-frame
-  content cost. On screen it took a whole frame from 10.2 to 6.0 ms. It matters for frames drawn
-  whole: terminal output, typing, switching.
+- **A fill as big as the window costs the GPU about 5 ms a frame at 5K.** Rune draws every fill
+  through its general shader with blending, and at 5K one window-sized fill measured 4.4 to 5 ms
+  on its own, where a plain Metal clear of the same drawable costs about 0.7 ms. The window
+  painted its background two or three times over: the shell's root filled the whole window under
+  the sidebar and the tab area, the tab area filled itself, and each terminal pane filled its
+  area again in the same color. Now the window clears to the terminals' background: the root's
+  fill is that color made transparent, which Rune clears each frame to and never paints
+  (`clear_color`). The tab area draws no fill, and a pane fills its background only where a
+  program set another (OSC 11). The tab area's fill had also been hiding the empty Agents list's
+  message, which ran on past the sidebar; the sidebar clips it now. Every `--snap` scene draws
+  byte-identical. A frame drawn whole went from 8.0 to 3.3 ms.
 - **WindowServer re-renders the window's shadow for every frame presented.** Rune gives the
   borderless window AppKit's shadow (`hasShadow`), as Ghostty does by default
   (`macos-window-shadow`). A system-wide Metal System Trace shows WindowServer running an extra
@@ -359,14 +389,26 @@ There are three causes:
   presenting a clear color full size at 30 fps (`present.swift` below) reproduces it: about
   70 ms/s for WindowServer and 7% busy without a shadow, about 320 ms/s and 40% with one.
   Ghostty pays the same per frame, but it presents nothing at rest. The spinners present 30 to
-  40 frames a second. Eli chose to drop the shadow (`window::mac`). Tiled with no gaps, it showed
-  only as a faint shade on the strip AeroSpace leaves for SketchyBar.
+  40 frames a second. Eli chose to drop the shadow (`window::mac`).
+- **v0.1.3 drew whole frames at every refresh while output streamed.** That's each of the
+  above at 60 frames a second: about 13 ms of herdr-frontend's GPU and 8 ms of WindowServer's
+  per frame, which fills the GPU. That's Eli's 90 to 98%.
 
-So, with the spinners turning, the GPU goes from 61% busy to 10%. herdr-frontend's own time is
-down sixfold, and WindowServer's is down to what any full-window frame costs it.
+### What's left
+
+- **A spinner step still presents the whole window.** It costs about 1.6 ms of herdr-frontend's
+  GPU (redrawing the spinners and copying the kept 5K frame to the drawable) and about 2.4 ms of
+  WindowServer's (compositing a full-window frame, as the bare Swift window costs it too), about
+  38 times a second with Eli's spinners: 13% busy. A Metal layer presents its whole drawable, so
+  each step costs that. Only fewer steps a second (the spinners' 36 a turn, Eli's call), or a
+  spinner on a layer of its own, which Rune can't draw, would make it cheaper.
+- **A frame drawn whole still costs about 3.3 ms.** That's text and the sidebar's fill through
+  Rune's general shader. Streaming output into a terminal draws whole frames, since every row
+  moves.
 
 The reports and traces are kept outside the repo, in `~/.local/state/herdr-frontend-062-traces/`
-on Eli's Mac, along with the Swift test window:
+on Eli's Mac, along with the Swift test window. `real-2.txt` is Eli's own setup, with its traces
+in `real/`.
 
 | report | trace | build |
 | --- | --- | --- |
@@ -374,4 +416,11 @@ on Eli's Mac, along with the Swift test window:
 | `idle-B-rune-new.txt` | `20261128-204105.jsonl` | Rune bumped |
 | `idle-C-main-fills.txt` | `20261128-204221.jsonl` | background painted once |
 | `idle-D-rune-new-fills.txt` | `20261128-204337.jsonl` | both |
-| `idle-E-noshadow.txt` | `20261128-210022.jsonl` | both, shadow off |
+| `idle-E-noshadow.txt` | `20261128-210022.jsonl` | both, no window shadow |
+| `idle-G.txt` | `20261128-215444.jsonl` | now |
+| `idle-stream-A-main.txt` | `20261128-211621.jsonl` | main, streaming |
+| `idle-stream-F-noshadow.txt` | `20261128-211736.jsonl` | now but the tab area filled, streaming |
+| `idle-stream-G.txt` | `20261128-215331.jsonl` | now, streaming |
+| `real-2.txt` | `real/v013.jsonl`, `real/pr.jsonl` | Eli's setup |
+| `idle-H.txt` | `20261128-221145.jsonl` | now, on Rune `15041b21` |
+| `idle-stream-H.txt` | `20261128-221259.jsonl` | now, on Rune `15041b21`, streaming |
