@@ -77,6 +77,11 @@ fn the_window_serves_every_cli_command_on_a_live_core() {
         (&shown["zoom"], &shown["font_size"], &shown["ui_font_size"]),
         (&json!(1.1), &json!(17.0), &json!(13.0))
     );
+    assert_eq!(
+        shown["version"],
+        env!("CARGO_PKG_VERSION"),
+        "the window's own version"
+    );
 
     // `space.new {focus: false}` answers the new ids once its terminal runs, and keeps the
     // shown space.

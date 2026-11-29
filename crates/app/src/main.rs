@@ -10,6 +10,10 @@ fn main() {
         println!("herdr-frontend {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    // Installs the latest release over this app and restarts the window (`docs/cli.md`).
+    if args.first().is_some_and(|a| a == "update") {
+        std::process::exit(herdr_frontend::update::cli(&args));
+    }
     if herdr_frontend::control::is_subcommand(&args) {
         std::process::exit(herdr_frontend::control::client(&args));
     }

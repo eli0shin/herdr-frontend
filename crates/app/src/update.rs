@@ -1,0 +1,1173 @@
+//! Updates from GitHub releases (`docs/release.md` "Installing and updating"): the window's own,
+//! which download in the background and restart on one click ([`Updates`]), and `herdr-frontend
+//! update` ([`cli`]).
+//!
+//! Both read the latest release from GitHub's API ([`Release`]) and compare its version with
+//! this build's ([`Version`]). A newer one is downloaded and checked into the state folder's
+//! `update/<version>/` ([`stage`]), then swapped in for the installed app ([`swap`]), both by the
+//! repository's `install.sh`, built into the binary: an update downloads, checks and replaces
+//! the app exactly as a first install does. The window then starts again on the new app
+//! ([`relaunch_after_exit`]), on the same home and core. Terminals run in herdr-core, so they
+//! keep running.
+
+use std::cmp::Ordering;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use model::{Action, AppCommand, Level, Toast};
+use serde_json::Value;
+
+/// The script `curl … | bash` runs, and the updates run again.
+const INSTALL_SH: &str = include_str!("../../../install.sh");
+
+/// The latest release's JSON, unless `HERDR_FRONTEND_RELEASE_URL` (a local server, in tests)
+/// says otherwise. `install.sh` reads the same variable.
+pub const RELEASE_URL: &str =
+    "https://api.github.com/repos/eli0shin/herdr-frontend/releases/latest";
+pub const RELEASE_URL_VAR: &str = "HERDR_FRONTEND_RELEASE_URL";
+
+/// How often the window checks, after its check at startup: four a day, far under GitHub's 60
+/// unauthenticated requests an hour.
+pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How long one request to GitHub may take, in seconds.
+const REQUEST_TIMEOUT_S: &str = "30";
+
+/// How long `herdr-frontend update` waits for the window it restarted to answer again.
+const RESTART_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A release version: `major.minor.patch`, with an optional `-pre` that sorts before the release
+/// it precedes (semver's rule, its parts compared as text).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    pub pre: Option<String>,
+}
+
+impl Version {
+    /// `0.1.4`, `v0.1.4` (a tag) or `0.2.0-rc.1`; `None` for anything else.
+    pub fn parse(text: &str) -> Option<Version> {
+        let text = text.trim();
+        let text = text.strip_prefix('v').unwrap_or(text);
+        let (core, pre) = match text.split_once('-') {
+            Some((core, pre)) if !pre.is_empty() => (core, Some(pre.to_owned())),
+            Some(_) => return None,
+            None => (text, None),
+        };
+        let mut parts = core.split('.').map(|p| {
+            (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| p.parse::<u64>().ok())
+                .flatten()
+        });
+        let (Some(Some(major)), Some(Some(minor)), Some(Some(patch)), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return None;
+        };
+        Some(Version {
+            major,
+            minor,
+            patch,
+            pre,
+        })
+    }
+
+    /// This build's version (`docs/release.md` "The version").
+    pub fn current() -> Version {
+        Version::parse(env!("CARGO_PKG_VERSION")).expect("the crate's version is a version")
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(|| match (&self.pre, &other.pre) {
+                (None, None) => Ordering::Equal,
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(a), Some(b)) => a.cmp(b),
+            })
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if let Some(pre) = &self.pre {
+            write!(f, "-{pre}")?;
+        }
+        Ok(())
+    }
+}
+
+/// The latest release, as GitHub's `releases/latest` describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub version: Version,
+    /// Its `.dmg` and `.sha256` are uploaded. A release exists a few minutes before them, while
+    /// its macOS job builds (`docs/release.md` "Artifacts"): until then there's nothing to
+    /// download.
+    pub ready: bool,
+}
+
+impl Release {
+    /// The download's file name: `herdr-frontend-<version>-macos.dmg`.
+    pub fn dmg(version: &Version) -> String {
+        format!("herdr-frontend-{version}-macos.dmg")
+    }
+
+    /// Reads `releases/latest`'s JSON: the tag's version, and whether the release has both its
+    /// files.
+    pub fn parse(json: &str) -> Result<Release, String> {
+        let value: Value = serde_json::from_str(json)
+            .map_err(|e| format!("GitHub's answer isn't a release: {e}"))?;
+        let tag = value
+            .get("tag_name")
+            .and_then(Value::as_str)
+            .ok_or("GitHub's answer has no tag_name")?;
+        let version = Version::parse(tag)
+            .ok_or_else(|| format!("the release's tag {tag:?} isn't a version"))?;
+        let dmg = Release::dmg(&version);
+        let sha = format!("{dmg}.sha256");
+        let names: Vec<&str> = value
+            .get("assets")
+            .and_then(Value::as_array)
+            .map(|assets| {
+                assets
+                    .iter()
+                    .filter_map(|a| a.get("name").and_then(Value::as_str))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let ready = names.contains(&dmg.as_str()) && names.contains(&sha.as_str());
+        Ok(Release { version, ready })
+    }
+
+    /// The latest release, from GitHub (or `HERDR_FRONTEND_RELEASE_URL`), read with `curl` as
+    /// `install.sh` reads it.
+    pub fn latest() -> Result<Release, String> {
+        let url = std::env::var(RELEASE_URL_VAR)
+            .ok()
+            .filter(|u| !u.is_empty())
+            .unwrap_or_else(|| RELEASE_URL.to_owned());
+        let out = Command::new("curl")
+            .args(["-fsSL", "--max-time", REQUEST_TIMEOUT_S])
+            .args(["-H", "Accept: application/vnd.github+json"])
+            .args([
+                "-H",
+                &format!("User-Agent: herdr-frontend/{}", Version::current()),
+            ])
+            .arg(&url)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("can't run curl: {e}"))?;
+        if !out.status.success() {
+            let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            return Err(format!("can't read the latest release from {url}: {why}"));
+        }
+        Release::parse(&String::from_utf8_lossy(&out.stdout))
+    }
+}
+
+/// The installed `herdr-frontend.app` this binary runs from: `<folder>/herdr-frontend.app`, with
+/// the binary at `Contents/MacOS/herdr-frontend`. A build run from a checkout isn't one, and
+/// has nothing to update.
+pub fn installed_app() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("can't find this binary: {e}"))?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    app_of(&exe).ok_or_else(|| {
+        format!(
+            "{} isn't in an installed herdr-frontend.app; a checkout updates with `just install`",
+            exe.display()
+        )
+    })
+}
+
+/// The bundle `exe` is the binary of, if it is one.
+fn app_of(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    let contents = macos.parent()?;
+    let app = contents.parent()?;
+    (exe.file_name()? == "herdr-frontend"
+        && macos.file_name()? == "MacOS"
+        && contents.file_name()? == "Contents"
+        && app.file_name()? == "herdr-frontend.app")
+        .then(|| app.to_owned())
+}
+
+/// Where downloaded updates wait to be swapped in: the state folder's `update/`, one
+/// `<version>/herdr-frontend.app` at a time.
+pub fn stage_dir(state: &Path) -> PathBuf {
+    state.join("update")
+}
+
+/// The newest version downloaded into `dir` ([`stage`]), if any. [`swap`] checks it again.
+pub fn staged(dir: &Path) -> Option<Version> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            e.path()
+                .join("herdr-frontend.app/Contents/MacOS/herdr-frontend")
+                .is_file()
+        })
+        .filter_map(|e| Version::parse(e.file_name().to_str()?))
+        .max()
+}
+
+/// Downloads `version` into `dir` ([`staged`]) and checks it: `install.sh` with
+/// `HERDR_FRONTEND_UPDATE=stage`, which checks the checksum, the signature and the version, as
+/// an install does. The installed app isn't touched. The error is the script's reason.
+pub fn stage(dir: &Path, version: &Version) -> Result<(), String> {
+    run_install(&[
+        ("HERDR_FRONTEND_UPDATE", "stage".as_ref()),
+        ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
+        ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
+    ])
+}
+
+/// Swaps the `version` downloaded into `dir` in for `app`: `install.sh` with
+/// `HERDR_FRONTEND_UPDATE=swap`, which checks it again and swaps the bundles. A window running
+/// from `app` keeps its open executable until it restarts.
+pub fn swap(app: &Path, dir: &Path, version: &Version) -> Result<(), String> {
+    let apps = app
+        .parent()
+        .ok_or_else(|| format!("{} has no folder", app.display()))?;
+    run_install(&[
+        ("HERDR_FRONTEND_UPDATE", "swap".as_ref()),
+        ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
+        ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
+        ("HERDR_FRONTEND_APP_DIR", apps.as_os_str()),
+    ])
+}
+
+/// Runs the built-in `install.sh` with `env`; its last line on stderr when it fails.
+fn run_install(env: &[(&str, &std::ffi::OsStr)]) -> Result<(), String> {
+    let out = Command::new("/bin/bash")
+        .args(["-c", INSTALL_SH, "install.sh"])
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("can't run the installer: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let why = stderr
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(|l| l.strip_prefix("herdr-frontend: ").unwrap_or(l).to_owned());
+    Err(why.unwrap_or_else(|| format!("the installer failed ({})", out.status)))
+}
+
+/// Starts this binary again once this process has exited, with the same environment (the home,
+/// the core's session): a small shell, in its own process group so a terminal the window was
+/// started from doesn't take it along, waits up to 20 s for this process to go, then runs the
+/// binary at this process's path, the new app's once an update swapped it in.
+pub fn relaunch_after_exit() -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let exe = std::env::current_exe().map_err(|e| format!("can't find this binary: {e}"))?;
+    Command::new("/bin/sh")
+        .args([
+            "-c",
+            r#"i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 200 ]; do sleep 0.1; i=$((i + 1)); done; exec "$0""#,
+        ])
+        .arg(&exe)
+        .arg(std::process::id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("can't restart {}: {e}", exe.display()))
+}
+
+// ---- `herdr-frontend update` -------------------------------------------------------------------
+
+/// `herdr-frontend update`: swaps the latest release in for this app when it's newer
+/// (downloading it first unless the window already has), and restarts the window serving this
+/// home on it. 0 when up to date or updated, 1 with the reason on stderr when it fails, 2 for a
+/// usage error (`docs/cli.md` "update").
+pub fn cli(args: &[String]) -> i32 {
+    if args != ["update"] {
+        eprintln!("herdr-frontend: usage: herdr-frontend update");
+        return 2;
+    }
+    match update() {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("herdr-frontend: {why}");
+            1
+        }
+    }
+}
+
+fn update() -> Result<(), String> {
+    let current = Version::current();
+    let app = installed_app()?;
+    let dir = stage_dir(&crate::control::state_home());
+    println!("herdr-frontend {current} at {}", app.display());
+    println!("Checking for updates...");
+    let new = match Release::latest() {
+        Ok(latest) if latest.version <= current => {
+            println!("herdr-frontend {current} is up to date.");
+            return restart_older_window(&current);
+        }
+        Ok(latest) if !latest.ready => {
+            return Err(format!(
+                "herdr-frontend {} is out, but its download isn't up yet (its build takes a few \
+                 minutes); try again then",
+                latest.version
+            ));
+        }
+        Ok(latest) => latest.version,
+        // What the window downloaded still installs without GitHub.
+        Err(why) => match staged(&dir).filter(|v| *v > current) {
+            Some(v) => {
+                println!("Can't check ({why}); installing the {v} downloaded already.");
+                v
+            }
+            None => return Err(why),
+        },
+    };
+    if staged(&dir).as_ref() != Some(&new) {
+        println!("Downloading herdr-frontend {new}...");
+        stage(&dir, &new)?;
+    }
+    let window = crate::control::window_version();
+    swap(&app, &dir, &new)?;
+    println!("Updated herdr-frontend {current} to {new}.");
+    match window {
+        Some(_) => restart_window(&new),
+        None => Ok(()),
+    }
+}
+
+/// Up to date, a window started before the app was replaced (by `install.sh`, say) still runs
+/// the old version: restart it on this one.
+fn restart_older_window(current: &Version) -> Result<(), String> {
+    match crate::control::window_version() {
+        Some(Some(running)) if Version::parse(&running).is_some_and(|v| v < *current) => {
+            restart_window(current)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Restarts the window serving this home on `new` and says so.
+fn restart_window(new: &Version) -> Result<(), String> {
+    match crate::control::restart_running(RESTART_TIMEOUT) {
+        Ok(Some(running)) => {
+            println!("Restarted the herdr-frontend window: it runs {running}.");
+            Ok(())
+        }
+        Ok(None) => {
+            println!("Restarted the herdr-frontend window.");
+            Ok(())
+        }
+        Err(crate::control::Restart::Refused) => {
+            println!(
+                "The open window is too old to restart itself: quit and reopen herdr-frontend to \
+                 run {new}."
+            );
+            Ok(())
+        }
+        Err(crate::control::Restart::Failed(why)) => Err(format!(
+            "herdr-frontend {new} is installed, but the window didn't restart on it: {why}"
+        )),
+    }
+}
+
+// ---- In the window ------------------------------------------------------------------------------
+
+/// What the window's updates need from outside: GitHub, the state folder and `install.sh` for
+/// an installed app ([`GitHub`]), a fake in tests.
+pub trait Source: Send + Sync {
+    /// The latest release.
+    fn latest(&self) -> Result<Release, String>;
+    /// The version downloaded already, if any.
+    fn staged(&self) -> Option<Version>;
+    /// Downloads and checks `version`, ready to swap in.
+    fn stage(&self, version: &Version) -> Result<(), String>;
+    /// Swaps the downloaded `version` in for the running app.
+    fn swap(&self, version: &Version) -> Result<(), String>;
+    /// Starts the app again once this process exits.
+    fn relaunch(&self) -> Result<(), String>;
+}
+
+/// The installed app's updates, downloaded into `stage` ([`stage_dir`]).
+pub struct GitHub {
+    pub app: PathBuf,
+    pub stage: PathBuf,
+}
+
+impl Source for GitHub {
+    fn latest(&self) -> Result<Release, String> {
+        Release::latest()
+    }
+
+    fn staged(&self) -> Option<Version> {
+        staged(&self.stage)
+    }
+
+    fn stage(&self, version: &Version) -> Result<(), String> {
+        stage(&self.stage, version)
+    }
+
+    fn swap(&self, version: &Version) -> Result<(), String> {
+        swap(&self.app, &self.stage, version)
+    }
+
+    fn relaunch(&self) -> Result<(), String> {
+        relaunch_after_exit()
+    }
+}
+
+/// What a background job found.
+enum Outcome {
+    /// A check; `by_hand` when "Restart to update" asked for it.
+    Checked {
+        latest: Result<Release, String>,
+        by_hand: bool,
+    },
+    /// A download, or one found from an earlier run.
+    Staged(Result<Version, String>),
+    /// The swap and the relaunch.
+    Swapped(Result<(), String>),
+}
+
+/// What the updates are doing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Busy {
+    /// A check "Restart to update" asked for.
+    Checking,
+    Downloading(Version),
+    /// Swapping it in; the window quits once that's done.
+    Restarting(Version),
+}
+
+/// What the window does about an [`Updates::drain`].
+#[derive(Debug, PartialEq)]
+pub enum Note {
+    Toast(Toast),
+    /// The new app is in place and starts once this one exits: quit.
+    Restart,
+}
+
+/// What the sidebar's update row shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub text: String,
+    /// It offers "Restart to update".
+    pub restart: bool,
+}
+
+/// The window's updates: a check at startup and every [`CHECK_EVERY`] on a thread of its own; a
+/// newer release found is downloaded and checked in the background without asking, then the
+/// sidebar shows "herdr-frontend <version> is ready" with "Restart to update" (and one toast
+/// says so). That click swaps the download in and restarts, with no wait for a download. Without
+/// a source (a build run from a checkout, the scenes, most tests) it never checks, and "Restart
+/// to update" says why.
+pub struct Updates {
+    source: Option<Arc<dyn Source>>,
+    /// Why there's no source.
+    why_not: String,
+    current: Version,
+    /// Downloaded and checked, ready to swap in.
+    pub ready: Option<Version>,
+    pub busy: Option<Busy>,
+    /// "Restart to update" was asked for before the download was ready: restart once it is.
+    restart_after: bool,
+    /// The version the last "is ready" toast was about.
+    told: Option<Version>,
+    tx: mpsc::Sender<Outcome>,
+    rx: mpsc::Receiver<Outcome>,
+    wake: Option<rune::Waker>,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Updates::new(None, "this build doesn't update itself")
+    }
+}
+
+impl Updates {
+    /// Updates from `source`, or none, for `why_not`.
+    pub fn new(source: Option<Arc<dyn Source>>, why_not: impl Into<String>) -> Updates {
+        let (tx, rx) = mpsc::channel();
+        Updates {
+            source,
+            why_not: why_not.into(),
+            current: Version::current(),
+            ready: None,
+            busy: None,
+            restart_after: false,
+            told: None,
+            tx,
+            rx,
+            wake: None,
+        }
+    }
+
+    /// The window's own: GitHub's when this binary is an installed app and the window has a
+    /// state folder to download into, else none.
+    pub fn installed(state: Option<&Path>) -> Updates {
+        match (installed_app(), state) {
+            (Ok(app), Some(state)) => Updates::new(
+                Some(Arc::new(GitHub {
+                    app,
+                    stage: stage_dir(state),
+                })),
+                "",
+            ),
+            (Ok(_), None) => Updates::new(None, "this window has no state folder to update from"),
+            (Err(why), _) => Updates::new(None, why),
+        }
+    }
+
+    /// Updates as this version, in tests.
+    pub fn running(mut self, version: Version) -> Updates {
+        self.current = version;
+        self
+    }
+
+    /// Starts the checks: what an earlier run downloaded, a check now, then one every
+    /// [`CHECK_EVERY`]. `wake` wakes the UI thread when one is done.
+    pub fn start(&mut self, wake: rune::Waker) {
+        // Once: a second setup doesn't start a second thread.
+        if self.wake.is_some() {
+            return;
+        }
+        self.wake = Some(wake.clone());
+        let Some(source) = self.source.clone() else {
+            return;
+        };
+        let tx = self.tx.clone();
+        let started = std::thread::Builder::new()
+            .name("herdr-frontend-updates".into())
+            .spawn(move || {
+                if let Some(version) = source.staged() {
+                    let _ = tx.send(Outcome::Staged(Ok(version)));
+                }
+                loop {
+                    let latest = source.latest();
+                    let checked = Outcome::Checked {
+                        latest,
+                        by_hand: false,
+                    };
+                    if tx.send(checked).is_err() {
+                        return;
+                    }
+                    wake();
+                    std::thread::sleep(CHECK_EVERY);
+                }
+            });
+        if let Err(e) = started {
+            eprintln!("herdr-frontend: can't start the update checks: {e}");
+        }
+    }
+
+    /// The sidebar's row, when there's something to show.
+    pub fn notice(&self) -> Option<Notice> {
+        let text = match (&self.busy, &self.ready) {
+            (Some(Busy::Restarting(v)), _) => format!("Restarting on {v}…"),
+            (Some(Busy::Downloading(v)), _) if self.restart_after => format!("Downloading {v}…"),
+            (Some(Busy::Checking), _) => "Checking for updates…".into(),
+            (None, Some(v)) => {
+                return Some(Notice {
+                    text: format!("herdr-frontend {v} is ready"),
+                    restart: true,
+                });
+            }
+            _ => return None,
+        };
+        Some(Notice {
+            text,
+            restart: false,
+        })
+    }
+
+    /// "Restart to update" (the sidebar, the toast, the palette): swaps in the download and
+    /// restarts; with none ready, checks, downloads and then restarts. A toast when it can't.
+    pub fn update_now(&mut self) -> Option<Toast> {
+        match &self.busy {
+            Some(Busy::Downloading(_)) => {
+                self.restart_after = true;
+                return None;
+            }
+            Some(_) => return None,
+            None => {}
+        }
+        let Some(source) = self.source.clone() else {
+            return Some(Toast::new(
+                Level::Warning,
+                "Can't update",
+                self.why_not.clone(),
+            ));
+        };
+        self.restart_after = true;
+        match self.ready.clone() {
+            Some(version) => self.swap(source, version),
+            None => {
+                self.busy = Some(Busy::Checking);
+                self.spawn(move || Outcome::Checked {
+                    latest: source.latest(),
+                    by_hand: true,
+                });
+            }
+        }
+        None
+    }
+
+    fn download(&mut self, source: Arc<dyn Source>, version: Version) {
+        self.busy = Some(Busy::Downloading(version.clone()));
+        self.spawn(move || Outcome::Staged(source.stage(&version).map(|()| version)));
+    }
+
+    fn swap(&mut self, source: Arc<dyn Source>, version: Version) {
+        self.busy = Some(Busy::Restarting(version.clone()));
+        self.spawn(move || {
+            Outcome::Swapped(source.swap(&version).and_then(|()| source.relaunch()))
+        });
+    }
+
+    /// Starts the app again once this process exits ([`Source::relaunch`]); with no source,
+    /// [`relaunch_after_exit`], so a window run from a checkout restarts as itself.
+    pub fn relaunch(&self) -> Result<(), String> {
+        match &self.source {
+            Some(source) => source.relaunch(),
+            None => relaunch_after_exit(),
+        }
+    }
+
+    /// Runs `job` on its own thread, its outcome back to [`Updates::drain`].
+    fn spawn(&self, job: impl FnOnce() -> Outcome + Send + 'static) {
+        let (tx, wake) = (self.tx.clone(), self.wake.clone());
+        let started = std::thread::Builder::new()
+            .name("herdr-frontend-update".into())
+            .spawn(move || {
+                let _ = tx.send(job());
+                if let Some(wake) = wake {
+                    wake();
+                }
+            });
+        if let Err(e) = started {
+            let _ = self.tx.send(Outcome::Swapped(Err(format!(
+                "can't start the update: {e}"
+            ))));
+        }
+    }
+
+    /// What the jobs found since the last call, for the window: toasts, and the restart once the
+    /// new app is in place. Empty when nothing came in.
+    pub fn drain(&mut self) -> Vec<Note> {
+        let mut notes = Vec::new();
+        while let Ok(outcome) = self.rx.try_recv() {
+            match outcome {
+                Outcome::Checked { latest, by_hand } => self.checked(latest, by_hand, &mut notes),
+                Outcome::Staged(staged) => self.staged(staged, &mut notes),
+                Outcome::Swapped(Ok(())) => notes.push(Note::Restart),
+                Outcome::Swapped(Err(why)) => {
+                    // The download may be what failed its checks: the next try downloads again.
+                    self.busy = None;
+                    self.ready = None;
+                    self.restart_after = false;
+                    notes.push(Note::Toast(Toast::new(Level::Error, "Update failed", why)));
+                }
+            }
+        }
+        notes
+    }
+
+    fn checked(&mut self, latest: Result<Release, String>, by_hand: bool, notes: &mut Vec<Note>) {
+        if by_hand && self.busy == Some(Busy::Checking) {
+            self.busy = None;
+        }
+        let release = match latest {
+            Ok(release) => release,
+            Err(why) => {
+                if by_hand {
+                    self.restart_after = false;
+                    notes.push(Note::Toast(Toast::new(
+                        Level::Error,
+                        "Can't check for updates",
+                        why,
+                    )));
+                } else {
+                    // A check on its own says nothing: no network is no news.
+                    eprintln!("herdr-frontend: checking for updates: {why}");
+                }
+                return;
+            }
+        };
+        let version = release.version;
+        if version <= self.current || !release.ready {
+            if by_hand {
+                self.restart_after = false;
+                notes.push(Note::Toast(if version <= self.current {
+                    Toast::new(
+                        Level::Success,
+                        "Up to date",
+                        format!("herdr-frontend {} is the latest", self.current),
+                    )
+                } else {
+                    Toast::new(
+                        Level::Info,
+                        format!("herdr-frontend {version} is on its way"),
+                        "Its download isn't up yet; try again in a few minutes",
+                    )
+                }));
+            }
+            return;
+        }
+        let Some(source) = self.source.clone() else {
+            return;
+        };
+        if self.ready.as_ref().is_some_and(|ready| *ready >= version) {
+            if by_hand {
+                let ready = self.ready.clone().unwrap_or(version);
+                self.swap(source, ready);
+            }
+        } else if self.busy.is_none() {
+            self.download(source, version);
+        }
+    }
+
+    fn staged(&mut self, staged: Result<Version, String>, notes: &mut Vec<Note>) {
+        if matches!(self.busy, Some(Busy::Downloading(_))) {
+            self.busy = None;
+        }
+        let version = match staged {
+            // One from an earlier run that's no newer than this build is left for the next
+            // download to clear.
+            Ok(version) if version <= self.current => return,
+            Ok(version) => version,
+            Err(why) => {
+                self.restart_after = false;
+                notes.push(Note::Toast(Toast::new(
+                    Level::Error,
+                    "Can't download the update",
+                    why,
+                )));
+                return;
+            }
+        };
+        self.ready = Some(version.clone());
+        if self.restart_after && self.busy.is_none() {
+            if let Some(source) = self.source.clone() {
+                self.swap(source, version);
+            }
+        } else if self.told.as_ref() != Some(&version) {
+            self.told = Some(version.clone());
+            notes.push(Note::Toast(
+                Toast::new(
+                    Level::Info,
+                    format!("herdr-frontend {version} is ready"),
+                    "Click to restart to update",
+                )
+                .on_click(Action::App(AppCommand::Update)),
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    fn v(text: &str) -> Version {
+        Version::parse(text).unwrap()
+    }
+
+    #[test]
+    fn versions_compare_by_number_and_a_prerelease_comes_first() {
+        assert!(v("0.1.10") > v("0.1.9"), "numbers, not text");
+        assert!(v("0.2.0") > v("0.1.99"));
+        assert!(v("1.0.0") > v("0.99.99"));
+        assert_eq!(v("v0.1.4"), v("0.1.4"), "a tag reads as its version");
+        assert!(v("0.2.0") > v("0.2.0-rc.1"));
+        assert!(v("0.2.0-rc.2") > v("0.2.0-rc.1"));
+        assert!(v("0.2.0-rc.1") > v("0.1.9"));
+        assert_eq!(v("0.1.4").cmp(&v("0.1.4")), Ordering::Equal);
+        assert_eq!(v("0.2.0-rc.1").to_string(), "0.2.0-rc.1");
+        for bad in [
+            "", "v", "0.1", "0.1.4.5", "0.1.x", "0..1", "0.1.4-", "-1.0.0", "+1.0.0",
+        ] {
+            assert_eq!(Version::parse(bad), None, "{bad:?}");
+        }
+        assert_eq!(Version::current().to_string(), env!("CARGO_PKG_VERSION"));
+    }
+
+    fn release(tag: &str, assets: &[&str]) -> String {
+        let assets: Vec<Value> = assets
+            .iter()
+            .map(|name| serde_json::json!({ "name": name, "browser_download_url": "x" }))
+            .collect();
+        serde_json::json!({ "tag_name": tag, "draft": false, "assets": assets }).to_string()
+    }
+
+    #[test]
+    fn a_release_is_ready_once_its_dmg_and_checksum_are_up() {
+        let both = [
+            "herdr-frontend-0.1.5-macos.dmg",
+            "herdr-frontend-0.1.5-macos.dmg.sha256",
+        ];
+        assert_eq!(
+            Release::parse(&release("v0.1.5", &both)),
+            Ok(Release {
+                version: v("0.1.5"),
+                ready: true
+            })
+        );
+        let building = Release::parse(&release("v0.1.5", &[])).unwrap();
+        assert_eq!(building.version, v("0.1.5"));
+        assert!(
+            !building.ready,
+            "a release whose build still runs has no files yet"
+        );
+        assert!(
+            !Release::parse(&release("v0.1.5", &both[..1]))
+                .unwrap()
+                .ready
+        );
+        let other = [
+            "herdr-frontend-0.1.4-macos.dmg",
+            "herdr-frontend-0.1.4-macos.dmg.sha256",
+        ];
+        assert!(!Release::parse(&release("v0.1.5", &other)).unwrap().ready);
+    }
+
+    #[test]
+    fn a_release_without_a_version_tag_is_an_error() {
+        assert!(
+            Release::parse("not json")
+                .unwrap_err()
+                .contains("isn't a release")
+        );
+        assert!(Release::parse("{}").unwrap_err().contains("no tag_name"));
+        assert!(
+            Release::parse(&release("nightly", &[]))
+                .unwrap_err()
+                .contains("\"nightly\" isn't a version")
+        );
+    }
+
+    #[test]
+    fn only_a_bundle_named_herdr_frontend_app_is_installed() {
+        assert_eq!(
+            app_of(Path::new(
+                "/Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend"
+            )),
+            Some(PathBuf::from("/Applications/herdr-frontend.app"))
+        );
+        assert_eq!(app_of(Path::new("/x/target/debug/herdr-frontend")), None);
+        assert_eq!(
+            app_of(Path::new(
+                "/Applications/Other.app/Contents/MacOS/herdr-frontend"
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn the_newest_download_with_an_app_is_the_staged_one() {
+        let dir =
+            std::env::temp_dir().join(format!("herdr-frontend-staged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(staged(&dir), None, "no folder, nothing staged");
+        for (name, with_app) in [
+            ("0.1.5", true),
+            ("0.1.10", true),
+            ("0.2.0", false),
+            (".partial.x", true),
+        ] {
+            let app = dir.join(name).join("herdr-frontend.app/Contents/MacOS");
+            std::fs::create_dir_all(&app).unwrap();
+            if with_app {
+                std::fs::write(app.join("herdr-frontend"), "").unwrap();
+            }
+        }
+        assert_eq!(
+            staged(&dir),
+            Some(v("0.1.10")),
+            "0.2.0 has no app; a partial isn't a version"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A source whose answers the test sets, recording what it was asked to do.
+    #[derive(Default)]
+    struct Fake {
+        latest: Mutex<Option<Result<Release, String>>>,
+        stage: Mutex<Option<Result<(), String>>>,
+        staged_before: Mutex<Option<Version>>,
+        downloads: Mutex<Vec<Version>>,
+        swaps: Mutex<Vec<Version>>,
+        relaunched: AtomicUsize,
+    }
+
+    impl Source for Fake {
+        fn latest(&self) -> Result<Release, String> {
+            self.latest
+                .lock()
+                .unwrap()
+                .clone()
+                .expect("a latest release")
+        }
+        fn staged(&self) -> Option<Version> {
+            self.staged_before.lock().unwrap().clone()
+        }
+        fn stage(&self, version: &Version) -> Result<(), String> {
+            self.downloads.lock().unwrap().push(version.clone());
+            self.stage.lock().unwrap().clone().unwrap_or(Ok(()))
+        }
+        fn swap(&self, version: &Version) -> Result<(), String> {
+            self.swaps.lock().unwrap().push(version.clone());
+            Ok(())
+        }
+        fn relaunch(&self) -> Result<(), String> {
+            self.relaunched.fetch_add(1, SeqCst);
+            Ok(())
+        }
+    }
+
+    fn updates(fake: &Arc<Fake>) -> Updates {
+        let source: Arc<dyn Source> = fake.clone();
+        Updates::new(Some(source), "").running(v("0.1.4"))
+    }
+
+    /// Drains until the jobs under way are done (they run on threads), gathering the notes.
+    fn settle(u: &mut Updates) -> Vec<Note> {
+        let mut notes = Vec::new();
+        for _ in 0..500 {
+            notes.extend(u.drain());
+            let restarting = matches!(u.busy, Some(Busy::Restarting(_)));
+            if u.busy.is_none() || (restarting && notes.contains(&Note::Restart)) {
+                return notes;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the update job never reported: {:?}", u.busy);
+    }
+
+    fn ready(tag: &str) -> Release {
+        Release {
+            version: v(tag),
+            ready: true,
+        }
+    }
+
+    fn check(u: &mut Updates, latest: Result<Release, String>) -> Vec<Note> {
+        u.tx.send(Outcome::Checked {
+            latest,
+            by_hand: false,
+        })
+        .unwrap();
+        settle(u)
+    }
+
+    #[test]
+    fn a_newer_release_downloads_without_asking_and_says_it_is_ready_once() {
+        let fake = Arc::new(Fake::default());
+        let mut u = updates(&fake);
+        assert_eq!(
+            check(&mut u, Ok(ready("0.1.4"))),
+            vec![],
+            "up to date says nothing"
+        );
+        let building = Release {
+            version: v("0.1.5"),
+            ready: false,
+        };
+        assert_eq!(check(&mut u, Ok(building)), vec![]);
+        assert!(
+            fake.downloads.lock().unwrap().is_empty(),
+            "nothing to download until its files are up"
+        );
+        assert_eq!(u.notice(), None);
+
+        let notes = check(&mut u, Ok(ready("0.1.5")));
+        assert_eq!(*fake.downloads.lock().unwrap(), vec![v("0.1.5")]);
+        assert_eq!(u.ready, Some(v("0.1.5")));
+        let [Note::Toast(toast)] = notes.as_slice() else {
+            panic!("one toast: {notes:?}");
+        };
+        assert_eq!(toast.title, "herdr-frontend 0.1.5 is ready");
+        assert_eq!(toast.action, Some(Action::App(AppCommand::Update)));
+        assert_eq!(
+            u.notice(),
+            Some(Notice {
+                text: "herdr-frontend 0.1.5 is ready".into(),
+                restart: true
+            })
+        );
+        assert_eq!(
+            check(&mut u, Ok(ready("0.1.5"))),
+            vec![],
+            "told once, downloaded once"
+        );
+        assert_eq!(fake.downloads.lock().unwrap().len(), 1);
+        assert_eq!(
+            check(&mut u, Err("offline".into())),
+            vec![],
+            "a failed check is quiet"
+        );
+        assert_eq!(u.ready, Some(v("0.1.5")), "and keeps what it has");
+        assert!(
+            fake.swaps.lock().unwrap().is_empty(),
+            "nothing is swapped in without a click"
+        );
+    }
+
+    #[test]
+    fn restart_to_update_swaps_in_the_download_without_downloading() {
+        let fake = Arc::new(Fake::default());
+        let mut u = updates(&fake);
+        u.ready = Some(v("0.1.5"));
+        assert_eq!(u.update_now(), None);
+        assert_eq!(
+            u.notice().map(|n| n.text),
+            Some("Restarting on 0.1.5…".into())
+        );
+        assert_eq!(
+            u.update_now(),
+            None,
+            "a second click while it restarts does nothing"
+        );
+        assert_eq!(settle(&mut u), vec![Note::Restart]);
+        assert!(fake.downloads.lock().unwrap().is_empty());
+        assert_eq!(*fake.swaps.lock().unwrap(), vec![v("0.1.5")]);
+        assert_eq!(fake.relaunched.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn a_download_from_an_earlier_run_is_ready_at_startup() {
+        let fake = Arc::new(Fake::default());
+        *fake.staged_before.lock().unwrap() = Some(v("0.1.5"));
+        *fake.latest.lock().unwrap() = Some(Ok(ready("0.1.5")));
+        let mut u = updates(&fake);
+        u.start(Arc::new(|| {}));
+        let mut notes = Vec::new();
+        for _ in 0..500 {
+            notes.extend(u.drain());
+            if !notes.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // The check after it finds the same version.
+        std::thread::sleep(Duration::from_millis(100));
+        notes.extend(settle(&mut u));
+        assert_eq!(u.ready, Some(v("0.1.5")));
+        assert_eq!(notes.len(), 1, "one ready toast: {notes:?}");
+        assert!(
+            fake.downloads.lock().unwrap().is_empty(),
+            "the check finds it downloaded"
+        );
+
+        // One no newer than this build is left alone.
+        let fake = Arc::new(Fake::default());
+        let mut u = updates(&fake);
+        u.tx.send(Outcome::Staged(Ok(v("0.1.4")))).unwrap();
+        assert_eq!(u.drain(), vec![]);
+        assert_eq!(u.ready, None);
+    }
+
+    #[test]
+    fn restart_to_update_with_nothing_ready_checks_downloads_and_restarts() {
+        let fake = Arc::new(Fake::default());
+        *fake.latest.lock().unwrap() = Some(Ok(ready("0.1.4")));
+        let mut u = updates(&fake);
+        u.update_now();
+        let notes = settle(&mut u);
+        assert!(
+            matches!(notes.as_slice(), [Note::Toast(t)] if t.title == "Up to date"),
+            "{notes:?}"
+        );
+
+        *fake.latest.lock().unwrap() = Some(Err("can't reach GitHub".into()));
+        u.update_now();
+        let notes = settle(&mut u);
+        assert!(
+            matches!(notes.as_slice(), [Note::Toast(t)] if t.level == Level::Error && t.body == "can't reach GitHub"),
+            "{notes:?}"
+        );
+
+        *fake.latest.lock().unwrap() = Some(Ok(ready("0.1.6")));
+        u.update_now();
+        assert_eq!(
+            settle(&mut u),
+            vec![Note::Restart],
+            "no ready toast: it restarts"
+        );
+        assert_eq!(*fake.downloads.lock().unwrap(), vec![v("0.1.6")]);
+        assert_eq!(*fake.swaps.lock().unwrap(), vec![v("0.1.6")]);
+    }
+
+    #[test]
+    fn a_click_during_the_download_restarts_once_it_is_ready() {
+        let fake = Arc::new(Fake::default());
+        let mut u = updates(&fake);
+        u.busy = Some(Busy::Downloading(v("0.1.5")));
+        assert_eq!(u.notice(), None, "a background download shows nothing");
+        u.update_now();
+        assert_eq!(
+            u.notice().map(|n| n.text),
+            Some("Downloading 0.1.5…".into())
+        );
+        u.tx.send(Outcome::Staged(Ok(v("0.1.5")))).unwrap();
+        assert_eq!(settle(&mut u), vec![Note::Restart]);
+        assert_eq!(*fake.swaps.lock().unwrap(), vec![v("0.1.5")]);
+    }
+
+    #[test]
+    fn a_failed_download_is_an_error_toast_and_nothing_restarts() {
+        let fake = Arc::new(Fake::default());
+        *fake.stage.lock().unwrap() = Some(Err("the download is damaged".into()));
+        let mut u = updates(&fake);
+        let notes = check(&mut u, Ok(ready("0.1.5")));
+        assert_eq!(
+            notes,
+            vec![Note::Toast(Toast::new(
+                Level::Error,
+                "Can't download the update",
+                "the download is damaged"
+            ))]
+        );
+        assert_eq!(
+            (u.busy.clone(), u.ready.clone()),
+            (None, None),
+            "the next check tries again"
+        );
+        assert!(fake.swaps.lock().unwrap().is_empty());
+        assert_eq!(fake.relaunched.load(SeqCst), 0);
+    }
+
+    #[test]
+    fn without_a_source_restart_to_update_says_why() {
+        let mut u = Updates::new(
+            None,
+            "/x/herdr-frontend isn't in an installed herdr-frontend.app",
+        );
+        let toast = u.update_now().expect("a toast");
+        assert_eq!(toast.title, "Can't update");
+        assert!(toast.body.contains("isn't in an installed"));
+    }
+}

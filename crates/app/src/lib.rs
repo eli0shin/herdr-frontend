@@ -19,6 +19,7 @@ pub mod shared;
 pub mod spinners;
 pub mod state;
 pub mod toast;
+pub mod update;
 pub mod view;
 pub mod window;
 
@@ -60,6 +61,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
     let tap = harness.then(e2e::Tap::default);
     window::no_zoom();
     let keeper = window::Keeper::new(home.clone());
+    let state = home.as_ref().map(|h| h.state().to_owned());
     let saved = keeper.saved();
     let placed = saved.clone();
     let on_window = keeper.clone();
@@ -87,6 +89,8 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
                 let mut s = State::new(Box::new(link::Offline), home, keeper);
                 s.reveal = Some(reveal);
                 s.native_spinners = cfg!(target_os = "macos");
+                // An installed app checks GitHub for a newer release; a checkout's build doesn't.
+                s.updates = update::Updates::installed(state.as_deref());
                 if let Some(tap) = tap {
                     s.serve_harness(tap);
                 }

@@ -137,6 +137,8 @@ pub struct Control {
     probes: Option<Vec<Probe>>,
     /// A launch asked for the window to come forward since [`Control::take_raise`].
     raise: bool,
+    /// `herdr-frontend update` asked the window to restart since [`Control::take_restart`].
+    restart: bool,
 }
 
 impl Control {
@@ -187,6 +189,7 @@ impl Control {
             stop,
             probes: None,
             raise: false,
+            restart: false,
         })
     }
 
@@ -210,6 +213,12 @@ impl Control {
     /// call.
     pub fn take_raise(&mut self) -> bool {
         std::mem::take(&mut self.raise)
+    }
+
+    /// Whether `herdr-frontend update` asked the window to restart into the app it installed
+    /// ([`restart_running`]) since the last call.
+    pub fn take_restart(&mut self) -> bool {
+        std::mem::take(&mut self.restart)
     }
 
     /// Runs the requests that arrived, on the UI thread. `ls` and `status` read `model`; a `do`
@@ -266,8 +275,13 @@ impl Control {
             } else if cmd.get("raise").is_some() {
                 self.raise = true;
                 json!({ "ok": true })
+            } else if cmd.get("restart").is_some() {
+                self.restart = true;
+                json!({ "ok": true, "pid": std::process::id() })
             } else {
-                json!({ "error": "expected { do }, { ls }, { commands }, { status } or { raise }" })
+                json!({
+                    "error": "expected { do }, { ls }, { commands }, { status }, { raise } or { restart }"
+                })
             };
             let _ = reply.send(answer);
         }
@@ -351,6 +365,86 @@ fn raise_running_at(sockets: &[PathBuf]) -> bool {
         let _ = BufReader::new(&stream).read_line(&mut String::new());
     }
     true
+}
+
+/// The window serving [`socket_paths`], if one answers: the version its `status` reports
+/// (`None` from herdr-frontend 0.1.4 and older, which report none).
+pub fn window_version() -> Option<Option<String>> {
+    let status = request(&socket_paths(), &json!({ "status": true })).ok()?;
+    Some(
+        status
+            .get("version")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    )
+}
+
+/// Why [`restart_running`] didn't restart the window.
+#[derive(Debug, PartialEq)]
+pub enum Restart {
+    /// The window doesn't serve `restart`: herdr-frontend 0.1.4 or older.
+    Refused,
+    /// It didn't go, or no window answered after it.
+    Failed(String),
+}
+
+/// Asks the window serving [`socket_paths`] to restart (`{"restart": true}`, which answers with
+/// its process id), waits for that process to end and for a window to answer `status` again, up
+/// to `timeout`, and returns the version that window reports (`None` from one that reports
+/// none).
+pub fn restart_running(timeout: Duration) -> Result<Option<String>, Restart> {
+    restart_running_at(&socket_paths(), timeout)
+}
+
+fn restart_running_at(sockets: &[PathBuf], timeout: Duration) -> Result<Option<String>, Restart> {
+    let reply = request(sockets, &json!({ "restart": true })).map_err(Restart::Failed)?;
+    if reply.get("error").is_some() {
+        return Err(Restart::Refused);
+    }
+    let pid = reply.get("pid").and_then(Value::as_u64);
+    let deadline = std::time::Instant::now() + timeout;
+    let mut gone = pid.is_none();
+    loop {
+        gone = gone || pid.is_some_and(|pid| !alive(pid));
+        if gone && let Ok(status) = request(sockets, &json!({ "status": true })) {
+            return Ok(status
+                .get("version")
+                .and_then(Value::as_str)
+                .map(str::to_owned));
+        }
+        if std::time::Instant::now() > deadline {
+            return Err(Restart::Failed(if gone {
+                format!("no window answered within {} s", timeout.as_secs())
+            } else {
+                format!("it was still running after {} s", timeout.as_secs())
+            }));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Whether process `pid` still runs: `kill -0`, which signals nothing.
+fn alive(pid: u64) -> bool {
+    std::process::Command::new("/bin/kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// One request to the first of `sockets` that answers, and its reply.
+fn request(sockets: &[PathBuf], cmd: &Value) -> Result<Value, String> {
+    let mut stream = connect(sockets)
+        .map_err(|(socket, e)| format!("no Herdr window at {}: {e}", socket.display()))?;
+    let _ = stream.set_read_timeout(Some(CLIENT_TIMEOUT));
+    let mut line = String::new();
+    if stream.write_all(format!("{cmd}\n").as_bytes()).is_err()
+        || BufReader::new(&stream).read_line(&mut line).is_err()
+        || line.is_empty()
+    {
+        return Err("the window hung up".into());
+    }
+    serde_json::from_str(&line).map_err(|e| format!("the window's answer isn't JSON: {e}"))
 }
 
 /// Whether these arguments (after the program name) are a control subcommand, not a window.
@@ -501,6 +595,88 @@ mod tests {
         assert_eq!(status["zoom"], 1.1);
         assert_eq!(status["layout"], "eli");
         assert_eq!(status["errors"], json!(["keys: bad chord"]));
+    }
+
+    /// A window on `path` that answers each request with `answer`'s reply, until dropped.
+    fn fake_window(
+        path: &Path,
+        answer: impl Fn(&Value) -> Value + Send + 'static,
+    ) -> std::thread::JoinHandle<()> {
+        let _ = std::fs::remove_file(path);
+        let listener = UnixListener::bind(path).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let mut line = String::new();
+                let _ = BufReader::new(&stream).read_line(&mut line);
+                let Ok(cmd) = serde_json::from_str::<Value>(&line) else {
+                    return;
+                };
+                let reply = answer(&cmd);
+                let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
+            }
+        })
+    }
+
+    #[test]
+    fn the_window_restarts_on_request_and_answers_with_its_process() {
+        let path = std::env::temp_dir().join(format!("hf-restart-{}.sock", std::process::id()));
+        let mut control = Control::listen(&path, || {}).unwrap();
+        let sockets = vec![path.clone()];
+        let asking = std::thread::spawn(move || request(&sockets, &json!({ "restart": true })));
+        let mut model = Model::new("/home/me");
+        while !asking.is_finished() {
+            control.drain(&mut model, 0.0, &Map::new());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            asking.join().unwrap(),
+            Ok(json!({ "ok": true, "pid": std::process::id() }))
+        );
+        assert!(control.take_restart());
+        assert!(!control.take_restart(), "once");
+    }
+
+    #[test]
+    fn restart_running_waits_for_the_old_window_to_go_and_a_window_to_answer() {
+        let path = std::env::temp_dir().join(format!("hf-restarted-{}.sock", std::process::id()));
+        // The old window's process: gone (and reaped) after a moment.
+        let mut old = std::process::Command::new("sleep")
+            .arg("0.3")
+            .spawn()
+            .unwrap();
+        let pid = old.id();
+        std::thread::spawn(move || old.wait());
+        let started = std::time::Instant::now();
+        let _window = fake_window(&path, move |cmd| {
+            if cmd.get("restart").is_some() {
+                json!({ "ok": true, "pid": pid })
+            } else {
+                json!({ "space": null, "version": "9.9.9" })
+            }
+        });
+        let sockets = vec![path.clone()];
+        assert_eq!(
+            restart_running_at(&sockets, Duration::from_secs(10)),
+            Ok(Some("9.9.9".into()))
+        );
+        assert!(
+            started.elapsed() >= Duration::from_millis(250),
+            "it waited for the old process"
+        );
+
+        // A window too old to know `restart` refuses it.
+        let _old = fake_window(&path, |_| json!({ "error": "expected { do }, ..." }));
+        assert_eq!(
+            restart_running_at(&sockets, Duration::from_secs(1)),
+            Err(Restart::Refused)
+        );
+        let _ = std::fs::remove_file(&path);
+        let none = [PathBuf::from("/tmp/herdr-frontend-no-such.sock")];
+        assert!(matches!(
+            restart_running_at(&none, Duration::from_secs(1)),
+            Err(Restart::Failed(why)) if why.starts_with("no Herdr window at")
+        ));
     }
 
     #[test]

@@ -146,10 +146,13 @@ pub enum AppCommand {
     CloseWindow,
     /// Double-click on a drag row.
     Maximize,
+    /// Install the newer release and restart into it (`docs/release.md` "Installing and
+    /// updating").
+    Update,
 }
 
 impl AppCommand {
-    pub const ALL: [AppCommand; 11] = [
+    pub const ALL: [AppCommand; 12] = [
         AppCommand::Quit,
         AppCommand::Hide,
         AppCommand::HideOthers,
@@ -161,6 +164,7 @@ impl AppCommand {
         AppCommand::LayoutSwitch,
         AppCommand::CloseWindow,
         AppCommand::Maximize,
+        AppCommand::Update,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -176,6 +180,7 @@ impl AppCommand {
             AppCommand::LayoutSwitch => "layout.switch",
             AppCommand::CloseWindow => "window.close",
             AppCommand::Maximize => "window.maximize",
+            AppCommand::Update => "app.update",
         }
     }
 }

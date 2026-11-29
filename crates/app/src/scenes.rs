@@ -43,6 +43,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("shell-peek-menu", shell_peek_menu),
     ("shell-agents-empty", shell_agents_empty),
     ("shell-alerts", shell_alerts),
+    ("shell-update", shell_update),
     ("shell-palette", shell_palette),
     ("shell-palette-typed", shell_palette_typed),
     ("shell-picker", shell_picker),
@@ -193,6 +194,13 @@ fn shell_alerts(s: &mut State) {
         fake.update(t);
         s.settle();
     }
+}
+
+/// [`shell_agents`] with a newer release downloaded: the sidebar's "is ready" row and its
+/// "Restart to update" (`crate::update`).
+fn shell_update(s: &mut State) {
+    shell_agents(s);
+    s.updates.ready = crate::update::Version::parse("0.2.0");
 }
 
 /// [`shell_agents`] with the agent-jump bar open (`ctrl-;`): the rows' labels bright.

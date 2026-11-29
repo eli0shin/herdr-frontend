@@ -15,7 +15,8 @@
     "crates/*/src/**",
     "assets/**",
     "scripts/bundle-macos",
-    "scripts/install-macos"
+    "scripts/install-macos",
+    "install.sh"
   ],
   "updateInternalDependencies": "patch",
   "ignore": [],

@@ -11,10 +11,26 @@ Status: under construction. See `docs/` for research and the plan.
 
 ## Install
 
-Each [GitHub Release](https://github.com/eli0shin/herdr-frontend/releases) has
-`herdr-frontend-<version>-macos.dmg`, the app for Apple silicon Macs (there's no Intel build),
-notarized by Apple (the release notes say so when it isn't). Open it, drag herdr-frontend into
-Applications, and link the command:
+On an Apple silicon Mac (there's no Intel build):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash
+```
+
+It downloads the latest [GitHub Release](https://github.com/eli0shin/herdr-frontend/releases)'s
+`herdr-frontend-<version>-macos.dmg` (notarized by Apple) and checks its SHA-256, installs
+`herdr-frontend.app` into `/Applications`, and links the `herdr-frontend` command into
+`~/.local/bin`. It's safe to run again. herdr-frontend needs
+[herdr-core](https://github.com/herdrdev/herdr-core): if there's no `hc`, the script says how to
+install it, and installs nothing else.
+
+The app keeps itself up to date. It checks for a newer release when it starts and every 6 hours,
+downloads and checks it in the background, then says "herdr-frontend <version> is ready" at the
+bottom of the sidebar. **Restart to update** there (or in the palette) swaps it in and restarts;
+your terminals keep running in herdr-core. From a shell, `herdr-frontend update` does the same
+(`docs/cli.md`). `docs/release.md` "Installing and updating" has the details.
+
+Or by hand: open the `.dmg`, drag herdr-frontend into Applications, and link the command:
 
 ```sh
 ln -sfn /Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend ~/.local/bin/herdr-frontend
@@ -31,7 +47,8 @@ This builds the release profile, bundles `herdr-frontend.app` (the binary, its i
 `herdr-frontend` command (the window, and its `ls | do | status` CLI, `docs/cli.md`) into
 `~/.local/bin`, which must be on your `PATH`. `HERDR_FRONTEND_APP_DIR` and `HERDR_FRONTEND_BIN_DIR`
 move either place. Run it again to update: it swaps the bundle, so a running window keeps going
-until you quit and reopen it.
+until you quit and reopen it. A build installed this way updates itself from releases too, once
+one is newer than the version it was built at.
 
 The app has its own name and bundle identifier (`dev.herdr.frontend`), so it installs beside
 Herdr.app and never replaces it. Opened from the Dock or Finder, it finds `hc` as Herdr app does: on
