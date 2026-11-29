@@ -5,12 +5,15 @@
 //! decoration, and with `--no-shadow` no window shadow. Its window covers the display as the app's `--fill` window does, made fullscreen
 //! in its AeroSpace workspace when AeroSpace runs, as `scripts/ghostty-capture` does. Its shell
 //! runs each stream ([`streams`](crate::streams)) when told to through files in its folder, so
-//! nothing is typed or clicked. Only this instance is killed at the end.
+//! nothing is typed or clicked. Only this instance is killed at the end. Ghostty writes no frame
+//! trace, so its phases report GPU time and busy share, and no frames.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::idle::{self, Phase};
+use crate::idle;
+use crate::publish::publish;
+use crate::report::Phase;
 use crate::{Options, output, streams};
 
 const CONFIG: &str = "font-family = Operator Mono
@@ -51,8 +54,8 @@ confirm-close-surface = false
 quit-after-last-window-closed = true
 ";
 
-/// The shell Ghostty runs: each command written to `next` runs in a process group of its own
-/// until `stop` appears, then gets Ctrl-C's signal, as the app's shell does.
+/// The shell Ghostty runs: each command published to `next` ([`publish`]) runs in a process
+/// group of its own until `stop` appears, then gets Ctrl-C's signal, as the app's shell does.
 const CONTROL: &str = r#"cd "$(dirname "$0")"
 set -m
 touch ready
@@ -170,11 +173,11 @@ pub fn run(options: &Options, seconds: f64, dir: &Path) -> Result<Vec<Phase>, St
     for name in &options.streams {
         let command = streams::command(name, dir)?;
         let _ = std::fs::remove_file(dir.join("stopped"));
-        write("next", &command)?;
+        publish(&dir.join("next"), &command)?;
         std::thread::sleep(idle::STREAM_WARMUP);
         eprintln!("latency: measuring Ghostty for {seconds} s streaming {name}");
         let phase = idle::measure(&format!("Ghostty, {name}"), seconds, Some(pid), None);
-        write("stop", "")?;
+        publish(&dir.join("stop"), "")?;
         wait_for(Duration::from_secs(10), || {
             dir.join("stopped").is_file().then_some(())
         });
