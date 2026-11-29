@@ -6,6 +6,9 @@
 //! stage by stage. The run fails if a flood showed a new frame on fewer than [`MIN_SHOWN`] of the
 //! display's refreshes: the regression check for painting every refresh.
 //!
+//! `--idle <seconds>` measures the window at rest instead ([`idle`]): no keys and no floods, the
+//! GPU time it and WindowServer take with no agent working and then with two working.
+//!
 //! It opens a window on the person's display, so plain `cargo test` only builds it: it runs when
 //! `HERDR_LATENCY=1` (`just latency`). Like the end-to-end harness it uses only its own core and
 //! home, and sends no OS-level input. `--summarize <trace>` reports a trace recorded elsewhere
@@ -13,7 +16,8 @@
 //!
 //! ```text
 //! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
-//!              [--display <name>] [--run <command>] [--app <herdr-frontend>]
+//!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
+//! just latency --idle <seconds> [--display <name>] [--fill] [--app <herdr-frontend>]
 //! just latency --summarize <trace.jsonl>
 //! ```
 
@@ -26,6 +30,8 @@ mod isolated;
 #[allow(dead_code)]
 #[path = "../e2e/seed.rs"]
 mod seed;
+
+mod idle;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -99,6 +105,11 @@ struct Options {
     floods: Vec<String>,
     /// The display to open the window on, by a part of its name; the main one if `None`.
     display: Option<String>,
+    /// Open the window over all of the display but the menu bar and the Dock, rather than its
+    /// middle.
+    fill: bool,
+    /// Measure the window at rest for this many seconds a phase ([`idle`]) instead of typing.
+    idle: Option<f64>,
     run: Option<String>,
     app: Option<PathBuf>,
     summarize: Option<PathBuf>,
@@ -166,11 +177,25 @@ fn run(options: &Options) -> Result<(), String> {
     let core = isolated::Core::start(&hc)?;
     assert!(core.session().starts_with("test-"));
     let world = seed::World::seed(&core)?;
-    if let Some(display) = &options.display {
-        place_on(display, &core.scratch.join("frontend"))?;
+    if options.display.is_some() || options.fill {
+        place_on(
+            options.display.as_deref(),
+            options.fill,
+            &core.scratch.join("frontend"),
+        )?;
     }
+    let before = options.idle.map(idle::before).transpose()?;
     let mut app = App::launch(Which::Frontend, &programs, &core, &log)?;
     app.wait_ready(&core, Some(&world.space_ids()))?;
+    if let (Some(seconds), Some(before)) = (options.idle, before) {
+        let measured = at_rest(&app, &core, &world, &trace, seconds);
+        app.quit(&core);
+        let mut phases = vec![before];
+        phases.extend(measured?);
+        print!("{}", idle::report(&phases));
+        println!("trace: {}", trace.display());
+        return Ok(());
+    }
     let measured = measure(options, &app, &core, &trace);
     // Time for the last frames to be shown and written.
     std::thread::sleep(Duration::from_millis(500));
@@ -186,29 +211,36 @@ fn run(options: &Options) -> Result<(), String> {
     check(&text, options.floods.len())
 }
 
-/// Opens the window on the display whose name has `name` in it, without touching the displays'
-/// arrangement: a saved place for it (`window.json`) in the app's isolated home, the middle 80%
-/// of that display. The window opens there as at any launch (`window::Keeper`).
-fn place_on(name: &str, home: &Path) -> Result<(), String> {
-    // NSScreen's frames, in points from the main display's bottom left.
+/// Opens the window on the display whose name has `name` in it (the main display if `None`),
+/// without touching the displays' arrangement: a saved place for it (`window.json`) in the app's
+/// isolated home, the middle 80% of that display, or with `fill` all of it but the menu bar and
+/// the Dock. The window opens there as at any launch (`window::Keeper`).
+fn place_on(name: Option<&str>, fill: bool, home: &Path) -> Result<(), String> {
+    // NSScreen's frames and visible frames, in points from the main display's bottom left.
     let script = r#"ObjC.import("AppKit"); var s = $.NSScreen.screens; var out = [];
         for (var i = 0; i < s.count; i++) { var d = s.objectAtIndex(i); var f = d.frame;
+          var v = d.visibleFrame;
           out.push({name: ObjC.unwrap(d.localizedName), x: f.origin.x, y: f.origin.y,
-            w: f.size.width, h: f.size.height, scale: d.backingScaleFactor}); }
+            w: f.size.width, h: f.size.height, vx: v.origin.x, vy: v.origin.y,
+            vw: v.size.width, vh: v.size.height, scale: d.backingScaleFactor}); }
         JSON.stringify(out)"#;
     let text = output("osascript", &["-l", "JavaScript", "-e", script])?;
     let screens: Vec<Value> =
         serde_json::from_str(&text).map_err(|e| format!("the displays ({text:?}): {e}"))?;
     let names: Vec<&str> = screens.iter().filter_map(|s| s["name"].as_str()).collect();
     let main = screens.first().ok_or("no displays")?;
-    let screen = screens
-        .iter()
-        .find(|s| {
-            s["name"]
-                .as_str()
-                .is_some_and(|n| n.to_lowercase().contains(&name.to_lowercase()))
-        })
-        .ok_or_else(|| format!("no display named {name:?} (displays: {})", names.join(", ")))?;
+    let screen = match name {
+        None => main,
+        Some(name) => screens
+            .iter()
+            .find(|s| {
+                s["name"]
+                    .as_str()
+                    .is_some_and(|n| n.to_lowercase().contains(&name.to_lowercase()))
+            })
+            .ok_or_else(|| format!("no display named {name:?} (displays: {})", names.join(", ")))?,
+    };
+    let name = screen["name"].as_str().unwrap_or("the main display");
     let f = |s: &Value, k: &str| s[k].as_f64().unwrap_or(0.0);
     // A window's place is in the main display's pixels, from its top left, as winit makes it.
     // The app checks it against each display in that display's own pixels, so a place on a
@@ -221,19 +253,32 @@ fn place_on(name: &str, home: &Path) -> Result<(), String> {
             f(screen, "scale")
         ));
     }
-    let top = f(main, "h") - (f(screen, "y") + f(screen, "h"));
-    let (w, h) = (f(screen, "w"), f(screen, "h"));
+    let (x, y, w, h, margin) = if fill {
+        (
+            f(screen, "vx"),
+            f(screen, "vy"),
+            f(screen, "vw"),
+            f(screen, "vh"),
+            0.0,
+        )
+    } else {
+        (
+            f(screen, "x"),
+            f(screen, "y"),
+            f(screen, "w"),
+            f(screen, "h"),
+            0.1,
+        )
+    };
+    let top = f(main, "h") - (y + h);
     let placement = json!({
-        "position": [((f(screen, "x") + w * 0.1) * scale) as i32, ((top + h * 0.1) * scale) as i32],
-        "size": [(w * 0.8 * scale) as u32, (h * 0.8 * scale) as u32],
+        "position": [((x + w * margin) * scale) as i32, ((top + h * margin) * scale) as i32],
+        "size": [(w * (1.0 - 2.0 * margin) * scale) as u32, (h * (1.0 - 2.0 * margin) * scale) as u32],
     });
     std::fs::create_dir_all(home).map_err(|e| format!("{}: {e}", home.display()))?;
     let file = home.join(herdr_frontend::home::WINDOW);
     std::fs::write(&file, placement.to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
-    eprintln!(
-        "latency: the window opens on {}",
-        screen["name"].as_str().unwrap_or(name)
-    );
+    eprintln!("latency: the window opens on {name}");
     Ok(())
 }
 
@@ -269,6 +314,25 @@ fn check(text: &str, expected: usize) -> Result<(), String> {
             MIN_SHOWN * 100.0
         ))
     }
+}
+
+/// Brings the window forward on the first space, as [`measure`] does, and measures it at rest
+/// ([`idle::phases`]).
+fn at_rest(
+    app: &App,
+    core: &isolated::Core,
+    world: &seed::World,
+    trace: &Path,
+    seconds: f64,
+) -> Result<Vec<idle::Phase>, String> {
+    app.probe(&json!({ "raise": true }))?;
+    let (code, reply) = app.cli(core, &["do", "space.select", r#"{"index":1}"#])?;
+    if code != 0 {
+        return Err(format!("space.select: {reply}"));
+    }
+    app.settle(Duration::from_secs(3));
+    let pid = app.pid().ok_or("the window isn't running")?;
+    idle::phases(world, pid, trace, seconds)
 }
 
 /// Types into the split tab's shell: keys one at a time with a gap, then the floods, with keys
@@ -779,6 +843,8 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         gap: Duration::from_millis(150),
         floods: Vec::new(),
         display: None,
+        fill: false,
+        idle: None,
         run: None,
         app: None,
         summarize: None,
@@ -803,6 +869,14 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 all_floods = false;
             }
             "--display" => options.display = Some(value()?),
+            "--fill" => options.fill = true,
+            "--idle" => {
+                let seconds: f64 = value()?.parse().map_err(|_| "--idle takes seconds")?;
+                if seconds.is_nan() || seconds < 1.0 {
+                    return Err("--idle takes at least 1 second".into());
+                }
+                options.idle = Some(seconds);
+            }
             "--run" => options.run = Some(value()?),
             "--app" => options.app = Some(from_cwd(value()?)),
             "--summarize" => options.summarize = Some(from_cwd(value()?)),

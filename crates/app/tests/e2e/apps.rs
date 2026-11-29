@@ -129,6 +129,12 @@ impl App {
         cmd
     }
 
+    /// The window's process id, while it runs (for `just latency --idle`; no scenario reads it).
+    #[allow(dead_code)]
+    pub fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(Child::id)
+    }
+
     /// Runs `<app> <args>` against this window: its exit code and the JSON it printed.
     pub fn cli(&self, core: &Core, args: &[&str]) -> Result<(i32, Value), String> {
         let mut child = self
