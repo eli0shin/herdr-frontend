@@ -7,7 +7,10 @@
 //! display's refreshes: the regression check for painting every refresh.
 //!
 //! `--idle <seconds>` measures the window at rest instead ([`idle`]): no keys and no floods, the
-//! GPU time it and WindowServer take with no agent working and then with two working.
+//! GPU time it and WindowServer take with no agent working and then with two working. Each
+//! `--stream <name>` adds a phase with a program streaming output into the shell
+//! ([`streams`]), and `--ghostty` measures Ghostty.app running the same streams in a window of
+//! the same size ([`ghostty`]) instead of the app.
 //!
 //! It opens a window on the person's display, so plain `cargo test` only builds it: it runs when
 //! `HERDR_LATENCY=1` (`just latency`). Like the end-to-end harness it uses only its own core and
@@ -17,7 +20,8 @@
 //! ```text
 //! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
 //!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
-//! just latency --idle <seconds> [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
+//! just latency --idle <seconds> [--stream <yes|cat|tui|agent|cargo|all>]... [--ghostty [--no-shadow]]
+//!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
 //! just latency --summarize <trace.jsonl>
 //! ```
 
@@ -31,7 +35,9 @@ mod isolated;
 #[path = "../e2e/seed.rs"]
 mod seed;
 
+mod ghostty;
 mod idle;
+mod streams;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -110,6 +116,13 @@ struct Options {
     fill: bool,
     /// Measure the window at rest for this many seconds a phase ([`idle`]) instead of typing.
     idle: Option<f64>,
+    /// With `idle`, a phase for each of these streams ([`streams`]).
+    streams: Vec<String>,
+    /// With `idle`, measure Ghostty.app running the streams instead of the app.
+    ghostty: bool,
+    /// With `ghostty`, turn its window's shadow off (`macos-window-shadow = false`), as the app's
+    /// window has none.
+    no_shadow: bool,
     run: Option<String>,
     app: Option<PathBuf>,
     summarize: Option<PathBuf>,
@@ -164,10 +177,21 @@ fn run(options: &Options) -> Result<(), String> {
     let out = target_dir()?.join("latency");
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let trace = out.join(format!("{stamp}.jsonl"));
+    let rune_log = out.join(format!("{stamp}.rune.jsonl"));
     let log = out.join(format!("{stamp}.log"));
-    // The window inherits it; nothing else in this process has started yet.
+    if options.ghostty {
+        let seconds = options.idle.ok_or("--ghostty needs --idle")?;
+        let phases = ghostty::run(options, seconds, &out.join(format!("{stamp}-ghostty")))?;
+        print!("{}", idle::report(&phases, None));
+        return Ok(());
+    }
+    // The window inherits them; nothing else in this process has started yet. Rune writes its
+    // frame log only in a build with the `frame-profile` feature.
     // SAFETY: no other thread is running to read the environment concurrently.
-    unsafe { std::env::set_var(terminal::latency::VAR, &trace) };
+    unsafe {
+        std::env::set_var(terminal::latency::VAR, &trace);
+        std::env::set_var("RUNE_FRAME_LOG", &rune_log);
+    }
     eprintln!(
         "latency: {} on an isolated core; trace {}",
         programs.frontend.display(),
@@ -188,12 +212,23 @@ fn run(options: &Options) -> Result<(), String> {
     let mut app = App::launch(Which::Frontend, &programs, &core, &log)?;
     app.wait_ready(&core, Some(&world.space_ids()))?;
     if let (Some(seconds), Some(before)) = (options.idle, before) {
-        let measured = at_rest(options, &app, &core, &world, &trace, seconds);
+        let logs = idle::Logs {
+            trace: &trace,
+            rune: &rune_log,
+        };
+        let window = window_pixels(&app);
+        if let Some((w, h)) = window {
+            eprintln!("latency: the window is {w:.0} x {h:.0} px");
+        }
+        let measured = at_rest(options, &app, &core, &world, logs, seconds);
         app.quit(&core);
         let mut phases = vec![before];
         phases.extend(measured?);
-        print!("{}", idle::report(&phases));
+        print!("{}", idle::report(&phases, window));
         println!("trace: {}", trace.display());
+        if rune_log.is_file() {
+            println!("Rune's frame log: {}", rune_log.display());
+        }
         return Ok(());
     }
     let measured = measure(options, &app, &core, &trace);
@@ -316,15 +351,28 @@ fn check(text: &str, expected: usize) -> Result<(), String> {
     }
 }
 
+/// The window's size in pixels, from the tree of the last frame it drew.
+fn window_pixels(app: &App) -> Option<(f64, f64)> {
+    let tree = app.probe(&json!({ "tree": true })).ok()?;
+    let tree = tree.get("tree").unwrap_or(&tree);
+    let scale = tree["scale"].as_f64()?;
+    let viewport = tree["viewport"].as_array()?;
+    let (w, h) = match viewport.as_slice() {
+        [w, h] | [_, _, w, h] => (w.as_f64()?, h.as_f64()?),
+        _ => return None,
+    };
+    Some((w * scale, h * scale))
+}
+
 /// Brings the window forward on the first space, as [`measure`] does, types `--run`'s command
 /// into the split tab's shell if there is one (a program streaming output, say), and measures
-/// the window ([`idle::phases`]).
+/// the window ([`idle::phases`]), then each `--stream` with no agent working.
 fn at_rest(
     options: &Options,
     app: &App,
     core: &isolated::Core,
     world: &seed::World,
-    trace: &Path,
+    logs: idle::Logs,
     seconds: f64,
 ) -> Result<Vec<idle::Phase>, String> {
     app.probe(&json!({ "raise": true }))?;
@@ -337,7 +385,24 @@ fn at_rest(
         app.probe(&json!({ "type": format!("{command}\n") }))?;
     }
     let pid = app.pid().ok_or("the window isn't running")?;
-    idle::phases(world, pid, trace, seconds)
+    let mut phases = idle::phases(world, pid, logs, seconds)?;
+    if options.streams.is_empty() {
+        return Ok(phases);
+    }
+    idle::set_working(world, false)?;
+    for name in &options.streams {
+        let command = streams::command(name, &core.scratch)?;
+        eprintln!("latency: measuring {seconds} s streaming {name}");
+        app.probe(&json!({ "type": format!("{command}\n") }))?;
+        std::thread::sleep(idle::STREAM_WARMUP);
+        let phase = idle::measure(&format!("streaming {name}"), seconds, Some(pid), Some(logs));
+        app.probe(&json!({ "keys": "ctrl-c" }))?;
+        std::thread::sleep(Duration::from_millis(500));
+        app.probe(&json!({ "type": "clear\n" }))?;
+        std::thread::sleep(Duration::from_secs(2));
+        phases.push(phase?);
+    }
+    Ok(phases)
 }
 
 /// Types into the split tab's shell: keys one at a time with a gap, then the floods, with keys
@@ -417,16 +482,7 @@ fn flood_command(name: &str, dir: &Path) -> Result<String, String> {
         "yes" => "yes 0123456789abcdefghijklmnopqrstuvwxyz | head -n 2000000".to_owned(),
         // About 14 MB of numbered lines in colors, read ten times over: a few seconds.
         "cat" => {
-            let mut body = Vec::with_capacity(15 << 20);
-            for n in 0..200_000u32 {
-                let line = format!(
-                    "\x1b[3{}m{n:>8}\x1b[0m the quick brown fox jumps over the lazy dog {:08x}\n",
-                    n % 8,
-                    n.wrapping_mul(2_654_435_761)
-                );
-                body.extend_from_slice(line.as_bytes());
-            }
-            let file = write("flood.txt", &body)?;
+            let file = write("flood.txt", &numbered_lines())?;
             format!("cat {}", vec![file; 10].join(" "))
         }
         // A full-screen program on the alternate screen, repainting every row with new text
@@ -441,12 +497,29 @@ fn flood_command(name: &str, dir: &Path) -> Result<String, String> {
     })
 }
 
-/// The `tui` flood.
+/// The `cat` flood's file: about 14 MB of numbered lines in colors.
+fn numbered_lines() -> Vec<u8> {
+    let mut body = Vec::with_capacity(15 << 20);
+    for n in 0..200_000u32 {
+        let line = format!(
+            "\x1b[3{}m{n:>8}\x1b[0m the quick brown fox jumps over the lazy dog {:08x}\n",
+            n % 8,
+            n.wrapping_mul(2_654_435_761)
+        );
+        body.extend_from_slice(line.as_bytes());
+    }
+    body
+}
+
+/// The `tui` flood: four seconds of repaints, or as many as its argument says, until
+/// interrupted.
 const REPAINT: &str = r#"$| = 1;
 my ($rows, $cols) = split ' ', `stty size`;
+my $run = 1;
+$SIG{INT} = sub { $run = 0 };
 print "\e[?1049h\e[?25l";
-my $end = time + 4;
-for (my $n = 0; time < $end; $n++) {
+my $end = time + ($ARGV[0] || 4);
+for (my $n = 0; $run && time < $end; $n++) {
     my $frame = "\e[?2026h";
     for my $y (1 .. $rows) {
         my $text = sprintf("frame %7d row %3d ", $n, $y) x 20;
@@ -850,6 +923,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         display: None,
         fill: false,
         idle: None,
+        streams: Vec::new(),
+        ghostty: false,
+        no_shadow: false,
         run: None,
         app: None,
         summarize: None,
@@ -882,6 +958,21 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 }
                 options.idle = Some(seconds);
             }
+            "--stream" => {
+                let name = value()?;
+                if name == "all" {
+                    options.streams = streams::STREAMS.iter().map(|s| s.to_string()).collect();
+                } else if streams::STREAMS.contains(&name.as_str()) {
+                    options.streams.push(name);
+                } else {
+                    return Err(format!(
+                        "no stream {name:?} (streams: {}, all)",
+                        streams::STREAMS.join(", ")
+                    ));
+                }
+            }
+            "--ghostty" => options.ghostty = true,
+            "--no-shadow" => options.no_shadow = true,
             "--run" => options.run = Some(value()?),
             "--app" => options.app = Some(from_cwd(value()?)),
             "--summarize" => options.summarize = Some(from_cwd(value()?)),

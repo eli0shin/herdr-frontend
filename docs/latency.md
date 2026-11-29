@@ -481,3 +481,41 @@ on Eli's Mac: `real.txt` (Eli's setup, from `real.sh` and `gpu.py`), `idle-main.
 `idle-pr.txt` with their traces `20261129-000730.jsonl` and `20261129-000842.jsonl`,
 `mst-before.trace` and `mst-after.trace` with `mst-summary.txt` (from `mst.py`), and
 `latency.txt` with `20261129-001241.jsonl`.
+
+## While streaming
+
+Ticket 067 measured the GPU while terminals stream output, on v0.1.4, against Ghostty and a
+prototype that draws terminal panes in layers of their own. The numbers and the prototype are in
+[`native-panes.md`](research/native-panes.md); this section is how to measure it.
+
+### Measuring it
+
+`just latency --idle <seconds> --stream <name>` adds a phase per stream after the two at rest,
+with no agent working. The stream is typed into the split tab's shell, runs for two seconds, is
+measured for `<seconds>`, then stopped with Ctrl-C. `--stream all` runs all five:
+
+| stream | what prints |
+| --- | --- |
+| `yes` | `yes` with no end |
+| `cat` | the `cat` flood's file, in a loop |
+| `tui` | the `tui` flood's repaints, with no end |
+| `agent` | an agent answering: a couple of words every 30 ms under a three-line status block whose spinner turns every 80 ms, each update in synchronized output |
+| `cargo` | `cargo build`: a `Compiling` line every 30 to 200 ms, the progress bar drawn again under each |
+
+Each phase reports frames per second, herdr-frontend's and WindowServer's GPU time per second
+and per frame, and the GPU's busy share. When the measured app was built with the
+`frame-profile` feature, Rune writes its frame log (`RUNE_FRAME_LOG`, which the harness sets).
+The report then says what Rune's frames redrew: how many it drew whole and why, and how much of
+the window the rest redrew. To build one:
+
+```sh
+cargo build --release -p herdr-frontend --features frame-profile
+cp target/release/herdr-frontend /tmp/herdr-frontend-fp
+just latency --idle 20 --fill --stream all --app /tmp/herdr-frontend-fp
+```
+
+`--ghostty` runs the same phases in Ghostty.app instead: a separate instance with only the
+harness's config (Operator Mono Book at 18.7 pt, the arctic colors, no padding), made fullscreen
+in its AeroSpace workspace. Its shell runs each stream when the harness writes the command to a
+file, so nothing is typed. `--no-shadow` turns its window shadow off, as herdr-frontend's window
+has none. Only that instance is killed at the end.
