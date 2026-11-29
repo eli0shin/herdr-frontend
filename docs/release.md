@@ -303,9 +303,14 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 
 `install.sh`, at the repository root:
 
-1. Refuses anything but macOS on Apple silicon, saying why: Linux and Windows have no build, and
-   an Intel Mac has no Intel build. A shell under Rosetta still installs, since
-   `hw.optional.arm64` reports the hardware.
+1. Skips anything but macOS on Apple silicon: Linux and Windows have no build, and an Intel Mac
+   has no Intel build. It prints one line,
+   `herdr-frontend: macOS on Apple silicon only; skipping install on <os>/<arch>.`, and exits 0
+   having installed nothing, so a dotfiles run (dot's bash package runs it wherever
+   `herdr-frontend` isn't on `PATH`) doesn't fail on another machine. The update's `stage` and
+   `swap` still fail there. A shell under Rosetta still installs, since `hw.optional.arm64`
+   reports the hardware. On a supported Mac every real error (a download, the checksum, the
+   signature) still exits non-zero.
 2. Reads the latest release's tag from `releases/latest` (`plutil` parses the JSON, so it needs
    no `jq`).
 3. Downloads `herdr-frontend-<version>-macos.dmg` and its `.sha256` and checks the SHA-256. A

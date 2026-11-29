@@ -158,7 +158,7 @@ fn the_check_and_the_download_finish_while_another_thread_starts_long_lived_chil
     let stage_dir = update.clone();
     races(300, move || {
         let why = stage(&stage_dir, &Version::parse("0.1.5").unwrap()).unwrap_err();
-        assert!(why.starts_with("herdr-frontend is a macOS app"), "{why}");
+        assert!(why.starts_with("needs uname"), "{why}");
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
