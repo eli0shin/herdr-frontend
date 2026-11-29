@@ -13,6 +13,8 @@ default-run = "herdr-frontend"
 [dependencies]
 # `terminal.put` carries a dropped file's bytes as base64. The version already in Rune's tree.
 base64 = "0.22.1"
+# The terminal faces centered in their cells as Ghostty centers glyphs (`src/view/terminal/centered.rs`).
+font-shift = { path = "../font-shift" }
 ghostty-vt-sys = { path = "../ghostty-vt-sys" }
 herdr-client = { path = "../herdr-client" }
 herdr-proto = { path = "../herdr-proto" }

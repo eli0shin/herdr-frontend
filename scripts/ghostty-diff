@@ -6,7 +6,7 @@
 # report.md.
 #
 #   scripts/ghostty-diff [--reuse] [SCREEN...]   screens: colors boxes nvim nvim-checklist styles
-#                                                long images (default: all)
+#                                                long long-20.4 images (default: all)
 #
 # `--reuse` keeps each screen's last Ghostty capture and only draws and compares ours again, so a
 # renderer fix can be checked without opening Ghostty.
@@ -17,6 +17,8 @@
 # fixtures/styles.ghostty for Ghostty and fixtures/styles.json for ours. It needs Operator Mono
 # installed. `long` is lines as wide as Ghostty's window (fixtures/make.py `long`) in the same font:
 # text in each style, Nerd Font icons and a statusline, each glyph on its cell to the line's end.
+# `long-20.4` is the same at 20.4 pt (a 22 x 49 px cell), Eli's zoom 1.2, where Ghostty's centering
+# shift is negative (fixtures/styles-20.4.ghostty, fixtures/styles-20.4.json).
 # `images` is `kitten icat`'s kitty graphics recording (crates/terminal/tests/images.rs), reported
 # by image as well.
 set -euo pipefail
@@ -28,7 +30,7 @@ if [ "${1:-}" = "--reuse" ]; then
     shift
 fi
 screens=("$@")
-[ ${#screens[@]} -gt 0 ] || screens=(colors boxes nvim nvim-checklist styles long images)
+[ ${#screens[@]} -gt 0 ] || screens=(colors boxes nvim nvim-checklist styles long long-20.4 images)
 
 cargo build --quiet -p herdr-frontend --bins
 bin=target/debug
@@ -42,6 +44,9 @@ for screen in "${screens[@]}"; do
     cell_w=17 cell_h=37 settings=""
     if [ "$screen" = styles ] || [ "$screen" = long ]; then
         cell_w=21 cell_h=45 settings=$fixtures/styles.json
+    fi
+    if [ "$screen" = long-20.4 ]; then
+        cell_w=22 cell_h=49 settings=$fixtures/styles-20.4.json
     fi
     if $reuse; then
         [ -s "$out/ghostty.png" ] || { echo "ghostty-diff: no capture of $screen to reuse" >&2; exit 2; }
@@ -59,6 +64,10 @@ for screen in "${screens[@]}"; do
                 ;;
             long)
                 scripts/ghostty-capture "$out" --config "$fixtures/styles.ghostty" -- \
+                    python3 -I "$fixtures/make.py" long
+                ;;
+            long-20.4)
+                scripts/ghostty-capture "$out" --config "$fixtures/styles-20.4.ghostty" -- \
                     python3 -I "$fixtures/make.py" long
                 ;;
             nvim)
@@ -109,7 +118,7 @@ for screen in "${screens[@]}"; do
     fi
     # Each line of the long screen, and the last 40 columns of all of them, where a drift along the
     # line would show most.
-    if [ "$screen" = long ]; then
+    if [ "$screen" = long ] || [ "$screen" = long-20.4 ]; then
         regions=(--region regular=0,0,$cols,1 --region bold=0,1,$cols,1 --region italic=0,2,$cols,1
             --region bold-italic=0,3,$cols,1 --region o=0,4,$cols,1 --region icons=0,5,$cols,2
             --region statusline=0,7,$cols,1 --region tail=$((cols - 40)),0,40,8)

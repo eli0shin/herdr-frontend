@@ -32,6 +32,7 @@ Everything the app writes goes in its state folder (`$XDG_STATE_HOME/herdr-front
 | `shared.json`, `agents.json` | The sidebar's shared state and the Agents list's times (`docs/sidebar.md`) |
 | `keys.error` | Why `keys.json` can't be used, while it can't (`docs/keys.md`) |
 | `herdr-frontend.sock` | The control socket (`docs/cli.md`) |
+| `fonts/centered/` | The installed terminal font's faces centered in their cells, one file per face and shift, made the first time a size is drawn (`docs/research/native-panes.md` "Cheaper routes"). Safe to delete: they're made again |
 
 Empty `XDG_*` variables count as unset. `$HERDR_FRONTEND_HOME` names one folder that serves as
 both, for tests and the end-to-end harness. Versions up to 0.1.1 kept the state files in the

@@ -1,0 +1,13 @@
+[package]
+name = "font-shift"
+description = "A font with every glyph's outline moved sideways: the terminal faces centered in their cells as Ghostty centers them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Reads the tables and evaluates CFF charstrings (`skrifa::raw`, read-fonts). The version Rune's
+# text stack and the other crates already use.
+skrifa = "0.44.0"

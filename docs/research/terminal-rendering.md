@@ -259,7 +259,9 @@ Ghostty's:
    rounded cell by `(cell_width − face_width) / 2`, keeping only the fractional part when the
    cell is narrower (`ghostty:src/font/face/coretext.zig:363-378`). Grid places narrow cells by
    tracking one shaped line, which puts the extra space after each glyph. We need the same
-   per-row offset, or a check that the difference is invisible.
+   per-row offset, or a check that the difference is invisible. (Ticket 058 puts the offset in
+   the outlines of an installed font's faces instead: [`native-panes.md`](native-panes.md)
+   "Cheaper routes".)
 2. **Sprites.** Ghostty rasterizes box drawing and the other sprite glyphs at the cell size.
    Grid draws them as a vector `Shape`, so we need a pixel diff on box drawing, Powerline and
    braille.

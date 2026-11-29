@@ -9,6 +9,7 @@ members = [
     "crates/terminal",
     "crates/model",
     "crates/app",
+    "crates/font-shift",
 ]
 
 [workspace.package]

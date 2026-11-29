@@ -104,7 +104,9 @@ What herdr-frontend needs from Rune that it can't do from outside, to go into an
 anomalyco/rune together:
 
 - A fractional x offset on `GridRow`'s line and pinned cells, for Ghostty's sub-pixel glyph
-  centering (ticket 058; [`renderer-gates.md`](renderer-gates.md) "The 0.1 px").
+  centering (ticket 058; [`renderer-gates.md`](renderer-gates.md) "The 0.1 px"). Its pens
+  would also have to skip CoreGraphics' quantisation, which floors them to whole pixels above
+  33⅓ ppem ([`native-panes.md`](native-panes.md) "Cheaper routes").
 - An app-wide switch for the mouse wheel's glide, on `App` or `RunOptions`. Only
   `Runtime::set_wheel_glide` turns it off, and an `App` never gets its `Runtime`; Reduce Motion
   turns it off too, but also stops every loop. Until then `view::wheel` takes each of the app's

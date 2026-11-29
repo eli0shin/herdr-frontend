@@ -21,6 +21,8 @@
 //!   ([`crate::shared`], `docs/sidebar.md`), from the defaults on the first run.
 //! - `keys.error`: why `keys.json` can't be used, while it can't.
 //! - `herdr-frontend.sock`: the control socket ([`crate::control`]).
+//! - `fonts/centered/`: the terminal font's faces centered in their cells
+//!   ([`crate::view::terminal::centered`]), written by their own thread.
 //!
 //! `$HERDR_FRONTEND_HOME` names one folder that is both (tests, the e2e harness). Older versions
 //! kept the state in the config folder: [`Home::from_env`] moves those files over once.

@@ -1,0 +1,8 @@
+# styles.ghostty at 20.4 pt: Eli's font_size 17 at zoom 1.2, the zoom step where Ghostty's
+# centering shift turns negative (scripts/ghostty-diff long-20.4).
+font-family = Operator Mono
+font-style = Book
+font-style-bold = Bold
+font-style-italic = Book Italic
+font-style-bold-italic = Bold Italic
+font-size = 20.4
