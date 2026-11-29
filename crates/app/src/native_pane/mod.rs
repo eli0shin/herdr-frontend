@@ -254,6 +254,8 @@ mod mac {
         seams: Option<Retained<CALayer>>,
         /// Rune's own layer.
         rune: Option<Retained<CAMetalLayer>>,
+        /// [`opaque_window`] made the window opaque.
+        opaque: bool,
         scale: f64,
         /// When a pane last presented, for drawing at most once a refresh.
         last: Option<Instant>,
@@ -476,6 +478,40 @@ mod mac {
         CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))
     }
 
+    /// `HERDR_FRONTEND_NATIVE_OPAQUE_WINDOW=1`: the window is opaque to WindowServer again
+    /// after Rune made it transparent. Only Rune's layer stays transparent, over the panes'
+    /// layers and their host's background, which covers the whole window.
+    fn opaque_window() -> bool {
+        static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            std::env::var("HERDR_FRONTEND_NATIVE_OPAQUE_WINDOW").is_ok_and(|v| v == "1")
+        });
+        *ON
+    }
+
+    /// Makes the window opaque, its background `bg` (sRGB).
+    fn make_opaque(handle: &WindowHandle, bg: [f64; 3]) {
+        let _ = handle.with_raw_handle(|h| {
+            let RawWindowHandle::AppKit(appkit) = h.as_raw() else {
+                return;
+            };
+            let view = appkit.ns_view.as_ptr().cast::<AnyObject>();
+            // SAFETY: winit's content view and its window, alive for this callback, on the UI
+            // thread; `NSColor` and `setOpaque:` are plain AppKit calls.
+            unsafe {
+                let window: *mut AnyObject = msg_send![view, window];
+                if window.is_null() {
+                    return;
+                }
+                let Some(class) = objc2::runtime::AnyClass::get(c"NSColor") else {
+                    return;
+                };
+                let color: *mut AnyObject = msg_send![class, colorWithSRGBRed: bg[0], green: bg[1], blue: bg[2], alpha: 1.0f64];
+                let _: () = msg_send![window, setBackgroundColor: color];
+                let _: () = msg_send![window, setOpaque: objc2::runtime::Bool::YES];
+            }
+        });
+    }
+
     /// The content view's layer, while the window is open.
     fn content_layer(handle: &WindowHandle) -> Option<Retained<CALayer>> {
         handle
@@ -597,6 +633,10 @@ mod mac {
                     // for a frame, on main and here alike. `seams()` shows that in green.
                     let bg = rt.state.background();
                     let k = |v: f32| f64::from(rune::color::srgb_encode(v.clamp(0.0, 1.0)));
+                    if opaque_window() && !p.opaque {
+                        make_opaque(&handle, [k(bg.r), k(bg.g), k(bg.b)]);
+                        p.opaque = true;
+                    }
                     let cg = if seams() {
                         objc2_core_graphics::CGColor::new_srgb(0.0, 1.0, 0.0, 1.0)
                     } else {
