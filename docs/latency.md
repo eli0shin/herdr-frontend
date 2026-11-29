@@ -492,7 +492,9 @@ prototype that draws terminal panes in layers of their own. The numbers and the 
 
 `just latency --idle <seconds> --stream <name>` adds a phase per stream after the two at rest,
 with no agent working. The stream is typed into the split tab's shell, runs for two seconds, is
-measured for `<seconds>`, then stopped with Ctrl-C. `--stream all` runs all five:
+measured for `<seconds>`, then stopped with Ctrl-C. `--stream all` runs all five. `--stream`
+needs `--idle`, and doesn't go with `--run`: `--run`'s program would still be running when the
+first stream is typed, so that phase would measure it instead:
 
 | stream | what prints |
 | --- | --- |
@@ -518,4 +520,4 @@ just latency --idle 20 --fill --stream all --app /tmp/herdr-frontend-fp
 harness's config (Operator Mono Book at 18.7 pt, the arctic colors, no padding), made fullscreen
 in its AeroSpace workspace. Its shell runs each stream when the harness writes the command to a
 file, so nothing is typed. `--no-shadow` turns its window shadow off, as herdr-frontend's window
-has none. Only that instance is killed at the end.
+has none; it needs `--ghostty`. Only that instance is killed at the end.
