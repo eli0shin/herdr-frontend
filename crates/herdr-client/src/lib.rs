@@ -8,6 +8,7 @@
 //! - [`Supervisor`]: connects, subscribes for a fresh snapshot, pumps events into a
 //!   `TerminalSet`, and reconnects with backoff, a new generation each time.
 //! - [`MachineWatcher`]: polls `machine.list` for line state.
+//! - [`process`]: how herdr-frontend starts every child process, so none holds another's pipes.
 //!
 //! There is no async runtime. Work happens on the connection's own threads; results come back
 //! through channels and [`Pending`] (wait, poll or await), and a [`Wake`] hook says when to look.
@@ -19,6 +20,7 @@ mod connection;
 mod error;
 mod machines;
 mod pending;
+pub mod process;
 mod stream;
 mod supervisor;
 #[cfg(all(test, unix))]
