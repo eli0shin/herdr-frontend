@@ -318,6 +318,8 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut by_char: std::collections::BTreeMap<char, Tally> = Default::default();
     let mut total = Tally::default();
     let mut in_region = vec![Tally::default(); regions.len()];
+    // Each region's ink placement, over its text and pinned cells: cells, dx sum, |dx| sum.
+    let mut region_ink = vec![(0usize, 0.0f64, 0.0f64); regions.len()];
     let mut diff = vec![0u8; w * h * 4];
     // Text placement: centroid offsets (ours − Ghostty) and ink ratios.
     let (mut n, mut dx, mut dy, mut adx, mut ady, mut ratio) = (0usize, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -364,6 +366,20 @@ fn run(args: &[String]) -> Result<(), String> {
             for (region, tally) in regions.iter().zip(&mut in_region) {
                 if region.holds(cx, cy) {
                     tally.add(&own);
+                }
+            }
+            if matches!(kind, Kind::Text | Kind::Pinned) && regions.iter().any(|r| r.holds(cx, cy))
+            {
+                let (gw, gx, _) = ink(&g, cx * cw, cy * ch, cw, ch);
+                let (ow, ox, _) = ink(&o, cx * cw, cy * ch, cw, ch);
+                if gw > 0.0 && ow > 0.0 {
+                    for (region, at) in regions.iter().zip(&mut region_ink) {
+                        if region.holds(cx, cy) {
+                            at.0 += 1;
+                            at.1 += ox - gx;
+                            at.2 += (ox - gx).abs();
+                        }
+                    }
                 }
             }
             if let Some(c) = sprite_char {
@@ -425,6 +441,17 @@ fn run(args: &[String]) -> Result<(), String> {
         for (r, t) in regions.iter().zip(&in_region) {
             let name = format!("{} ({},{} {}x{})", r.name, r.col, r.row, r.cols, r.rows);
             println!("{}", t.line(&name));
+        }
+        println!();
+        println!("ink by region, ours − Ghostty, over its text and pinned cells:");
+        println!();
+        println!("| region | cells | centroid dx (px) | mean abs dx (px) |");
+        println!("| --- | --- | --- | --- |");
+        for (r, (n, dx, adx)) in regions.iter().zip(&region_ink) {
+            if *n > 0 {
+                let n = *n as f64;
+                println!("| {} | {n} | {:+.3} | {:.3} |", r.name, dx / n, adx / n);
+            }
         }
     }
     if !by_char.is_empty() {
