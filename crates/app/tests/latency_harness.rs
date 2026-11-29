@@ -73,6 +73,9 @@ fn a_traced_phase_reports_its_frame_rates() {
             if n % 4 != 0 {
                 frame["presented"] = json!(n as f64 * 16.7 + 30.0);
             }
+            if n == 3 {
+                frame["urgent"] = json!(true);
+            }
             frame
         })
         .collect();
@@ -83,7 +86,10 @@ fn a_traced_phase_reports_its_frame_rates() {
         "{out}"
     );
     assert!(
-        out.contains("\nstreaming yes\n  app GPU per frame drawn: 146.00 ms\n"),
+        out.contains(
+            "\nstreaming yes\n  frames drawn urgent (for an echo): 1 of 20\n  \
+             app GPU per frame drawn: 146.00 ms\n"
+        ),
         "{out}"
     );
 }

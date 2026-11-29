@@ -23,8 +23,8 @@
 //! terminal or a timer prints isn't taken for the answer. An interaction a new one starts before
 //! it finished is written as far as it got. Each drawn frame is written too, for the frame
 //! pacing: when it started and was drawn, the display link's target for it, when it was shown,
-//! how long its update and encode took, the display's refresh rate, and how many terminal
-//! snapshots it took. A frame that was due but not drawn (the window covered, minimised or
+//! how long its update and encode took, the display's refresh rate, how many terminal
+//! snapshots it took, and whether it skipped the display link's wait (`urgent`). A frame that was due but not drawn (the window covered, minimised or
 //! occluded) is written as skipped. So is every snapshot a worker publishes: when, for which
 //! terminal, how many bytes of output it folded in, and how long it took to build, so a flood's
 //! frames can be followed stage by stage (`docs/latency.md`, "Under a flood").
@@ -161,6 +161,9 @@ pub struct Frame {
     /// Its update (events, poll, view, layout, paint) and encode, in milliseconds.
     pub update_ms: Option<f64>,
     pub encode_ms: Option<f64>,
+    /// It skipped the display link's wait, for a terminal's echo of input (Rune's
+    /// `urgent_admitted`, `Terminal::spawn_urgent`).
+    pub urgent: bool,
     /// The terminal snapshots the UI took since the frame before: the recorder counts them.
     pub snapshots: u32,
 }
@@ -176,6 +179,7 @@ impl Frame {
             hz: None,
             update_ms: None,
             encode_ms: None,
+            urgent: false,
             snapshots: 0,
         }
     }
@@ -352,6 +356,9 @@ impl Recorder {
         if frame.snapshots > 0 {
             let _ = write!(line, ",\"snapshots\":{}", frame.snapshots);
         }
+        if frame.urgent {
+            line.push_str(",\"urgent\":true");
+        }
         line.push('}');
         line
     }
@@ -497,6 +504,7 @@ mod tests {
             hz: Some(60.0),
             update_ms: Some(1.5),
             encode_ms: Some(0.25),
+            urgent: true,
             ..Frame::at(5, t0 + ms(22))
         };
         assert!(r.drawn(frame).is_empty());
@@ -505,7 +513,8 @@ mod tests {
             lines,
             [
                 "{\"frame\":5,\"started\":19.000,\"drawn\":22.000,\"target\":30.000,\
-                 \"presented\":31.000,\"update_ms\":1.500,\"encode_ms\":0.250,\"hz\":60.000}",
+                 \"presented\":31.000,\"update_ms\":1.500,\"encode_ms\":0.250,\"hz\":60.000,\
+                 \"urgent\":true}",
                 "{\"input\":\"key\",\"terminal\":7,\"os\":-2.000,\"handler\":0.000,\
                  \"encoded\":1.000,\"sent\":8.000,\"echo\":10.000,\"parsed\":11.000,\
                  \"published\":12.000,\"taken\":18.000,\"built\":19.000,\"drawn\":20.000,\

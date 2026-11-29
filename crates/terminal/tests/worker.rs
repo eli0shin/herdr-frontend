@@ -1,4 +1,4 @@
-//! A [`Terminal`] on its worker thread: the one-slot snapshot handoff, the waker, and the
+//! A [`Terminal`] on its worker thread: the one-slot snapshot handoff, the wakers, and the
 //! ordered output channel.
 
 use std::sync::Arc;
@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use ghostty_vt_sys::{GHOSTTY_KEY_A, GHOSTTY_KEY_ARROW_UP, GHOSTTY_KEY_C};
 use terminal::{
-    Config, Event, KeyEvent, Mods, Output, PasteRejected, Scroll, SelectAction, SelectEvent,
-    Snapshot, Terminal,
+    Config, Event, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, Output, PasteRejected,
+    Scroll, SelectAction, SelectEvent, Snapshot, Terminal,
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -534,4 +534,165 @@ fn handled_means_the_keys_sent_before_are_in_the_output() {
         terminal.output().try_recv(),
         Ok(Output::Input(b"a".to_vec()))
     );
+}
+
+/// A terminal whose wakers say which ran: `true` for the urgent one.
+fn spawn_urgent(config: Config) -> (Terminal, Receiver<bool>) {
+    let (woke, wakes) = mpsc::channel();
+    let urgent = std::sync::Mutex::new(woke.clone());
+    let woke = std::sync::Mutex::new(woke);
+    let terminal = Terminal::spawn_urgent(
+        config,
+        Arc::new(move || {
+            let _ = woke.lock().unwrap().send(false);
+        }),
+        Arc::new(move || {
+            let _ = urgent.lock().unwrap().send(true);
+        }),
+    );
+    (terminal, wakes)
+}
+
+/// Takes snapshots as the wakers ask until one satisfies `done`, then counts the urgent wakes
+/// on the way, the one for that snapshot included.
+fn urgent_until(
+    terminal: &Terminal,
+    wakes: &Receiver<bool>,
+    mut done: impl FnMut(&Snapshot) -> bool,
+) -> usize {
+    let deadline = Instant::now() + PATIENCE;
+    let mut urgent = 0;
+    loop {
+        if let Some(s) = terminal.take_snapshot()
+            && done(&s)
+        {
+            break;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        urgent += usize::from(wakes.recv_timeout(left).expect("a snapshot in time"));
+    }
+    // The worker wakes the UI after it publishes: once it has answered a query sent after, the
+    // snapshot's wake is in.
+    sync(terminal);
+    urgent + wakes.try_iter().filter(|u| *u).count()
+}
+
+/// The first snapshot, with its wakes gone, and the handoff empty.
+fn started(terminal: &Terminal, wakes: &Receiver<bool>) {
+    urgent_until(terminal, wakes, |_| true);
+    // `sync`'s query changed the screen too.
+    terminal.snapshot_now(PATIENCE).expect("a snapshot");
+    while wakes.try_recv().is_ok() {}
+}
+
+#[test]
+fn the_echo_of_a_key_wakes_the_ui_urgently_once() {
+    let (terminal, wakes) = spawn_urgent(config());
+    started(&terminal, &wakes);
+
+    terminal.key(KeyEvent::text(GHOSTTY_KEY_A, "a"));
+    assert!(terminal.handled(PATIENCE));
+    // The program echoes it, in two writes: only the first snapshot is urgent.
+    terminal.write(b"a".to_vec());
+    assert_eq!(urgent_until(&terminal, &wakes, |s| s.line(0) == "a"), 1);
+    terminal.write(b"b".to_vec());
+    assert_eq!(urgent_until(&terminal, &wakes, |s| s.line(0) == "ab"), 0);
+}
+
+#[test]
+fn an_input_methods_commit_and_a_tracked_click_wake_it_urgently() {
+    let (terminal, wakes) = spawn_urgent(config());
+    started(&terminal, &wakes);
+
+    terminal.input("é".as_bytes());
+    terminal.write("é".as_bytes().to_vec());
+    assert_eq!(urgent_until(&terminal, &wakes, |s| s.line(0) == "é"), 1);
+
+    terminal.write(b"\x1b[?1002h\x1b[?1006h".to_vec());
+    started(&terminal, &wakes);
+    let click = MouseEvent {
+        action: MouseAction::Press,
+        button: Some(MouseButton::Left),
+        mods: Mods::NONE,
+        x: 25.0,
+        y: 50.0,
+        any_button_pressed: false,
+    };
+    terminal.mouse(click);
+    terminal.write(b"\r\nclicked".to_vec());
+    assert_eq!(
+        urgent_until(&terminal, &wakes, |s| s.line(1) == "clicked"),
+        1
+    );
+
+    // Dragging isn't a click: what the program draws for it keeps the display's pace.
+    terminal.mouse(MouseEvent {
+        action: MouseAction::Motion,
+        x: 45.0,
+        any_button_pressed: true,
+        ..click
+    });
+    terminal.write(b"\r\ndragged".to_vec());
+    assert_eq!(
+        urgent_until(&terminal, &wakes, |s| s.line(2) == "dragged"),
+        0
+    );
+}
+
+#[test]
+fn output_with_no_input_or_too_late_for_it_is_never_urgent() {
+    let (terminal, wakes) = spawn_urgent(config());
+    started(&terminal, &wakes);
+
+    // A flood, the UI taking snapshots as it goes.
+    for i in 0..200 {
+        terminal.write(format!("\rchunk {i}").into_bytes());
+    }
+    assert_eq!(
+        urgent_until(&terminal, &wakes, |s| s.line(0) == "chunk 199"),
+        0
+    );
+
+    // A key whose answer comes after `ANSWER_WITHIN` isn't answered: that's the program's own
+    // output.
+    terminal.key(KeyEvent::text(GHOSTTY_KEY_A, "a"));
+    assert!(terminal.handled(PATIENCE));
+    std::thread::sleep(terminal::ANSWER_WITHIN + Duration::from_millis(50));
+    terminal.write(b"\r\nlate".to_vec());
+    assert_eq!(urgent_until(&terminal, &wakes, |s| s.line(1) == "late"), 0);
+}
+
+#[test]
+fn the_ui_can_wait_for_the_echo_of_a_key_it_sent() {
+    let (terminal, wakes) = spawn_urgent(config());
+    started(&terminal, &wakes);
+    // Nothing typed: nothing to wait for.
+    let start = Instant::now();
+    assert!(!terminal.await_answer(PATIENCE));
+    assert!(start.elapsed() < PATIENCE / 2);
+
+    terminal.key(KeyEvent::text(GHOSTTY_KEY_A, "a"));
+    assert!(terminal.handled(PATIENCE));
+    let writer = terminal.writer();
+    let echo = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(5));
+        writer.write(b"a".to_vec());
+    });
+    assert!(terminal.await_answer(PATIENCE), "the echo, in time");
+    assert_eq!(
+        terminal.take_snapshot().map(|s| s.line(0)),
+        Some("a".into())
+    );
+    echo.join().unwrap();
+    // The UI took it in the frame that waited: no wake, urgent or not, for that snapshot.
+    sync(&terminal);
+    assert_eq!(wakes.try_iter().filter(|u| *u).count(), 0);
+    started(&terminal, &wakes);
+
+    // An echo that doesn't come in time comes in a frame of its own, urgent.
+    terminal.key(KeyEvent::text(GHOSTTY_KEY_A, "a"));
+    assert!(terminal.handled(PATIENCE));
+    assert!(!terminal.await_answer(Duration::from_millis(5)));
+    terminal.write(b"a".to_vec());
+    assert_eq!(urgent_until(&terminal, &wakes, |s| s.line(0) == "aa"), 1);
 }

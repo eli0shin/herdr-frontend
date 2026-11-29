@@ -10,7 +10,10 @@
 //!
 //! - **Snapshots**, at most one per UI frame. The worker publishes a [`Snapshot`] into a one-slot
 //!   handoff only after the UI took the previous one, and calls the waker. Output that arrives in
-//!   the meantime is folded into the next snapshot, so a busy program never queues frames.
+//!   the meantime is folded into the next snapshot, so a busy program never queues frames. The
+//!   UI can wait a moment for the snapshot that answers a key, a commit or a click, to draw the
+//!   echo in the frame that sent it ([`Terminal::await_answer`]); one that comes later, within
+//!   [`ANSWER_WITHIN`], calls the urgent waker instead ([`Terminal::spawn_urgent`]).
 //! - **[`Output`]** on a channel, in order: query replies (send them to herdr-core as
 //!   AUTOMATIC_INPUT), encoded user input (DATA), selected text to copy, and [`Event`]s (title,
 //!   bell, clipboard, ...).
@@ -35,7 +38,7 @@ mod vt;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -60,6 +63,11 @@ pub use vt::{
 /// Called from the worker thread when there is something new for the UI: a snapshot to take or
 /// output to drain. It should only schedule a frame (Rune's proxy wake, for example).
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// How soon after a key, a commit or a click a snapshot has to answer it to be urgent: a
+/// program's echo comes in about a millisecond, and anything later than this is output of its
+/// own, which keeps the display's pace (`docs/latency.md` "An urgent frame for the echo").
+pub const ANSWER_WITHIN: Duration = Duration::from_millis(100);
 
 /// What the worker sends out, in the order of the requests that caused it. Within one write, its
 /// replies come before its events.
@@ -144,6 +152,14 @@ struct Handoff {
     snapshot: Option<Snapshot>,
     /// The worker has a frame newer than `snapshot` and waits for the slot to empty.
     waiting: bool,
+    /// When the input the worker waits for the program to answer went out
+    /// ([`Terminal::await_answer`]).
+    awaiting: Option<Instant>,
+    /// `snapshot` answers it.
+    answer: bool,
+    /// The UI is in [`Terminal::await_answer`]: a snapshot published meanwhile is taken in the
+    /// frame being built, so the worker wakes no one for it.
+    ui_waiting: bool,
 }
 
 /// Numbers each terminal, for [`latency`].
@@ -159,6 +175,8 @@ pub struct Terminal {
     /// Set on drop: the worker stops at its next request, however many are queued.
     stopping: Arc<AtomicBool>,
     handoff: Arc<Mutex<Handoff>>,
+    /// Signalled when a snapshot is published while the UI waits for an answer.
+    published: Arc<Condvar>,
     output: Receiver<Output>,
     worker: Option<JoinHandle<()>>,
     /// The last [`Terminal::scroll_rows`] number given out.
@@ -168,10 +186,23 @@ pub struct Terminal {
 impl Terminal {
     /// Starts the worker. The first snapshot is ready as soon as the waker first runs.
     pub fn spawn(config: Config, waker: Waker) -> Terminal {
+        Terminal::spawn_urgent(config, waker.clone(), waker)
+    }
+
+    /// [`Terminal::spawn`], with `urgent` called in place of `waker` for the first snapshot
+    /// that answers a key press, an input method's commit or `send:` text ([`Terminal::input`]),
+    /// or a click or release the program tracks, if it comes within [`ANSWER_WITHIN`] of it
+    /// and the UI isn't waiting for it ([`Terminal::await_answer`]). Its answer is output
+    /// parsed after it, or the screen it changed itself (back to the bottom). One input wakes
+    /// it at most once: output with no input, a flood included, never does. Rune's
+    /// `AppHandle::wake_urgent` fits: that frame skips the display link's wait.
+    pub fn spawn_urgent(config: Config, waker: Waker, urgent: Waker) -> Terminal {
         let (requests, inbox) = mpsc::channel();
         let (outbox, output) = mpsc::channel();
         let handoff = Arc::new(Mutex::new(Handoff::default()));
         let shared = handoff.clone();
+        let published = Arc::new(Condvar::new());
+        let worker_published = published.clone();
         let pending = Arc::new(AtomicUsize::new(0));
         let stopping = Arc::new(AtomicBool::new(false));
         let (worker_pending, worker_stopping) = (pending.clone(), stopping.clone());
@@ -186,7 +217,10 @@ impl Terminal {
                     inbox,
                     outbox,
                     handoff: shared,
+                    published: worker_published,
                     waker,
+                    urgent,
+                    answering: None,
                     changed: true,
                     unshown: 0,
                     pending: worker_pending,
@@ -201,6 +235,7 @@ impl Terminal {
             pending,
             stopping,
             handoff,
+            published,
             output,
             worker: Some(worker),
             scrolls: AtomicU64::new(0),
@@ -371,6 +406,7 @@ impl Terminal {
     pub fn take_snapshot(&self) -> Option<Snapshot> {
         let mut handoff = self.handoff.lock().expect("handoff lock");
         let snapshot = handoff.snapshot.take();
+        handoff.answer = false;
         if snapshot.is_some() && std::mem::take(&mut handoff.waiting) {
             drop(handoff);
             self.send(Request::Publish);
@@ -399,6 +435,24 @@ impl Terminal {
         let (tx, rx) = mpsc::channel();
         self.send(Request::Handled(tx));
         rx.recv_timeout(timeout).is_ok()
+    }
+
+    /// Waits up to `timeout` for the snapshot that answers the input the worker last encoded
+    /// (as [`Terminal::spawn_urgent`] has it), so the frame that sends the input can draw its
+    /// echo. Returns at once when no input waits for an answer or a snapshot is ready to take;
+    /// true if that snapshot is the answer. Call it on the UI thread after sending the input.
+    pub fn await_answer(&self, timeout: Duration) -> bool {
+        let mut handoff = self.handoff.lock().expect("handoff lock");
+        handoff.ui_waiting = true;
+        let (mut handoff, _) = self
+            .published
+            .wait_timeout_while(handoff, timeout, |h| {
+                let awaiting = h.awaiting.is_some_and(|t| t.elapsed() <= ANSWER_WITHIN);
+                awaiting && h.snapshot.is_none()
+            })
+            .expect("handoff lock");
+        handoff.ui_waiting = false;
+        handoff.answer
     }
 
     /// Replies, encoded input and events, in order. Drain it whenever the waker runs.
@@ -474,7 +528,11 @@ struct Worker {
     inbox: Receiver<Request>,
     outbox: Sender<Output>,
     handoff: Arc<Mutex<Handoff>>,
+    published: Arc<Condvar>,
     waker: Waker,
+    urgent: Waker,
+    /// The last input the program took, until a snapshot answers it or it's too old.
+    answering: Option<Answering>,
     /// Something changed since the last published snapshot.
     changed: bool,
     /// Bytes of output parsed since the last published snapshot, for [`latency`].
@@ -558,6 +616,7 @@ impl Worker {
                 self.vt.write(&bytes);
                 if !bytes.is_empty() {
                     latency::mark(latency::Stage::Parsed, self.id);
+                    self.answered();
                 }
                 self.unshown += bytes.len();
                 self.pending.fetch_sub(bytes.len(), Ordering::AcqRel);
@@ -605,12 +664,18 @@ impl Worker {
                 self.flush();
                 let bytes = self.vt.encode_key(&event);
                 let typed = !bytes.is_empty() && event.action != KeyAction::Release;
+                if typed {
+                    self.await_answer();
+                }
                 self.input(bytes);
-                typed && self.typed()
+                typed && self.typed_answers()
             }
             Request::Mouse(event) => {
                 self.flush();
                 let bytes = self.vt.encode_mouse(&event);
+                if !bytes.is_empty() && event.action != MouseAction::Motion {
+                    self.await_answer();
+                }
                 self.input(bytes);
                 false
             }
@@ -630,8 +695,9 @@ impl Worker {
             }
             Request::Input(bytes) => {
                 self.flush();
+                self.await_answer();
                 self.input(bytes);
-                self.typed()
+                self.typed_answers()
             }
             Request::Select(event) => {
                 self.vt.select(&event, Instant::now());
@@ -700,6 +766,7 @@ impl Worker {
                     let mut handoff = self.handoff.lock().expect("handoff lock");
                     handoff.snapshot = None;
                     handoff.waiting = false;
+                    handoff.answer = false;
                 }
                 self.changed = false;
                 let _ = reply.send(self.vt.snapshot());
@@ -729,6 +796,44 @@ impl Worker {
             latency::mark(latency::Stage::Encoded, self.id);
             self.out(Output::Input(bytes));
         }
+    }
+
+    /// The input about to go out waits for its answer: the next snapshot with one is urgent.
+    /// Before the input goes out, so the UI that receives it finds it waiting.
+    fn await_answer(&mut self) {
+        let now = Instant::now();
+        self.answering = Some(Answering::since(now));
+        self.handoff.lock().expect("handoff lock").awaiting = Some(now);
+    }
+
+    /// The person typed into the program ([`Worker::typed`]). True if that changed the screen,
+    /// which answers the input already.
+    fn typed_answers(&mut self) -> bool {
+        let changed = self.typed();
+        if changed {
+            self.answered();
+        }
+        changed
+    }
+
+    /// Something answers the input the worker is waiting on, if any.
+    fn answered(&mut self) {
+        if let Some(answering) = &mut self.answering {
+            answering.answered = true;
+        }
+    }
+
+    /// Whether the snapshot just published answers the input waited on, in time: then it's the
+    /// one that's urgent, and the input waits no more. Input too old to answer waits no more.
+    fn urgent(&mut self, now: Instant) -> bool {
+        let Some(answering) = self.answering else {
+            return false;
+        };
+        let in_time = now.saturating_duration_since(answering.since) <= ANSWER_WITHIN;
+        if !in_time || answering.answered {
+            self.answering = None;
+        }
+        in_time && answering.answered
     }
 
     /// The person typed into the program, as Ghostty and Herdr app treat it: the selection
@@ -772,7 +877,14 @@ impl Worker {
         let started = latency::enabled().then(Instant::now);
         let snapshot = self.vt.snapshot();
         self.changed = false;
-        self.handoff.lock().expect("handoff lock").snapshot = Some(snapshot);
+        let urgent = self.urgent(Instant::now());
+        let ui_waiting = {
+            let mut handoff = self.handoff.lock().expect("handoff lock");
+            handoff.snapshot = Some(snapshot);
+            handoff.answer = urgent;
+            handoff.awaiting = self.answering.map(|a| a.since);
+            handoff.ui_waiting
+        };
         latency::mark(latency::Stage::Published, self.id);
         if let Some(started) = started {
             latency::published(
@@ -781,7 +893,31 @@ impl Worker {
                 started.elapsed(),
             );
         }
-        (self.waker)();
+        if ui_waiting {
+            // The UI takes it in the frame it's building.
+            self.published.notify_all();
+        } else if urgent {
+            (self.urgent)();
+        } else {
+            (self.waker)();
+        }
+    }
+}
+
+/// An input the program took, waiting for the snapshot that answers it.
+#[derive(Clone, Copy)]
+struct Answering {
+    since: Instant,
+    /// Output came after it, or it changed the screen itself.
+    answered: bool,
+}
+
+impl Answering {
+    fn since(since: Instant) -> Answering {
+        Answering {
+            since,
+            answered: false,
+        }
     }
 }
 

@@ -495,7 +495,8 @@ Each of these could also come without the full move:
   ([Cheaper routes](#cheaper-routes)).
 - **Latency:** Rune has a one-shot urgent frame that skips the display-link wait
   (`AppHandle::wake_urgent`, `Tx::request_urgent_frame`). Asking for one when a typed key's echo
-  arrives may take most of the 15 ms.
+  arrives may take most of the 15 ms. Ticket 072 found it doesn't on its own; with the key's frame
+  waiting a moment for the echo, it does (`docs/latency.md` "An urgent frame for the echo").
 - **Floods:** with neither change, floods stay at about a third of the GPU.
 
 The full move is the table above, several tickets of work. Whether it's worth that for exact

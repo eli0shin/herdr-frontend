@@ -19,7 +19,7 @@ threads or processes:
 | `echo` | hc-streams | the program's first output after it arrives on the attach stream |
 | `parsed` | terminal worker | libghostty-vt parses it |
 | `published` | terminal worker | a snapshot with it goes into the one-slot handoff, and the waker runs |
-| `taken` | UI | the next frame's `poll` takes the snapshot |
+| `taken` | UI | a frame's `poll` takes the snapshot: the frame that sent the key, if the echo came in time, else the next |
 | `built` | UI | that frame's view builds the pane's rows from it |
 | `drawn` | UI | the frame's layout and paint are encoded and submitted |
 | `presented` | macOS | the frame reaches the screen (Metal's `presentedTime`) |
@@ -177,12 +177,99 @@ Nothing else on a key's path into a quiet terminal waits, throttles or batches:
 - Synchronized output (mode 2026) holds a frame only while the program asks it to, for at most
   one second, as Ghostty does (`Vt::expire_hold`).
 - No timer or `ambient_fps` cap paces the window. Rune draws on the display link's refresh, and
-  the first frame after the window rests draws at once.
+  the first frame after the window rests draws at once. A frame that sends a key waits a moment
+  for its echo, and an echo that comes later draws in an urgent frame
+  ([An urgent frame for the echo](#an-urgent-frame-for-the-echo)).
 
 Scrolling the scrollback had the same shape: UI, then the worker, then the handoff, then the
 next frame. The smooth-scrolling ticket (051) moved the screen in the frame the scroll arrives
 and measures it with `just scroll-latency`. The tracer follows keys, text and clicks, not the
 wheel.
+
+## An urgent frame for the echo
+
+Ticket 072. Before it, a key's echo reached the screen a refresh after the key's own frame. Rune
+runs the key's handler at the start of a frame, and that frame sends the DATA. The echo comes
+back about half a millisecond later, after the frame has taken its snapshots, so it waited for the
+display link's next tick ("published to the UI taking it", 15 to 16.5 ms). Ticket 067's prototype,
+whose layer drew a snapshot as soon as it was published, put a key on screen 15 ms sooner
+([`native-panes.md`](research/native-panes.md) "Latency").
+
+### What it does
+
+- **The frame that sends the key waits for the echo.** The terminal worker marks a key press,
+  an input method's commit, `send:` text, or a click or release the program tracks, before the
+  bytes go out. When `poll` sends that DATA, it waits for the worker to publish the snapshot that
+  answers it (`Terminal::await_answer`), then takes it, so the key's own frame draws the echo.
+  The answer is output parsed after the input, or the screen the input changed itself (back to
+  the bottom). All the waits in one frame share 4 ms (`ECHO_WAIT`), so a burst of keys in one
+  frame doesn't hold it up key by key. The wait ends early when there's nothing to wait for, or
+  a snapshot is ready anyway (output that was already coming).
+- **A later echo draws in an urgent frame.** An echo that misses the wait, but comes within
+  100 ms of its input (`ANSWER_WITHIN`), wakes the UI through Rune's `AppHandle::wake_urgent`
+  instead of the plain waker. That frame skips the display link's wait. Each input gets one at
+  most, and output with no input never gets one, so streams and floods keep the display's pace.
+
+Each frame line in the trace has `"urgent":true` when Rune admitted it urgently
+(`urgent_admitted`). `just latency` counts them in its first line, and `--idle` in each phase.
+
+### Why the urgent frame alone wasn't enough
+
+With only the urgent wake, the echo's frame drew 1.6 ms after the snapshot was published instead
+of 16.5 ms, and reached the screen no sooner (`keys-pr-1.txt`):
+
+| keys, ms | main p50 / p90 | urgent wake only p50 / p90 |
+| --- | --- | --- |
+| published to the UI taking it | 16.5 / 23.4 | 1.6 / 6.5 |
+| frame encoded to on screen | 22.2 / 38.8 | 38.9 / 44.2 |
+| **handler to on screen** | **43.7 / 52.4** | **45.2 / 53.0** |
+
+The key's own frame changes nothing on screen, and Rune presents it anyway: with no damage it
+redraws and presents one pixel (`window/surface/damage.rs`, "one pixel keeps the present").
+Rune's frame log (`frame-profile`) shows that frame's damage as `[0, 0, 1, 1]`. macOS shows one
+drawable per refresh, so the echo's frame, submitted a millisecond or two later, queued behind it
+and reached the screen exactly one refresh after it, as the next tick's frame would have. Skipping
+that present would take a change in Rune; with Rune as pinned, the key's own frame has to carry
+the echo, which the wait does.
+
+### What it measures
+
+`just latency --keys 100` on this Mac (M1 Pro, release builds, the window on the Samsung at
+60 Hz), main and this change back to back (`keys-main-d.txt`, `keys-pr-e.txt`, `keys-pr-f.txt`):
+
+| keys, ms | main p50 / p90 | now p50 / p90 (two runs) |
+| --- | --- | --- |
+| DATA to the echo arriving | 0.4 / 2.7 | 0.3 / 0.8, 0.3 / 2.4 |
+| published to the UI taking it | 15.6 / 23.0 | 0.0 / 0.1, 0.0 / 0.2 |
+| frame encoded to on screen | 22.4 / 39.1 | 26.1 / 34.2, 25.2 / 34.8 |
+| **handler to on screen** | **43.9 / 55.5** | **28.9 / 39.1, 27.8 / 40.5** |
+
+About 15 ms off the median and the 90th percentile, as the prototype's layer did (28.1 / 35.2).
+Of 520 interactions a run, 19 and 24 frames were urgent: echoes that missed the wait. Every flood
+showed 100% of its refreshes in all three runs. Earlier runs agree: main gave 43.7 and 50.5 ms
+p50, and this change 34.0 to 34.9 ms in runs while the Mac was loaded (load average 15 to 56,
+with other builds compiling), where frames reached the screen later on both.
+
+One run of this change under that load failed the flood check (`keys-pr-c.txt`): its floods showed
+86 to 89% of their refreshes and parsed 3.8 to 6.4 MB/s, a fifth of the rate of every other run.
+main's run right after lost its third flood's rate the same way (6.3 MB/s), and the next run of
+this change's build passed. The floods' output comes with no key, so they never wait.
+
+`just latency --idle 15 --fill --stream all`, the window full screen on the Samsung, back to back
+(`stream-main-e.txt`, `stream-pr-g.txt`):
+
+| GPU busy | `yes` | `cat` | `tui` | `agent` | `cargo` |
+| --- | --- | --- | --- | --- | --- |
+| main | 21% | 34% | 26% | 11% | 4% |
+| now | 20% | 32% | 37% | 10% | 4% |
+
+Every phase drew the same frames a second, and none of them was urgent. `tui` varies most from
+run to run: three more pairs of `--stream tui` alone gave main 31, 26 and 27%, and this change
+25, 29 and 39%, and the runs before gave main 31 and 26%, and this change's earlier builds 32
+and 31%. Nothing this change adds runs while output streams with no input.
+
+The reports and traces are kept outside the repo, in `~/.local/state/herdr-frontend-072-traces/`
+on Eli's Mac, with a `README.md` saying which build each run measured.
 
 ## Under a flood
 
