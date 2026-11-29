@@ -23,7 +23,7 @@ outside the repo, in `~/.local/state/herdr-frontend-067-traces/` ([Files](#files
   window did.
 - **Latency: 15 ms better.** Key to screen fell from 43 to 28 ms (p50). The layer draws a
   snapshot as soon as it's published, where Rune waits for its next display-link tick.
-- **Ghostty itself costs more than either while streaming.** It took 42–49% busy on the same
+- **Ghostty itself costs more than either while streaming.** It took 46–49% busy on the same
   floods with its window shadow off, and 54–66% with it on (its default, and Eli's).
 
 Recommendation: [below](#recommendation).

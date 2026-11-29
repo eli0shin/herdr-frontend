@@ -9,7 +9,7 @@
 //! (`ioreg`'s `AGXDeviceUserClient` entries), and the GPU's busy share is the accelerator's
 //! `Device Utilization %`, sampled every half second. Both are the system's own counters, so
 //! anything else on screen (another app animating, a video) counts in WindowServer's time and the
-//! busy share too.
+//! busy share too. [`report`](crate::report) prints what the phases cost.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::report::Phase;
 use crate::seed::World;
 
 /// The seed's agents that turn a spinner while working: each with the status that stops it and
@@ -33,21 +34,6 @@ const SPINNERS: [(&str, &str, &str); 2] = [
 /// How long a status change takes to reach the window: the fake agent reads it within 200 ms,
 /// and the core and the window pass it on.
 const LANDS: Duration = Duration::from_secs(3);
-
-/// What one stretch of time cost.
-pub struct Phase {
-    name: String,
-    seconds: f64,
-    /// The measured app's GPU time, ms per second; `None` before the window opens.
-    app_ms: Option<f64>,
-    server_ms: f64,
-    busy: f64,
-    /// The frames the window drew meanwhile, as the trace has them.
-    frames: Vec<Value>,
-    /// The frames Rune logged meanwhile (`RUNE_FRAME_LOG`, in a build with the `frame-profile`
-    /// feature): what each one redrew.
-    rune: Vec<Value>,
-}
 
 /// Where the measured window logs its frames: the latency trace, and Rune's frame log.
 #[derive(Clone, Copy)]
@@ -154,18 +140,15 @@ pub fn measure(
     let elapsed = start.elapsed().as_secs_f64();
     // A frame's line is written once it's shown, a few refreshes after it's drawn.
     let to = trace.map_or(0, |t| read(t).len());
-    let frames = match trace {
-        Some(t) => {
-            let text = read(t);
-            text.get(from..to.min(text.len()))
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                .filter(|l| l.get("frame").is_some() && l.get("skipped").is_none())
-                .collect()
-        }
-        None => Vec::new(),
-    };
+    let frames = trace.map(|t| {
+        let text = read(t);
+        text.get(from..to.min(text.len()))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|l| l.get("frame").is_some() && l.get("skipped").is_none())
+            .collect()
+    });
     let rate = |pid: u32| {
         let was = before.get(&pid).map_or(0, |t| t.1);
         let is = after.get(&pid).map_or(was, |t| t.1);
@@ -214,131 +197,3 @@ pub fn set_working(world: &World, working: bool) -> Result<(), String> {
 
 /// How long a stream runs before it's measured, so the phase sees it going and not starting.
 pub const STREAM_WARMUP: Duration = Duration::from_secs(2);
-
-/// The phases as a table, and each phase's frames: how far apart they were drawn, what the GPU
-/// spent on each, and what each redrew. `window` is the window's size in pixels, for the share
-/// of it a frame redrew.
-pub fn report(phases: &[Phase], window: Option<(f64, f64)>) -> String {
-    let mut out = String::from(
-        "\nper second            frames drawn  shown  with output  app GPU ms  \
-         WindowServer GPU ms  GPU busy\n",
-    );
-    for p in phases {
-        let per_s = |n: usize| n as f64 / p.seconds;
-        let shown = p
-            .frames
-            .iter()
-            .filter(|f| f.get("presented").is_some())
-            .count();
-        let output = p
-            .frames
-            .iter()
-            .filter(|f| f["snapshots"].as_u64().is_some_and(|n| n > 0))
-            .count();
-        let app = p
-            .app_ms
-            .map_or_else(|| "-".to_owned(), |ms| format!("{ms:.0}"));
-        out.push_str(&format!(
-            "  {:<20}{:>12.1}{:>7.1}{:>13.1}{:>12}{:>21.0}{:>9.0}%\n",
-            p.name,
-            per_s(p.frames.len()),
-            per_s(shown),
-            per_s(output),
-            app,
-            p.server_ms,
-            p.busy,
-        ));
-    }
-    for p in phases.iter().filter(|p| !p.frames.is_empty()) {
-        let drawn: Vec<f64> = p
-            .frames
-            .iter()
-            .filter_map(|f| f["drawn"].as_f64())
-            .collect();
-        let gaps: Vec<f64> = drawn.windows(2).map(|w| w[1] - w[0]).collect();
-        let shown = p
-            .frames
-            .iter()
-            .filter(|f| f.get("presented").is_some())
-            .count();
-        out.push_str(&format!("\n{}\n", p.name));
-        if let Some(ms) = p.app_ms {
-            out.push_str(&format!(
-                "  app GPU per frame drawn: {:.2} ms\n",
-                ms * p.seconds / p.frames.len() as f64
-            ));
-        }
-        if shown > 0 {
-            out.push_str(&format!(
-                "  WindowServer GPU per frame shown: {:.2} ms\n",
-                p.server_ms * p.seconds / shown as f64
-            ));
-        }
-        out.push_str(&redrawn(&p.rune, window));
-        if !gaps.is_empty() {
-            out.push_str(&crate::header("  ms"));
-            out.push_str(&crate::row("between frames drawn", &gaps));
-        }
-        let update: Vec<f64> = p
-            .frames
-            .iter()
-            .filter_map(|f| f["update_ms"].as_f64())
-            .collect();
-        if !update.is_empty() {
-            out.push_str(&crate::row("update (poll, view, paint)", &update));
-        }
-    }
-    out
-}
-
-/// What Rune's logged frames redrew: how many it drew whole and why, and how much of the window
-/// the others redrew.
-fn redrawn(rune: &[Value], window: Option<(f64, f64)>) -> String {
-    if rune.is_empty() {
-        return String::new();
-    }
-    let mut whole: Vec<(String, usize)> = Vec::new();
-    let mut parts = Vec::new();
-    for f in rune {
-        match f["damage"].as_array() {
-            None => {
-                let why = f["whole"].as_str().unwrap_or("no reason given").to_owned();
-                match whole.iter_mut().find(|(w, _)| *w == why) {
-                    Some((_, n)) => *n += 1,
-                    None => whole.push((why, 1)),
-                }
-            }
-            Some(rects) => {
-                let area: f64 = rects
-                    .iter()
-                    .filter_map(|r| {
-                        let r: Vec<f64> = r.as_array()?.iter().filter_map(Value::as_f64).collect();
-                        (r.len() == 4).then(|| (r[2] - r[0]).max(0.0) * (r[3] - r[1]).max(0.0))
-                    })
-                    .sum();
-                parts.push(area);
-            }
-        }
-    }
-    let n = rune.len();
-    let mut out = format!("  Rune's frames: {n} logged, ");
-    let whole_n: usize = whole.iter().map(|(_, k)| k).sum();
-    out.push_str(&format!("{whole_n} drawn whole"));
-    if !whole.is_empty() {
-        let why: Vec<String> = whole.iter().map(|(w, k)| format!("{k} {w}")).collect();
-        out.push_str(&format!(" ({})", why.join(", ")));
-    }
-    if !parts.is_empty() {
-        let mean = parts.iter().sum::<f64>() / parts.len() as f64;
-        out.push_str(&format!(
-            ", {} in part: {:.2} Mpx each",
-            parts.len(),
-            mean / 1e6
-        ));
-        if let Some((w, h)) = window {
-            out.push_str(&format!(" ({:.1}% of the window)", 100.0 * mean / (w * h)));
-        }
-    }
-    out.push('\n');
-    out
-}

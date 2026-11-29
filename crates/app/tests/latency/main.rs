@@ -37,6 +37,8 @@ mod seed;
 
 mod ghostty;
 mod idle;
+mod publish;
+mod report;
 mod streams;
 
 use std::path::{Path, PathBuf};
@@ -45,6 +47,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use apps::{App, Programs, Which};
+use report::{header, row};
 
 /// Runs it; without it the binary only says it skipped.
 const RUN_VAR: &str = "HERDR_LATENCY";
@@ -192,7 +195,7 @@ fn run(options: &Options) -> Result<(), String> {
     if options.ghostty {
         let seconds = options.idle.ok_or("--ghostty needs --idle")?;
         let phases = ghostty::run(options, seconds, &out.join(format!("{stamp}-ghostty")))?;
-        print!("{}", idle::report(&phases, None));
+        print!("{}", report::report(&phases, None));
         return Ok(());
     }
     // The window inherits them; nothing else in this process has started yet. Rune writes its
@@ -234,7 +237,7 @@ fn run(options: &Options) -> Result<(), String> {
         app.quit(&core);
         let mut phases = vec![before];
         phases.extend(measured?);
-        print!("{}", idle::report(&phases, window));
+        print!("{}", report::report(&phases, window));
         println!("trace: {}", trace.display());
         if rune_log.is_file() {
             println!("Rune's frame log: {}", rune_log.display());
@@ -384,7 +387,7 @@ fn at_rest(
     world: &seed::World,
     logs: idle::Logs,
     seconds: f64,
-) -> Result<Vec<idle::Phase>, String> {
+) -> Result<Vec<report::Phase>, String> {
     app.probe(&json!({ "raise": true }))?;
     let (code, reply) = app.cli(core, &["do", "space.select", r#"{"index":1}"#])?;
     if code != 0 {
@@ -905,24 +908,6 @@ fn pacing(frames: &[&Value]) -> String {
         }
     }
     out
-}
-
-/// A table's first line, its columns over [`row`]'s.
-fn header(title: &str) -> String {
-    format!("{title:<45}p50     p90     max      n\n")
-}
-
-fn row(what: &str, values: &[f64]) -> String {
-    let mut sorted = values.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
-    format!(
-        "  {what:<38} {:>7.1} {:>7.1} {:>7.1} {:>6}\n",
-        at(0.5),
-        at(0.9),
-        sorted[sorted.len() - 1],
-        sorted.len()
-    )
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {

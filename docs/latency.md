@@ -519,5 +519,8 @@ just latency --idle 20 --fill --stream all --app /tmp/herdr-frontend-fp
 `--ghostty` runs the same phases in Ghostty.app instead: a separate instance with only the
 harness's config (Operator Mono Book at 18.7 pt, the arctic colors, no padding), made fullscreen
 in its AeroSpace workspace. Its shell runs each stream when the harness writes the command to a
-file, so nothing is typed. `--no-shadow` turns its window shadow off, as herdr-frontend's window
-has none; it needs `--ghostty`. Only that instance is killed at the end.
+file, so nothing is typed. The harness writes it beside that file and renames it into place, so
+the shell never reads it half written. `--no-shadow` turns its window shadow off, as
+herdr-frontend's window has none; it needs `--ghostty`. Only that instance is killed at the end.
+Ghostty writes no frame trace, so its frame columns read `-`: not measured, rather than none
+drawn. So do they in the row before the window opens, in every run.
