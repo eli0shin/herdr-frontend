@@ -384,7 +384,7 @@ pub fn window_version() -> Option<Option<String>> {
 pub enum Restart {
     /// The window doesn't serve `restart`: herdr-frontend 0.1.4 or older.
     Refused,
-    /// It didn't go, or no window answered after it.
+    /// It answered with an error, didn't go, or no window answered after it.
     Failed(String),
 }
 
@@ -398,8 +398,17 @@ pub fn restart_running(timeout: Duration) -> Result<Option<String>, Restart> {
 
 fn restart_running_at(sockets: &[PathBuf], timeout: Duration) -> Result<Option<String>, Restart> {
     let reply = request(sockets, &json!({ "restart": true })).map_err(Restart::Failed)?;
-    if reply.get("error").is_some() {
-        return Err(Restart::Refused);
+    if let Some(error) = reply.get("error") {
+        let error = error
+            .as_str()
+            .map_or_else(|| error.to_string(), str::to_owned);
+        // An old window answers a request it doesn't know with what it does know; any other
+        // error (a window too busy to answer, say) is a failure.
+        return Err(if error.starts_with("expected {") {
+            Restart::Refused
+        } else {
+            Restart::Failed(error)
+        });
     }
     let pid = reply.get("pid").and_then(Value::as_u64);
     let deadline = std::time::Instant::now() + timeout;
@@ -425,11 +434,13 @@ fn restart_running_at(sockets: &[PathBuf], timeout: Duration) -> Result<Option<S
 
 /// Whether process `pid` still runs: `kill -0`, which signals nothing.
 fn alive(pid: u64) -> bool {
-    std::process::Command::new("/bin/kill")
-        .args(["-0", &pid.to_string()])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    herdr_client::process::spawn(
+        std::process::Command::new("/bin/kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null()),
+    )
+    .and_then(|mut kill| kill.wait())
+    .is_ok_and(|s| s.success())
 }
 
 /// One request to the first of `sockets` that answers, and its reply.
@@ -670,6 +681,12 @@ mod tests {
         assert_eq!(
             restart_running_at(&sockets, Duration::from_secs(1)),
             Err(Restart::Refused)
+        );
+        // A window that's slow to answer isn't too old.
+        let _slow = fake_window(&path, |_| json!({ "error": "the window did not answer" }));
+        assert_eq!(
+            restart_running_at(&sockets, Duration::from_secs(1)),
+            Err(Restart::Failed("the window did not answer".into()))
         );
         let _ = std::fs::remove_file(&path);
         let none = [PathBuf::from("/tmp/herdr-frontend-no-such.sock")];

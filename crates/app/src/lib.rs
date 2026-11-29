@@ -128,7 +128,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
 
 /// Shows a folder in Finder, without waiting for it.
 fn reveal(dir: &std::path::Path) {
-    if let Err(e) = std::process::Command::new("open").arg(dir).spawn() {
+    if let Err(e) = herdr_client::process::spawn(std::process::Command::new("open").arg(dir)) {
         eprintln!("herdr-frontend: open {}: {e}", dir.display());
     }
 }

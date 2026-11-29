@@ -17,6 +17,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use herdr_client::process;
 use model::{Action, AppCommand, Level, Toast};
 use serde_json::Value;
 
@@ -35,6 +36,12 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// How long one request to GitHub may take, in seconds.
 const REQUEST_TIMEOUT_S: &str = "30";
+
+/// How long `curl` may run in all, past its own limit, before it's killed.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long `install.sh` may take to download, check or swap in an update before it's killed.
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// How long `herdr-frontend update` waits for the window it restarted to answer again.
 const RESTART_TIMEOUT: Duration = Duration::from_secs(30);
@@ -156,23 +163,28 @@ impl Release {
     }
 
     /// The latest release, from GitHub (or `HERDR_FRONTEND_RELEASE_URL`), read with `curl` as
-    /// `install.sh` reads it.
-    pub fn latest() -> Result<Release, String> {
+    /// `install.sh` reads it. Its output goes through scratch files in `scratch`
+    /// ([`herdr_client::process::output`]).
+    pub fn latest(scratch: &Path) -> Result<Release, String> {
         let url = std::env::var(RELEASE_URL_VAR)
             .ok()
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| RELEASE_URL.to_owned());
-        let out = Command::new("curl")
-            .args(["-fsSL", "--max-time", REQUEST_TIMEOUT_S])
+        let mut curl = Command::new("curl");
+        curl.args(["-fsSL", "--max-time", REQUEST_TIMEOUT_S])
             .args(["-H", "Accept: application/vnd.github+json"])
             .args([
                 "-H",
                 &format!("User-Agent: herdr-frontend/{}", Version::current()),
             ])
-            .arg(&url)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| format!("can't run curl: {e}"))?;
+            .arg(&url);
+        let out =
+            process::output(&mut curl, scratch, CHECK_TIMEOUT).map_err(|e| match e.kind() {
+                std::io::ErrorKind::TimedOut => {
+                    format!("can't read the latest release from {url}: {e}")
+                }
+                _ => format!("can't run curl: {e}"),
+            })?;
         if !out.status.success() {
             let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
             return Err(format!("can't read the latest release from {url}: {why}"));
@@ -231,11 +243,14 @@ pub fn staged(dir: &Path) -> Option<Version> {
 /// `HERDR_FRONTEND_UPDATE=stage`, which checks the checksum, the signature and the version, as
 /// an install does. The installed app isn't touched. The error is the script's reason.
 pub fn stage(dir: &Path, version: &Version) -> Result<(), String> {
-    run_install(&[
-        ("HERDR_FRONTEND_UPDATE", "stage".as_ref()),
-        ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
-        ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
-    ])
+    run_install(
+        dir,
+        &[
+            ("HERDR_FRONTEND_UPDATE", "stage".as_ref()),
+            ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
+            ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
+        ],
+    )
 }
 
 /// Swaps the `version` downloaded into `dir` in for `app`: `install.sh` with
@@ -245,21 +260,28 @@ pub fn swap(app: &Path, dir: &Path, version: &Version) -> Result<(), String> {
     let apps = app
         .parent()
         .ok_or_else(|| format!("{} has no folder", app.display()))?;
-    run_install(&[
-        ("HERDR_FRONTEND_UPDATE", "swap".as_ref()),
-        ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
-        ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
-        ("HERDR_FRONTEND_APP_DIR", apps.as_os_str()),
-    ])
+    run_install(
+        dir,
+        &[
+            ("HERDR_FRONTEND_UPDATE", "swap".as_ref()),
+            ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
+            ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
+            ("HERDR_FRONTEND_APP_DIR", apps.as_os_str()),
+        ],
+    )
 }
 
-/// Runs the built-in `install.sh` with `env`; its last line on stderr when it fails.
-fn run_install(env: &[(&str, &std::ffi::OsStr)]) -> Result<(), String> {
-    let out = Command::new("/bin/bash")
-        .args(["-c", INSTALL_SH, "install.sh"])
+/// Runs the built-in `install.sh` with `env`, its output in scratch files in `scratch`
+/// ([`herdr_client::process::output`]); its last line on stderr when it fails. In a process
+/// group of its own, so one still running at [`INSTALL_TIMEOUT`] ends with its downloads, and
+/// its exit trap clears what it left.
+fn run_install(scratch: &Path, env: &[(&str, &std::ffi::OsStr)]) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let mut bash = Command::new("/bin/bash");
+    bash.args(["-c", INSTALL_SH, "install.sh"])
         .envs(env.iter().copied())
-        .stdin(Stdio::null())
-        .output()
+        .process_group(0);
+    let out = process::output(&mut bash, scratch, INSTALL_TIMEOUT)
         .map_err(|e| format!("can't run the installer: {e}"))?;
     if out.status.success() {
         return Ok(());
@@ -281,8 +303,8 @@ fn run_install(env: &[(&str, &std::ffi::OsStr)]) -> Result<(), String> {
 pub fn relaunch_after_exit() -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let exe = std::env::current_exe().map_err(|e| format!("can't find this binary: {e}"))?;
-    Command::new("/bin/sh")
-        .args([
+    let mut sh = Command::new("/bin/sh");
+    sh.args([
             "-c",
             r#"i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 200 ]; do sleep 0.1; i=$((i + 1)); done; exec "$0""#,
         ])
@@ -291,8 +313,8 @@ pub fn relaunch_after_exit() -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
+        .process_group(0);
+    process::spawn(&mut sh)
         .map(drop)
         .map_err(|e| format!("can't restart {}: {e}", exe.display()))
 }
@@ -323,7 +345,7 @@ fn update() -> Result<(), String> {
     let dir = stage_dir(&crate::control::state_home());
     println!("herdr-frontend {current} at {}", app.display());
     println!("Checking for updates...");
-    let new = match Release::latest() {
+    let new = match Release::latest(&dir) {
         Ok(latest) if latest.version <= current => {
             println!("herdr-frontend {current} is up to date.");
             return restart_older_window(&current);
@@ -418,7 +440,7 @@ pub struct GitHub {
 
 impl Source for GitHub {
     fn latest(&self) -> Result<Release, String> {
-        Release::latest()
+        Release::latest(&self.stage)
     }
 
     fn staged(&self) -> Option<Version> {

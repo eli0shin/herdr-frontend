@@ -379,7 +379,22 @@ connects to it again through `hc connect`, as at any start.
 **`herdr-frontend update`** does the same from the command line (`docs/cli.md` "`update`"):
 check, download unless the window already did, swap, and restart the window serving the same
 home over its control socket (`{"restart": true}`). A window of 0.1.4 or older doesn't know that
-request: the update says to quit and reopen it.
+request: the update says to quit and reopen it. Any other error the window answers (one too busy
+to answer, say) is a failed restart, not an old window.
+
+**Waiting on children.** The checks run `curl` and the updates run `install.sh` while other
+threads start children of their own, `hc connect` among them. On macOS a child started on another
+thread at the moment one's pipes are made inherits them (Rust makes them with `pipe()` and only
+then sets close-on-exec), and reading the first child's output to its end would wait for that
+unrelated child to exit. So every child herdr-frontend starts goes through one process-wide lock
+(`herdr_client::process::spawn`), and a child whose output is read writes it to scratch files,
+opened close-on-exec and removed at once, and is waited for with a deadline
+(`herdr_client::process::output`). The updates' files are in the state folder's `update/`, and
+they wait 60 s for a check and 30 minutes for a download or a swap; `find_hc`'s probes of `hc`
+and the login shell use the temporary folder. `install.sh` runs in a process group of its own:
+one still running at its deadline is stopped with its downloads (`SIGTERM` to the group, so its
+exit trap clears what it left, then `SIGKILL` after 5 s). `crates/app/tests/update_race.rs`
+runs the check and the installer while other threads keep starting children.
 
 ### herdr-core
 

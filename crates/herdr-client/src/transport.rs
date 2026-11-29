@@ -16,7 +16,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use herdr_proto::Version;
 
@@ -110,20 +110,21 @@ impl HcCommand {
         if let Some(session) = &self.session {
             command.args(["--session", session]);
         }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| {
-                Error::from(io::Error::new(
-                    e.kind(),
-                    format!(
-                        "cannot run `{} connect` (is herdr-core installed?): {e}",
-                        self.program.display()
-                    ),
-                ))
-            })?;
+        let mut child = crate::process::spawn(
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        )
+        .map_err(|e| {
+            Error::from(io::Error::new(
+                e.kind(),
+                format!(
+                    "cannot run `{} connect` (is herdr-core installed?): {e}",
+                    self.program.display()
+                ),
+            ))
+        })?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -260,17 +261,15 @@ impl StderrLog {
 /// `hc X.Y.Z` from `bin --version`, if `bin` is herdr-core and runs. Some window managers ship an
 /// unrelated `hc`, which this rejects.
 pub fn hc_version(bin: &Path) -> Option<Version> {
-    let mut child = Command::new(bin)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let status = wait_with_deadline(&mut child, Duration::from_secs(5))?;
-    let out = read_exited(child.stdout.take()?)?;
-    let text = out.trim();
-    (status.success() && text.starts_with("hc "))
+    let out = crate::process::output(
+        Command::new(bin).arg("--version"),
+        &std::env::temp_dir(),
+        Duration::from_secs(5),
+    )
+    .ok()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let text = stdout.trim();
+    (out.status.success() && text.starts_with("hc "))
         .then(|| Version::parse(text))
         .flatten()
 }
@@ -353,15 +352,12 @@ fn login_shell_path() -> Option<OsString> {
             });
         }
     }
-    let mut child = command
-        .args(["-lc", "printf 'herdr-path[%s]herdr-path' \"$PATH\""])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    wait_with_deadline(&mut child, Duration::from_secs(3))?;
-    login_path_answer(&read_exited(child.stdout.take()?)?)
+    // In a scratch file, the answer doesn't wait for a program the profile starts and leaves
+    // running.
+    command.args(["-lc", "printf 'herdr-path[%s]herdr-path' \"$PATH\""]);
+    let out =
+        crate::process::output(&mut command, &std::env::temp_dir(), Duration::from_secs(3)).ok()?;
+    login_path_answer(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// The `PATH` inside the probe's frame (`app:src/core_bin.rs` `login_path_answer`): a chatty
@@ -371,56 +367,6 @@ fn login_path_answer(out: &str) -> Option<OsString> {
     let (_, rest) = out.split_once("herdr-path[")?;
     let (path, _) = rest.rsplit_once("]herdr-path")?;
     (!path.is_empty() && path != "$PATH").then(|| path.into())
-}
-
-/// What a child that has exited wrote to its stdout pipe, read without waiting for the pipe's
-/// end. On macOS a pipe is made close-on-exec only after it is made, so a child another thread
-/// spawns in between holds its write end, and the end of the pipe comes only when that child
-/// exits too: an `hc connect` that runs as long as its connection, say.
-fn read_exited(mut stdout: std::process::ChildStdout) -> Option<String> {
-    let mut out = Vec::new();
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        let fd = stdout.as_raw_fd();
-        // SAFETY: fcntl on a descriptor `stdout` owns; it only changes its flags.
-        unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFL);
-            if flags == -1 || libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) == -1 {
-                return None;
-            }
-        }
-        let mut buf = [0u8; 4096];
-        loop {
-            match stdout.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => out.extend_from_slice(&buf[..n]),
-                // All it wrote is in the pipe: it has exited.
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => return None,
-            }
-        }
-    }
-    #[cfg(not(unix))]
-    stdout.read_to_end(&mut out).ok()?;
-    String::from_utf8(out).ok()
-}
-
-/// Waits for a short-lived child, killing it at the deadline.
-fn wait_with_deadline(child: &mut Child, timeout: Duration) -> Option<std::process::ExitStatus> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(status) = child.try_wait().ok()? {
-            return Some(status);
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 /// The core's client socket for this environment (`core:crates/herdr-core/src/paths.rs`,
@@ -586,7 +532,7 @@ mod tests {
         let fake = std::env::temp_dir().join(format!("hc-held-{}", std::process::id()));
         std::fs::write(&fake, "#!/bin/sh\necho 'hc 0.1.22'\n(sleep 3) &\n").unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         let version = hc_version(&fake);
         let took = started.elapsed();
         let _ = std::fs::remove_file(&fake);
