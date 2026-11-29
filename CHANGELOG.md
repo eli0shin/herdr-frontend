@@ -1,5 +1,15 @@
 # herdr-frontend
 
+## 0.2.0
+
+### Minor Changes
+
+- [#79](https://github.com/eli0shin/herdr-frontend/pull/79) [`3bda7e3`](https://github.com/eli0shin/herdr-frontend/commit/3bda7e31d89829293d12bf17ed0e9e20445985c5) Thanks [@eli0shin](https://github.com/eli0shin)! - herdr-frontend installs with `curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash` and keeps itself up to date: it downloads each new release in the background, says "herdr-frontend <version> is ready" at the bottom of the sidebar, and one click on Restart to update (or `herdr-frontend update` in a shell) swaps it in and restarts, with your terminals still running.
+
+### Patch Changes
+
+- [#82](https://github.com/eli0shin/herdr-frontend/pull/82) [`1656e05`](https://github.com/eli0shin/herdr-frontend/commit/1656e0573287e78f48703c9bad787d0e222fb5aa) Thanks [@eli0shin](https://github.com/eli0shin)! - The "herdr-frontend <version> is ready" notice now appears reliably: the update check and download no longer stall when the window connects to herdr-core at the same moment, and Restart to update no longer gets stuck on "Checking…" or "Restarting…". `herdr-frontend update` no longer says a window that's slow to answer is too old to restart.
+
 ## 0.1.4
 
 ### Patch Changes
