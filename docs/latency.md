@@ -333,8 +333,8 @@ the GPU at 0 to 14%.
 | main | 311 (10.2) | 206 | 61% |
 | Rune bumped | 39 (1.3) | 341 | 47% |
 | background painted once | 184 (6.0) | 320 | 56% |
-| both (this change) | 41 (1.3) | 335 | 45% |
-| both, window shadow off (not shipped) | 50 (1.6) | 77 | 10% |
+| both | 41 (1.3) | 335 | 45% |
+| all three: both, and no window shadow (this change) | 50 (1.6) | 77 | 10% |
 
 There are three causes:
 
@@ -359,11 +359,11 @@ There are three causes:
   presenting a clear color full size at 30 fps (`present.swift` below) reproduces it: about
   70 ms/s for WindowServer and 7% busy without a shadow, about 320 ms/s and 40% with one.
   Ghostty pays the same per frame, but it presents nothing at rest. The spinners present 30 to
-  40 frames a second. Turning the shadow off is Eli's call and isn't in this change; the
-  shadow-off row above measures it.
+  40 frames a second. Eli chose to drop the shadow (`window::mac`). Tiled with no gaps, it showed
+  only as a faint shade on the strip AeroSpace leaves for SketchyBar.
 
-So, with the spinners turning, herdr-frontend's own GPU time is down eightfold, and what's left
-is mostly WindowServer redrawing the shadow at the spinners' rate.
+So, with the spinners turning, the GPU goes from 61% busy to 10%. herdr-frontend's own time is
+down sixfold, and WindowServer's is down to what any full-window frame costs it.
 
 The reports and traces are kept outside the repo, in `~/.local/state/herdr-frontend-062-traces/`
 on Eli's Mac, along with the Swift test window:

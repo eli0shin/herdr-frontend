@@ -64,6 +64,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
     let on_window = keeper.clone();
     let mut app = app()
         .window_options(window::options(saved.as_ref()))
+        .macos_window(window::mac())
         .chrome(window::CHROME)
         .on_window(move |handle| on_window.created(handle, placed.as_ref()))
         .on_window_geometry(|s, geometry, _| {

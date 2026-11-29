@@ -3,7 +3,9 @@
 //!
 //! The window is borderless: AppKit draws no frame, no title bar and no traffic lights (not
 //! parked off the window's edge, as Herdr app does: there are none), and a borderless window's
-//! corners are square. It stays resizable. The tab strip and the sidebar's top row drag it
+//! corners are square. It stays resizable. It has no shadow ([`mac`]): Ghostty keeps one, but
+//! WindowServer renders it again for every frame the window presents, and the working spinners
+//! present 30 to 40 a second. The tab strip and the sidebar's top row drag it
 //! (`.window_drag()`), and only they do. A double click there does nothing ([`no_zoom`]).
 //!
 //! A tiling window manager (AeroSpace) places and sizes it. AeroSpace floats a window with no
@@ -19,7 +21,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Chrome, Display, WindowHandle, WindowOptions};
+use rune::{Chrome, Display, MacWindowOptions, WindowHandle, WindowOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::home::{Home, WINDOW};
@@ -36,6 +38,14 @@ pub fn options(saved: Option<&Placement>) -> WindowOptions {
         options.physical_size = Some(saved.size);
     }
     options
+}
+
+/// No shadow. WindowServer renders a window's shadow again in an offscreen pass for every frame
+/// the window presents, about 8 ms of GPU at 5K. With the spinners turning, the shadow took the GPU
+/// from 10% to 45% busy (`docs/latency.md` "At rest"). Tiled with no gaps, the shadow barely
+/// showed anyway.
+pub fn mac() -> MacWindowOptions {
+    MacWindowOptions::default().shadow(false)
 }
 
 /// No titlebar band and no traffic lights; only `.window_drag()` regions move the window.
