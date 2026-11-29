@@ -17,7 +17,7 @@
 //! ```text
 //! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
 //!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
-//! just latency --idle <seconds> [--display <name>] [--fill] [--app <herdr-frontend>]
+//! just latency --idle <seconds> [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
 //! just latency --summarize <trace.jsonl>
 //! ```
 
@@ -188,7 +188,7 @@ fn run(options: &Options) -> Result<(), String> {
     let mut app = App::launch(Which::Frontend, &programs, &core, &log)?;
     app.wait_ready(&core, Some(&world.space_ids()))?;
     if let (Some(seconds), Some(before)) = (options.idle, before) {
-        let measured = at_rest(&app, &core, &world, &trace, seconds);
+        let measured = at_rest(options, &app, &core, &world, &trace, seconds);
         app.quit(&core);
         let mut phases = vec![before];
         phases.extend(measured?);
@@ -316,9 +316,11 @@ fn check(text: &str, expected: usize) -> Result<(), String> {
     }
 }
 
-/// Brings the window forward on the first space, as [`measure`] does, and measures it at rest
-/// ([`idle::phases`]).
+/// Brings the window forward on the first space, as [`measure`] does, types `--run`'s command
+/// into the split tab's shell if there is one (a program streaming output, say), and measures
+/// the window ([`idle::phases`]).
 fn at_rest(
+    options: &Options,
     app: &App,
     core: &isolated::Core,
     world: &seed::World,
@@ -331,6 +333,9 @@ fn at_rest(
         return Err(format!("space.select: {reply}"));
     }
     app.settle(Duration::from_secs(3));
+    if let Some(command) = &options.run {
+        app.probe(&json!({ "type": format!("{command}\n") }))?;
+    }
     let pid = app.pid().ok_or("the window isn't running")?;
     idle::phases(world, pid, trace, seconds)
 }
