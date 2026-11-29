@@ -268,8 +268,7 @@ pub fn hc_version(bin: &Path) -> Option<Version> {
         .spawn()
         .ok()?;
     let status = wait_with_deadline(&mut child, Duration::from_secs(5))?;
-    let mut out = String::new();
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    let out = read_exited(child.stdout.take()?)?;
     let text = out.trim();
     (status.success() && text.starts_with("hc "))
         .then(|| Version::parse(text))
@@ -362,9 +361,7 @@ fn login_shell_path() -> Option<OsString> {
         .spawn()
         .ok()?;
     wait_with_deadline(&mut child, Duration::from_secs(3))?;
-    let mut out = String::new();
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
-    login_path_answer(&out)
+    login_path_answer(&read_exited(child.stdout.take()?)?)
 }
 
 /// The `PATH` inside the probe's frame (`app:src/core_bin.rs` `login_path_answer`): a chatty
@@ -374,6 +371,40 @@ fn login_path_answer(out: &str) -> Option<OsString> {
     let (_, rest) = out.split_once("herdr-path[")?;
     let (path, _) = rest.rsplit_once("]herdr-path")?;
     (!path.is_empty() && path != "$PATH").then(|| path.into())
+}
+
+/// What a child that has exited wrote to its stdout pipe, read without waiting for the pipe's
+/// end. On macOS a pipe is made close-on-exec only after it is made, so a child another thread
+/// spawns in between holds its write end, and the end of the pipe comes only when that child
+/// exits too: an `hc connect` that runs as long as its connection, say.
+fn read_exited(mut stdout: std::process::ChildStdout) -> Option<String> {
+    let mut out = Vec::new();
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        let fd = stdout.as_raw_fd();
+        // SAFETY: fcntl on a descriptor `stdout` owns; it only changes its flags.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            if flags == -1 || libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) == -1 {
+                return None;
+            }
+        }
+        let mut buf = [0u8; 4096];
+        loop {
+            match stdout.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&buf[..n]),
+                // All it wrote is in the pipe: it has exited.
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return None,
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    stdout.read_to_end(&mut out).ok()?;
+    String::from_utf8(out).ok()
 }
 
 /// Waits for a short-lived child, killing it at the deadline.
@@ -544,6 +575,26 @@ mod tests {
         ] {
             assert_eq!(login_path_answer(garbage), None, "{garbage:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_version_is_read_once_hc_exits_even_if_its_stdout_stays_open() {
+        // A child of `hc` that keeps its stdout, as another thread's child does when it inherits
+        // the pipe: the pipe's end comes only when that child exits.
+        use std::os::unix::fs::PermissionsExt;
+        let fake = std::env::temp_dir().join(format!("hc-held-{}", std::process::id()));
+        std::fs::write(&fake, "#!/bin/sh\necho 'hc 0.1.22'\n(sleep 3) &\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = Instant::now();
+        let version = hc_version(&fake);
+        let took = started.elapsed();
+        let _ = std::fs::remove_file(&fake);
+        assert_eq!(version, Version::parse("hc 0.1.22"));
+        assert!(
+            took < Duration::from_secs(2),
+            "waited {took:?} for the pipe's end"
+        );
     }
 
     #[test]

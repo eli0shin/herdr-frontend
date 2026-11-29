@@ -9,53 +9,50 @@
 
 #[path = "../../herdr-client/tests/support/mod.rs"]
 mod support;
+mod window;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use herdr_client::{ConnectOptions, Connection};
 use herdr_frontend::control::SOCKET;
 use herdr_frontend::fixtures::{pane, split, tab};
 use herdr_frontend::home::Home;
 use herdr_frontend::link::Live;
 use herdr_frontend::{SIZE, State, live_with};
-use herdr_proto::methods::{DocGet, DocSet, TerminalRun};
 use rune::{Env, Runtime};
 use serde_json::{Value, json};
 use support::IsolatedCore;
+use window::watchdog::watch;
+use window::{HANG, Scratch, WAIT, Window, connect, run, set_layout};
 
-const WAIT: Duration = Duration::from_secs(30);
-
-/// A scratch home under `/tmp` (socket paths must stay short), removed when dropped.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Scratch {
-        let dir = PathBuf::from(format!("/tmp/hf-probe-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// The whole app on `core`, serving `home`'s socket, with or without the harness requests.
+fn open(core: &IsolatedCore, home: &Path, probes: bool) -> Window {
+    let _opening = watch("opening the window", HANG).socket(&home.join(SOCKET));
+    Window::new(
+        live_with(Live::new(core.transport()), Some(Home::at(home)), probes)
+            .headless_runtime(SIZE, Env::new(true, 2.0)),
+    )
 }
 
 /// Frames until `done` holds, as the window draws them while its wakers fire.
 fn until(rt: &mut Runtime<State>, what: &str, mut done: impl FnMut(&mut Runtime<State>) -> bool) {
+    let mut watched = watch(format!("waiting for {what}"), HANG).window(rt);
+    if let Some(socket) = rt.state.control_socket() {
+        watched = watched.socket(socket);
+    }
     let deadline = Instant::now() + WAIT;
     loop {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
+        watched.frame(rt);
         if done(rt) {
             return;
         }
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        if Instant::now() >= deadline {
+            panic!("timed out: {}", watched.report(None));
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -65,6 +62,7 @@ fn ask(rt: &mut Runtime<State>, home: &Path, request: Value) -> Value {
     let socket = home.join(SOCKET);
     let asking = std::thread::spawn(move || {
         let mut stream = UnixStream::connect(&socket).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
         stream.write_all(format!("{request}\n").as_bytes()).unwrap();
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).unwrap();
@@ -88,41 +86,16 @@ fn a_harness_window_takes_keys_and_reports_itself() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
-    let address = conn
-        .call(TerminalRun {
-            argv: vec!["/bin/sh".into(), "-c".into(), "exec cat".into()],
-            cwd: Some(core.folder().display().to_string()),
-            keep: true,
-            ..Default::default()
-        })
-        .wait()
-        .expect("terminal.run")
-        .terminal
-        .address;
+    let conn = connect(&core);
+    let address = run(&conn, &core);
     let doc = json!({"spaces": [{"id": "sp-1", "name": "work", "tabs": [
         tab("tb-1", "1", split("tb-1", "row", vec![pane("pn-a", &address)])),
     ]}]});
-    let read = conn
-        .call(DocGet {
-            name: "herdr-app".into(),
-            ..Default::default()
-        })
-        .wait()
-        .expect("doc.get");
-    conn.call(DocSet {
-        name: "herdr-app".into(),
-        value: doc,
-        version: read.version,
-        ..Default::default()
-    })
-    .wait()
-    .expect("doc.set");
+    set_layout(&conn, doc);
 
-    let scratch = Scratch::new("on");
+    let scratch = Scratch::new("probe-on");
     let home = scratch.0.as_path();
-    let mut rt = live_with(Live::new(core.transport()), Some(Home::at(home)), true)
-        .headless_runtime(SIZE, Env::new(true, 2.0));
+    let mut rt = open(&core, home, true);
     until(&mut rt, "the terminal attached", |rt| {
         rt.state.in_use() == Some(address.as_str())
     });
@@ -163,10 +136,9 @@ fn a_window_the_harness_didnt_start_refuses_its_requests() {
     let Some(core) = IsolatedCore::new() else {
         return;
     };
-    let scratch = Scratch::new("off");
+    let scratch = Scratch::new("probe-off");
     let home = scratch.0.as_path();
-    let mut rt = live_with(Live::new(core.transport()), Some(Home::at(home)), false)
-        .headless_runtime(SIZE, Env::new(true, 2.0));
+    let mut rt = open(&core, home, false);
     for request in [
         json!({"keys": "ctrl-c"}),
         json!({"type": "rm -rf ~\n"}),

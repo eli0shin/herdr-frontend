@@ -101,6 +101,17 @@ The tracker holds the dependency graph. These are the stages:
   an isolated herdr-frontend home.
 - UI is checked headlessly: Rune scenes, `--snap`, `--tree`, `--script`, and
   `App::headless_runtime` tests. Never drive input on Eli's real display.
+- A test where other threads spawn children (the app or a core connection in-process, or tests
+  running in parallel) never waits for a child's output pipe to close. On macOS a pipe is made
+  close-on-exec only after it is made, so a child that another thread spawns in between (a
+  window's `hc connect`, say) inherits its write end, and the pipe closes only when that child
+  exits too. Those test children write to files instead
+  (`crates/herdr-client/tests/support/child.rs`), and are killed when the test lets go of them.
+- The window tests (`crates/app/tests/window/`) watch every step that can block: opening and
+  closing the window, frame loops, CLI calls, core calls. A step that times out fails with what
+  it waited on: the command, the socket, the window's state and the child processes still alive.
+  A step stuck in a call that never returns trips the watchdog, which prints the same report,
+  stops every isolated core in the process, kills every child process and exits the test binary.
 - Two harnesses are the exceptions that open windows on his display, each app on an isolated
   core and home, with keys sent to herdr-frontend through its control socket, never OS-level
   input. The end-to-end harness (`just e2e`, `docs/e2e.md`) runs the full app and Herdr app;
