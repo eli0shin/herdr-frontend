@@ -1,13 +1,16 @@
-# Terminal panes in layers of their own (ticket 067)
+# Terminal panes in layers of their own (tickets 067 and 070)
 
 Eli's theory: drawing each terminal pane in its own native layer, with our own renderer like
 Ghostty's instead of through Rune, will fix glyph positioning and cut GPU use while streaming.
 This page measures GPU use while terminals stream on v0.1.4, then tests the theory with a
-prototype. Both measurements are against main and Ghostty.
+prototype. Both measurements are against main and Ghostty. Ticket 070 then puts the panes'
+layers under Rune's instead of over it, with Rune leaving each pane's rect transparent
+([§4](#4-under-rune-through-holes-ticket-070)).
 
 All numbers are from Eli's Mac: M1 Pro, macOS 27, release builds, the window full screen on the
 5K Samsung (5120 × 2880 px, 60 Hz), Ghostty.app 1.4.0. The reports, traces and scripts are kept
-outside the repo, in `~/.local/state/herdr-frontend-067-traces/` ([Files](#files)).
+outside the repo, in `~/.local/state/herdr-frontend-067-traces/` and
+`~/.local/state/herdr-frontend-070-traces/` ([Files](#files)).
 
 ## Summary
 
@@ -25,6 +28,20 @@ outside the repo, in `~/.local/state/herdr-frontend-067-traces/` ([Files](#files
   snapshot as soon as it's published, where Rune waits for its next display-link tick.
 - **Ghostty itself costs more than either while streaming.** It took 46–49% busy on the same
   floods with its window shadow off, and 54–66% with it on (its default, and Eli's).
+
+Under Rune (ticket 070):
+
+- **Transparent holes work with Rune as pinned.** `WindowOptions { transparent: true }` makes
+  Rune clear to transparent and its layer non-opaque. With the panes left unfilled, everything
+  outside the terminals' text draws pixel for pixel as on main, popups, the peek and their
+  shadows over panes included. Nothing over a pane needs a hole or a native rebuild.
+- **Sync holds, once Rune's frame joins the layers' transaction.** Over 2,040 recorded frames of
+  sidebar toggles, zoom, resizes, a live drag resize and smooth scrolls, no frame showed a pane
+  and the chrome round it apart. That needs `presentsWithTransaction` set as Rune takes each
+  drawable (`on_frame_stage`), not after its frame.
+- **WindowServer pays for the blend.** On floods, under keeps most of 067's saving: 13–17% busy
+  against main's 21–36% (above: 12–13%). In Eli's setup with an agent printing, it costs more
+  than main: 6.8–8.9% against 6.3% (above: 4.8–5.3%).
 
 Recommendation: [below](#recommendation).
 
@@ -253,6 +270,203 @@ The prototype draws a pane's cells. Moving terminals off Rune also means the fol
 | Accessibility and the IME caret | the grid element reads as text; the caret is a Rune element | the box must carry the text and caret, as it does now |
 | Tests and scenes | `--snap` draws the grid headless | `--snap` draws Rune only: scenes and `pixel-diff` need the layer drawn into the snap |
 
+## 4. Under Rune, through holes (ticket 070)
+
+067's layers sit over Rune's, so anything Rune draws over a pane (popups, menus, dialogs, toasts,
+the peek, the find bar) would have to cut a hole in the pane's layer or be rebuilt natively.
+Ticket 070 tries the other order. Each pane's layer goes under Rune's, and Rune leaves the pane's
+rect transparent. Rune keeps all the chrome and everything over panes. The native renderer owns
+only what's inside the terminal.
+
+The spike is on the branch `070-native-panes-under-rune-prototype`: 067's prototype ported onto
+main, plus `HERDR_FRONTEND_NATIVE_PANES=under`. `=1` still puts the layers over Rune's, as 067
+built them, so one build measures both orders.
+
+### Transparent holes, with Rune as pinned
+
+Yes, with Rune's own option and no change to Rune. `WindowOptions { transparent: true }`
+(`window::options`, under the spike's mode) does all of it at `15041b21`:
+
+- The surface takes the non-opaque alpha mode its backend offers (`window/host/create.rs`
+  `alpha_mode`). On Metal that's `PostMultiplied`, which sets the `CAMetalLayer`'s `opaque` to
+  false (`rune-gpu/src/metal/surface.rs`). Rune writes premultiplied pixels, which is what Core
+  Animation composites.
+- Every frame clears to transparent black instead of the root's fill (`runtime/paint/blend.rs`
+  `clear_color`), damaged-rect redraws included (Rune tests that one over a transparent root
+  leaves no ghost: `render/damaged_tests.rs`).
+- winit makes the `NSWindow` non-opaque, with a clear background
+  (`vendor/winit/src/platform_impl/macos/window_delegate.rs`).
+
+The view already paints almost nothing where the panes go. The root's fill is the background at
+alpha 0. The tab area has no fill, and the sidebar, tab strip and split gaps fill themselves. The
+only change is that a pane no longer fills its background where a program set its own (OSC 11):
+its layer draws that. Everything Rune draws over a pane composites as usual. A popup's pixels are
+opaque where it's solid. Its edges, its shadow, the peek's scrim and anti-aliased text are partly
+transparent, and WindowServer blends them over the pane's layer as Rune would have blended them
+over the grid.
+
+Rune's `CAMetalLayer` is a sublayer of the content view's layer (raw-window-metal, as wgpu-hal
+makes it). The panes' layers go in a host layer beside it at `zPosition` −5, so they composite
+under it. The rings' host stays at +10, over it.
+
+Checked on screen, pixel by pixel against main, in the same state, at 2x:
+
+| screen | pixels differing by more than 16/255 | where |
+| --- | --- | --- |
+| a split tab | 0.2% | only the terminals' text: the native renderer's glyph positions (§2) |
+| the palette open over both panes | 0.1% | the same text; the palette, its rim and shadow over the pane are identical |
+| the peek open over a pane | 1.0% | the same text, under the scrim too; the peek itself is Rune's grid, identical |
+
+![the palette's corner over a pane: main, then under Rune](../images/native-under-palette.png)
+
+Three things the window needs, all in the app:
+
+- **The host paints the terminals' background.** Main clears the window to it, and the app
+  relies on that: after the tab area grows (a resize, a zoom step), the panes are laid out from the
+  model's geometry, which `State::laid_out` updates from `on_layout_tx`, so they catch up a frame
+  later. For that one frame main shows the background where the panes will be. Transparent, that
+  strip would show the desktop. The host's `backgroundColor` is the background, so it shows the
+  same as main. (Making the `NSWindow` opaque again on top of that is possible, but it saves
+  nothing: [GPU](#gpu-while-terminals-stream-isolated-under-rune).)
+- **Pane edges cover whole pixels.** A pane's edge can fall inside a device pixel: Rune's gap or
+  sidebar then covers part of it and leaves the rest transparent. Each pane's clip layer grows out
+  to whole pixels and fills with the terminal's background, and the grid's layer sits on a whole
+  pixel. Without that, a 1 px line of whatever is under showed along each split.
+- **Rune's frame and the layers present together.** See [Sync](#sync-on-screen).
+
+### Sync, on screen
+
+How it was checked: `HERDR_FRONTEND_NATIVE_SEAMS=1` turns the host's background green and puts a
+magenta layer under the host, out past the window's edges. Through a hole, green then shows
+wherever no pane's layer is: a pane's layer off its hole, or the panes a frame behind a grown tab
+area, as on main. Magenta shows only where the host itself lags the window's edge. The window,
+1200 × 800 pt on the Samsung with a split tab and 3,000 lines of scrollback, was recorded at
+60 fps (`ffmpeg` screen capture, lossless) through 4 sidebar toggles, 5 zoom steps, 4 resizes,
+a 2 s live drag resize, and trackpad smooth scrolls up, down and a flick. Every frame was scanned,
+and each frame with green was checked for where the green sits (`greens.py`).
+
+The first recording, before the host had a background, found a real desync: during the drag
+resize, in 2 frames a pane's layer was about 9 pt off its hole, its text over the split gap, and
+magenta where the hole had no layer. The cause: the layers present in Core
+Animation's transaction, after Rune's frame. Rune's layer joins that transaction only while
+`presentsWithTransaction` is on, and Rune sets it to "only while the window's frame moves" at the
+start of every frame (`window/host/stepping.rs` `step_frame`) and turns it off after every present
+(`window/host/render.rs`). So setting it from `on_frame_drawn` never reaches the next frame's
+present. The spike sets it from `on_frame_stage` as Rune enters `FrameStage::Acquire`, after
+Rune's reset and before it takes the drawable (`native_pane::frame_stage`).
+
+![the drag desync, before the fix: the frame before, then the pane's layer left of its gap](../images/native-under-desync.png)
+
+After that, over 2,040 frames:
+
+| | frames |
+| --- | --- |
+| green beside a split, the sidebar or the tab strip: a pane's layer off its hole | 0 |
+| green only along the window's grown right and bottom edge: the panes a frame behind the tab area, as on main | 46: 2 zoom steps, 3 frames of two resizes, 41 frames of the drag |
+| magenta: the host behind the window's edge | 0 |
+| a seam or tear between a pane and the chrome round it | 0 |
+
+The green frames are the app's own lag, the same on main, where they show the background
+instead. Fixing it means laying the panes out from the tab area's size in the frame it changes,
+not the next one. That's its own ticket, and it would help main too: its panes reach a resized
+edge a frame late.
+
+Smooth scrolling draws the snapshot's rows above or below the screen at the grid's part-row
+offset, as the grid does (`nudge_px`). It lands in the transaction of the Rune frame that moved
+the scrollbar. Through the same scrolls, the native panes changed on 24 frames and main's grid
+on 25, and both showed the same rows, down to a blank row an earlier resize's reflow left in the
+scrollback.
+
+The same applies to main's rings: `spinners` sets `presentsWithTransaction` in `on_frame_drawn`,
+so a ring's layer can land a refresh after the frame that moved its row, as the panes' did before
+the fix. At 12 pt nobody has reported it.
+
+### GPU while terminals stream, isolated, under Rune
+
+`just latency --idle 20 --fill --stream all`, two rounds, each round all four builds back to back.
+"Above" is 067's order, "under" is 070's, and "under, opaque window" adds
+`HERDR_FRONTEND_NATIVE_OPAQUE_WINDOW=1`. GPU busy, both rounds:
+
+| stream | main | above | under | under, opaque window |
+| --- | --- | --- | --- | --- |
+| `yes` | 21%, 21% | 12%, 12% | 16%, 17% | 15%, 15% |
+| `cat` | 30%, 35% | 12%, 13% | 15%, 17% | 17%, 14% |
+| `tui` | 35%, 36% | 13%, 12% | 13%, 15% | 16%, 15% |
+| `agent` | 12%, 11% | 6%, 7% | 8%, 6% | 7%, 8% |
+| `cargo` | 4%, 5% | 2%, 2% | 3%, 3% | 3%, 3% |
+
+Per frame, ms of GPU (ours / WindowServer's), round 1, round 2:
+
+| stream | main | above | under | under, opaque window |
+| --- | --- | --- | --- | --- |
+| `yes` | 1.58 / 2.45, 1.62 / 2.54 | 1.03 / 1.86, 1.18 / 1.51 | 1.04 / 2.33, 1.24 / 2.09 | 1.22 / 1.91, 1.01 / 2.29 |
+| `cat` | 3.44 / 2.22, 3.78 / 2.36 | 0.98 / 1.71, 1.29 / 1.46 | 1.01 / 2.12, 1.24 / 2.10 | 1.19 / 2.44, 0.99 / 2.05 |
+| `tui` | 4.00 / 2.19, 4.08 / 2.18 | 0.89 / 1.89, 0.95 / 1.80 | 0.90 / 1.91, 0.99 / 2.27 | 1.11 / 2.40, 0.90 / 2.27 |
+| `agent` | 2.09 / 2.30, 2.11 / 2.36 | 1.08 / 1.82, 1.09 / 1.92 | 1.10 / 2.40, 1.04 / 2.14 | 1.12 / 2.26, 1.13 / 2.52 |
+| `cargo` | 2.66 / 2.09, 2.73 / 2.30 | 1.16 / 2.04, 1.13 / 2.05 | 1.19 / 2.55, 1.15 / 2.66 | 1.20 / 2.53, 1.18 / 2.63 |
+
+- **Our GPU is the same in either order,** about 1 ms a frame: the pane's layer draws the same
+  frame.
+- **WindowServer pays for the blend.** With the pane's layer over Rune's, WindowServer composites
+  an opaque layer and skips what's under it: 1.46 to 2.05 ms a frame. Under Rune's non-opaque
+  layer it reads and blends Rune's pixels over the whole pane on every present: 1.9 to 2.7 ms,
+  about what main's whole-window composite costs (2.1 to 2.5 ms). That's up to 0.65 ms more a
+  frame than above, about 0.5 on most streams, and 0 to 5 points of busy.
+- **Under still keeps most of 067's saving:** 13–17% against main's 21–36%. Our own GPU is the
+  saving (Rune's whole-window copy is gone); WindowServer's share is back to main's.
+- **An opaque window doesn't help.** Making the `NSWindow` opaque again only spares WindowServer
+  what's behind the window, and the host's background already covers it. Rune's layer stays
+  non-opaque either way.
+
+### GPU in Eli's real setup
+
+As 067 measured it (§1, "Eli's setup"): total GPU busy with the app open minus closed, on his
+real core and spaces, the window AeroSpace full screen on the Samsung, at rest on his
+orchestrator's pane and then with this worker's pane in front while it worked, 30 s each after
+10 s to settle, all four builds back to back, two rounds (`real.txt`). One agent was working.
+
+| Eli's setup | GPU busy | herdr-frontend GPU, ms/s | WindowServer GPU, ms/s |
+| --- | --- | --- | --- |
+| closed | 4.1–4.5% | – | 38.7–40.3 |
+| main, at rest | 0.0–0.1% | 0.8–0.9 | 10.9–11.1 |
+| above, at rest | 0.1% | 0.7 | 11.0–11.3 |
+| under, at rest | 0.2–0.3% | 1.2–1.5 | 11.6–11.9 |
+| under, opaque window, at rest | 0.3% | 1.3–1.5 | 12.1–12.2 |
+| main, an agent printing | 6.3% | 24.3–25.2 | 49.0–49.7 |
+| above, an agent printing | 4.8–5.3% | 18.7–23.3 | 38.3–41.8 |
+| under, an agent printing | 6.8–8.9% | 19.0–20.9 | 57.8–67.8 |
+| under, opaque window, an agent printing | 6.9–8.0% | 18.8–20.2 | 60.8–65.9 |
+
+All four drew 13.3 to 14.5 frames a second with the agent printing (their latency traces). Per
+frame, WindowServer took 2.75–2.85 ms on main, 2.0–2.3 ms above, and 3.2–4.2 ms under, over its
+time at rest.
+
+- **At rest, the same.** Nothing presents. Under takes 0.4 to 0.7 ms/s more of our GPU, which
+  shows in no busy figure. Its trace has no more pane frames than above's; this spike didn't
+  look further.
+- **With an agent printing, under costs more than main:** 0.5 to 2.6 points of busy, and 8 to
+  19 ms/s more WindowServer time, where above costs 1 to 1.5 points less. Eli's tab is one pane, about
+  90% of the window. Every present of the pane's 13 Mpx layer has WindowServer blend Rune's
+  transparent layer over all of it as well. On main it composites one opaque layer; above, one
+  opaque layer too.
+
+### What changes in the full move
+
+Under Rune, [§3](#3-what-a-full-move-costs)'s table changes in these rows:
+
+| | over Rune (067) | under Rune (070) |
+| --- | --- | --- |
+| Popups, menus, dialogs, toasts, the find bar, the scrollbar over panes | cut the layer or move into layers | nothing to do: Rune draws them over the hole, pixel for pixel as on main |
+| The peek | a second layer inside the peek's popup | nothing to do: Rune's grid draws it, as now |
+| Zoom and resize | `presentsWithTransaction`, as the rings | the same, set at `FrameStage::Acquire`; plus the host's background for the frame the panes lag |
+| A pane's edge | the layer's own | whole pixels, filled with the background |
+| WindowServer per pane present | an opaque layer: 1.46–2.05 ms for half the 5K window, 2.0–2.3 ms for Eli's 90% | a blend under Rune's layer: 1.9–2.7 ms and 3.2–4.2 ms |
+
+The rest of §3 holds in either order: bold and italic faces, clusters, kitty images, damage
+tracking, occlusion, accessibility, and `--snap`. Under Rune, the scrollbar can stay Rune's: it's
+over the pane, as a popup is. The ticket lists it as the native renderer's, which the full move
+would decide.
+
 ## Recommendation
 
 Not as a GPU fix for Eli's everyday case. With one big pane and agents printing a dozen frames a
@@ -280,6 +494,26 @@ The full move is the table above, several tickets of work. Whether it's worth th
 glyphs, cheap floods and lower latency together is Eli's call. The prototype is on the branch
 `067-native-panes-prototype`, off unless `HERDR_FRONTEND_NATIVE_PANES=1`.
 
+### After ticket 070
+
+If Eli makes the full move, build it under Rune. Under Rune, popups, menus, dialogs, toasts, the
+find bar and the peek need no work at all and look exactly as they do now, where over Rune each
+needs a cut-out or a native rebuild. The renderer owns only what's inside the terminal, and sync
+takes one hook. The cost is WindowServer's blend: in Eli's everyday case, under is 0.5 to 2.6
+points of GPU busy above main and 1.5 to 4 above 067's order. On floods it's still well under
+main.
+
+As a GPU fix for the everyday case, 067's order barely helps (1 to 1.5 points) and under Rune
+is worse than main. Both lose to the same thing: every present of the pane composites all of its
+13 Mpx, and under Rune WindowServer blends Rune's layer over it too. Presenting only the rows that
+changed, in layers of their own, should cut that in either order, and under Rune cut the blend to
+the rows presented. That's the next measurement before a build, not part of this one.
+
+The cheaper fixes above stand as they were: glyph centering in Rune's grid, and an urgent frame
+for a key's echo. They change nothing about who owns what on screen. The spike is on the branch
+`070-native-panes-under-rune-prototype`, off unless `HERDR_FRONTEND_NATIVE_PANES=under` (`=1`
+there is 067's order).
+
 ## Files
 
 In `~/.local/state/herdr-frontend-067-traces/`:
@@ -296,3 +530,14 @@ In `~/.local/state/herdr-frontend-067-traces/`:
 | `latency-main-1.txt`, `latency-proto-1.txt` | `just latency --keys 100` (`20261129-025431.jsonl`, `20261129-025517.jsonl`) |
 | `glyphs/long`, `glyphs/long-20.4` | Ghostty's captures, main's and the prototype's snaps, the diffs and reports |
 | `gpu.py`, `quit-pid.sh` | the GPU sampler for Eli's setup, and quitting one app instance by pid |
+
+In `~/.local/state/herdr-frontend-070-traces/` (the scripts ran from `/tmp/hf070/`):
+
+| file | what |
+| --- | --- |
+| `floods/idle-{main,above,under,opaque}-{1,2}.txt` | `just latency --idle 20 --fill --stream all`, two rounds of the four builds, each with its trace (`.jsonl`) |
+| `real.txt`, `real/real-*.jsonl` | Eli's setup, the four builds back to back, two rounds, with their latency traces (`scripts/real.sh`) |
+| `video/under1.mkv`, `video/under2.mkv`, `video/off2.mkv` | the sync recordings: under before and after the `FrameStage::Acquire` fix, and main, with each event's time (`.events`; `scripts/sync.sh`) |
+| `shots/` | the window in each mode, the palette and the peek over panes, and the diffs against main (`scripts/three.sh`, `scripts/diff.py`) |
+| `crops/` | the frames the images here come from |
+| `scripts/` | the isolated core and app (`env.sh`, `launch.sh`, `probe.py`), the frame scans (`scan.py`, `greens.py`, `motion.py`, `dump.py`), the trackpad scroll and drag (`scroll.swift`, `drag.swift`) |
