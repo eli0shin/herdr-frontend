@@ -54,6 +54,10 @@ and runs `tickets lint`. Only the orchestrator runs `tickets done`.
   recipes your change touches (`just run`, `just snap`, `just e2e`, `just bundle`, …). Never report
   a recipe as passing unless you ran that recipe and it passed; if a tool is missing, say so and
   stop instead of substituting other commands. A recipe you add or change must be run in the PR.
+- Never leave a failing build. If a check fails or hangs and you think your change didn't cause it,
+  tell the orchestrator straight away with `ask_orchestrator`: the failing check, its output, and
+  why you think it isn't yours, so the orchestrator can get it fixed. "It fails, but not because
+  of my change" is never a reason to skip it, re-run it until it passes, or move on.
 - Every user-visible PR adds a changeset (`bunx changeset`, or a `.changeset/*.md` by hand), as in
   Eli's other repos. The `changeset check` workflow fails a PR that changes the app's sources
   without one; a change there that Eli wouldn't see adds `bunx changeset --empty`. Never edit the
