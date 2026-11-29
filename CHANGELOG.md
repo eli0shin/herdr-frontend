@@ -1,5 +1,15 @@
 # herdr-frontend
 
+## 0.2.1
+
+### Patch Changes
+
+- [#92](https://github.com/eli0shin/herdr-frontend/pull/92) [`1804bea`](https://github.com/eli0shin/herdr-frontend/commit/1804beae71860761eb79b2b9d59a23a38bd82c7a) Thanks [@eli0shin](https://github.com/eli0shin)! - What you type shows up about 15 ms sooner (the median, on a 60 Hz display). The frame that sends a key, an input method's commit or a click waits up to 4 ms for the program's echo and draws it. An echo that comes later draws in an urgent frame that doesn't wait for the display's next refresh. Output you didn't type, a flood included, keeps the display's pace and costs the GPU what it did.
+
+- [#91](https://github.com/eli0shin/herdr-frontend/pull/91) [`36a4eee`](https://github.com/eli0shin/herdr-frontend/commit/36a4eeed6aeaab6c1a5b585df34c3aa5d67ba5fb) Thanks [@eli0shin](https://github.com/eli0shin)! - Terminal text in an installed font now sits centered in its cells where Ghostty draws it, within a fiftieth of a pixel. Before, every glyph was up to a quarter of a pixel off, to the left at some zooms and to the right at others, so narrow letters and icons in a column looked slightly out of line. The centered copies of the font are made the first time each size is drawn and kept in the state folder (`fonts/centered/`). Until they're ready, text draws as it did before.
+
+- [#89](https://github.com/eli0shin/herdr-frontend/pull/89) [`b309bd9`](https://github.com/eli0shin/herdr-frontend/commit/b309bd97e64c8c27bc9eb72a9dc7c7883d24d75b) Thanks [@eli0shin](https://github.com/eli0shin)! - Resizing the window or zooming in or out now lays the panes out in the same frame. Before, panes stayed at their old size for one frame. Working spinners also move with their row in the same refresh every time. Before, a spinner could trail its row by one refresh, for example just after a window resize ended.
+
 ## 0.2.0
 
 ### Minor Changes
