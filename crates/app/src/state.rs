@@ -2224,7 +2224,11 @@ impl State {
             .cloned()
             .collect();
         for address in gone {
-            if let Some(viewer) = self.viewers.remove(&address)
+            let viewer = self.viewers.remove(&address);
+            if let Some(viewer) = &viewer {
+                crate::native_pane::unregister(viewer.terminal.id());
+            }
+            if let Some(viewer) = viewer
                 && matches!(viewer.attach, Attach::Attaching | Attach::Attached)
             {
                 self.link.detach(&address);
@@ -2276,8 +2280,11 @@ impl State {
                 option_as_alt: self.option_as_alt,
                 ..terminal::Config::default()
             },
-            waker,
+            waker.clone(),
         );
+        if crate::native_pane::enabled() {
+            crate::native_pane::register(&terminal, waker);
+        }
         Viewer {
             address: address.to_owned(),
             terminal,
@@ -2579,11 +2586,19 @@ impl State {
         }
         if !self.synchronous {
             for address in &shown {
-                if let Some(viewer) = self.viewers.get_mut(address)
-                    && let Some(snapshot) = viewer.terminal.take_snapshot()
-                {
-                    viewer.show(snapshot);
-                    changed = true;
+                if let Some(viewer) = self.viewers.get_mut(address) {
+                    if let Some(snapshot) = viewer.terminal.take_snapshot() {
+                        viewer.show(snapshot);
+                        changed = true;
+                    } else if let Some(snapshot) = crate::native_pane::adopt(viewer.terminal.id())
+                        && viewer
+                            .shown()
+                            .is_none_or(|shown| snapshot.generation > shown.generation)
+                    {
+                        // What the pane's own layer already drew: the rest of the app catches
+                        // up with it, and the layer has nothing new to draw.
+                        viewer.show(snapshot);
+                    }
                 }
             }
         }

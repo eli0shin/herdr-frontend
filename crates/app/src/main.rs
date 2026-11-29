@@ -14,6 +14,15 @@ fn main() {
     if args.first().is_some_and(|a| a == "update") {
         std::process::exit(herdr_frontend::update::cli(&args));
     }
+    // Ticket 067's prototype: a screen drawn by the native pane renderer, for the pixel diff.
+    #[cfg(target_os = "macos")]
+    if args.first().is_some_and(|a| a == "--native-snap") {
+        if let Err(e) = herdr_frontend::native_pane::snap(&args[1..]) {
+            eprintln!("herdr-frontend: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if herdr_frontend::control::is_subcommand(&args) {
         std::process::exit(herdr_frontend::control::client(&args));
     }

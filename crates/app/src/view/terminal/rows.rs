@@ -272,6 +272,8 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
                 col,
                 pixels: g.pixels(text_rgb, alpha),
                 glyph: g,
+                ink: text_rgb,
+                alpha,
             });
             ink_fg = Color::TRANSPARENT;
         }

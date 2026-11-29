@@ -38,12 +38,21 @@ png = "0.18.1"
 # The window's double click on its drag rows (`src/window.rs` `no_zoom`): an in-memory
 # `NSUserDefaults` default. The versions Rune's macOS platform code already uses.
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSObject", "NSString", "NSUserDefaults"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSError", "NSObject", "NSString", "NSUserDefaults"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFCharacterSet", "CFData", "CFDate", "CFDictionary", "CFNumber", "CFRunLoop", "CFString", "CFCGTypes", "CFURL"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGContext", "CGColorSpace", "CGImage", "CGFont", "CGPath"] }
 # The working rings' layers (`src/spinners.rs`). The version Rune's macOS platform code uses.
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CALayer", "CAShapeLayer", "CATransaction"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CABase", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
+# Ticket 067's native pane prototype (`src/native_pane/`): its own Metal renderer in a layer per
+# pane. The versions wgpu's Metal backend already uses.
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "MTLAllocation", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLDevice", "MTLDrawable", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
+block2 = "0.6.2"
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontCollection", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
+
+[features]
+# Rune's frame log (`RUNE_FRAME_LOG=<file>`): what each frame a window draws redrew and why, which
+# `just latency --idle` reports when the app it measures was built with it (`docs/latency.md`).
+frame-profile = ["rune/frame-profile"]
 
 # The end-to-end harness (`docs/e2e.md`): real windows on the person's display, so it runs only
 # under `just e2e` (`HERDR_E2E=1`); plain `cargo test` builds it and skips.

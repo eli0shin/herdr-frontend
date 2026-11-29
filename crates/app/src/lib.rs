@@ -14,6 +14,7 @@ pub mod keyfile;
 pub mod keys;
 pub mod link;
 pub mod machines;
+pub mod native_pane;
 mod scenes;
 pub mod shared;
 pub mod spinners;
@@ -100,12 +101,14 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
         });
     app = app.on_frame_drawn(move |rt| {
         spinners::frame_drawn(rt);
+        native_pane::frame_drawn(rt);
         if let Some(tap) = &tap {
             tap.record(rt);
         }
     });
     // `HERDR_FRONTEND_LATENCY=<file>`: each frame, for the input-to-frame trace (`docs/latency.md`).
-    if terminal::latency::enabled() {
+    // Native panes write their own layers' frames (`native_pane`).
+    if terminal::latency::enabled() && !native_pane::enabled() {
         app = app
             .on_frame_encoded(|f| match f.outcome() {
                 rune::FrameOutcome::Drawn => terminal::latency::drawn(terminal::latency::Frame {

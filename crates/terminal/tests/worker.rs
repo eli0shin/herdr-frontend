@@ -535,3 +535,34 @@ fn handled_means_the_keys_sent_before_are_in_the_output() {
         Ok(Output::Input(b"a".to_vec()))
     );
 }
+
+#[test]
+fn a_snapshot_waker_takes_the_snapshots_and_a_taker_empties_the_handoff() {
+    let (terminal, wakes) = spawn(config());
+    // The first snapshot, published at start, goes to the waker given at spawn.
+    snapshot_where(&terminal, &wakes, |_| true);
+    let (ready, snapshots) = mpsc::channel();
+    let ready = std::sync::Mutex::new(ready);
+    terminal.set_snapshot_waker(Some(Arc::new(move || {
+        let _ = ready.lock().unwrap().send(());
+    })));
+    while wakes.try_recv().is_ok() {}
+    terminal.write(b"hello".to_vec());
+    snapshots
+        .recv_timeout(PATIENCE)
+        .expect("the snapshot waker ran");
+    let taker = terminal.taker();
+    assert_eq!(taker.id(), terminal.id());
+    let snapshot = taker.take().expect("a snapshot in the handoff");
+    assert!(snapshot.screen[0].text().starts_with("hello"));
+    assert!(terminal.take_snapshot().is_none(), "the taker emptied it");
+    assert!(
+        wakes.try_recv().is_err(),
+        "a snapshot doesn't wake the first waker while the snapshot waker is set"
+    );
+    // Output, a query's reply here, still wakes the first waker.
+    terminal.write(b"\x1b[5n".to_vec());
+    wakes
+        .recv_timeout(PATIENCE)
+        .expect("output wakes the first waker");
+}

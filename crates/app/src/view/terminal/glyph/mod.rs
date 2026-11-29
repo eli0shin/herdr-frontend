@@ -64,6 +64,12 @@ pub struct GlyphImage {
 }
 
 impl GlyphImage {
+    /// Its pixels: straight-alpha RGBA for a color glyph, else an alpha mask, `width` by
+    /// `height`, rows top to bottom.
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
     /// The glyph as an image: a color glyph as it is, faded to `alpha`; a mask in `ink`.
     pub fn pixels(&self, ink: Rgb, alpha: f32) -> Pixels {
         let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -102,6 +108,9 @@ pub struct AtlasCell {
     pub col: u16,
     pub glyph: Rc<GlyphImage>,
     pub pixels: Pixels,
+    /// The color a mask glyph is drawn in, and the opacity it's drawn at.
+    pub ink: Rgb,
+    pub alpha: f32,
 }
 
 impl std::fmt::Debug for AtlasCell {

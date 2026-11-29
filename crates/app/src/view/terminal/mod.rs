@@ -174,6 +174,9 @@ impl TerminalPane {
             f32::from(snapshot.cols) * cell_w,
             f32::from(snapshot.rows) * cell_h,
         );
+        if whole && crate::native_pane::enabled() {
+            return self.native(key, focused, face, look, under, (grid_w, grid_h));
+        }
         let nudge = self.nudge();
         // The rows the screen leaves room for above or below it.
         let above = &snapshot.above[snapshot.above.len() - nudge.max(0.0).ceil() as usize..];
@@ -257,6 +260,40 @@ impl TerminalPane {
                     .children(self.ime(focused, face)),
             )
             .children(self.top_margin(snapshot, face))
+    }
+
+    /// Ticket 067's prototype (`crate::native_pane`): an empty box where the grid goes, which
+    /// the pane's own layer draws over, and the input method's caret. The box stays the same
+    /// while output streams, so Rune has nothing to redraw for it.
+    fn native(
+        &self,
+        key: &str,
+        focused: bool,
+        face: &Face,
+        look: &Look,
+        under: Color,
+        (grid_w, grid_h): (f32, f32),
+    ) -> El {
+        let snapshot = &self.snapshot;
+        crate::native_pane::submit(key, self.terminal, snapshot, face, look, focused);
+        let s = face.scale;
+        let at_grid = el()
+            .key(format!("{}{key}", crate::native_pane::KEY_PREFIX))
+            .absolute(self.padding.left as f32 / s, self.padding.top as f32 / s)
+            .size(grid_w, grid_h)
+            .instant_changes()
+            .transition(Transition::none())
+            .children(self.ime(focused, face));
+        let background = color(snapshot.colors.background);
+        let pane = el().key(key.to_owned()).w_full().h_full();
+        let pane = if background == under {
+            pane
+        } else {
+            pane.fill(background)
+        };
+        pane.clip_soft(0.0)
+            .child(at_grid)
+            .transition(Transition::none())
     }
 
     /// The space above the grid, in the terminal's background over whatever a smooth scroll
