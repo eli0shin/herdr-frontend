@@ -21,7 +21,8 @@
 //! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
 //!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
 //! just latency --idle <seconds> [--run <command> | --stream <yes|cat|tui|agent|cargo|all>...]
-//!              [--ghostty [--no-shadow]] [--display <name>] [--fill] [--app <herdr-frontend>]
+//!              [--display <name>] [--fill] [--app <herdr-frontend>]
+//! just latency --idle <seconds> --ghostty [--no-shadow] [--stream <yes|cat|tui|agent|cargo|all>]...
 //! just latency --summarize <trace.jsonl>
 //! ```
 
@@ -55,6 +56,10 @@ const RUN_VAR: &str = "HERDR_LATENCY";
 /// Where `just latency` ran: relative paths in the arguments are from there, since Cargo runs
 /// this from the package's folder.
 const CWD_VAR: &str = "HERDR_LATENCY_CWD";
+
+/// The app to measure when no `--app` is given: `just latency` sets it to the release build it
+/// just made. It isn't passed as `--app`, so `--ghostty` can refuse an `--app` the person gave.
+const APP_VAR: &str = "HERDR_LATENCY_APP";
 
 /// The stages of one interaction, in order (`terminal::latency::Stage`).
 const STAGES: [&str; 11] = [
@@ -177,10 +182,7 @@ fn run(options: &Options) -> Result<(), String> {
         .or_else(|| herdr_client::find_hc(None))
         .ok_or("no hc: install herdr-core or set HERDR_TEST_HC")?;
     let programs = Programs {
-        frontend: options
-            .app
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_herdr-frontend"))),
+        frontend: frontend(options.app.as_deref(), std::env::var_os(APP_VAR)),
         herdr_app: None,
     };
     if !programs.frontend.is_file() {
@@ -989,6 +991,37 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 .into(),
         );
     }
+    if options.ghostty {
+        if options.idle.is_none() {
+            return Err("--ghostty needs --idle".into());
+        }
+        // The Ghostty run would ignore these, so it wouldn't measure what they ask for.
+        let ignored = [
+            (
+                options.run.is_some(),
+                "--run",
+                "its shell runs only the streams",
+            ),
+            (
+                options.display.is_some(),
+                "--display",
+                "its window always opens on the main display",
+            ),
+            (
+                options.fill,
+                "--fill",
+                "its window always covers the display",
+            ),
+            (
+                options.app.is_some(),
+                "--app",
+                "it measures Ghostty.app, not herdr-frontend",
+            ),
+        ];
+        if let Some((_, flag, why)) = ignored.iter().find(|(given, ..)| *given) {
+            return Err(format!("--ghostty doesn't take {flag}: {why}"));
+        }
+    }
     if all_floods {
         options.floods = FLOODS.iter().map(|f| f.to_string()).collect();
     }
@@ -1011,6 +1044,19 @@ fn check_options() -> Result<usize, String> {
         &["--idle", "5", "--stream", "all", "--ghostty"],
         &["--idle", "5", "--stream", "cat", "--ghostty", "--no-shadow"],
         &["--idle", "5", "--no-shadow", "--ghostty"],
+        &["--ghostty", "--idle", "5"],
+        &["--app", "/tmp/herdr-frontend-fp"],
+        &[
+            "--idle",
+            "5",
+            "--stream",
+            "all",
+            "--fill",
+            "--display",
+            "LS27",
+            "--app",
+            "/tmp/herdr-frontend-fp",
+        ],
         &["--summarize", "trace.jsonl"],
     ];
     const REFUSED: &[(&[&str], &str)] = &[
@@ -1041,6 +1087,45 @@ fn check_options() -> Result<usize, String> {
             ],
             "--run and --stream",
         ),
+        (&["--ghostty"], "--ghostty needs --idle"),
+        (&["--ghostty", "--no-shadow"], "--ghostty needs --idle"),
+        (
+            &["--ghostty", "--app", "/tmp/herdr-frontend-fp"],
+            "--ghostty needs --idle",
+        ),
+        (
+            &["--idle", "5", "--ghostty", "--run", "top"],
+            "--ghostty doesn't take --run",
+        ),
+        (
+            &["--idle", "5", "--ghostty", "--display", "LS27"],
+            "--ghostty doesn't take --display",
+        ),
+        (
+            &["--idle", "5", "--stream", "all", "--ghostty", "--fill"],
+            "--ghostty doesn't take --fill",
+        ),
+        (
+            &[
+                "--app",
+                "/tmp/herdr-frontend-fp",
+                "--idle",
+                "5",
+                "--ghostty",
+            ],
+            "--ghostty doesn't take --app",
+        ),
+        (
+            &[
+                "--idle",
+                "5",
+                "--ghostty",
+                "--no-shadow",
+                "--app",
+                "/tmp/herdr-frontend-fp",
+            ],
+            "--ghostty doesn't take --app",
+        ),
     ];
     let parsed = |args: &[&str]| parse(args.iter().map(|a| a.to_string()));
     for args in TAKEN {
@@ -1059,7 +1144,43 @@ fn check_options() -> Result<usize, String> {
             Err(_) => {}
         }
     }
-    Ok(TAKEN.len() + REFUSED.len())
+    // `just latency` names its release build in APP_VAR, not as `--app`, so a run without one
+    // parses with none, and `--ghostty` takes it; the app comes from `--app`, then APP_VAR.
+    let app = |args: &[&str]| parsed(args).map(|o| o.app);
+    if app(&["--idle", "5", "--ghostty"])?.is_some() {
+        return Err("a run without --app should parse with no app".into());
+    }
+    let given = Path::new("/tmp/given");
+    if app(&["--app", "/tmp/given"])?.as_deref() != Some(given) {
+        return Err("--app should name the app".into());
+    }
+    let default = || Some(std::ffi::OsString::from("/tmp/default"));
+    let resolved = [
+        (frontend(Some(given), default()), given.to_path_buf()),
+        (frontend(None, default()), PathBuf::from("/tmp/default")),
+        (
+            frontend(None, None),
+            PathBuf::from(env!("CARGO_BIN_EXE_herdr-frontend")),
+        ),
+    ];
+    for (got, expected) in &resolved {
+        if got != expected {
+            return Err(format!(
+                "the app should be {}, not {}",
+                expected.display(),
+                got.display()
+            ));
+        }
+    }
+    Ok(TAKEN.len() + REFUSED.len() + 2 + resolved.len())
+}
+
+/// The app to measure: `--app` if given, else the default `just latency` set ([`APP_VAR`]), else
+/// the debug build `cargo test` made.
+fn frontend(app: Option<&Path>, default: Option<std::ffi::OsString>) -> PathBuf {
+    app.map(Path::to_path_buf)
+        .or_else(|| default.map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_herdr-frontend")))
 }
 
 /// A path from the arguments, relative to where `just latency` ran ([`CWD_VAR`]).
