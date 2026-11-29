@@ -1,0 +1,46 @@
+#!/usr/bin/env perl
+# build-lock <lock file> <command> [args...]: runs the command while holding an exclusive flock(2)
+# on the lock file, so only one such command runs at a time. The lock lives on this process's open
+# file descriptor, so the OS releases it when this process dies however it dies (SIGKILL, a killed
+# parent, a closed pane), and nothing is left behind to clear. The descriptor is close-on-exec, so
+# the command and anything it leaves running don't hold the lock. While another process holds it,
+# this prints once who that is, then waits. Perl because it ships on macOS and ubuntu-latest, and
+# macOS has no flock(1).
+use strict;
+use warnings;
+use Cwd qw(getcwd);
+use Fcntl qw(:flock O_RDWR O_CREAT);
+use POSIX qw(WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG);
+
+my ($path, @cmd) = @ARGV;
+die "usage: build-lock <lock file> <command> [args...]\n" unless defined $path && @cmd;
+
+# Perl opens descriptors above $^F (2) close-on-exec.
+sysopen(my $lock, $path, O_RDWR | O_CREAT, 0666) or die "build-lock: can't open $path: $!\n";
+unless (flock($lock, LOCK_EX | LOCK_NB)) {
+  sysseek($lock, 0, 0);
+  my $holder = '';
+  sysread($lock, $holder, 4096);
+  $holder =~ s/\s+\z//;
+  $holder = 'a process that has not written its name yet' if $holder eq '';
+  print STDERR "build-lock: waiting for $path, held by $holder\n";
+  flock($lock, LOCK_EX) or die "build-lock: can't lock $path: $!\n";
+}
+truncate($lock, 0);
+sysseek($lock, 0, 0);
+syswrite($lock, "pid $$ in " . getcwd() . "\n");
+
+my $child = fork() // die "build-lock: can't fork: $!\n";
+if ($child == 0) {
+  exec { $cmd[0] } @cmd or die "build-lock: can't run $cmd[0]: $!\n";
+}
+# `kill <pid>` of this process stops the command too; Ctrl-C and a closed pane signal the whole
+# process group already.
+$SIG{TERM} = sub { kill 'TERM', $child };
+while (waitpid($child, 0) == -1) {
+  die "build-lock: waitpid: $!\n" unless $!{EINTR};
+}
+my $status = $?;
+exit WEXITSTATUS($status) if WIFEXITED($status);
+exit 128 + WTERMSIG($status) if WIFSIGNALED($status);
+exit 1;
