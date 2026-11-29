@@ -5,9 +5,10 @@
 #
 # Downloads herdr-frontend-<version>-macos.dmg and its .sha256, checks the checksum, copies
 # herdr-frontend.app out of the .dmg into /Applications and links the herdr-frontend command into
-# ~/.local/bin (docs/release.md "Installing and updating"). Apple silicon Macs only. Safe to run
-# again: it replaces an older app, and leaves the same version alone. It never installs anything
-# else: with no herdr-core it says how to get one.
+# ~/.local/bin (docs/release.md "Installing and updating"). Apple silicon Macs only: anywhere else
+# (Linux, an Intel Mac) it says so in one line and exits 0, installing nothing, so a dotfiles run
+# on another machine doesn't fail. Safe to run again: it replaces an older app, and leaves the same
+# version alone. It never installs anything else: with no herdr-core it says how to get one.
 #
 # HERDR_FRONTEND_APP_DIR and HERDR_FRONTEND_BIN_DIR move the app and the command, as for
 # `just install`. HERDR_FRONTEND_VERSION installs that version instead of the latest.
@@ -50,13 +51,19 @@ esac
 
 # --- This Mac ----------------------------------------------------------------------------------
 
-case $(uname -s) in
-    Darwin) ;;
-    *) fail "herdr-frontend is a macOS app for Apple silicon; there's no build for $(uname -s)" ;;
-esac
+if ! os=$(uname -s 2>/dev/null) || ! arch=$(uname -m 2>/dev/null); then
+    fail "needs uname, which every system ships; it isn't on PATH"
+fi
 # A shell under Rosetta reports x86_64 on Apple silicon; hw.optional.arm64 tells the hardware.
-if [[ $(uname -m) != arm64 && $(sysctl -n hw.optional.arm64 2>/dev/null || true) != 1 ]]; then
-    fail "herdr-frontend runs on Apple silicon Macs only; this Mac is $(uname -m), and there's no Intel build"
+if [[ $os != Darwin ]] ||
+    [[ $arch != arm64 && $(sysctl -n hw.optional.arm64 2>/dev/null || true) != 1 ]]; then
+    # An install skips, so a dotfiles run on any machine succeeds; the app's update can't get here
+    # on a machine it doesn't run on, so there it's an error.
+    if [[ $mode == install ]]; then
+        say "herdr-frontend: macOS on Apple silicon only; skipping install on $os/$arch."
+        exit 0
+    fi
+    fail "herdr-frontend runs on macOS on Apple silicon only; there's no build for $os/$arch"
 fi
 for tool in curl shasum hdiutil ditto codesign plutil; do
     command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which macOS ships; it isn't on PATH"

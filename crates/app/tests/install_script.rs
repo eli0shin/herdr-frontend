@@ -1,7 +1,8 @@
 //! `install.sh` (`docs/release.md` "Installing and updating") against a release on disk: a
 //! small signed `herdr-frontend.app` in a `.dmg` beside its `.sha256`, read through `file://`
 //! URLs, installed into scratch folders. The install, a second run, the checksum and signature
-//! checks, and the update's `stage` and `swap` modes. macOS only, as the script is.
+//! checks, the skip on another platform (a fake `uname`), and the update's `stage` and `swap`
+//! modes. macOS only: the release needs `hdiutil` and `codesign`.
 #![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
@@ -324,5 +325,84 @@ fn an_unknown_mode_or_a_missing_version_is_refused() {
     let out = install(&root, release(), &[("HERDR_FRONTEND_VERSION", "latest")]);
     assert!(text(&out.stderr).contains("\"latest\" isn't a version"));
     assert!(!root.join("Applications").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A `PATH` whose `uname` reports `os` and `arch`, and whose `sysctl` reports `arm64` for
+/// `hw.optional.arm64`, ahead of the system's folders.
+fn machine(root: &Path, os: &str, arch: &str, arm64: &str) -> String {
+    let fake = root.join("fake-bin");
+    std::fs::create_dir_all(&fake).unwrap();
+    for (name, body) in [
+        (
+            "uname",
+            format!("case $1 in -s) echo {os} ;; -m) echo {arch} ;; *) exit 1 ;; esac"),
+        ),
+        ("sysctl", format!("echo {arm64}")),
+    ] {
+        let path = fake.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        ok(Command::new("chmod").arg("+x").arg(&path));
+    }
+    format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", fake.display())
+}
+
+#[test]
+fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
+    for (os, arch, arm64) in [
+        ("Linux", "x86_64", ""),
+        ("Linux", "aarch64", ""),
+        ("Darwin", "x86_64", "0"),
+    ] {
+        let root = scratch(&format!("skip-{os}-{arch}"));
+        let path = machine(&root, os, arch, arm64);
+        let out = install(&root, release(), &[("PATH", &path)]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(
+            text(&out.stdout),
+            format!(
+                "herdr-frontend: macOS on Apple silicon only; skipping install on {os}/{arch}.\n"
+            )
+        );
+        assert_eq!(text(&out.stderr), "");
+        assert!(!root.join("Applications").exists(), "nothing installed");
+        assert!(!root.join("bin").exists(), "nothing linked");
+
+        // The app's update stays strict.
+        let stage = root.join("stage");
+        for mode in ["stage", "swap"] {
+            let out = install(
+                &root,
+                release(),
+                &[
+                    ("PATH", &path),
+                    ("HERDR_FRONTEND_UPDATE", mode),
+                    ("HERDR_FRONTEND_VERSION", VERSION),
+                    ("HERDR_FRONTEND_STAGE_DIR", stage.to_str().unwrap()),
+                ],
+            );
+            assert_eq!(out.status.code(), Some(1), "{mode}");
+            assert!(
+                text(&out.stderr).contains(&format!("there's no build for {os}/{arch}")),
+                "{}",
+                text(&out.stderr)
+            );
+        }
+        assert!(!stage.exists(), "nothing staged");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn a_shell_under_rosetta_on_apple_silicon_still_installs() {
+    let root = scratch("rosetta");
+    let path = machine(&root, "Darwin", "x86_64", "1");
+    let out = install(&root, release(), &[("PATH", &path)]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stdout).contains(&format!("Installed herdr-frontend {VERSION}")),
+        "{}",
+        text(&out.stdout)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

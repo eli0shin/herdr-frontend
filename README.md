@@ -20,7 +20,9 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 It downloads the latest [GitHub Release](https://github.com/eli0shin/herdr-frontend/releases)'s
 `herdr-frontend-<version>-macos.dmg` (notarized by Apple) and checks its SHA-256, installs
 `herdr-frontend.app` into `/Applications`, and links the `herdr-frontend` command into
-`~/.local/bin`. It's safe to run again. herdr-frontend needs
+`~/.local/bin`. It's safe to run again. Anywhere else (Linux, an Intel Mac) it prints
+`herdr-frontend: macOS on Apple silicon only; skipping install on <os>/<arch>.` and exits 0,
+installing nothing, so a dotfiles run that installs it everywhere doesn't fail. herdr-frontend needs
 [herdr-core](https://github.com/herdrdev/herdr-core): if there's no `hc`, the script says how to
 install it, and installs nothing else.
 
