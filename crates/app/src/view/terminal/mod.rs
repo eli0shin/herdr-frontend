@@ -263,8 +263,9 @@ impl TerminalPane {
     }
 
     /// Ticket 067's prototype (`crate::native_pane`): an empty box where the grid goes, which
-    /// the pane's own layer draws over, and the input method's caret. The box stays the same
-    /// while output streams, so Rune has nothing to redraw for it.
+    /// the pane's own layer draws over (or, ticket 070, under: through the pane left clear),
+    /// and the input method's caret. The box stays the same while output streams, so Rune has
+    /// nothing to redraw for it.
     fn native(
         &self,
         key: &str,
@@ -275,7 +276,22 @@ impl TerminalPane {
         (grid_w, grid_h): (f32, f32),
     ) -> El {
         let snapshot = &self.snapshot;
-        crate::native_pane::submit(key, self.terminal, snapshot, face, look, focused);
+        let nudge = self.nudge();
+        crate::native_pane::submit(
+            key,
+            crate::native_pane::Submit {
+                terminal: self.terminal,
+                snapshot,
+                face,
+                look,
+                focused,
+                nudge_px: self.nudge_px(face),
+                edges: (
+                    nudge.max(0.0).ceil() as usize,
+                    (-nudge).max(0.0).ceil() as usize,
+                ),
+            },
+        );
         let s = face.scale;
         let at_grid = el()
             .key(format!("{}{key}", crate::native_pane::KEY_PREFIX))
@@ -286,7 +302,8 @@ impl TerminalPane {
             .children(self.ime(focused, face));
         let background = color(snapshot.colors.background);
         let pane = el().key(key.to_owned()).w_full().h_full();
-        let pane = if background == under {
+        // Under Rune, the pane's layer fills the pane with its background: Rune leaves it clear.
+        let pane = if background == under || crate::native_pane::under() {
             pane
         } else {
             pane.fill(background)

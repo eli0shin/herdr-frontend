@@ -133,15 +133,24 @@ fn rgb(c: Rgb, alpha: f32) -> [u8; 4] {
 pub struct Frame {
     /// Each cell's background, row by row; alpha 0 for the terminal's default.
     pub cells: Vec<[u8; 4]>,
+    /// How many rows [`Frame::cells`] has: the screen's, and the rows a smooth scroll shows
+    /// above and below it.
+    pub rows: u32,
+    /// Where the first of them starts, px from the screen's place: above it while a smooth
+    /// scroll shows rows there.
+    pub origin: f32,
     pub quads: Vec<Quad>,
 }
 
-/// The frame for `snapshot`.
+/// The frame for `snapshot`, its screen `scroll.0` device px below its place with
+/// `scroll.1`'s rows of the snapshot's above and below it showing, as the grid draws them
+/// (`TerminalPane::nudge_px`).
 pub fn frame(
     snapshot: &Snapshot,
     face: &Face,
     look: &Look,
     focused: bool,
+    scroll: (f32, (usize, usize)),
     glyphs: &mut Glyphs,
     atlases: &mut dyn Atlases,
 ) -> Frame {
@@ -149,9 +158,20 @@ pub fn frame(
     let m = &face.metrics;
     let (cw, ch) = (m.cell_width as f32, m.cell_height as f32);
     let cols = usize::from(snapshot.cols);
+    let (nudge, (up, down)) = scroll;
+    let up = up.min(snapshot.above.len());
+    let down = down.min(snapshot.below.len());
+    let rows: Vec<_> = snapshot.above[snapshot.above.len() - up..]
+        .iter()
+        .chain(&snapshot.screen)
+        .chain(&snapshot.below[..down])
+        .collect();
+    let origin = nudge - up as f32 * ch;
     let mut out = Frame {
-        cells: vec![[0; 4]; cols * usize::from(snapshot.rows)],
-        quads: Vec::with_capacity(cols * usize::from(snapshot.rows) / 2),
+        cells: vec![[0; 4]; cols * rows.len()],
+        rows: rows.len() as u32,
+        origin,
+        quads: Vec::with_capacity(cols * rows.len() / 2),
     };
     let glyph_quad = |slot: Slot, x0: f32, y0: f32, color: [u8; 4]| Quad {
         position: [x0 + slot.x as f32, y0 + slot.top as f32],
@@ -168,9 +188,9 @@ pub fn frame(
         mode: SOLID,
     };
     let mut spill = Vec::new();
-    for (y, row) in snapshot.screen.iter().enumerate() {
+    for (y, row) in rows.into_iter().enumerate() {
         let built = rows::build(row, &snapshot.colors, face, look);
-        let y0 = y as f32 * ch;
+        let y0 = origin + y as f32 * ch;
         for &(start, end, color) in &built.fills {
             let c = bytes(color, 1.0);
             for x in usize::from(start)..usize::from(end).min(cols) {
@@ -224,7 +244,7 @@ pub fn frame(
         snapshot,
         face,
         look,
-        focused,
+        (focused, nudge),
         glyphs,
         atlases,
         &mut out.quads,
@@ -238,7 +258,7 @@ fn cursor_quads(
     snapshot: &Snapshot,
     face: &Face,
     look: &Look,
-    focused: bool,
+    (focused, nudge): (bool, f32),
     glyphs: &mut Glyphs,
     atlases: &mut dyn Atlases,
     quads: &mut Vec<Quad>,
@@ -250,7 +270,7 @@ fn cursor_quads(
     let m = &face.metrics;
     let (x0, y0) = (
         f32::from(place.col) * m.cell_width as f32,
-        f32::from(place.row) * m.cell_height as f32,
+        nudge + f32::from(place.row) * m.cell_height as f32,
     );
     let colors = &snapshot.colors;
     let ink = rgb(
@@ -338,6 +358,7 @@ mod tests {
             &face,
             &look,
             true,
+            (0.0, (0, 0)),
             &mut Glyphs::default(),
             &mut Row(0),
         );

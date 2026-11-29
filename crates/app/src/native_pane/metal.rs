@@ -33,7 +33,8 @@ struct Uniforms {
     viewport: [f32; 2],
     cell: [f32; 2],
     grid: [u32; 2],
-    _pad: [f32; 2],
+    /// Where the frame's first row of cells starts, px from the drawable's top left.
+    origin: [f32; 2],
     background: [f32; 4],
 }
 
@@ -225,7 +226,8 @@ impl Gpu {
         layer
     }
 
-    /// Draws `frame` for a grid of `grid` cells `cell` px each on `layer`, and presents it.
+    /// Draws `frame` for a grid of `grid` cells `cell` px each on `layer`, and presents it: in
+    /// Core Animation's current transaction when `with_transaction`, else as soon as it's drawn.
     pub fn draw(
         &mut self,
         layer: &CAMetalLayer,
@@ -233,6 +235,7 @@ impl Gpu {
         grid: (u16, u16),
         cell: (u32, u32),
         background: [u8; 4],
+        with_transaction: bool,
     ) -> Option<Drawn> {
         let started = Instant::now();
         let size = (u32::from(grid.0) * cell.0, u32::from(grid.1) * cell.1);
@@ -243,6 +246,9 @@ impl Gpu {
         let have = layer.drawableSize();
         if have.width != want.width || have.height != want.height {
             layer.setDrawableSize(want);
+        }
+        if layer.presentsWithTransaction() != with_transaction {
+            layer.setPresentsWithTransaction(with_transaction);
         }
         let drawable = layer.nextDrawable()?;
         let texture = drawable.texture();
@@ -267,8 +273,16 @@ impl Gpu {
             unsafe { drawable.addPresentedHandler(block2::RcBlock::as_ptr(&presented)) };
         }
         let drawable: &ProtocolObject<dyn MTLDrawable> = ProtocolObject::from_ref(&*drawable);
-        commands.presentDrawable(drawable);
-        commands.commit();
+        if with_transaction {
+            // As Rune presents its own drawable in a transaction: once the GPU has the work,
+            // the present joins the transaction the caller commits.
+            commands.commit();
+            commands.waitUntilScheduled();
+            drawable.present();
+        } else {
+            commands.presentDrawable(drawable);
+            commands.commit();
+        }
         Some(Drawn {
             seq,
             encode: started.elapsed(),
@@ -299,8 +313,8 @@ impl Gpu {
         let uniforms = Uniforms {
             viewport: [size.0 as f32, size.1 as f32],
             cell: [cell.0 as f32, cell.1 as f32],
-            grid: [u32::from(grid.0), u32::from(grid.1)],
-            _pad: [0.0; 2],
+            grid: [u32::from(grid.0), frame.rows],
+            origin: [0.0, frame.origin],
             background: [f(background[0]), f(background[1]), f(background[2]), 1.0],
         };
         let uniforms_ptr = NonNull::from(&uniforms).cast();

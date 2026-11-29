@@ -106,6 +106,9 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
             tap.record(rt);
         }
     });
+    if native_pane::enabled() {
+        app = app.on_frame_stage(native_pane::frame_stage);
+    }
     // `HERDR_FRONTEND_LATENCY=<file>`: each frame, for the input-to-frame trace (`docs/latency.md`).
     // Native panes write their own layers' frames (`native_pane`).
     if terminal::latency::enabled() && !native_pane::enabled() {

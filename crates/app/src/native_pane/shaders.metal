@@ -10,7 +10,8 @@ using namespace metal;
 struct Uniforms {
     float2 viewport;   // the drawable, px
     float2 cell;       // one cell, px
-    uint2 grid;        // columns, rows
+    uint2 grid;        // columns, and the rows of cells the frame has
+    float2 origin;     // where the first of them starts, px (a smooth scroll moves it)
     float4 background; // the terminal's default background
 };
 
@@ -28,7 +29,11 @@ vertex BgOut bg_vertex(uint vid [[vertex_id]]) {
 fragment float4 bg_fragment(BgOut in [[stage_in]],
                             constant Uniforms &u [[buffer(0)]],
                             constant uchar4 *cells [[buffer(1)]]) {
-    uint2 at = uint2(in.position.xy / u.cell);
+    float2 p = (in.position.xy - u.origin) / u.cell;
+    if (p.y < 0.0) {
+        return u.background;
+    }
+    uint2 at = uint2(p);
     if (at.x >= u.grid.x || at.y >= u.grid.y) {
         return u.background;
     }

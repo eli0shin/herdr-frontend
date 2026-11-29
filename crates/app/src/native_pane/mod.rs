@@ -43,11 +43,57 @@ pub const VAR: &str = "HERDR_FRONTEND_NATIVE_PANES";
 /// The key of a pane grid's box: this, then the pane's key.
 pub const KEY_PREFIX: &str = "native-grid:";
 
-/// Whether panes draw in layers of their own: `HERDR_FRONTEND_NATIVE_PANES=1`, on macOS.
+/// Where the panes' layers go: over Rune's layer (ticket 067, `HERDR_FRONTEND_NATIVE_PANES=1`)
+/// or under it (ticket 070, `HERDR_FRONTEND_NATIVE_PANES=under`), on macOS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Off,
+    /// Each pane's layer over Rune's, as ticket 067 built it.
+    Above,
+    /// Each pane's layer under Rune's. The window is transparent (`WindowOptions::transparent`),
+    /// so Rune clears every frame to transparent black, and leaves a pane's rect clear: the
+    /// pane draws no fill and nothing over its grid but what Rune draws over panes (popups,
+    /// menus, toasts, the find bar, the scrollbar), so the layer under it shows through.
+    Under,
+}
+
+/// The mode `HERDR_FRONTEND_NATIVE_PANES` asks for.
+pub fn mode() -> Mode {
+    static MODE: LazyLock<Mode> = LazyLock::new(|| {
+        if !cfg!(target_os = "macos") {
+            return Mode::Off;
+        }
+        match std::env::var(VAR).as_deref() {
+            Ok("1" | "above") => Mode::Above,
+            Ok("under") => Mode::Under,
+            _ => Mode::Off,
+        }
+    });
+    *MODE
+}
+
+/// Whether panes draw in layers of their own, over or under Rune's.
 pub fn enabled() -> bool {
-    static ON: LazyLock<bool> =
-        LazyLock::new(|| cfg!(target_os = "macos") && std::env::var(VAR).is_ok_and(|v| v == "1"));
-    *ON
+    mode() != Mode::Off
+}
+
+/// Whether the panes' layers are under Rune's, through holes Rune leaves clear.
+pub fn under() -> bool {
+    mode() == Mode::Under
+}
+
+/// What the view hands over for one pane, each frame it builds.
+pub struct Submit<'a> {
+    pub terminal: u64,
+    pub snapshot: &'a Snapshot,
+    pub face: &'a Face,
+    pub look: &'a Look,
+    pub focused: bool,
+    /// The smooth scroll's offset, device px: the screen sits this far below its place, with the
+    /// snapshot's rows above (or below) it showing in the room it leaves.
+    pub nudge_px: f32,
+    /// How many of the snapshot's rows above and below the screen show.
+    pub edges: (usize, usize),
 }
 
 /// A new terminal: its snapshots wake this module, which wakes `rune_waker` for those it doesn't
@@ -69,19 +115,12 @@ pub fn unregister(terminal: u64) {
     let _ = terminal;
 }
 
-/// The view's pane `key` draws `snapshot` of terminal `terminal` natively this frame.
-pub fn submit(
-    key: &str,
-    terminal: u64,
-    snapshot: &Snapshot,
-    face: &Face,
-    look: &Look,
-    focused: bool,
-) {
+/// The view's pane `key` draws natively this frame.
+pub fn submit(key: &str, pane: Submit<'_>) {
     #[cfg(target_os = "macos")]
-    mac::submit(key, terminal, snapshot, face, look, focused);
+    mac::submit(key, pane);
     #[cfg(not(target_os = "macos"))]
-    let _ = (key, terminal, snapshot, face, look, focused);
+    let _ = (key, pane);
 }
 
 /// The newest snapshot this module took of `terminal` since Rune's last poll, for the pane's
@@ -94,6 +133,24 @@ pub fn adopt(terminal: u64) -> Option<Snapshot> {
         let _ = terminal;
         None
     }
+}
+
+/// `App::on_frame_stage`: as Rune is about to take a drawable, its layer presents in Core
+/// Animation's transaction, so the panes' layers [`frame_drawn`] moves and draws in that
+/// transaction reach the screen in the same refresh as the frame. Rune turns the layer's
+/// `presentsWithTransaction` back to "only while the window's frame moves" at the start of every
+/// frame, before this, so setting it after a frame (as `spinners` does) never reaches the next
+/// one's present.
+pub fn frame_stage(e: &rune::FrameStageEvent) {
+    #[cfg(target_os = "macos")]
+    if enabled()
+        && e.stage() == rune::FrameStage::Acquire
+        && e.boundary() == rune::StageBoundary::Begin
+    {
+        mac::present_with_transaction();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = e;
 }
 
 /// `App::on_frame_drawn`: the layers where this frame's boxes are.
@@ -127,9 +184,9 @@ mod mac {
     use rune::{MotionElement, Runtime, WindowHandle};
     use terminal::{Snapshot, Taker, Terminal};
 
-    use super::KEY_PREFIX;
     use super::build::{self, Glyphs};
     use super::metal::Gpu;
+    use super::{KEY_PREFIX, Submit};
     use crate::State;
     use crate::view::terminal::font::Face;
     use crate::view::terminal::look::Look;
@@ -147,12 +204,40 @@ mod mac {
         face: Face,
         look: Look,
         focused: bool,
+        nudge_px: f32,
+        edges: (usize, usize),
         /// Its box this frame: the rect and the part of it showing, in window points.
         placed: Option<([f32; 4], [f32; 4])>,
-        /// What it drew last: the snapshot's generation, its place, its focus.
-        drawn: Option<(u64, [f32; 4], bool)>,
+        /// Under Rune: the whole pane's box this frame, the padding round the grid included, the
+        /// rect and the part of it showing. Its layer fills it with the terminal's background.
+        pane: Option<([f32; 4], [f32; 4])>,
+        /// What it drew last: the snapshot's generation, its place, its focus, its scroll.
+        drawn: Option<Drawn>,
         clip: Option<Retained<CALayer>>,
         layer: Option<Retained<CAMetalLayer>>,
+    }
+
+    /// What a pane's layer shows: when it changes, the layer draws again.
+    #[derive(Clone, Copy, PartialEq)]
+    struct Drawn {
+        generation: u64,
+        rect: [f32; 4],
+        focused: bool,
+        nudge_px: f32,
+        edges: (usize, usize),
+    }
+
+    impl Pane {
+        fn now(&self) -> Option<Drawn> {
+            let (rect, _) = self.placed?;
+            Some(Drawn {
+                generation: self.snapshot.generation,
+                rect,
+                focused: self.focused,
+                nudge_px: self.nudge_px,
+                edges: self.edges,
+            })
+        }
     }
 
     #[derive(Default)]
@@ -165,6 +250,10 @@ mod mac {
         glyphs: Glyphs,
         host: Option<Retained<CALayer>>,
         root: Option<Retained<CALayer>>,
+        /// [`seams`]'s magenta layer.
+        seams: Option<Retained<CALayer>>,
+        /// Rune's own layer.
+        rune: Option<Retained<CAMetalLayer>>,
         scale: f64,
         /// When a pane last presented, for drawing at most once a refresh.
         last: Option<Instant>,
@@ -313,7 +402,9 @@ mod mac {
                     if let Some(pane) = p.by_key.get_mut(&key) {
                         pane.snapshot = snapshot;
                     }
-                    drew |= draw(p, &key);
+                    // Output alone moves nothing else on screen: the pane presents at once,
+                    // outside any transaction.
+                    drew |= draw(p, &key, false);
                 }
             }
             if drew {
@@ -322,34 +413,32 @@ mod mac {
         });
     }
 
-    pub(super) fn submit(
-        key: &str,
-        terminal: u64,
-        snapshot: &Snapshot,
-        face: &Face,
-        look: &Look,
-        focused: bool,
-    ) {
+    pub(super) fn submit(key: &str, s: Submit<'_>) {
         PANES.with_borrow_mut(|p| match p.by_key.get_mut(key) {
             Some(pane) => {
-                if pane.terminal != terminal || snapshot.generation > pane.snapshot.generation {
-                    pane.snapshot = snapshot.clone();
+                if pane.terminal != s.terminal || s.snapshot.generation > pane.snapshot.generation {
+                    pane.snapshot = s.snapshot.clone();
                 }
-                pane.terminal = terminal;
-                pane.face = face.clone();
-                pane.look = *look;
-                pane.focused = focused;
+                pane.terminal = s.terminal;
+                pane.face = s.face.clone();
+                pane.look = *s.look;
+                pane.focused = s.focused;
+                pane.nudge_px = s.nudge_px;
+                pane.edges = s.edges;
             }
             None => {
                 p.by_key.insert(
                     key.to_owned(),
                     Pane {
-                        terminal,
-                        snapshot: snapshot.clone(),
-                        face: face.clone(),
-                        look: *look,
-                        focused,
+                        terminal: s.terminal,
+                        snapshot: s.snapshot.clone(),
+                        face: s.face.clone(),
+                        look: *s.look,
+                        focused: s.focused,
+                        nudge_px: s.nudge_px,
+                        edges: s.edges,
                         placed: None,
+                        pane: None,
                         drawn: None,
                         clip: None,
                         layer: None,
@@ -368,6 +457,19 @@ mod mac {
 
     pub(super) fn adopt(terminal: u64) -> Option<Snapshot> {
         PANES.with_borrow_mut(|p| p.adopted.remove(&terminal))
+    }
+
+    /// `r` grown out to whole pixels at `scale`, in points.
+    fn outward(r: [f32; 4], scale: f64) -> [f64; 4] {
+        let (x0, y0) = (
+            (f64::from(r[0]) * scale).floor() / scale,
+            (f64::from(r[1]) * scale).floor() / scale,
+        );
+        let (x1, y1) = (
+            (f64::from(r[0] + r[2]) * scale).ceil() / scale,
+            (f64::from(r[1] + r[3]) * scale).ceil() / scale,
+        );
+        [x0, y0, x1 - x0, y1 - y0]
     }
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
@@ -393,32 +495,82 @@ mod mac {
             .flatten()
     }
 
+    pub(super) fn present_with_transaction() {
+        PANES.with_borrow_mut(|p| {
+            if p.rune.is_none() {
+                p.rune = p.root.as_deref().and_then(rune_layer);
+            }
+            if let Some(rune) = &p.rune
+                && !rune.presentsWithTransaction()
+            {
+                rune.setPresentsWithTransaction(true);
+            }
+        });
+    }
+
+    /// `HERDR_FRONTEND_NATIVE_SEAMS=1`: the layers' host is magenta, so a frame where Rune's
+    /// hole and a pane's layer disagree shows it.
+    fn seams() -> bool {
+        static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            std::env::var("HERDR_FRONTEND_NATIVE_SEAMS").is_ok_and(|v| v == "1")
+        });
+        *ON
+    }
+
+    /// The CAMetalLayer in `root` that Rune draws into.
+    fn rune_layer(root: &CALayer) -> Option<Retained<CAMetalLayer>> {
+        // SAFETY: the sublayers are CALayers, read on the UI thread.
+        let sublayers = unsafe { root.sublayers() }?;
+        sublayers
+            .iter()
+            .find_map(|layer| layer.downcast::<CAMetalLayer>().ok())
+    }
+
+    /// `c`, sRGB bytes, as a `CGColor`.
+    fn cg(c: terminal::Rgb) -> objc2_core_foundation::CFRetained<objc2_core_graphics::CGColor> {
+        let f = |v: u8| f64::from(v) / 255.0;
+        objc2_core_graphics::CGColor::new_srgb(f(c.r), f(c.g), f(c.b), 1.0)
+    }
+
     pub(super) fn frame_drawn(rt: &Runtime<State>) {
-        let boxes: Vec<(String, [f32; 4], [f32; 4])> = SCRATCH.with_borrow_mut(|scratch| {
+        // Each pane's grid box, and its pane's box (keyed by the pane's own key), in window
+        // points: the rect, and the part of it its ancestors' clips leave showing.
+        type Boxes = Vec<(String, [f32; 4], [f32; 4])>;
+        let (grids, panes): (Boxes, Boxes) = SCRATCH.with_borrow_mut(|scratch| {
             rt.motion_elements(scratch);
             let zoom = rt.zoom();
             let window = |r: [f32; 4]| r.map(|v| v * zoom);
-            scratch
+            let mut grids = Vec::new();
+            let mut panes = Vec::new();
+            for e in scratch
                 .iter()
                 .filter(|e| !e.is(MotionElement::EXITING) && e.opacity > 0.0)
-                .filter_map(|e| {
-                    let (_, key) = rt.element_path(e.id)?;
-                    let pane = key?.strip_prefix(KEY_PREFIX)?.to_owned();
-                    Some((pane, window(e.rect), window(e.visible)))
-                })
-                .collect()
+            {
+                let Some((_, Some(key))) = rt.element_path(e.id) else {
+                    continue;
+                };
+                if let Some(pane) = key.strip_prefix(KEY_PREFIX) {
+                    grids.push((pane.to_owned(), window(e.rect), window(e.visible)));
+                } else {
+                    panes.push((key.to_owned(), window(e.rect), window(e.visible)));
+                }
+            }
+            (grids, panes)
         });
         let Some(handle) = rt.state.window.handle() else {
             return;
         };
         let scale = handle.scale().unwrap_or(2.0);
+        let under = super::under();
         PANES.with_borrow_mut(|p| {
             if p.host.is_none() {
                 let Some(root) = content_layer(&handle) else {
                     return;
                 };
                 let host = CALayer::new();
-                host.setZPosition(5.0);
+                // Siblings composite by zPosition first: over Rune's layer (0) and under the
+                // rings' (10), or under Rune's.
+                host.setZPosition(if under { -5.0 } else { 5.0 });
                 host.setGeometryFlipped(!root.contentsAreFlipped());
                 host.setFrame(root.bounds());
                 root.addSublayer(&host);
@@ -431,19 +583,54 @@ mod mac {
             if p.gpu.is_none() {
                 return;
             }
+            // Rune's layer presented this frame in Core Animation's transaction
+            // ([`super::frame_stage`]), so a layer this moves or draws here lands in the same
+            // refresh as the frame Rune just drew.
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             if let (Some(host), Some(root)) = (&p.host, &p.root) {
                 host.setFrame(root.bounds());
+                if under {
+                    // The window's background under everything Rune leaves clear, as main clears
+                    // the window to it: where the panes haven't caught up with a tab area that
+                    // just grew (a resize, the zoom, the sidebar), the app shows the background
+                    // for a frame, on main and here alike. `seams()` shows that in green.
+                    let bg = rt.state.background();
+                    let k = |v: f32| f64::from(rune::color::srgb_encode(v.clamp(0.0, 1.0)));
+                    let cg = if seams() {
+                        objc2_core_graphics::CGColor::new_srgb(0.0, 1.0, 0.0, 1.0)
+                    } else {
+                        objc2_core_graphics::CGColor::new_srgb(k(bg.r), k(bg.g), k(bg.b), 1.0)
+                    };
+                    host.setBackgroundColor(Some(&cg));
+                }
+                if seams() && p.seams.is_none() {
+                    // Ticket 070's sync check: magenta wherever a hole shows no pane's layer,
+                    // out past the window's edges so a resize can't outrun it.
+                    let magenta = CALayer::new();
+                    magenta.setZPosition(-6.0);
+                    magenta.setFrame(rect(-4000.0, -4000.0, 16000.0, 12000.0));
+                    magenta.setBackgroundColor(Some(&objc2_core_graphics::CGColor::new_srgb(
+                        1.0, 0.0, 1.0, 1.0,
+                    )));
+                    root.addSublayer(&magenta);
+                    p.seams = Some(magenta);
+                }
             }
             let rescaled = p.scale != scale;
             p.scale = scale;
             for pane in p.by_key.values_mut() {
                 pane.placed = None;
+                pane.pane = None;
             }
-            for (key, r, visible) in &boxes {
+            for (key, r, visible) in &grids {
                 if let Some(pane) = p.by_key.get_mut(key) {
                     pane.placed = Some((*r, *visible));
+                }
+            }
+            for (key, r, visible) in &panes {
+                if let Some(pane) = p.by_key.get_mut(key) {
+                    pane.pane = Some((*r, *visible));
                 }
             }
             let keys: Vec<String> = p.by_key.keys().cloned().collect();
@@ -482,25 +669,52 @@ mod mac {
                     pane.drawn = None;
                 }
                 let f = |v: f32| f64::from(v);
+                // Under Rune, the clip is the whole pane in the terminal's background, so the
+                // padding round the grid shows it through Rune's hole.
+                let (outer, outer_visible) = match pane.pane {
+                    Some(b) if under => b,
+                    _ => (r, visible),
+                };
+                // Out to whole device pixels: where a pane's edge falls inside a pixel, Rune's
+                // chrome covers only part of it, and the rest must show the pane's background,
+                // as it shows the window's clear color on main.
+                let clip_frame = if under {
+                    outward(outer_visible, scale)
+                } else {
+                    outer_visible.map(f)
+                };
                 if let (Some(clip), Some(layer)) = (&pane.clip, &pane.layer) {
                     clip.setHidden(false);
                     clip.setFrame(rect(
-                        f(visible[0]),
-                        f(visible[1]),
-                        f(visible[2]),
-                        f(visible[3]),
+                        clip_frame[0],
+                        clip_frame[1],
+                        clip_frame[2],
+                        clip_frame[3],
                     ));
+                    if under {
+                        clip.setBackgroundColor(Some(&cg(pane.snapshot.colors.background)));
+                    }
                     // A mask makes WindowServer composite the layer offscreen first: only a box
                     // its ancestors clip needs one.
-                    clip.setMasksToBounds(r != visible);
+                    clip.setMasksToBounds(r != visible || outer != outer_visible);
                     let m = &pane.face.metrics;
                     let w = f64::from(u32::from(pane.snapshot.cols) * m.cell_width) / scale;
                     let h = f64::from(u32::from(pane.snapshot.rows) * m.cell_height) / scale;
-                    layer.setFrame(rect(f(r[0] - visible[0]), f(r[1] - visible[1]), w, h));
+                    // The grid on whole device pixels, so Core Animation shows the drawable's
+                    // pixels as they are rather than resampled.
+                    let px = |v: f32| (f64::from(v) * scale).round() / scale;
+                    layer.setFrame(rect(
+                        px(r[0]) - clip_frame[0],
+                        px(r[1]) - clip_frame[1],
+                        w,
+                        h,
+                    ));
                 }
-                let now = (pane.snapshot.generation, r, pane.focused);
-                if pane.drawn != Some(now) {
-                    drew |= draw(p, &key);
+                if pane.drawn != pane.now() {
+                    // In the transaction Rune's frame presents in: a pane that moved, grew or
+                    // scrolled shows its new place and its new rows in the same refresh as the
+                    // chrome round it.
+                    drew |= draw(p, &key, true);
                 }
             }
             CATransaction::commit();
@@ -510,8 +724,9 @@ mod mac {
         });
     }
 
-    /// Draws pane `key` from its snapshot: true if it presented.
-    fn draw(p: &mut Panes, key: &str) -> bool {
+    /// Draws pane `key` from its snapshot: true if it presented. `with_rune`: it presents in
+    /// Core Animation's current transaction, with the frame Rune presents in it.
+    fn draw(p: &mut Panes, key: &str, with_rune: bool) -> bool {
         let Panes {
             by_key,
             gpu,
@@ -521,7 +736,7 @@ mod mac {
         let (Some(pane), Some(gpu)) = (by_key.get_mut(key), gpu.as_mut()) else {
             return false;
         };
-        let (Some(layer), Some((r, _))) = (&pane.layer, pane.placed) else {
+        let (Some(layer), Some(now)) = (&pane.layer, pane.now()) else {
             return false;
         };
         let started = Instant::now();
@@ -534,6 +749,7 @@ mod mac {
             &pane.face,
             &pane.look,
             pane.focused,
+            (pane.nudge_px, pane.edges),
             glyphs,
             &mut gpu.textures,
         );
@@ -547,10 +763,11 @@ mod mac {
             (pane.snapshot.cols, pane.snapshot.rows),
             (m.cell_width, m.cell_height),
             [bg.r, bg.g, bg.b, 255],
+            with_rune,
         ) else {
             return false;
         };
-        pane.drawn = Some((pane.snapshot.generation, r, pane.focused));
+        pane.drawn = Some(now);
         if terminal::latency::enabled() {
             terminal::latency::drawn(terminal::latency::Frame {
                 seq: drawn.seq,

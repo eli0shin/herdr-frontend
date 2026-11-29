@@ -33,6 +33,9 @@ pub fn options(saved: Option<&Placement>) -> WindowOptions {
     let mut options = WindowOptions {
         borderless: true,
         resizable: true,
+        // Ticket 070's spike: Rune clears to transparent black, so the panes' layers under
+        // Rune's show through the holes it leaves (`crate::native_pane::Mode::Under`).
+        transparent: crate::native_pane::under(),
         ..WindowOptions::default()
     };
     if let Some(saved) = saved {

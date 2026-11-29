@@ -34,6 +34,7 @@ pub fn snap(args: &[String]) -> Result<(), String> {
         &face,
         &look,
         true,
+        (0.0, (0, 0)),
         &mut glyphs,
         &mut gpu.textures,
     );
