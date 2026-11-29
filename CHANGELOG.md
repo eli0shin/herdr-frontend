@@ -1,5 +1,13 @@
 # herdr-frontend
 
+## 0.1.4
+
+### Patch Changes
+
+- [#73](https://github.com/eli0shin/herdr-frontend/pull/73) [`96afb71`](https://github.com/eli0shin/herdr-frontend/commit/96afb7123eb438b561b954b5ea69512ad365e7d2) Thanks [@eli0shin](https://github.com/eli0shin)! - herdr-frontend uses far less GPU. A spinner step now redraws only the spinner instead of the whole window (Rune's macOS damage redraw). Each frame paints the window's background once, from the frame's clear, instead of filling it again under the tab area and every pane. And the window has no shadow anymore: macOS redrew it for every frame, which cost more than drawing the frame. Without it, the light line macOS drew along the window's edges is gone too, so tiled under SketchyBar the terminal background runs right up to the bar. Full screen on a 5K display, with agents working the GPU goes from 67% to 13% busy, and with a terminal streaming output from 70% to 25%.
+
+- [#77](https://github.com/eli0shin/herdr-frontend/pull/77) [`38e07f6`](https://github.com/eli0shin/herdr-frontend/commit/38e07f6ca748121f369e222dc221a374dbf079c8) Thanks [@eli0shin](https://github.com/eli0shin)! - Working spinners no longer cost the GPU anything you'd notice. Each one turns in a small layer of its own, so a step redraws only that spinner and the rest of the window stays untouched. They also step 12 times a turn instead of 36, still once every 0.9 s. Full screen on a 5K display with an agent working, herdr-frontend goes from about 13% GPU busy to under 1%, about what it costs with no agent working. While a popup, menu, dialog or the peek is open, spinners turn the way they did before, so nothing draws over it.
+
 ## 0.1.3
 
 ### Patch Changes
