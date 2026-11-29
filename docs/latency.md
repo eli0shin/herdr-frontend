@@ -216,7 +216,8 @@ Each frame line in the trace has `"urgent":true` when Rune admitted it urgently
 ### Why the urgent frame alone wasn't enough
 
 With only the urgent wake, the echo's frame drew 1.6 ms after the snapshot was published instead
-of 16.5 ms, and reached the screen no sooner (`keys-pr-1.txt`):
+of 16.5 ms, and reached the screen no sooner (`keys-main-1.txt`, `keys-pr-1.txt`, on the base
+before #89):
 
 | keys, ms | main p50 / p90 | urgent wake only p50 / p90 |
 | --- | --- | --- |
@@ -235,38 +236,43 @@ the echo, which the wait does.
 ### What it measures
 
 `just latency --keys 100` on this Mac (M1 Pro, release builds, the window on the Samsung at
-60 Hz), main and this change back to back (`keys-main-d.txt`, `keys-pr-e.txt`, `keys-pr-f.txt`):
+60 Hz), main (`b309bd9`, with #89's spinner and pane changes) and this change on it, alternating
+(`keys-n-main-{1,2}.txt`, `keys-n-pr-{1,2}.txt`). Other builds kept the Mac loaded (load average
+15 to 36), which puts some frames on screen a refresh later in both:
 
-| keys, ms | main p50 / p90 | now p50 / p90 (two runs) |
+| keys, ms | main p50 / p90 (two runs) | now p50 / p90 (two runs) |
 | --- | --- | --- |
-| DATA to the echo arriving | 0.4 / 2.7 | 0.3 / 0.8, 0.3 / 2.4 |
-| published to the UI taking it | 15.6 / 23.0 | 0.0 / 0.1, 0.0 / 0.2 |
-| frame encoded to on screen | 22.4 / 39.1 | 26.1 / 34.2, 25.2 / 34.8 |
-| **handler to on screen** | **43.9 / 55.5** | **28.9 / 39.1, 27.8 / 40.5** |
+| DATA to the echo arriving | 0.7 / 4.7, 0.3 / 2.7 | 0.5 / 8.2, 0.3 / 1.2 |
+| published to the UI taking it | 16.6 / 25.1, 13.9 / 24.0 | 0.1 / 3.0, 0.0 / 0.4 |
+| frame encoded to on screen | 30.8 / 39.0, 22.2 / 37.7 | 28.7 / 41.2, 27.8 / 35.3 |
+| **handler to on screen** | **53.9 / 68.2, 46.5 / 66.8** | **34.4 / 58.3, 31.2 / 40.8** |
 
-About 15 ms off the median and the 90th percentile, as the prototype's layer did (28.1 / 35.2).
-Of 520 interactions a run, 19 and 24 frames were urgent: echoes that missed the wait. Every flood
-showed 100% of its refreshes in all three runs. Earlier runs agree: main gave 43.7 and 50.5 ms
-p50, and this change 34.0 to 34.9 ms in runs while the Mac was loaded (load average 15 to 56,
-with other builds compiling), where frames reached the screen later on both.
+On the base before #89, with the Mac less loaded (load average about 10), main and this
+change back to back gave 43.9 / 55.5 against 28.9 / 39.1 and 27.8 / 40.5 (`keys-main-d.txt`,
+`keys-pr-e.txt`, `keys-pr-f.txt`). About 15 ms off the median, as the prototype's layer did
+(43.2 to 28.1). Of 520 interactions a run, 19 to 40 frames were urgent: echoes that missed the
+wait. Every flood showed 98 to 100% of its refreshes.
 
-One run of this change under that load failed the flood check (`keys-pr-c.txt`): its floods showed
-86 to 89% of their refreshes and parsed 3.8 to 6.4 MB/s, a fifth of the rate of every other run.
-main's run right after lost its third flood's rate the same way (6.3 MB/s), and the next run of
-this change's build passed. The floods' output comes with no key, so they never wait.
+One run of an earlier build of this change failed the flood check while the Mac was loaded
+(`keys-pr-c.txt`, load average 15 rising to 54): its floods showed 86 to 89% of their refreshes
+and parsed 3.8 to 6.4 MB/s, a fifth of the rate of every other run. main's run right after lost
+its third flood's rate the same way (6.3 MB/s), and the next run of that build passed. The
+floods' output comes with no key, so it never waits.
 
-`just latency --idle 15 --fill --stream all`, the window full screen on the Samsung, back to back
-(`stream-main-e.txt`, `stream-pr-g.txt`):
+`just latency --idle 15 --fill --stream all`, the window full screen on the Samsung, main and this
+change on `b309bd9` (`stream-n-main-1.txt`, `stream-n-pr-1.txt`):
 
 | GPU busy | `yes` | `cat` | `tui` | `agent` | `cargo` |
 | --- | --- | --- | --- | --- | --- |
-| main | 21% | 34% | 26% | 11% | 4% |
-| now | 20% | 32% | 37% | 10% | 4% |
+| main | 21% | 25% | 26% | 11% | 4% |
+| now | 21% | 21% | 31% | 15% | 13% |
 
-Every phase drew the same frames a second, and none of them was urgent. `tui` varies most from
-run to run: three more pairs of `--stream tui` alone gave main 31, 26 and 27%, and this change
-25, 29 and 39%, and the runs before gave main 31 and 26%, and this change's earlier builds 32
-and 31%. Nothing this change adds runs while output streams with no input.
+Every phase drew the same frames a second, none of them urgent, and herdr-frontend's own GPU
+time matched within the runs' spread (`agent` 56 and 54 ms/s, `cargo` 23 and 23). The higher
+busy share in `agent` and `cargo` is WindowServer's (63 against 93 ms/s, 18 against 69): it counts
+everything on screen. `tui` varies most from run to run; four more pairs of `--stream tui` alone,
+alternating, gave main 33, 33, 26 and 31%, and this change 36, 31, 26 and 29%
+(`stream-n-tui-*.txt`). Nothing this change adds runs while output streams with no input.
 
 The reports and traces are kept outside the repo, in `~/.local/state/herdr-frontend-072-traces/`
 on Eli's Mac, with a `README.md` saying which build each run measured.
