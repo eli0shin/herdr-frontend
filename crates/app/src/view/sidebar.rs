@@ -9,7 +9,8 @@
 //! ```text
 //! sidebar   200 to 600 pt (366 by default), chrome; its right edge drags its width
 //! ├─ brand  38 pt, drags the window: "Agents", the machine filter button, the sort button
-//! └─ agents the list: section headers (not clickable), two-line agent rows, sub-agent rows
+//! ├─ agents the list: section headers (not clickable), two-line agent rows, sub-agent rows
+//! └─ update a downloaded update and its "Restart to update" (`crate::update`), only then
 //! ```
 //!
 //! A row's click focuses its agent's pane; a sub-agent's click peeks it; an agent's icon or its
@@ -18,7 +19,7 @@
 
 use model::agents::{AgentRow, Branch, Fold, Header, List, Row, Sort, SubRow, Tree};
 use model::mode::{ListPopup, PopupState};
-use model::{Action, Mode, Popup, PopupAction};
+use model::{Action, AppCommand, Mode, Popup, PopupAction};
 use rune::{Align, Color, Cursor, Cx, El, Icon, Side, col, el, icon, row, text};
 
 use crate::State;
@@ -84,6 +85,7 @@ pub fn view(s: &State, width: f32, cx: &Cx<State>) -> El {
         .clip_soft(0.0)
         .child(brand(s))
         .child(agents(s, list, cx))
+        .children(update(s))
         .child(edge())
 }
 
@@ -573,6 +575,51 @@ fn sub(s: &State, r: &SubRow, cx: &Cx<State>) -> El {
                 .truncate(),
         )
         .child(mark(s, r.status, r.compact))
+}
+
+/// The update row under the list, while there's an update to show (`crate::update`):
+/// "herdr-frontend <version> is ready" in the working blue over a "Restart to update" button,
+/// or what the update is doing ("Restarting on <version>…").
+fn update(s: &State) -> Option<El> {
+    let notice = s.updates.notice()?;
+    let c = &s.chrome;
+    let restart = notice.restart.then(|| {
+        row()
+            .key("update-restart")
+            .self_start()
+            .px(10.0)
+            .py(4.0)
+            .radius(4.0)
+            .fill(c.raised)
+            .hover_fill(c.hover)
+            .cursor(Cursor::Pointer)
+            .help("Swap in the downloaded version and restart; terminals keep running")
+            .on_press_tx(|s: &mut State, tx| s.act(Action::App(AppCommand::Update), tx))
+            .child(
+                text("Restart to update")
+                    .font(s.ui_font(11.5, 500.0))
+                    .color(c.foreground),
+            )
+    });
+    Some(
+        col()
+            .key("update")
+            .w_full()
+            .px(16.0)
+            .pt(10.0)
+            .pb(12.0)
+            .gap(8.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], c.border)
+            .child(
+                text(notice.text)
+                    .key("update-text")
+                    .font(s.ui_font(12.0, 500.0))
+                    .color(c.working)
+                    .w_full()
+                    .truncate(),
+            )
+            .children(restart),
+    )
 }
 
 /// The sidebar's right edge: dragging it sets the width, 200 to 600 pt.

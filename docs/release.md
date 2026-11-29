@@ -51,7 +51,8 @@ fix. `major` (1.0.0) is Eli's call.
 The `changeset check` workflow runs `changeset status` on each PR. It fails when files matching
 `changedFilePatterns` in `.changeset/config.json` changed and the PR added no changeset. Those
 files are the crates' sources, build scripts and manifests, `Cargo.toml`, `Cargo.lock`,
-`rust-toolchain.toml`, `assets/`, `scripts/bundle-macos` and `scripts/install-macos`. Tests, docs
+`rust-toolchain.toml`, `assets/`, `scripts/bundle-macos`, `scripts/install-macos` and
+`install.sh` (which the binary carries for its updates). Tests, docs
 and the other scripts don't count. A PR that touches those files but changes nothing Eli would see
 (a refactor, say) adds an empty changeset with `bunx changeset --empty`.
 
@@ -161,8 +162,9 @@ the account's included Actions usage. `ci.yml` stays on Linux.
    `signing` to the step's outputs.
 
 The `herdr-frontend` command is the app's own binary, `Contents/MacOS/herdr-frontend`: the window,
-`--version` and the `ls | do | status` CLI (`docs/cli.md`). The release notes give the one link to
-make for it, as `just install` does.
+`--version`, `update` and the `ls | do | status` CLI (`docs/cli.md`). The release notes give the
+one link to make for it, as `just install` does; `install.sh` makes it itself
+([Installing and updating](#installing-and-updating)).
 
 **Why a .dmg, not a .zip.** A .dmg can be signed, notarized and stapled itself, so Gatekeeper
 checks the download offline before it opens; a .zip can't carry a ticket, only the app inside it
@@ -285,6 +287,108 @@ notarization and stapling, and `spctl`'s verdict.
    redone with `gh workflow run release-artifacts.yml -f tag=v<version>`.
 
 No Actions budget is needed while the repository is public.
+
+## Installing and updating
+
+Releases install and update the way Eli's other tools do (eli0shin/repos and
+eli0shin/code-review-tui): an `install.sh` piped to bash, and an `update` command that reads
+GitHub's `releases/latest` and compares versions. Here the download is a signed `.app` in a
+`.dmg`, so both copy an app bundle instead of one binary, and the window also updates itself.
+
+### `install.sh`
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash
+```
+
+`install.sh`, at the repository root:
+
+1. Refuses anything but macOS on Apple silicon, saying why: Linux and Windows have no build, and
+   an Intel Mac has no Intel build. A shell under Rosetta still installs, since
+   `hw.optional.arm64` reports the hardware.
+2. Reads the latest release's tag from `releases/latest` (`plutil` parses the JSON, so it needs
+   no `jq`).
+3. Downloads `herdr-frontend-<version>-macos.dmg` and its `.sha256` and checks the SHA-256. A
+   mismatch stops it before anything is mounted or installed. A release whose macOS job is still
+   building has no `.dmg` yet; the failed download says to try again in a few minutes.
+4. Mounts the `.dmg` read-only, checks that the app inside is validly signed
+   (`codesign --verify --deep --strict`) and that its own `--version` is the release's, and
+   copies it out.
+5. Swaps it in for `/Applications/herdr-frontend.app` as `just install` does: beside the old
+   bundle, then two renames, so a running window keeps running until it restarts. Then
+   `lsregister`, so Launchpad and Spotlight know it.
+6. Links `~/.local/bin/herdr-frontend` to the app's binary, as `just install` does, and says
+   how to add `~/.local/bin` to `PATH` when it isn't there.
+7. Looks for herdr-core where the app does (`find_hc`: `PATH`, `~/.local/bin`, Homebrew, mise,
+   Nix, cargo and herdr-core's own app). Without one it says so and prints herdr-core's
+   installer (`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`). It never installs
+   herdr-core or anything else itself.
+8. When a window is open, says it still runs the old version until `herdr-frontend update`
+   restarts it (or it's quit and reopened).
+
+It's safe to run again: the same version already installed and validly signed is left alone (the
+link and the notes are redone), and an older one is replaced. It writes nothing else.
+`HERDR_FRONTEND_APP_DIR` and `HERDR_FRONTEND_BIN_DIR` move the app and the link, as for
+`just install`. `/Applications` must be writable, which it is for an admin account; for another,
+`HERDR_FRONTEND_APP_DIR=~/Applications`. `HERDR_FRONTEND_VERSION` installs a given version.
+`HERDR_FRONTEND_RELEASE_URL` (the latest release's JSON) and `HERDR_FRONTEND_DOWNLOAD_URL`
+(each release's files, under `v<version>/`) point it at another server: the tests serve a
+release from disk with `file://` URLs (`crates/app/tests/install_script.rs`).
+
+### Updates
+
+The app's updates use the same script: `install.sh` is built into the binary (`include_str!`),
+and run with `HERDR_FRONTEND_UPDATE` set to one of two modes, which neither link the command nor
+print the notes:
+
+- `stage` downloads a version and checks it exactly as an install does (checksum, signature,
+  version), into the state folder's `update/<version>/herdr-frontend.app`, and leaves the
+  installed app alone. It writes into a hidden partial folder first and renames it into place,
+  and removes older downloads.
+- `swap` checks the downloaded app's signature and version again and swaps it in for the
+  installed app, as an install does.
+
+The installed app is the bundle the running binary is in. A binary outside a
+`herdr-frontend.app` (`just run`, `cargo test`, `target/debug`) has nothing to update: it never
+checks, and asking it to update says so.
+
+**In the window.** An installed app checks `releases/latest` when it starts and every 6 hours
+after (`update::CHECK_EVERY`), on its own thread: at most a few requests a day against GitHub's
+60 unauthenticated requests an hour. When the latest release is newer than the running version
+and has its `.dmg` and `.sha256` up, the window downloads it (`stage`) in the background without
+asking. Once it's downloaded and checked:
+
+- the sidebar's bottom row says "herdr-frontend <version> is ready", with a **Restart to update**
+  button (`docs/sidebar.md`);
+- one toast says the same; a click on it restarts to update too.
+
+**Restart to update** (the button, the toast, or "Update herdr-frontend" in the palette, command
+`app.update`) swaps the download in (`swap`) and restarts at once, with no download to wait for.
+With nothing downloaded yet it checks, downloads and then restarts, and the row says
+"Downloading <version>…" meanwhile. A download that a restart found from an earlier run is ready
+at startup. Failures are in-app toasts: a download or a swap that fails, or a check asked for by
+hand. A background check that can't reach GitHub says nothing (it only logs to stderr) and tries
+again at the next interval. Nothing shows outside the window: no notification and no sound.
+
+**The restart.** The window starts a small shell in its own process group, which waits for the
+window's process to end and then runs the binary at the same path, now the new app's, with the
+same environment and so the same home and core session. The window then quits as it does on
+⌘Q, saving its place. herdr-core keeps every terminal running meanwhile, and the new window
+connects to it again through `hc connect`, as at any start.
+
+**`herdr-frontend update`** does the same from the command line (`docs/cli.md` "`update`"):
+check, download unless the window already did, swap, and restart the window serving the same
+home over its control socket (`{"restart": true}`). A window of 0.1.4 or older doesn't know that
+request: the update says to quit and reopen it.
+
+### herdr-core
+
+Nothing here installs or touches herdr-core. The app reaches it through `hc connect`, which
+starts the core when none runs (`crates/herdr-client/src/transport.rs`), at every start: the
+first after an install, and each restart into an update. A window opened from the Dock finds
+`hc` on `PATH`, in the usual install places, or on the login shell's `PATH` (`find_hc`), so an
+app in `/Applications` finds the `hc` herdr-core's installer put in `~/.local/bin`. A restart
+keeps the old window's environment, `PATH` and `HC_SESSION` included.
 
 ## Repository settings
 

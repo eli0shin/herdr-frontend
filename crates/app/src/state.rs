@@ -95,6 +95,7 @@ use crate::keys::KeyInfo;
 use crate::link::{Link, News, Offline, Out, Upload};
 use crate::shared::{self, Shared};
 use crate::toast::{self, Toasts};
+use crate::update::{self, Updates};
 use crate::view::terminal::TerminalPane;
 use crate::view::terminal::font::{Face, Font};
 use crate::view::terminal::look::Look;
@@ -492,6 +493,8 @@ pub struct State {
     now: f64,
     /// The in-app toasts on screen.
     pub toasts: Toasts,
+    /// The checks for a newer release, and an update under way (`crate::update`).
+    pub updates: Updates,
     /// The key file's thread, once the app is set up with a home.
     keys: Option<Watcher>,
     /// The key file's text as read at start, for that thread.
@@ -696,6 +699,7 @@ impl State {
             tick_at: None,
             now: 0.0,
             toasts,
+            updates: Updates::default(),
             keys: None,
             keys_read,
             keys_every: keyfile::EVERY,
@@ -922,6 +926,7 @@ impl State {
         );
         status.insert("ui_font_size".into(), json!(UI_FONT_SIZE));
         status.insert("errors".into(), json!(self.config.problems));
+        status.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
         status
     }
 
@@ -1561,6 +1566,33 @@ impl State {
             AppCommand::Hide | AppCommand::HideOthers => self.not_yet(&Action::App(command)),
             // `eli` is the only layout, so the next one is `eli` again (as `do layout.switch`).
             AppCommand::LayoutSwitch => {}
+            AppCommand::Update => {
+                if let Some(toast) = self.updates.update_now() {
+                    self.toast(toast);
+                }
+                self.redraw = true;
+            }
+        }
+    }
+
+    /// What the update checks and installs found: their toasts, and the restart once an update
+    /// is installed.
+    fn hear_updates(&mut self) {
+        for note in self.updates.drain() {
+            match note {
+                update::Note::Toast(toast) => self.toast(toast),
+                update::Note::Restart => self.ui.window.push(AppCommand::Quit),
+            }
+            self.redraw = true;
+        }
+    }
+
+    /// `herdr-frontend update` installed a new app: start it once this window has quit, on the
+    /// same home and core, and quit.
+    fn restart(&mut self) {
+        match self.updates.relaunch() {
+            Ok(()) => self.ui.window.push(AppCommand::Quit),
+            Err(why) => self.toast(Toast::new(Level::Error, "Can't restart", why)),
         }
     }
 
@@ -1804,6 +1836,7 @@ impl State {
             self.step(now, Event::Tick);
         }
         self.hear_keys();
+        self.hear_updates();
         if self.machines.take_hosts() {
             self.redraw = true;
             self.relist(false);
@@ -1963,6 +1996,7 @@ impl State {
         if control.take_raise() {
             self.window.raise();
         }
+        let restart = control.take_restart();
         self.agents_stale = true;
         for effect in fx.list {
             self.carry_out(effect);
@@ -1974,6 +2008,9 @@ impl State {
         self.relist(false);
         for probe in probes {
             self.probe(probe);
+        }
+        if restart {
+            self.restart();
         }
         true
     }
@@ -2686,6 +2723,7 @@ impl State {
     pub fn setup(s: &mut State, waker: rune::Waker) {
         s.waker = Some(waker.clone());
         s.serve(waker.clone());
+        s.updates.start(waker.clone());
         s.images = Some(ImageCache::new(waker.clone()));
         if s.sources.home.is_some() && s.watcher.is_none() {
             let wake = waker.clone();

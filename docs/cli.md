@@ -79,8 +79,10 @@ Code: `crates/app/src/control.rs` (socket and client) and `crates/model/src/cont
   from a window that died, and the next window replaces it. A window removes its socket when it
   closes.
 - **Wire:** one JSON line each way, as `herdr-app.sock` uses (herdr-app `src/control.rs`).
-  Requests are `{"ls": true}`, `{"status": true}`, `{"commands": true}`, `{"raise": true}` or
-  `{"do": "<command>", "args": <object or null>}`. The reply is the JSON the CLI prints. The window
+  Requests are `{"ls": true}`, `{"status": true}`, `{"commands": true}`, `{"raise": true}`,
+  `{"restart": true}` or `{"do": "<command>", "args": <object or null>}`. `restart` is
+  [`update`](#update)'s: the window answers `{"ok": true, "pid": <its process id>}`, then starts
+  its binary again once it has quit, and quits. The reply is the JSON the CLI prints. The window
   answers within 5 s or the reply is `{"error": "the window did not answer"}`.
 - A window the end-to-end harness started (`HERDR_FRONTEND_E2E=1`) also answers `keys`, `type`,
   `tree` and `window` (`docs/e2e.md` "herdr-frontend's harness requests"). Any other window
@@ -98,6 +100,7 @@ herdr-frontend commands                      # the served commands and their arg
 herdr-frontend do <command> --arg value ...  # or: herdr-frontend do <command> '<json object>'
 herdr-frontend                               # bring the window forward, or open one
 herdr-frontend --version                     # the released version (docs/release.md)
+herdr-frontend update                        # install the latest release and restart the window
 ```
 
 - `herdr-frontend` with no arguments, while a window serves its home, brings that window forward
@@ -110,6 +113,7 @@ herdr-frontend --version                     # the released version (docs/releas
 - The reply is printed to stdout as pretty JSON. Object key order isn't part of the contract.
 - `commands` prints the list without a window.
 - `--version` prints `herdr-frontend <version>` and exits 0, without a window or a core.
+- `update` is [below](#update). It isn't a window command: it works with or without a window.
 
 ### Exit codes and errors
 
@@ -121,6 +125,45 @@ herdr-frontend --version                     # the released version (docs/releas
 
 With no window, the message is `herdr-frontend: no Herdr window at <socket>: <os error>`. It keeps
 herdr-app's `no Herdr window at` phrase, which `repos` (`/no Herdr window/`) matches.
+
+## `update`
+
+`herdr-frontend update` updates the installed app from GitHub releases, as the window's own
+"Restart to update" does (`docs/release.md` "Installing and updating"):
+
+1. Finds the installed app: the `herdr-frontend.app` its own binary is in (the
+   `~/.local/bin/herdr-frontend` link resolves to it). A binary outside one (`just run`, a
+   checkout's `target/`) fails: a checkout updates with `just install`.
+2. Reads `releases/latest` and compares its version with its own, by number (`0.1.10` is newer
+   than `0.1.9`; a `-pre` version is older than its release).
+3. Up to date: says so and exits 0. A window started before `install.sh` replaced the app still
+   runs the version before; when it reports an older version, it's restarted on this one.
+4. Newer: downloads it into the state folder's `update/` and checks it, unless the window has
+   downloaded it already, then swaps it in for the installed app. Both are `install.sh`'s steps,
+   built into the binary. When GitHub can't be reached but the window has downloaded a newer
+   version, it installs that one.
+5. With a window serving this home (the socket rules above, so `$HERDR_FRONTEND_HOME` picks the
+   window), asks it to restart (`{"restart": true}`), waits up to 30 s for that process to end
+   and a window to answer again, and reports the version it runs. The new window keeps the old
+   one's environment, so the same home and core; the terminals keep running in herdr-core.
+
+```text
+$ herdr-frontend update
+herdr-frontend 0.1.4 at /Applications/herdr-frontend.app
+Checking for updates...
+Downloading herdr-frontend 0.1.5...
+Updated herdr-frontend 0.1.4 to 0.1.5.
+Restarted the herdr-frontend window: it runs 0.1.5.
+```
+
+| Code | When | Output |
+| --- | --- | --- |
+| 0 | Up to date, or updated (and the window restarted, if one was open) | progress on stdout |
+| 1 | It failed: not an installed app, GitHub unreachable, the release's files not up yet, the download's checksum or signature, the swap, or the window didn't come back | `herdr-frontend: <reason>` on stderr |
+| 2 | Usage error (`update` takes no arguments) | `herdr-frontend: usage: herdr-frontend update` on stderr |
+
+A window of 0.1.4 or older doesn't serve `restart`. The update still succeeds, and says to quit
+and reopen herdr-frontend to run the new version.
 
 ## `ls`
 
@@ -165,7 +208,7 @@ herdr-app's shape (herdr-app `src/window.rs` `world`):
 {
   "space": "sp1", "tab": "tb1", "focused_pane": "p2", "layout": "eli", "agent": "t2",
   "floats": {}, "overlays": [], "errors": ["layout devbox: <why>"],
-  "zoom": 1.1, "font_size": 17.0, "ui_font_size": 13.0
+  "zoom": 1.1, "font_size": 17.0, "ui_font_size": 13.0, "version": "0.1.5"
 }
 ```
 
@@ -177,6 +220,7 @@ herdr-app's shape (herdr-app `src/window.rs` `world`):
   `copy-mode`.
 - `errors`: the window's own errors (settings, keys) first, then `layout <machine|local>: <why>`
   for each machine whose layout can't be read or written.
+- `version`: the version the window runs, which [`update`](#update) reports after a restart.
 - `zoom`, `font_size` and `ui_font_size` come from the window, not the model
   (`State::window_status`, with the settings files' errors; `docs/settings.md`).
 

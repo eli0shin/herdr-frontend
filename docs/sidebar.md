@@ -51,6 +51,10 @@ state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the `shell
 - **Jump labels** (1–9, 0, then letters; two letters each past 36 rows) on every row. They
   brighten (working blue, semibold) while the jump bar is open.
 - **Empty states.** "No agent status yet…", or "Every agent is on a hidden machine…".
+- **The update row**, at the bottom, only while there's an update: "herdr-frontend <version> is
+  ready" in the working blue over a **Restart to update** button, once a newer release is
+  downloaded and checked; "Downloading <version>…" or "Restarting on <version>…" after a click
+  (`docs/release.md` "Installing and updating"; the `shell-update` scene).
 
 A click on a row focuses its agent's pane. `cmd-b` and `ctrl-g b` show and hide the sidebar. Its
 right edge drags its width between 200 and 600 pt.
