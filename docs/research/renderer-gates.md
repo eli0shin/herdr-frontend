@@ -27,8 +27,9 @@ Follow-ups for later tickets:
 
 - **The 0.1 px:** grid can't shift a row's line by less than a pixel, so it can't add Ghostty's
   centering offset of `(cell − advance) / 2` (0.1 px for JetBrains Mono at 14 pt, 0.215 px for
-  Operator Mono at 18.7 pt). It's under the gate, but closing it means asking Rune for a
-  fractional x offset on `GridRow`'s line, one addition in `paint_grid`.
+  Operator Mono at 18.7 pt). It's under the gate. Closing it inside Rune's grid needs more than a
+  fractional x offset on `GridRow`'s line: Rune floors glyph pens to whole pixels above 33⅓ ppem
+  (ticket 058, [`native-panes.md`](native-panes.md) "Cheaper routes").
 - **Sprites not ported yet:** Symbols for Legacy Computing (U+1FB00 to U+1FBEF and its
   supplement) and branch drawing (U+F5D0 to U+F60D) still come from the font. `pixel-diff` lists
   them as `FontSprite`.

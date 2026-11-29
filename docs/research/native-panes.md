@@ -490,8 +490,8 @@ It does deliver the other two things the theory claimed, and one it didn't:
 
 Each of these could also come without the full move:
 
-- **Glyph centering:** draw narrow glyphs through the existing atlas in Rune's grid (ticket 058's
-  route), then measure what the extra image instances cost.
+- **Glyph centering:** not through Rune's grid as pinned, cheaply. Ticket 058 measured the
+  atlas route and found no other way within the pinned grid ([Cheaper routes](#cheaper-routes)).
 - **Latency:** Rune has a one-shot urgent frame that skips the display-link wait
   (`AppHandle::wake_urgent`, `Tx::request_urgent_frame`). Asking for one when a typed key's echo
   arrives may take most of the 15 ms.
@@ -516,10 +516,63 @@ is worse than main. Both lose to the same thing: every present of the pane compo
 changed, in layers of their own, should cut that in either order, and under Rune cut the blend to
 the rows presented. That's the next measurement before a build, not part of this one.
 
-The cheaper fixes above stand as they were: glyph centering in Rune's grid, and an urgent frame
-for a key's echo. They change nothing about who owns what on screen. The spike is on the branch
+The cheaper fixes above stand as they were: glyph centering (but see
+[Cheaper routes](#cheaper-routes)), and an urgent frame for a key's echo. They change nothing
+about who owns what on screen. The spike is on the branch
 `070-native-panes-under-rune-prototype`, off unless `HERDR_FRONTEND_NATIVE_PANES=under` (`=1`
 there is 067's order).
+
+### Cheaper routes
+
+Ticket 058 tried to centre glyphs as Ghostty does, by `(cell − face_width) / 2`, inside Rune's
+grid with Rune as pinned (`15041b21`). None of the routes there is cheap.
+
+**The atlas, a glyph at a time.** I routed every regular glyph on the row's line through the glyph
+atlas, which already centres them. That's one image element over the grid per glyph, as icons
+are drawn now. `just pane-budget`, UI thread per frame (JetBrains Mono 14 pt, at 2x):
+
+| panes | load | main p50 / p99 ms | atlas per glyph p50 / p99 ms |
+| --- | --- | --- | --- |
+| 1 × 200×60 | one row | 0.20 / 0.54 | 18.64 / 23.45 |
+| 9 × 58×17 | one row | 0.26 / 0.94 | 11.23 / 15.27 |
+| 1 × 200×60 | one line | 1.16 / 1.37 | 21.18 / 24.50 |
+| 1 × 200×60 | screen scrolls | 3.84 / 4.44 | 28.27 / 33.62 |
+| 4 × 88×25 | full repaint | 3.02 / 3.48 | 18.90 / 25.28 |
+
+About 12,000 elements a frame on a full screen. The cost holds when only one row changes:
+Rune pays for every element in every frame, not just the ones that changed. That misses 60 Hz,
+let alone 120.
+
+**The row's line, shifted.** `El::pixel_snap(false)` on a grid does start `paint_grid`'s row line
+at a fractional x: the box keeps its exact edges (`r = r_exact`), and the line's origin follows.
+So a text-only grid could sit Ghostty's offset right of the backgrounds and sprites. The glyphs
+still land on whole pixels, though. Rune's CoreText-matching raster floors every pen to the steps
+CoreGraphics quantises to (`rune-text` `raster/coretext_match.rs`, `quantisation_steps`):
+halves up to 33⅓ ppem, whole pixels above. Operator Mono at 18.7 pt on the 2x display is 37.4
+ppem. So a +0.24 px shift draws at +0, and −0.23 px draws a whole pixel left. Every Rune text
+path does this: the line, pinned cells and text elements. Only images get past it, and an image
+per glyph is the table above. So the fractional `GridRow` offset asked of Rune
+([`rune.md`](rune.md) "Asks for Rune") isn't enough at Eli's size on its own: the grid's pens
+would also need to skip the quantisation.
+
+**An image per row,** our own glyphs composited into it, would mean one element a row. But a
+full row of the `long` screen (243 columns of 21 px, 45 px tall) is about 0.9 MB of RGBA. A flood
+of 64 rows would upload about 59 MB a frame, and rows that wide don't fit an atlas page. I didn't
+build it.
+
+What's left, for Eli to choose from:
+
+- **Outlines shifted in the font.** At each scale, register a private copy of each terminal face
+  with every outline moved by Ghostty's offset in font units (about 5.7 units for Operator Mono
+  at 37.4 ppem, so rounding stays under 0.01 px). Rune then draws the line exactly as now, at the
+  same pens and the same cost, and bold, italic, pinned cells and the text under a block cursor
+  all follow. TrueType `glyf` is simple: shift each simple glyph's first x and its bounds, then
+  rebuild `loca`. CFF, which Operator Mono is, is the hard part. Swash, which Rune rasterizes
+  through, reads no FontMatrix, so a FontMatrix translation does nothing. The charstrings would
+  have to be decoded (skrifa does that) and written back shifted, as a new CharStrings INDEX.
+- **A Rune change:** a grid row text offset whose pens skip the quantisation. Small, but it
+  needs a Rune pin bump or patch.
+- **Native panes,** above: exact, but the full move.
 
 ## Files
 
@@ -537,6 +590,12 @@ In `~/.local/state/herdr-frontend-067-traces/`:
 | `latency-main-1.txt`, `latency-proto-1.txt` | `just latency --keys 100` (`20261129-025431.jsonl`, `20261129-025517.jsonl`) |
 | `glyphs/long`, `glyphs/long-20.4` | Ghostty's captures, main's and the prototype's snaps, the diffs and reports |
 | `gpu.py`, `quit-pid.sh` | the GPU sampler for Eli's setup, and quitting one app instance by pid |
+
+In `~/.local/state/herdr-frontend-058-traces/`:
+
+| file | what |
+| --- | --- |
+| `budget-main.txt`, `budget-hack.txt` | `just pane-budget` on main `8b15b90`, and with every regular glyph on the line drawn as an atlas image instead |
 
 In `~/.local/state/herdr-frontend-070-traces/` (the scripts ran from `/tmp/hf070/`):
 
