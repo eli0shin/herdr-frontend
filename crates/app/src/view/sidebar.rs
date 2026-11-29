@@ -79,6 +79,9 @@ pub fn view(s: &State, width: f32, cx: &Cx<State>) -> El {
         .w(width)
         .h_full()
         .fill(c.chrome)
+        // What doesn't fit stays inside: a line too long for it (the empty list's message) would
+        // run on over the tab area, which draws no fill to cover it.
+        .clip_soft(0.0)
         .child(brand(s))
         .child(agents(s, list, cx))
         .child(edge())

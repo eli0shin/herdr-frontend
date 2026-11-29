@@ -56,18 +56,18 @@ pub fn label(s: &State) -> TextStyle {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let c = &s.chrome;
     let work = col()
         .key("work")
         .grow(1.0)
         .h_full()
         .child(super::tabs::view(s, cx))
         .child(main(s, cx));
+    // No fill: the sidebar and the tab area cover it whole, so one would be drawn and hidden in
+    // every frame, a layer of the window's pixels for the GPU each time.
     row()
         .key("root")
         .w_full()
         .h_full()
-        .fill(c.canvas)
         .children(
             s.sidebar
                 .shown()
@@ -145,7 +145,7 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
     let panes = shown.into_iter().map(|(pane, rect, address)| {
         let viewer = address.as_deref().and_then(|a| s.viewers.get(a));
         let body = match viewer.and_then(|v| v.pane.as_ref()) {
-            Some(terminal) => terminal.view(&face, &s.look),
+            Some(terminal) => terminal.view(&face, &s.look, background),
             None => el().key(pane_key(&pane)).w_full().h_full().fill(background),
         };
         let bars = address.as_deref().map(|a| {
@@ -201,8 +201,8 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             .fill(c.border)
             .inert()
     });
-    area.fill(background)
-        .on_pointer_move_local(|s: &mut State, p, tx| s.tab_area_pointer(Some((p.x, p.y)), tx))
+    // No fill: the window clears to `background` ([`crate::view`]).
+    area.on_pointer_move_local(|s: &mut State, p, tx| s.tab_area_pointer(Some((p.x, p.y)), tx))
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside {
                 s.tab_area_pointer(None, tx);

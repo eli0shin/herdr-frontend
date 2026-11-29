@@ -64,6 +64,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
     let on_window = keeper.clone();
     let mut app = app()
         .window_options(window::options(saved.as_ref()))
+        .macos_window(window::mac())
         .chrome(window::CHROME)
         .on_window(move |handle| on_window.created(handle, placed.as_ref()))
         .on_window_geometry(|s, geometry, _| {
@@ -148,7 +149,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let peek = view::peek::view(s, cx);
     let toasts = toast::view(s);
     let zoom = s.zoom();
-    still(el().key("window"))
+    // The window clears to the terminals' background, and draws no fill for it. Rune clears each
+    // frame to the root's fill color, opaque whatever its alpha (`clear_color`), and paints a
+    // fill only where it isn't transparent: so the background costs the GPU nothing, where a
+    // fill that size costs it about 5 ms a frame at 5K (`docs/latency.md` "At rest").
+    still(el().key("window").fill(s.background().alpha(0.0)))
         .w_full()
         .h_full()
         .on_key_preview(State::preview_key)
@@ -215,7 +220,7 @@ fn fixture_panes(s: &State, cx: &mut Cx<State>) -> El {
     let t = tokens(s, cx);
     let face = s.face(cx.env().scale);
     let gap = 1.0 / face.scale;
-    let pane = |p: &TerminalPane| el().grow(1.0).h_full().child(p.view(&face, &s.look));
+    let pane = |p: &TerminalPane| el().grow(1.0).h_full().child(p.view(&face, &s.look, t.bg));
     let per_row = (s.panes.len() as f32).sqrt().ceil() as usize;
     let rows = s.panes.chunks(per_row).map(|panes| {
         row()

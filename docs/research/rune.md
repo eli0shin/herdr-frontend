@@ -57,23 +57,24 @@ Rune is pre-release. Pin a `dev` rev; `dev` is fast-forward only and never rewri
 Rune's own `[patch.crates-io]` list, at the same rev and the same URL
 ([`crates/rune/README.md`][rune-crate-readme] "Depending on Rune").
 
-At `4918969f`, Rune's root [`Cargo.toml`][rune-cargo] patches eight crates. This manifest builds
+At `4918969f`, Rune's root [`Cargo.toml`][rune-cargo] patches eight crates, and at `15041b21`
+(2026-11-29), the rev herdr-frontend pins now, the same eight. This manifest builds
 (**verified**):
 
 ```toml
 [dependencies]
-rune     = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
+rune     = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
 
 [patch.crates-io]
-winit                  = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-sctk-adwaita           = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-parley_engine          = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-wgpu-hal               = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-naga                   = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-accesskit_windows      = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-accesskit_macos        = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d" }
+winit                  = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+sctk-adwaita           = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+parley_engine          = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+wgpu-hal               = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+naga                   = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+accesskit_windows      = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+accesskit_macos        = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
 ```
 
 - The patches are required. `winit` and `sctk-adwaita` must come from the same rev, or the
@@ -91,6 +92,11 @@ accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "491
   pull requests; problems go upstream as issues ([`README.md`][rune-readme] "Contributing").
   Expect API churn between bumps, and read [`CHANGELOG.md`][rune-changelog] (it lists changes
   that move output without a code change) plus `changelog/unreleased/` at each bump.
+- The bump from `4918969f` to `15041b21` (ticket 062, 192 commits) brought macOS damage redraw
+  (rune#2597): a frame where only a spinner changed redraws only the spinner's rectangle into the
+  frame Rune keeps, and copies that to the drawable, instead of drawing the whole window again.
+  Measured in [`latency.md`](../latency.md) "At rest". It needed no code changes, and every
+  `--snap` scene draws byte-identical.
 
 ### Asks for Rune
 

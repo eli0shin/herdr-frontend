@@ -38,8 +38,8 @@ e2e *args:
     HERDR_E2E=1 cargo test -p herdr-frontend --test e2e -- {{args}}
 
 # Time keys from input to the screen in the release app on an isolated core, stage by stage, with the
-# frame pacing (opens a window on your display; docs/latency.md). `--summarize <trace>` reports a
-# trace you recorded by hand.
+# frame pacing (opens a window on your display; docs/latency.md). `--idle <seconds>` measures the
+# window's GPU cost at rest instead; `--summarize <trace>` reports a trace you recorded by hand.
 latency *args:
     #!/usr/bin/env bash
     set -euo pipefail

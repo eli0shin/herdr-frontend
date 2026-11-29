@@ -154,13 +154,14 @@ and Zig's compiler runtime:
 ## Rune (MIT, dependency)
 
 - [anomalyco/rune](https://github.com/anomalyco/rune) at
-  [`4918969f04dce020f63b34e024368a86e5e1857d`](https://github.com/anomalyco/rune/tree/4918969f04dce020f63b34e024368a86e5e1857d),
+  [`15041b21d7f9728c9c9284be4871d6c0924f11b9`](https://github.com/anomalyco/rune/tree/15041b21d7f9728c9c9284be4871d6c0924f11b9),
   the UI framework (`rune`, `rune-kit`). Copyright (c) 2026 Anomaly. MIT,
   [licenses/Rune-MIT.txt](licenses/Rune-MIT.txt). Its forks of winit, wgpu-hal, naga,
   parley_engine and accesskit, which `Cargo.toml` patches in from the same repository, keep their
   upstream licenses (see "Rust crates").
-- `scripts/check_rune_pins.py` is copied unchanged from Rune's `scripts/check_rune_pins.py` at that
-  revision and carries Rune's license in its header.
+- `scripts/check_rune_pins.py` is copied unchanged from Rune's `scripts/check_rune_pins.py` at
+  [`4918969f04dce020f63b34e024368a86e5e1857d`](https://github.com/anomalyco/rune/blob/4918969f04dce020f63b34e024368a86e5e1857d/scripts/check_rune_pins.py)
+  and carries Rune's license in its header.
 
 ## Unicode data (Unicode-3.0)
 
