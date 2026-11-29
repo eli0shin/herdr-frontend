@@ -39,9 +39,9 @@ Under Rune (ticket 070):
   sidebar toggles, zoom, resizes, a live drag resize and smooth scrolls, no frame showed a pane
   and the chrome round it apart. That needs `presentsWithTransaction` set as Rune takes each
   drawable (`on_frame_stage`), not after its frame.
-- **The blend costs WindowServer about what Rune's copy cost us.** On floods, under keeps most of
-  067's saving: 13–17% busy against main's 21–36% (above: 12–13%). In Eli's setup with an agent
-  printing, it costs more than main: 6.8–8.9% against 6.3% (above: 4.8–5.3%).
+- **WindowServer pays for the blend.** On floods, under keeps most of 067's saving: 13–17% busy
+  against main's 21–36% (above: 12–13%). In Eli's setup with an agent printing, it costs more
+  than main: 6.8–8.9% against 6.3% (above: 4.8–5.3%).
 
 Recommendation: [below](#recommendation).
 
@@ -336,15 +336,18 @@ Three things the window needs, all in the app:
 
 ### Sync, on screen
 
-How it was checked: a debug build paints magenta under everything (`HERDR_FRONTEND_NATIVE_SEAMS=1`)
-and green for the host's background. So a frame where a pane's hole and its layer disagree shows
-magenta, and a frame where the panes lag the tab area (as on main) shows green. The window,
+How it was checked: `HERDR_FRONTEND_NATIVE_SEAMS=1` turns the host's background green and puts a
+magenta layer under the host, out past the window's edges. Through a hole, green then shows
+wherever no pane's layer is: a pane's layer off its hole, or the panes a frame behind a grown tab
+area, as on main. Magenta shows only where the host itself lags the window's edge. The window,
 1200 × 800 pt on the Samsung with a split tab and 3,000 lines of scrollback, was recorded at
 60 fps (`ffmpeg` screen capture, lossless) through 4 sidebar toggles, 5 zoom steps, 4 resizes,
-a 2 s live drag resize, and trackpad smooth scrolls up, down and a flick. Every frame was scanned.
+a 2 s live drag resize, and trackpad smooth scrolls up, down and a flick. Every frame was scanned,
+and each frame with green was checked for where the green sits (`greens.py`).
 
-The first recording found a real desync: during the drag resize, in 2 frames a pane's layer was
-about 9 pt off its hole, its text over the split gap. The cause: the layers present in Core
+The first recording, before the host had a background, found a real desync: during the drag
+resize, in 2 frames a pane's layer was about 9 pt off its hole, its text over the split gap, and
+magenta where the hole had no layer. The cause: the layers present in Core
 Animation's transaction, after Rune's frame. Rune's layer joins that transaction only while
 `presentsWithTransaction` is on, and Rune sets it to "only while the window's frame moves" at the
 start of every frame (`window/host/stepping.rs` `step_frame`) and turns it off after every present
@@ -358,8 +361,9 @@ After that, over 2,040 frames:
 
 | | frames |
 | --- | --- |
-| a hole and its layer disagreeing (magenta) | 0 |
-| the panes a frame behind the tab area (green), as on main | 46: 3 zoom steps, 2 frames of a resize, 41 frames of the drag |
+| green beside a split, the sidebar or the tab strip: a pane's layer off its hole | 0 |
+| green only along the window's grown right and bottom edge: the panes a frame behind the tab area, as on main | 46: 2 zoom steps, 3 frames of two resizes, 41 frames of the drag |
+| magenta: the host behind the window's edge | 0 |
 | a seam or tear between a pane and the chrome round it | 0 |
 
 The green frames are the app's own lag, the same on main, where they show the background
@@ -404,7 +408,7 @@ Per frame, ms of GPU (ours / WindowServer's), round 1, round 2:
 - **Our GPU is the same in either order,** about 1 ms a frame: the pane's layer draws the same
   frame.
 - **WindowServer pays for the blend.** With the pane's layer over Rune's, WindowServer composites
-  an opaque layer and skips what's under it: 1.5 to 2.05 ms a frame. Under Rune's non-opaque
+  an opaque layer and skips what's under it: 1.46 to 2.05 ms a frame. Under Rune's non-opaque
   layer it reads and blends Rune's pixels over the whole pane on every present: 1.9 to 2.7 ms,
   about what main's whole-window composite costs (2.1 to 2.5 ms). That's up to 0.65 ms more a
   frame than above, about 0.5 on most streams, and 0 to 5 points of busy.
@@ -441,7 +445,7 @@ time at rest.
   shows in no busy figure. Its trace has no more pane frames than above's; this spike didn't
   look further.
 - **With an agent printing, under costs more than main:** 0.5 to 2.6 points of busy, and 8 to
-  18 ms/s more WindowServer time, where above costs 1 to 1.5 points less. Eli's tab is one pane, about
+  19 ms/s more WindowServer time, where above costs 1 to 1.5 points less. Eli's tab is one pane, about
   90% of the window. Every present of the pane's 13 Mpx layer has WindowServer blend Rune's
   transparent layer over all of it as well. On main it composites one opaque layer; above, one
   opaque layer too.
@@ -456,7 +460,7 @@ Under Rune, [§3](#3-what-a-full-move-costs)'s table changes in these rows:
 | The peek | a second layer inside the peek's popup | nothing to do: Rune's grid draws it, as now |
 | Zoom and resize | `presentsWithTransaction`, as the rings | the same, set at `FrameStage::Acquire`; plus the host's background for the frame the panes lag |
 | A pane's edge | the layer's own | whole pixels, filled with the background |
-| WindowServer per pane present | an opaque layer: 1.5–2.05 ms for half the 5K window, 2.0–2.3 ms for Eli's 90% | a blend under Rune's layer: 1.9–2.7 ms and 3.2–4.2 ms |
+| WindowServer per pane present | an opaque layer: 1.46–2.05 ms for half the 5K window, 2.0–2.3 ms for Eli's 90% | a blend under Rune's layer: 1.9–2.7 ms and 3.2–4.2 ms |
 
 The rest of §3 holds in either order: bold and italic faces, clusters, kitty images, damage
 tracking, occlusion, accessibility, and `--snap`. Under Rune, the scrollbar can stay Rune's: it's
@@ -536,4 +540,4 @@ In `~/.local/state/herdr-frontend-070-traces/` (the scripts ran from `/tmp/hf070
 | `video/under1.mkv`, `video/under2.mkv`, `video/off2.mkv` | the sync recordings: under before and after the `FrameStage::Acquire` fix, and main, with each event's time (`.events`; `scripts/sync.sh`) |
 | `shots/` | the window in each mode, the palette and the peek over panes, and the diffs against main (`scripts/three.sh`, `scripts/diff.py`) |
 | `crops/` | the frames the images here come from |
-| `scripts/` | the isolated core and app (`env.sh`, `launch.sh`, `probe.py`), the frame scans (`scan.py`, `motion.py`, `dump.py`), the trackpad scroll and drag (`scroll.swift`, `drag.swift`) |
+| `scripts/` | the isolated core and app (`env.sh`, `launch.sh`, `probe.py`), the frame scans (`scan.py`, `greens.py`, `motion.py`, `dump.py`), the trackpad scroll and drag (`scroll.swift`, `drag.swift`) |
