@@ -25,11 +25,6 @@
       "note": "auto-session-name.ts: tab.rename from the tab's first Pi pane.",
       "do": "tab.rename",
       "args": {"id": "{{tb:work-2}}", "name": "fix-login"}
-    },
-    {
-      "name": "dot stow switches to eli",
-      "do": "layout.switch",
-      "args": {"name": "eli"}
     }
   ]
 }

@@ -368,10 +368,9 @@ impl Drop for App {
 /// Copies Eli's Herdr app config into `home`, minus what belongs to his running window (its
 /// socket, its view, its window place and its seen marks) and what his use of it left behind:
 /// the mods' stores (`data/`: the Agents list's times, the palette's recent commands) and the
-/// shared state, which starts from his tracked `shared.defaults.json` as a fresh `dot stow`
-/// leaves it (so his hidden machines and space colors stay out). Both apps then start from
-/// their defaults. The window opens at 1200 × 800, as herdr-frontend's does. The source is only
-/// read.
+/// shared state, which starts from his tracked `shared.defaults.json` (so his hidden machines
+/// and space colors stay out). Both apps then start from their defaults. The window opens at
+/// 1200 × 800, as herdr-frontend's does. The source is only read.
 fn copy_config(config: &Path, home: &Path) -> Result<(), String> {
     const SKIP: [&str; 7] = [
         "herdr-app.sock",
