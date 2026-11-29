@@ -16,6 +16,7 @@ pub mod link;
 pub mod machines;
 mod scenes;
 pub mod shared;
+pub mod spinners;
 pub mod state;
 pub mod toast;
 pub mod view;
@@ -66,7 +67,10 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
         .window_options(window::options(saved.as_ref()))
         .macos_window(window::mac())
         .chrome(window::CHROME)
-        .on_window(move |handle| on_window.created(handle, placed.as_ref()))
+        .on_window(move |handle| {
+            spinners::window_opened();
+            on_window.created(handle, placed.as_ref());
+        })
         .on_window_geometry(|s, geometry, _| {
             let scale = geometry.scale_factor as f32;
             let (w, h) = geometry.physical_size;
@@ -82,6 +86,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
             move || {
                 let mut s = State::new(Box::new(link::Offline), home, keeper);
                 s.reveal = Some(reveal);
+                s.native_spinners = cfg!(target_os = "macos");
                 if let Some(tap) = tap {
                     s.serve_harness(tap);
                 }
@@ -89,9 +94,12 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
                 s
             }
         });
-    if let Some(tap) = tap {
-        app = app.on_frame_drawn(move |rt| tap.record(rt));
-    }
+    app = app.on_frame_drawn(move |rt| {
+        spinners::frame_drawn(rt);
+        if let Some(tap) = &tap {
+            tap.record(rt);
+        }
+    });
     // `HERDR_FRONTEND_LATENCY=<file>`: each frame, for the input-to-frame trace (`docs/latency.md`).
     if terminal::latency::enabled() {
         app = app

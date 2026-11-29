@@ -1,0 +1,543 @@
+//! The working rings in small layers of their own (`docs/sidebar.md` "Spinners"): a step of a
+//! ring's turn redraws only its layer, about 12 points square, so the window's Metal layer
+//! presents nothing while nothing else changes, and WindowServer composites only that small
+//! rect. Drawn whole, each step cost a full-window present, about 2.4 ms of WindowServer's GPU
+//! at 5K (`docs/latency.md` "At rest").
+//!
+//! Rune lays out an empty box keyed [`NATIVE`] where each ring goes (`view::spinner::ring`).
+//! After every frame Rune draws, [`frame_drawn`] reads where those boxes ended up
+//! ([`placements`]) and puts a layer on each, in Core Animation's current transaction. The
+//! window's Metal layer presents in that transaction too (`presentsWithTransaction`), so a layer
+//! moves with its row in the same refresh: a scroll of the Agents list, the sidebar shown or
+//! hidden, a resize, the zoom. A box its ancestors clip (the list's edge) shows only its
+//! visible part; one that's gone, faded out or clipped away has no layer. The toasts' column,
+//! which Rune draws over everything, is cut out of a layer it overlaps. While Rune draws
+//! anything else over the shell (a popup, menu, dialog, copy mode's bar, the peek), Rune draws
+//! the rings itself (`State::spinners_native`), so a layer never draws over them.
+//!
+//! Every layer shows the same step at the same moment: one timer steps them all, at
+//! [`STEPS`](crate::view::spinner::STEPS) a turn, on the step [`step_at`] reads from one clock.
+//! That clock starts as the window opens ([`window_opened`]), close to the clock Rune samples
+//! its `Cycle`s from, so when Rune takes the rings over for a popup and gives them back, they
+//! carry on near the angle they were at.
+//! The layers move with no animation: each change lands in the transaction that makes it.
+//! With motion reduced (System Settings), they hold still at the first step, as Rune's do.
+
+use rune::{MotionElement, Runtime};
+
+use crate::State;
+use crate::view::spinner::NATIVE;
+#[cfg(target_os = "macos")]
+use crate::view::spinner::step_at;
+
+/// The toasts' column, drawn over the shell (`toast::view`).
+const TOASTS: &str = "toasts";
+
+/// Where one ring's layer goes, in window points (the view's points times the zoom).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    /// The ring's box as this frame drew it.
+    pub rect: [f32; 4],
+    /// The part of it its ancestors' clips leave showing.
+    pub visible: [f32; 4],
+    /// Its opacity, its ancestors' included.
+    pub opacity: f32,
+    /// The toasts' column, where it overlaps the visible part: the layer leaves it out.
+    pub covered: Option<[f32; 4]>,
+}
+
+/// The rings' layers for the frame `rt` last drew, in tree order: none for a box that's
+/// leaving, faded out or clipped away. `scratch` keeps its capacity between frames.
+pub fn placements(rt: &Runtime<State>, scratch: &mut Vec<MotionElement>) -> Vec<Placement> {
+    rt.motion_elements(scratch);
+    let key = |e: &MotionElement| rt.element_path(e.id).and_then(|(_, key)| key);
+    // Rune lays the view out in the zoomed view's points.
+    let zoom = rt.zoom();
+    let window = |r: [f32; 4]| r.map(|v| v * zoom);
+    let toasts = scratch
+        .iter()
+        .find(|e| key(e) == Some(TOASTS))
+        .map(|e| window(e.visible));
+    scratch
+        .iter()
+        .filter(|e| key(e) == Some(NATIVE))
+        .filter(|e| !e.is(MotionElement::EXITING) && e.opacity > 0.0)
+        .filter(|e| e.visible[2] > 0.0 && e.visible[3] > 0.0)
+        .map(|e| Placement {
+            rect: window(e.rect),
+            visible: window(e.visible),
+            opacity: e.opacity,
+            covered: toasts.filter(|t| overlap(*t, window(e.visible))),
+        })
+        .collect()
+}
+
+/// Whether two `[x, y, w, h]` rects share any area.
+fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// `c` at `alpha` of its strength, as `CGColor`'s sRGB components: Rune's colours are linear
+/// light (`Rgba::color`), and Core Graphics takes them gamma-encoded, as the theme's hex has
+/// them. Alpha stays as it is, straight.
+pub fn srgb(c: rune::Color, alpha: f32) -> [f64; 4] {
+    let k = |v: f32| f64::from(rune::color::srgb_encode(v.clamp(0.0, 1.0)).clamp(0.0, 1.0));
+    [
+        k(c.r),
+        k(c.g),
+        k(c.b),
+        f64::from((c.a * alpha).clamp(0.0, 1.0)),
+    ]
+}
+
+/// `App::on_window`: the layers' clock starts with the window's, which Rune's `Cycle`s read.
+pub fn window_opened() {
+    #[cfg(target_os = "macos")]
+    std::sync::LazyLock::force(&mac::ORIGIN);
+}
+
+/// `App::on_frame_drawn` in a window that draws its rings natively: puts the layers where this
+/// frame's boxes are.
+pub fn frame_drawn(rt: &Runtime<State>) {
+    #[cfg(target_os = "macos")]
+    if rt.state.native_spinners {
+        mac::frame_drawn(rt);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = rt;
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::cell::RefCell;
+    use std::sync::LazyLock;
+    use std::time::Instant;
+
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2_core_foundation::{
+        CFAbsoluteTimeGetCurrent, CFRetained, CFRunLoop, CFRunLoopTimer, CGAffineTransform,
+        CGPoint, CGRect, CGSize, kCFRunLoopCommonModes,
+    };
+    use objc2_core_graphics::{CGColor, CGMutablePath};
+    use objc2_quartz_core::{
+        CALayer, CAShapeLayer, CATransaction, kCAFillRuleEvenOdd, kCALineCapRound,
+    };
+    use rune::raw_window_handle::RawWindowHandle;
+    use rune::{Color, MotionElement, Runtime, WindowHandle};
+
+    use super::{Placement, placements, srgb, step_at};
+    use crate::State;
+    use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW};
+
+    /// The clock every layer's step is read from, from when the window opened.
+    pub(super) static ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+    fn now() -> f64 {
+        ORIGIN.elapsed().as_secs_f64()
+    }
+
+    /// One step, in seconds.
+    fn step_time() -> f64 {
+        f64::from(PERIOD) / STEPS as f64
+    }
+
+    thread_local! {
+        /// The window's layers, made on the first frame with a ring. On the UI thread only, as
+        /// Rune's frames and the step timer run.
+        static LAYERS: RefCell<Option<Layers>> = const { RefCell::new(None) };
+        static SCRATCH: RefCell<Vec<MotionElement>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn frame_drawn(rt: &Runtime<State>) {
+        let shown = SCRATCH.with_borrow_mut(|scratch| placements(rt, scratch));
+        LAYERS.with_borrow_mut(|layers| {
+            if layers.is_none() && shown.is_empty() {
+                return;
+            }
+            let Some(handle) = rt.state.window.handle() else {
+                return;
+            };
+            if layers.is_none() {
+                *layers = Layers::new(&handle);
+            }
+            let Some(l) = layers.as_mut() else { return };
+            let scale = handle.scale().unwrap_or(2.0);
+            let still = rt.system_reduced_motion();
+            l.show(&shown, rt.state.chrome.working, scale, still);
+        });
+    }
+
+    /// One ring: a layer clipped to the box's visible part, the ring and its arc in it.
+    struct Ring {
+        clip: Retained<CALayer>,
+        ring: Retained<CAShapeLayer>,
+        arc: Retained<CAShapeLayer>,
+        /// The size its paths were made for.
+        size: f64,
+    }
+
+    struct Layers {
+        /// Over the content view's layer and the Metal layer in it, every ring in it.
+        host: Retained<CALayer>,
+        /// The content view's layer.
+        root: Retained<CALayer>,
+        /// Rune's Metal layer, which presents in the transaction that moves the rings.
+        metal: Option<Retained<AnyObject>>,
+        rings: Vec<Ring>,
+        /// How many of `rings` show.
+        shown: usize,
+        color: Option<Color>,
+        scale: f64,
+        step: usize,
+        timer: Option<CFRetained<CFRunLoopTimer>>,
+    }
+
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
+        CGRect {
+            origin: CGPoint { x, y },
+            size: CGSize {
+                width: w,
+                height: h,
+            },
+        }
+    }
+
+    fn cg(c: Color, alpha: f32) -> CFRetained<CGColor> {
+        let [r, g, b, a] = srgb(c, alpha);
+        CGColor::new_srgb(r, g, b, a)
+    }
+
+    /// The arc turned to `step`, clockwise from twelve o'clock (the host is top-down).
+    fn turn(step: usize) -> CGAffineTransform {
+        let a = step as f64 * std::f64::consts::TAU / STEPS as f64;
+        let (sin, cos) = a.sin_cos();
+        CGAffineTransform {
+            a: cos,
+            b: sin,
+            c: -sin,
+            d: cos,
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
+    /// The content view's layer, while the window is open.
+    fn content_layer(handle: &WindowHandle) -> Option<Retained<CALayer>> {
+        handle
+            .with_raw_handle(|h| {
+                let RawWindowHandle::AppKit(appkit) = h.as_raw() else {
+                    return None;
+                };
+                let view = appkit.ns_view.as_ptr().cast::<AnyObject>();
+                // SAFETY: winit's content view, alive for this callback; `layer` returns the
+                // view's backing layer (or nil), retained here.
+                unsafe {
+                    let layer: *mut CALayer = msg_send![view, layer];
+                    Retained::retain(layer)
+                }
+            })
+            .ok()
+            .flatten()
+    }
+
+    /// The CAMetalLayer in `root` that wgpu draws into.
+    fn metal_layer(root: &CALayer) -> Option<Retained<AnyObject>> {
+        let class = AnyClass::get(c"CAMetalLayer")?;
+        // SAFETY: the sublayers are CALayers, read on the UI thread.
+        let sublayers = unsafe { root.sublayers() }?;
+        sublayers.iter().find_map(|layer| {
+            let object: &AnyObject = layer.as_ref();
+            // SAFETY: `isKindOfClass:` on a live object.
+            let metal: Bool = unsafe { msg_send![object, isKindOfClass: class] };
+            metal
+                .as_bool()
+                .then(|| Retained::into_super(Retained::into_super(layer)))
+        })
+    }
+
+    impl Layers {
+        fn new(handle: &WindowHandle) -> Option<Layers> {
+            let root = content_layer(handle)?;
+            let host = CALayer::new();
+            // Siblings composite by zPosition first, and AppKit re-sorts the content view's
+            // sublayers to its subviews' order when it updates its layer tree.
+            host.setZPosition(10.0);
+            // Top-down, as Rune's points are.
+            host.setGeometryFlipped(!root.contentsAreFlipped());
+            host.setFrame(root.bounds());
+            root.addSublayer(&host);
+            let metal = metal_layer(&root);
+            Some(Layers {
+                host,
+                root,
+                metal,
+                rings: Vec::new(),
+                shown: 0,
+                color: None,
+                scale: 0.0,
+                step: 0,
+                timer: None,
+            })
+        }
+
+        /// The layers as this frame's `shown` boxes, in Core Animation's current transaction.
+        fn show(&mut self, shown: &[Placement], color: Color, scale: f64, still: bool) {
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            self.sync_present();
+            self.host.setFrame(self.root.bounds());
+            let restyle = self.color != Some(color) || self.scale != scale;
+            self.color = Some(color);
+            self.scale = scale;
+            if restyle {
+                for r in &self.rings {
+                    style(r, color, scale);
+                }
+            }
+            self.step = if still { 0 } else { step_at(now()) };
+            for (i, p) in shown.iter().enumerate() {
+                if i == self.rings.len() {
+                    let ring = Ring::new();
+                    style(&ring, color, scale);
+                    self.host.addSublayer(&ring.clip);
+                    self.rings.push(ring);
+                }
+                self.rings[i].place(p, scale);
+                self.rings[i].arc.setAffineTransform(turn(self.step));
+            }
+            for r in self.rings.iter().skip(shown.len()) {
+                r.clip.setHidden(true);
+            }
+            self.shown = shown.len();
+            CATransaction::commit();
+            if self.shown > 0 && !still {
+                self.start();
+            } else {
+                self.stop();
+            }
+        }
+
+        /// The Metal layer presents in the current transaction: Rune turns it off again when a
+        /// live resize ends, and wgpu reads it for the next drawable.
+        fn sync_present(&mut self) {
+            if self.metal.is_none() {
+                self.metal = metal_layer(&self.root);
+            }
+            let Some(metal) = &self.metal else { return };
+            // SAFETY: a live CAMetalLayer on the UI thread, between frames.
+            unsafe {
+                let on: Bool = msg_send![&**metal, presentsWithTransaction];
+                if !on.as_bool() {
+                    let _: () = msg_send![&**metal, setPresentsWithTransaction: Bool::YES];
+                }
+            }
+        }
+
+        /// Steps the rings at each step's start, from the next one.
+        fn start(&mut self) {
+            if self.timer.is_some() {
+                return;
+            }
+            let dt = step_time();
+            let t = now();
+            // Slots are centred on their step (`step_at`): the next starts half a step after it.
+            let next = ((t / dt - 0.5).floor() + 1.5) * dt;
+            let fire = CFAbsoluteTimeGetCurrent() + (next - t) + 0.001;
+            // SAFETY: a repeating timer with no context; `tick` only reads `LAYERS` on the
+            // UI thread's run loop.
+            let timer = unsafe {
+                CFRunLoopTimer::new(None, fire, dt, 0, 0, Some(tick), std::ptr::null_mut())
+            };
+            let Some(timer) = timer else { return };
+            // SAFETY: a timer this made, not yet on a run loop.
+            unsafe { timer.set_tolerance(0.002) };
+            if let Some(main) = CFRunLoop::main() {
+                // SAFETY: the run loop's common modes, a constant CF provides.
+                main.add_timer(Some(&timer), unsafe { kCFRunLoopCommonModes });
+            }
+            self.timer = Some(timer);
+        }
+
+        fn stop(&mut self) {
+            if let Some(timer) = self.timer.take() {
+                timer.invalidate();
+            }
+        }
+
+        /// A step: every ring turns to it at once.
+        fn tick(&mut self) {
+            let step = step_at(now());
+            if step == self.step {
+                return;
+            }
+            self.step = step;
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            for r in self.rings.iter().take(self.shown) {
+                r.arc.setAffineTransform(turn(step));
+            }
+            CATransaction::commit();
+        }
+    }
+
+    unsafe extern "C-unwind" fn tick(_: *mut CFRunLoopTimer, _: *mut std::ffi::c_void) {
+        LAYERS.with(|layers| {
+            if let Ok(mut layers) = layers.try_borrow_mut()
+                && let Some(l) = layers.as_mut()
+            {
+                l.tick();
+            }
+        });
+    }
+
+    /// The ring's color and pixels: the ring at its strength, the arc whole.
+    fn style(r: &Ring, color: Color, scale: f64) {
+        r.ring.setStrokeColor(Some(&cg(color, RING_OPACITY)));
+        r.arc.setStrokeColor(Some(&cg(color, 1.0)));
+        for layer in [&r.ring, &r.arc] {
+            layer.setContentsScale(scale);
+        }
+        if let Some(mask) = r.clip.mask() {
+            mask.setContentsScale(scale);
+        }
+    }
+
+    impl Ring {
+        fn new() -> Ring {
+            let clip = CALayer::new();
+            clip.setMasksToBounds(true);
+            let shape = || {
+                let s = CAShapeLayer::new();
+                s.setFillColor(None);
+                // SAFETY: a constant QuartzCore provides.
+                s.setLineCap(unsafe { kCALineCapRound });
+                clip.addSublayer(&s);
+                s
+            };
+            let ring = shape();
+            let arc = shape();
+            Ring {
+                clip,
+                ring,
+                arc,
+                size: 0.0,
+            }
+        }
+
+        /// The ring's paths for `size` points: the 24-point view box's ring and quarter arc,
+        /// from twelve o'clock to three.
+        fn shape(&mut self, size: f64) {
+            if self.size == size {
+                return;
+            }
+            self.size = size;
+            let k = size / f64::from(VIEW);
+            let (c, r) = (12.0 * k, f64::from(RADIUS) * k);
+            let ring = CGMutablePath::new();
+            let arc = CGMutablePath::new();
+            // SAFETY: fresh paths, no transform.
+            unsafe {
+                CGMutablePath::add_ellipse_in_rect(
+                    Some(&ring),
+                    std::ptr::null(),
+                    rect(c - r, c - r, 2.0 * r, 2.0 * r),
+                );
+                // Top-down, so the angle grows clockwise on screen.
+                CGMutablePath::add_arc(
+                    Some(&arc),
+                    std::ptr::null(),
+                    c,
+                    c,
+                    r,
+                    -std::f64::consts::FRAC_PI_2,
+                    0.0,
+                    false,
+                );
+            }
+            for (layer, path) in [(&self.ring, &ring), (&self.arc, &arc)] {
+                layer.setBounds(rect(0.0, 0.0, size, size));
+                layer.setLineWidth(f64::from(STROKE) * k);
+                layer.setPath(Some(path));
+            }
+        }
+
+        /// Over `p`'s box, clipped to its visible part, with the toasts cut out.
+        fn place(&mut self, p: &Placement, scale: f64) {
+            let f = |v: f32| f64::from(v);
+            let [x, y, w, h] = p.rect.map(f);
+            let [vx, vy, vw, vh] = p.visible.map(f);
+            self.clip.setHidden(false);
+            self.clip.setOpacity(p.opacity);
+            self.clip.setFrame(rect(vx, vy, vw, vh));
+            self.shape(w.min(h));
+            let centre = CGPoint {
+                x: x - vx + w / 2.0,
+                y: y - vy + h / 2.0,
+            };
+            self.ring.setPosition(centre);
+            self.arc.setPosition(centre);
+            match p.covered {
+                // SAFETY: no mask.
+                None => unsafe { self.clip.setMask(None) },
+                Some([tx, ty, tw, th]) => {
+                    let mask = CAShapeLayer::new();
+                    mask.setContentsScale(scale);
+                    // SAFETY: a constant QuartzCore provides.
+                    mask.setFillRule(unsafe { kCAFillRuleEvenOdd });
+                    let path = CGMutablePath::new();
+                    // SAFETY: a fresh path, no transform.
+                    unsafe {
+                        CGMutablePath::add_rect(
+                            Some(&path),
+                            std::ptr::null(),
+                            rect(0.0, 0.0, vw, vh),
+                        );
+                        CGMutablePath::add_rect(
+                            Some(&path),
+                            std::ptr::null(),
+                            rect(f(tx) - vx, f(ty) - vy, f(tw), f(th)),
+                        );
+                    }
+                    mask.setFrame(rect(0.0, 0.0, vw, vh));
+                    mask.setPath(Some(&path));
+                    // SAFETY: a fresh layer, in no layer tree.
+                    unsafe { self.clip.setMask(Some(&mask)) };
+                }
+            }
+        }
+    }
+
+    impl Drop for Layers {
+        fn drop(&mut self) {
+            self.stop();
+            self.host.removeFromSuperlayer();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::theme::Theme;
+
+    #[test]
+    fn a_layer_paints_the_theme_s_working_colour_as_rune_does() {
+        // Arctic's working is #3794ff: Rune holds it in linear light, the layer takes it back
+        // as the hex says.
+        let working = Theme::arctic().chrome().working;
+        let [r, g, b, a] = srgb(working, 1.0);
+        for (got, want) in [(r, 0x37), (g, 0x94), (b, 0xff)] {
+            assert!(
+                (got - f64::from(want) / 255.0).abs() < 1e-3,
+                "{got} for {want:#x}"
+            );
+        }
+        assert_eq!(a, 1.0);
+        // The ring under the arc: the same colour at a quarter's strength.
+        let [r2, g2, b2, a2] = srgb(working, crate::view::spinner::RING_OPACITY);
+        assert_eq!([r2, g2, b2], [r, g, b]);
+        assert!((a2 - f64::from(crate::view::spinner::RING_OPACITY)).abs() < 1e-6);
+    }
+}

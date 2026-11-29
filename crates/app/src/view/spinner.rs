@@ -8,23 +8,48 @@
 //! with a quarter arc on it), and the peek bar's braille glyph. Each goes round once per
 //! [`PERIOD`].
 //!
+//! In the window, a ring is drawn by Core Animation, in a small layer of its own over Rune's
+//! ([`crate::spinners`]): Rune lays out an empty box keyed [`NATIVE`] where it goes, and a step
+//! of the turn redraws only that layer, so the window presents nothing while nothing else
+//! changes. Rune draws the rings itself while a popup, a dialog, copy mode's bar or the peek is
+//! open ([`State::spinners_native`]), since a layer over Rune's would draw over them, and
+//! headless, in scenes and tests.
+//!
 //! Every spinner on screen points the same way at the same moment, as Herdr app's do, however
-//! long ago each one came: they all read the window's one clock. Rune's rotating loop
+//! long ago each one came: they all read one clock, which starts when the window opens. Rune's rotating loop
 //! (`LoopSpec::rotation`) would start each spinner's turn when it mounts, so a sidebar of
 //! agents that started working at different times would turn out of step. A [`Cycle`] is
 //! sampled from the window's clock instead ("every cycle with the same period stays in
-//! phase"), so a spinner is its frames stacked, each shown by a `Cycle` for its slot of the
-//! turn: the ring's arc at [`STEPS`] angles, the braille glyph's ten frames.
+//! phase"), so a spinner Rune draws is its frames stacked, each shown by a `Cycle` for its slot
+//! of the turn: the ring's arc at [`STEPS`] angles, the braille glyph's ten frames. The layers
+//! all turn together, on one timer, at the step [`step_at`] reads from a clock started with
+//! the window's (`crate::spinners`).
 
 use std::sync::LazyLock;
 
 use rune::{Color, Cycle, El, Icon, TextStyle, el, icon, text};
 
+use crate::State;
+
 /// One turn, in seconds.
 pub const PERIOD: f32 = 0.9;
 
-/// The ring's arc's angles: one every 10°, 40 a second.
-pub const STEPS: usize = 36;
+/// The ring's arc's angles: one every 30°, about 13 steps a second. Each step costs a
+/// composite (`docs/latency.md` "At rest"), and the arc a third of the way round per step
+/// still reads as turning, as the system's twelve-spoke spinner does. It was 36 (40 a
+/// second).
+pub const STEPS: usize = 12;
+
+/// The key of the empty box Rune lays out where a ring's layer goes, inside the ring's own
+/// keyed element ([`crate::spinners`]).
+pub const NATIVE: &str = "native-spinner";
+
+/// The ring's geometry in its 24-point view box, which both Rune's icons and the layers draw:
+/// its centre, radius and stroke, and the ring's strength under the arc.
+pub const VIEW: f32 = 24.0;
+pub const RADIUS: f32 = 9.4;
+pub const STROKE: f32 = 3.2;
+pub const RING_OPACITY: f32 = 0.24;
 
 /// The ring, still under the arc.
 static RING: Icon = Icon {
@@ -83,9 +108,28 @@ fn frame(i: usize, n: usize, stops: &'static [(f32, f32)]) -> Cycle {
     }
 }
 
-/// The working ring, `size` points square, keyed `key`. Its arcs are its children, keyed
-/// `arc-<i>` for the `i`th of [`STEPS`] angles.
-pub fn ring(key: impl Into<String>, size: f32, color: Color) -> El {
+/// The step of the turn the window's clock is on at `t` seconds: the arc whose slot `t` is in,
+/// as the `Cycle`s show them.
+pub fn step_at(t: f64) -> usize {
+    let turns = (t / f64::from(PERIOD)).rem_euclid(1.0);
+    (turns * STEPS as f64).round() as usize % STEPS
+}
+
+/// The working ring, `size` points square, keyed `key`, in the working color: an empty box for
+/// its layer ([`NATIVE`]) when the window draws rings natively, else Rune's ([`rune_ring`]).
+pub fn ring(s: &State, key: impl Into<String>, size: f32) -> El {
+    if s.spinners_native() {
+        el().key(key)
+            .size(size, size)
+            .child(el().key(NATIVE).size(size, size))
+    } else {
+        rune_ring(key, size, s.chrome.working)
+    }
+}
+
+/// The ring as Rune draws it: its arcs are its children, keyed `arc-<i>` for the `i`th of
+/// [`STEPS`] angles.
+fn rune_ring(key: impl Into<String>, size: f32, color: Color) -> El {
     let arcs = ARCS.iter().enumerate().map(|(i, arc)| {
         icon(arc, size)
             .key(format!("arc-{i}"))
@@ -139,10 +183,27 @@ mod tests {
     }
 
     #[test]
+    fn the_layers_step_with_the_arcs_rune_shows() {
+        for k in 0..400 {
+            let t = f64::from(k) * 0.0071;
+            let steps = (t / f64::from(PERIOD)).rem_euclid(1.0) * STEPS as f64;
+            if (steps.fract() - 0.5).abs() > 0.01 {
+                assert_eq!(vec![step_at(t)], shown(t, STEPS, &ARC_SLOT), "t = {t}");
+            }
+        }
+    }
+
+    #[test]
     fn the_arcs_are_the_spinner_turned_a_step_at_a_time() {
         assert_eq!(ARCS.len(), STEPS);
         assert!(ARCS[0].body.contains("rotate(0 12 12)"));
-        assert!(ARCS[9].body.contains("rotate(90 12 12)"));
+        assert!(ARCS[3].body.contains("rotate(90 12 12)"));
+        assert!(RING.body.contains(&format!(r#"r="{RADIUS}""#)));
+        assert!(RING.body.contains(&format!(r#"stroke-width="{STROKE}""#)));
+        assert!(
+            RING.body
+                .contains(&format!(r#"stroke-opacity="{RING_OPACITY}""#))
+        );
         let names: std::collections::BTreeSet<_> = ARCS.iter().map(|a| a.name).collect();
         assert_eq!(names.len(), STEPS, "each angle is its own icon");
     }

@@ -131,7 +131,7 @@ pub fn view(s: &State, list: &ListPopup) -> El {
                     // Working spins, as the shipped picker's `glyph` does; the rest are marks.
                     let glyph = match status {
                         Some(Displayed::Working) => {
-                            spinner::ring(format!("picker-working-{i}"), 12.0, c.working)
+                            spinner::ring(s, format!("picker-working-{i}"), 12.0)
                         }
                         _ => text(match status {
                             Some(Displayed::Idle) => "○",

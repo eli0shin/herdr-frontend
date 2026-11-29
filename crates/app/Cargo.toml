@@ -39,8 +39,10 @@ png = "0.18.1"
 # `NSUserDefaults` default. The versions Rune's macOS platform code already uses.
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSObject", "NSString", "NSUserDefaults"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFCharacterSet", "CFData", "CFDictionary", "CFNumber", "CFString", "CFCGTypes", "CFURL"] }
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGContext", "CGColorSpace", "CGImage", "CGFont"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFCharacterSet", "CFData", "CFDate", "CFDictionary", "CFNumber", "CFRunLoop", "CFString", "CFCGTypes", "CFURL"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGContext", "CGColorSpace", "CGImage", "CGFont", "CGPath"] }
+# The working rings' layers (`src/spinners.rs`). The version Rune's macOS platform code uses.
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CALayer", "CAShapeLayer", "CATransaction"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontCollection", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
 
 # The end-to-end harness (`docs/e2e.md`): real windows on the person's display, so it runs only

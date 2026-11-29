@@ -11,6 +11,7 @@ mod frames;
 use frames::{AT, HOLD, assert_swaps, run, run_from};
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::busy_core;
+use herdr_frontend::view::spinner::STEPS;
 use herdr_frontend::{SIZE, State, app};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, WheelEvent};
 use serde_json::json;
@@ -193,7 +194,7 @@ fn spinners_that_came_at_different_times_point_the_same_way() {
         );
         seen.insert(arc);
     }
-    assert!(seen.len() > 20, "they turn: {seen:?}");
+    assert_eq!(seen.len(), STEPS, "they turn, through every step: {seen:?}");
 }
 
 /// The app on the busy core, headless, a frame drawn.
