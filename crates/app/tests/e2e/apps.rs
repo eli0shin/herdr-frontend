@@ -276,19 +276,19 @@ impl App {
     }
 
     /// Waits for the window to come to rest. herdr-frontend is at rest when the tree of its
-    /// drawn frames stays the same for half a second (up to `max`); Herdr app gets `max`. True
-    /// when it came to rest.
+    /// drawn frames stays the same for half a second (up to `max`), leaving out the working
+    /// spinners' arcs ([`at_rest`]); Herdr app gets `max`. True when it came to rest.
     pub fn settle(&self, max: Duration) -> bool {
         if self.which == Which::HerdrApp {
             std::thread::sleep(max);
             return true;
         }
         let start = Instant::now();
-        let mut last: Option<Value> = None;
+        let mut last: Option<Vec<Value>> = None;
         let mut since = Instant::now();
         std::thread::sleep(Duration::from_millis(250));
         while start.elapsed() < max.max(Duration::from_secs(1)) {
-            let elements = self.tree().ok().map(|t| t["elements"].clone());
+            let elements = self.tree().ok().map(|t| at_rest(&t));
             if elements.is_some() && elements == last {
                 if since.elapsed() >= Duration::from_millis(500) {
                     return true;
@@ -399,6 +399,24 @@ impl Drop for App {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+/// The elements of a drawn `tree` that settle compares: all but the working spinners' arcs.
+/// Off macOS Rune draws a spinner as arc elements (`…/spinner/arc-N`) whose opacity changes every
+/// frame while an agent works (on macOS it is one native layer), and the spinner is the one
+/// motion allowed, so it never comes to rest.
+fn at_rest(tree: &Value) -> Vec<Value> {
+    tree["elements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| {
+            !e["path"]
+                .as_str()
+                .is_some_and(|p| p.contains("/spinner/arc-"))
+        })
+        .cloned()
+        .collect()
 }
 
 /// The compositor's socket as an absolute path, when `WAYLAND_DISPLAY` names one relative to

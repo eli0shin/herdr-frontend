@@ -93,7 +93,8 @@ For each scenario, and for each app in turn:
 Then write the report.
 
 A capture first waits for the window to come to rest. herdr-frontend is at rest once the element tree of its
-drawn frames has stayed the same for half a second (up to 6 s). Herdr app gets a fixed `--settle`.
+drawn frames has stayed the same for half a second (up to 6 s), leaving out the working spinners'
+arcs, which Rune draws as elements off macOS and which move as long as an agent works. Herdr app gets a fixed `--settle`.
 Then the harness saves:
 
 - the whole window as a PNG: `screencapture -x -o -l <window id>` (macOS) or `grim` (Linux) for
@@ -114,18 +115,17 @@ target/e2e/<YYYYMMDD-HHMMSS>/
 
 The harness rewrites the report after each scenario, so a run stopped halfway still has one. A
 red action in the report means the app refused the step (a command it doesn't serve). The harness
-exits 1 when herdr-frontend failed anything:
+exits 1 when:
 
-- a run failed: it didn't start, didn't show the seed, wasn't on the isolated core, exited during
-  the scenario, or didn't open again after a `restart`. The scenario stops there, and the report
-  keeps the steps captured before it;
-- it refused a step (a `do` that exited non-zero, keys or text its socket refused);
-- a capture failed: no screenshot, no tree;
+- either app's run failed: it didn't start, didn't show the seed, wasn't on the isolated core,
+  exited during the scenario, or didn't open again after a `restart`. The scenario stops there for
+  that app, and the report keeps the steps captured before it;
+- herdr-frontend refused a step (a `do` that exited non-zero, keys or text its socket refused);
+- a capture of herdr-frontend failed: no screenshot, no tree;
 - a step's `expect` isn't met.
 
-Each is listed in red at the top of its scenario and printed as the run goes. Herdr app's
-answers are only reported: a step it refuses, or a run of it that fails, is part of the
-comparison and fails nothing but its own run.
+Each is listed in red at the top of its scenario and printed as the run goes. A step Herdr app
+refuses is only reported: that's part of the comparison, so it fails nothing.
 
 ## The seed
 

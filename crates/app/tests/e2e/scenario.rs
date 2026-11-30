@@ -13,7 +13,7 @@
 //!   element tree of the frame it drew.
 //!
 //! herdr-frontend must do every step: a step it refuses, a capture that fails or an `expect` it
-//! doesn't meet fails the run ([`failures`]). Herdr app's answers are only reported.
+//! doesn't meet fails the run ([`failures`]). A step Herdr app refuses is only reported.
 
 use std::path::Path;
 use std::time::Duration;

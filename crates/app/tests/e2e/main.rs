@@ -157,11 +157,10 @@ fn run() -> Result<i32, String> {
             if let Err(e) = ran {
                 failed.push(e);
             }
-            // Only herdr-frontend's failures fail the run; Herdr app's are the comparison's.
             for e in failed {
                 eprintln!("e2e: {} on {}: {e}", s.id, which.title());
                 record.problems.push(format!("{}: {e}", which.title()));
-                problems += usize::from(which == Which::Frontend);
+                problems += 1;
             }
         }
         report.scenarios.push(record);
