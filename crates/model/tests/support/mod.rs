@@ -18,8 +18,10 @@ pub struct Core {
     pub terminals: BTreeMap<String, Terminal>,
     pub calls: Vec<Request>,
     next: u32,
-    /// Fail every document call for these machines.
+    /// Fail every document read for these machines.
     pub down: Vec<Option<String>>,
+    /// How a read on a machine in `down` fails.
+    pub down_kind: ErrorKind,
     /// The app clock, in seconds, passed with every step.
     pub now: f64,
     /// What every `machine.exec` answers, but those in `exec_by`.
@@ -81,6 +83,7 @@ impl Core {
             calls: Vec::new(),
             next: 100,
             down: Vec::new(),
+            down_kind: ErrorKind::Other("unreachable".into()),
             now: 0.0,
             exec: exited(0),
             exec_by: BTreeMap::new(),
@@ -317,10 +320,7 @@ pub fn run_effects(m: &mut Model, core: &mut Core, effects: Vec<Effect>) -> Vec<
                     match round {
                         Round::Read(_) => {
                             let result = if down {
-                                Err(error(
-                                    ErrorKind::Other("unreachable".into()),
-                                    "machine down",
-                                ))
+                                Err(error(core.down_kind.clone(), "machine down"))
                             } else {
                                 let (value, version) =
                                     core.docs.get(&machine).cloned().unwrap_or((Value::Null, 0));

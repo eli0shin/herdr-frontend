@@ -15,6 +15,11 @@
 //!   the projection at the known version, carrying every edit made since the last one.
 //! - On `conflict` it reads again and replays the intents on the fresh copy. Intents whose target
 //!   is gone are dropped and reported; after [`MAX_REPLAYS`] conflicts in a row the rest are too.
+//!   The screen then shows the core's copy. Nothing is said about either: Eli never asked to
+//!   hear about edits another screen's write overtook, and a notice for giving up showed often
+//!   with nothing actually wrong.
+//! - A failed round says nothing either. An edit made while the layout can't take one is refused
+//!   with [`EditError::Unavailable`], and the caller says why ([`Mirror::layout`]).
 //! - A `doc` event announcing a newer version, a `missed`, or a reconnect makes it read again.
 //! - It never writes in reaction to a read: only an edit someone made is written, and only when
 //!   it changes the document.
@@ -59,8 +64,6 @@ pub struct Report {
     /// Edits given up: their target was gone on the fresh copy (or they were already in it, when
     /// a write's reply was lost), or the conflicts didn't stop.
     pub dropped: Vec<Intent>,
-    /// Something to tell the person, once per reason ("Layout unavailable").
-    pub notice: Option<String>,
 }
 
 /// Why an edit wasn't taken.
@@ -96,7 +99,6 @@ pub struct Mirror {
     flight: Option<Flight>,
     pending: Vec<Intent>,
     replays: u32,
-    notified: Option<String>,
 }
 
 impl Mirror {
@@ -112,7 +114,6 @@ impl Mirror {
             flight: None,
             pending: Vec::new(),
             replays: 0,
-            notified: None,
         }
     }
 
@@ -253,12 +254,14 @@ impl Mirror {
         self.version = read.version;
         let doc = match Document::from_value(read.value) {
             Ok(doc) => doc,
-            Err(error) => return self.unusable(Layout::Undecodable(error.to_string())),
+            Err(error) => {
+                self.layout = Layout::Undecodable(error.to_string());
+                return Report::default();
+            }
         };
         let before = self.shown();
         self.base = Some(doc);
         self.layout = Layout::Ready;
-        self.notified = None;
         let dropped = self.rebase();
         if self.pending.is_empty() {
             // Nothing left to replay: the next conflict starts a new count.
@@ -267,7 +270,6 @@ impl Mirror {
         Report {
             changed: self.shown() != before,
             dropped,
-            notice: None,
         }
     }
 
@@ -300,7 +302,6 @@ impl Mirror {
                 Report {
                     changed: self.shown() != before,
                     dropped,
-                    notice: Some("Layout kept changing elsewhere; edits were not saved".into()),
                 }
             }
             Err(error) => {
@@ -321,32 +322,14 @@ impl Mirror {
             Some(hint) if !hint.is_empty() => format!("{}: {hint}", error.message),
             _ => error.message.clone(),
         };
-        match error.kind {
+        self.layout = match error.kind {
             ErrorKind::NeedsUpdate | ErrorKind::NeedsLogin => {
                 self.stale = false;
-                self.unusable(Layout::Blocked(reason))
+                Layout::Blocked(reason)
             }
-            _ => {
-                self.layout = Layout::Unavailable(reason);
-                Report::default()
-            }
-        }
-    }
-
-    /// Blocked or undecodable: say so once per reason.
-    fn unusable(&mut self, layout: Layout) -> Report {
-        let reason = match &layout {
-            Layout::Blocked(r) | Layout::Undecodable(r) => r.clone(),
-            _ => unreachable!("only blocked and undecodable layouts are unusable"),
+            _ => Layout::Unavailable(reason),
         };
-        self.layout = layout;
-        let notice = (self.notified.as_ref() != Some(&reason)).then(|| reason.clone());
-        self.notified = Some(reason);
-        Report {
-            changed: false,
-            dropped: Vec::new(),
-            notice,
-        }
+        Report::default()
     }
 
     /// Replays the pending edits on a new base; those that no longer apply are dropped.
@@ -573,7 +556,6 @@ mod tests {
         let _ = write(&mut m);
         let report = m.finish_write(Err(conflict()));
         assert_eq!(report.dropped, [rename("c1", "mine")]);
-        assert!(report.notice.is_some());
         assert!(m.pending().is_empty());
     }
 
@@ -691,16 +673,15 @@ mod tests {
         m.next_round();
         let mut e = error(ErrorKind::NeedsLogin, "cannot use machine");
         e.hint = Some("run hc machine login devbox".into());
-        let report = m.finish_read(Err(e.clone()));
+        assert_eq!(m.finish_read(Err(e.clone())), Report::default());
         assert_eq!(
-            report.notice.as_deref(),
-            Some("cannot use machine: run hc machine login devbox")
+            m.layout(),
+            &Layout::Blocked("cannot use machine: run hc machine login devbox".into())
         );
-        assert!(matches!(m.layout(), Layout::Blocked(_)));
         assert_eq!(m.next_round(), None, "no retry on a timer");
         m.note_doc(1);
         assert!(matches!(m.next_round(), Some(Round::Read(_))));
-        assert_eq!(m.finish_read(Err(e)).notice, None, "said once");
+        m.finish_read(Err(e));
         m.reconnected();
         assert!(matches!(m.next_round(), Some(Round::Read(_))));
         m.finish_read(read(one_space(), 1));
@@ -735,8 +716,8 @@ mod tests {
             json!({"spaces": [{"id": "s", "tabs": [{"id": "t", "root": {"id": "t"}}]}]}),
             2,
         ));
-        assert!(report.notice.unwrap().contains("cannot read"));
-        assert!(matches!(m.layout(), Layout::Undecodable(_)));
+        assert_eq!(report, Report::default());
+        assert!(matches!(m.layout(), Layout::Undecodable(why) if why.contains("cannot read")));
         assert_eq!(m.edit(rename("c1", "x")), Err(EditError::Unavailable));
         assert_eq!(m.next_round(), None);
         m.note_doc(3);

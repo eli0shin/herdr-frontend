@@ -75,8 +75,15 @@ agent (`Model::alert_toast`):
   `hc machine login <machine>` with a Copy button beside it; Copy puts the command on the
   clipboard, reads "Copied" and leaves the card up.
 - **Pane navigation failed**: Ctrl+H/J/K/L couldn't run `nvim` (`docs/keys.md`).
-- **Layout unavailable** / **Layout changed elsewhere**: an edit a machine's layout refused, or
-  edits another screen's write dropped.
+- **Layout unavailable**: an edit, new tab, new space or split Eli made that a machine's layout
+  can't take now (not read yet, unreachable, needing an update or a login, or unreadable). Only
+  something Eli did says so: a layout read that fails in the background shows nothing, and a
+  machine that needs a login or an update shows that in the sidebar.
+- Version conflicts say nothing. On a conflict the window replays its edits on the core's copy;
+  one whose target is gone is dropped, and the window shows the core's layout. After
+  `MAX_REPLAYS` conflicts in a row it gives the rest up, silently too: a "Layout kept changing
+  elsewhere; edits were not saved" notice showed often with nothing actually wrong. Herdr app's
+  "Layout changed elsewhere" toast has no counterpart.
 - **Not yet**: a command whose feature isn't built.
 
 ## Not here yet
