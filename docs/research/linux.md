@@ -414,13 +414,11 @@ Then Eli runs it on Omarchy from a checkout ([Testing](#testing)).
 
 ### Phase 2: releases ship a Linux build
 
-5. **`scripts/release-linux` and the `linux` release job.**
-   - The tarball layout above, with a `.desktop` file and an SVG icon.
-   - A `--version` check of the built binary.
-   - `release-artifacts.yml`'s matrix on `ubuntu-24.04` and `ubuntu-24.04-arm`, the uploads, and
-     the notes' Install line.
-   - `just package` builds the tarball on Linux and the `.dmg` on macOS.
-   - `docs/release.md` gains a Linux section.
+5. **`scripts/release-linux` and the `linux` release job.** Done, for x86_64 only (Eli's
+   machine; [answer 5](#5-the-download)): the tarball layout above with the desktop entry and
+   icon, a check of the libraries the binary links and of its `--version`, the `linux` job in
+   `release-artifacts.yml` with its own notes section, `package-linux.yml` building the tarball on
+   PRs that change it, and `just package` on both platforms (`docs/release.md` "Linux").
 
 ### Phase 3: `install.sh` and `herdr-frontend update` on Linux
 

@@ -1,0 +1,49 @@
+name: package linux
+
+# Builds the Linux release tarball on a PR that changes what goes into it, so scripts/release-linux
+# runs on a real runner before a release depends on it (docs/release.md "Linux"). The release itself
+# builds it in release-artifacts.yml's linux job; this uploads nothing.
+on:
+  pull_request:
+    paths:
+      - scripts/release-linux
+      - justfile
+      - .github/workflows/package-linux.yml
+      - .github/workflows/release-artifacts.yml
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/*/Cargo.toml
+      - crates/*/build.rs
+      - assets/**
+      - THIRD-PARTY-NOTICES.md
+      - licenses/**
+      - LICENSE
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    # The release's runner (release-artifacts.yml `linux`).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: packages
+        # libxkbcommon for Rune's keyboard handling to link against, and desktop-file-validate for
+        # the desktop entry.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev desktop-file-utils
+      - name: toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+      - name: package
+        # The same script `just package` runs on Linux, and the release job runs.
+        run: scripts/release-linux target/dist

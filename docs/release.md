@@ -85,12 +85,14 @@ version PR merges is the only one that tags that version, since a later run tags
 
 ## Artifacts
 
-`.github/workflows/release-artifacts.yml` builds each release's macOS download and uploads it to
+`.github/workflows/release-artifacts.yml` builds each release's downloads and uploads them to
 the release:
 
 - `herdr-frontend-<version>-macos.dmg`: `herdr-frontend.app`, an arm64 binary for Apple silicon
   only (no Intel build), beside an Applications link to drag it onto;
-- `herdr-frontend-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it).
+- `herdr-frontend-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it);
+- `herdr-frontend-<version>-linux-x86_64.tar.gz` and its `.sha256`, from the `linux` job
+  ([Linux](#linux)).
 
 It takes the release's `tag` and runs:
 
@@ -319,6 +321,16 @@ It builds the release profile, as `just bundle` does, then:
 
 There's no signing on Linux. The checksum comes from the same release, which is the trust Eli's
 other Linux tools' installs have (`docs/research/linux.md` "Auto-update and `install.sh`").
+
+`release-artifacts.yml`'s `linux` job runs it on `ubuntu-24.04` after the `check` job, uploads the
+two files with `gh release upload --clobber`, and writes its own **Install on Linux** section into
+the release notes, between `<!-- release-artifacts: install-linux -->` markers, beside the macOS
+one. It needs no secrets and no environment. It shares the `macos` job's concurrency group, so the
+two never edit the notes at once; the second waits for the first.
+
+A release is the only time that job runs, so `package-linux.yml` runs the same script on every PR
+that changes what goes into the tarball (the script, the justfile, these two workflows, the Cargo
+files, `assets/` and the license files), and uploads nothing.
 
 ## Installing and updating
 
