@@ -712,7 +712,12 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   a menu opening and closing, a split, a resize, a toast coming and going and a wheel notch,
   and
   `tests/switching.rs` agent, tab and space switches, frame by frame from `--frames` dumps:
-  every frame of the window is the look before the input or after it.
+  every frame of the window is the look before the input or after it. A frame that is neither
+  fails with where it differs from each look, and whether the run drawn again draws it and
+  both looks again:
+  the app draws on a virtual clock, so a frame between the looks that comes back is the app's,
+  and one that doesn't came from the renderer or the machine. The looks and both draws stay in
+  `target/tmp/frames-failures/<run>/`, which CI keeps as an artifact.
 - **Input.** Every key goes through the keymap first (ticket 016, `docs/keys.md`). While
   something has focus, the window root's `on_key_preview` reads it. While nothing has focus,
   `AppSpec::on_key` reads it, and never when `tx.focused()` is set, so no key is matched twice.
