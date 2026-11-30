@@ -4,6 +4,13 @@
 
 use serde_json::Value;
 
+/// What the report calls the process that composites the screen (`gpu::compositor`).
+pub const COMPOSITOR: &str = if cfg!(target_os = "linux") {
+    "compositor"
+} else {
+    "WindowServer"
+};
+
 /// What one stretch of time cost.
 pub struct Phase {
     pub name: String,
@@ -24,9 +31,9 @@ pub struct Phase {
 /// spent on each, and what each redrew. `window` is the window's size in pixels, for the share
 /// of it a frame redrew. A column nothing measured reads `-`.
 pub fn report(phases: &[Phase], window: Option<(f64, f64)>) -> String {
-    let mut out = String::from(
-        "\nper second            frames drawn  shown  with output  app GPU ms  \
-         WindowServer GPU ms  GPU busy\n",
+    let mut out = format!(
+        "\nper second            frames drawn  shown  with output  app GPU ms  {:>19}  GPU busy\n",
+        format!("{COMPOSITOR} GPU ms")
     );
     for p in phases {
         let per_s = |n: Option<usize>| {
@@ -80,7 +87,7 @@ pub fn report(phases: &[Phase], window: Option<(f64, f64)>) -> String {
         }
         if shown > 0 {
             out.push_str(&format!(
-                "  WindowServer GPU per frame shown: {:.2} ms\n",
+                "  {COMPOSITOR} GPU per frame shown: {:.2} ms\n",
                 p.server_ms * p.seconds / shown as f64
             ));
         }

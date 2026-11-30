@@ -37,6 +37,7 @@ mod isolated;
 mod seed;
 
 mod ghostty;
+mod gpu;
 mod idle;
 mod publish;
 mod report;
@@ -187,6 +188,16 @@ fn run(options: &Options) -> Result<(), String> {
     };
     if !programs.frontend.is_file() {
         return Err(format!("no app at {}", programs.frontend.display()));
+    }
+    if cfg!(target_os = "linux") {
+        // Both drive macOS: `place_on` asks AppKit for the displays, and `ghostty` opens
+        // Ghostty.app. On Linux the window manager places the window, as for any app.
+        if options.display.is_some() || options.fill {
+            return Err("--display and --fill place the window on macOS only".into());
+        }
+        if options.ghostty {
+            return Err("--ghostty measures Ghostty.app, on macOS only".into());
+        }
     }
     let stamp = output("date", &["+%Y%m%d-%H%M%S"])?;
     let out = target_dir()?.join("latency");

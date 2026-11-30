@@ -1,22 +1,20 @@
 //! `just latency --idle <seconds>`: what the window costs the GPU with nothing typed or streamed
 //! (`docs/latency.md` "At rest"), first with no agent working, then with two working, each
 //! turning its spinner. Each phase reports the frames the window drew, the GPU time
-//! herdr-frontend and WindowServer took, and how busy the GPU was. Before the window opens it
-//! measures WindowServer and the GPU alone for as long, so what the window adds shows apart from
-//! what the rest of the screen costs.
+//! herdr-frontend and the compositor (WindowServer on macOS) took, and how busy the GPU was.
+//! Before the window opens it measures the compositor and the GPU alone for as long, so what the
+//! window adds shows apart from what the rest of the screen costs.
 //!
-//! GPU time is each process's `accumulatedGPUTime` from its Metal clients in the I/O Registry
-//! (`ioreg`'s `AGXDeviceUserClient` entries), and the GPU's busy share is the accelerator's
-//! `Device Utilization %`, sampled every half second. Both are the system's own counters, so
-//! anything else on screen (another app animating, a video) counts in WindowServer's time and the
-//! busy share too. [`report`](crate::report) prints what the phases cost.
+//! The counters are the system's own ([`gpu`](crate::gpu)), so anything else on screen (another
+//! app animating, a video) counts in the compositor's time and the busy share too.
+//! [`report`](crate::report) prints what the phases cost.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::gpu;
 use crate::report::Phase;
 use crate::seed::World;
 
@@ -40,67 +38,6 @@ const LANDS: Duration = Duration::from_secs(3);
 pub struct Logs<'a> {
     pub trace: &'a Path,
     pub rune: &'a Path,
-}
-
-/// Every Metal client's GPU time so far, ns, summed by process id, with the process's name.
-fn gpu_times() -> Result<HashMap<u32, (String, u64)>, String> {
-    let text = crate::output(
-        "ioreg",
-        &["-r", "-c", "AGXDeviceUserClient", "-w", "0", "-d", "1"],
-    )?;
-    let mut times: HashMap<u32, (String, u64)> = HashMap::new();
-    // One entry per client: `+-o AGXDeviceUserClient <…> { "AppUsage" = (…) "IOUserClientCreator"
-    // = "pid 430, WindowServer" … }`, its properties in no fixed order.
-    for entry in text.split("+-o ").skip(1) {
-        let Some(creator) = entry
-            .lines()
-            .find_map(|l| l.trim().strip_prefix("\"IOUserClientCreator\" = \"pid "))
-        else {
-            continue;
-        };
-        let Some((pid, name)) = creator.trim_end_matches('"').split_once(", ") else {
-            continue;
-        };
-        let Ok(pid) = pid.parse() else { continue };
-        let ns: u64 = entry
-            .split("\"accumulatedGPUTime\"=")
-            .skip(1)
-            .filter_map(|rest| {
-                let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-                digits.parse::<u64>().ok()
-            })
-            .sum();
-        let slot = times.entry(pid).or_insert_with(|| (name.to_owned(), 0));
-        slot.1 += ns;
-    }
-    Ok(times)
-}
-
-/// The GPU's busy share right now, percent.
-fn gpu_busy() -> Result<f64, String> {
-    let text = crate::output(
-        "ioreg",
-        &["-r", "-c", "IOAccelerator", "-w", "0", "-d", "1"],
-    )?;
-    let at = text
-        .find("\"Device Utilization %\"=")
-        .ok_or("ioreg reports no GPU utilization")?;
-    let digits: String = text[at + "\"Device Utilization %\"=".len()..]
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    digits
-        .parse()
-        .map_err(|_| "ioreg's GPU utilization isn't a number".into())
-}
-
-/// WindowServer's process id.
-fn window_server(times: &HashMap<u32, (String, u64)>) -> Result<u32, String> {
-    times
-        .iter()
-        .find(|(_, (name, _))| name == "WindowServer")
-        .map(|(pid, _)| *pid)
-        .ok_or_else(|| "no WindowServer among the GPU's clients".into())
 }
 
 /// The JSON lines appended to `file` since it was `from` bytes long, up to `to`.
@@ -129,14 +66,14 @@ pub fn measure(
     let read = |trace: &Path| std::fs::read_to_string(trace).unwrap_or_default();
     let from = trace.map_or(0, |t| read(t).len());
     let rune_from = logs.map_or(0, |l| length(l.rune));
-    let before = gpu_times()?;
+    let before = gpu::times()?;
     let start = Instant::now();
     let mut busy = Vec::new();
     while start.elapsed().as_secs_f64() < seconds {
         std::thread::sleep(Duration::from_millis(500));
-        busy.push(gpu_busy()?);
+        busy.extend(gpu::sample()?);
     }
-    let after = gpu_times()?;
+    let after = gpu::times()?;
     let elapsed = start.elapsed().as_secs_f64();
     // A frame's line is written once it's shown, a few refreshes after it's drawn.
     let to = trace.map_or(0, |t| read(t).len());
@@ -154,7 +91,7 @@ pub fn measure(
         let is = after.get(&pid).map_or(was, |t| t.1);
         is.saturating_sub(was) as f64 / 1e6 / elapsed
     };
-    let server = window_server(&after)?;
+    let server = gpu::compositor(&after)?;
     let rune = logs.map_or_else(Vec::new, |l| {
         lines_between(l.rune, rune_from, length(l.rune))
     });
@@ -163,7 +100,7 @@ pub fn measure(
         seconds: elapsed,
         app_ms: app.map(rate),
         server_ms: rate(server),
-        busy: busy.iter().sum::<f64>() / busy.len().max(1) as f64,
+        busy: gpu::busy(&busy, &before, &after, elapsed),
         frames,
         rune,
     })
