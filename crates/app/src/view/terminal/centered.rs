@@ -298,9 +298,12 @@ fn save(dir: &Path, stem: &str, keep: &str, file: &str, bytes: &[u8]) -> std::io
 
 /// Ghostty's shift for a face `face_width` pixels wide in a cell `cell_width` wide: CoreText's
 /// fraction of a pixel on macOS, FreeType's whole pixels on Linux (`terminal::face::FREETYPE`).
+/// FreeType's face is as wide as its hinted advance, which it rounds to a whole pixel
+/// (`FT_PIX_ROUND`), so the face is rounded here; the cell's own `face_width` stays exact, for the
+/// line's glyphs to step a cell apart.
 fn shift(cell_width: f64, face_width: f64) -> f64 {
     if terminal::face::FREETYPE {
-        font_shift::freetype_dx(cell_width, face_width)
+        font_shift::freetype_dx(cell_width, face_width.round())
     } else {
         font_shift::ghostty_dx(cell_width, face_width)
     }

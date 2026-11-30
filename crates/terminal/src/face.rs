@@ -13,9 +13,7 @@
 //! On Linux, Ghostty's face is FreeType's (`getMetrics` in `ghostty:src/font/face/freetype.zig`,
 //! the same at `v1.3.1` and `v1.4.0`), which reads the same tables but scales them by FreeType's
 //! whole-pixel ppem ([`DesiredSize::freetype_ppem`]) where CoreText scales by the exact size
-//! ([`Engine`]). The advances keep the exact size, as FreeType's horizontal scale does, and are
-//! rounded to whole pixels, as FreeType rounds a hinted glyph's advance (`FT_PIX_ROUND`), so the
-//! face is a whole number of pixels wide there.
+//! ([`Engine`]). The advances keep the exact size, as FreeType's horizontal scale does.
 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::tables::os2::SelectionFlags;
@@ -153,11 +151,6 @@ impl FaceMetrics {
         let px_per_unit = px_per_em / units_per_em;
         let px = |units: f64| units * px_per_unit;
         let px_exact = |units: f64| units * exact / units_per_em;
-        // An advance: hinted under FreeType, so rounded to a whole pixel.
-        let px_advance = |units: f64| match engine {
-            Engine::FreeType => px_exact(units).round(),
-            Engine::CoreText => px_exact(units),
-        };
 
         let (ascent, descent, line_gap) = {
             let hhea_metrics = (
@@ -237,7 +230,7 @@ impl FaceMetrics {
         let (mut ascii_top, mut ascii_bottom): (f64, f64) = (0.0, 0.0);
         for ch in ' '..='~' {
             let gid = charmap.map(ch).unwrap_or(GlyphId::NOTDEF);
-            max_advance = max_advance.max(px_advance(f64::from(
+            max_advance = max_advance.max(px_exact(f64::from(
                 glyphs.advance_width(gid).unwrap_or(0.0),
             )));
             if let Some(b) = glyphs.bounds(gid) {
@@ -252,7 +245,7 @@ impl FaceMetrics {
             .map('水')
             .filter(|gid| *gid != GlyphId::NOTDEF)
             .and_then(|gid| {
-                let advance = px_advance(f64::from(glyphs.advance_width(gid)?));
+                let advance = px_exact(f64::from(glyphs.advance_width(gid)?));
                 let width = glyphs
                     .bounds(gid)
                     .map_or(0.0, |b| px_exact(f64::from(b.x_max - b.x_min)));

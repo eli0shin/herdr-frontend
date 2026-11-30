@@ -372,28 +372,19 @@ fn modifiers_on_the_parity_font() {
 /// a pixel taller.
 #[test]
 fn freetype_cells_are_ghosttys_on_linux() {
-    let metrics = |data: &[u8], points: f32, scale: f32, engine: Engine| {
+    let cell = |data: &[u8], points: f32, scale: f32, engine: Engine| {
         let dpi = (96.0 * scale) as u16;
         let size = DesiredSize {
             points,
             xdpi: dpi,
             ydpi: dpi,
         };
-        Metrics::calc(&FaceMetrics::from_data_in(data, 0, size, engine).unwrap())
-    };
-    let cell = |data: &[u8], points: f32, scale: f32, engine: Engine| {
-        let m = metrics(data, points, scale, engine);
+        let m = Metrics::calc(&FaceMetrics::from_data_in(data, 0, size, engine).unwrap());
         (m.cell_width, m.cell_height)
     };
     let jetbrains = common::jetbrains_mono().load().expect("bundled");
     assert_eq!(cell(&jetbrains, 14.0, 1.0, Engine::FreeType), (11, 25));
     assert_eq!(cell(&jetbrains, 14.0, 2.0, Engine::FreeType), (22, 49));
-    // A hinted advance is whole pixels, so the face is too: 22.4 px is 22 under FreeType.
-    assert_eq!(
-        metrics(&jetbrains, 14.0, 2.0, Engine::FreeType).face_width,
-        22.0
-    );
-    assert!(metrics(&jetbrains, 14.0, 2.0, Engine::CoreText).face_width > 22.3);
     let Some(book) = common::operator_mono("Book").load() else {
         return;
     };
@@ -410,6 +401,4 @@ fn freetype_cells_are_ghosttys_on_linux() {
         );
     }
     assert_eq!(cell(&book, 20.4, 1.0, Engine::CoreText), (15, 33));
-    // Its 27.43 px advance at 18.7 pt × 2 is a 27 px face, which Ghostty centers by whole pixels.
-    assert_eq!(metrics(&book, 18.7, 2.0, Engine::FreeType).face_width, 27.0);
 }
