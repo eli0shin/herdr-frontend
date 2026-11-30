@@ -1,12 +1,19 @@
-//! Child processes that never hold each other's pipes.
+//! Child processes that never hold each other's pipes, or herdr-frontend's sockets.
 //!
 //! On macOS, Rust's `Command` makes a child's pipes with `pipe()` and sets `FD_CLOEXEC` on them
 //! only afterwards (there's no `pipe2`). A child another thread starts in between inherits them,
 //! and reading the first child's output to its end then waits until that unrelated child exits:
-//! an `hc connect` that runs for the whole session, say. Two rules close that:
+//! an `hc connect` that runs for the whole session, say. Sockets are made the same way (there's
+//! no `SOCK_CLOEXEC` or `accept4`): a child that inherits a listener keeps it listening after it
+//! closes, and a window that died looks alive to the next launch. These rules close that:
 //!
 //! - every child herdr-frontend starts goes through [`spawn`], which holds one process-wide lock,
 //!   so no child starts while another's pipes are still open without close-on-exec;
+//! - listeners, and the connections they accept, are made under the same lock
+//!   ([`without_children`], [`accept`]), and one whose end must be seen at once is closed under
+//!   it: a child that is starting holds a copy of every descriptor until it execs, close-on-exec
+//!   or not. A client's end (`UnixStream::connect`) needs neither: a copy keeps no listener
+//!   listening, and an end that must be seen goes through `shutdown`, whatever holds a copy;
 //! - a child whose output is read ([`output`]) writes it to scratch files, which open
 //!   close-on-exec in one call and have no end to wait for, and is waited for with a deadline
 //!   ([`wait_with_deadline`]).
@@ -24,8 +31,48 @@ static SPAWNING: Mutex<()> = Mutex::new(());
 
 /// Starts `command`, while no other thread starts a child ([`self`]).
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
+    without_children(|| command.spawn())
+}
+
+/// Runs `f` while no child starts ([`self`]): making a socket (`UnixListener::bind`, say), or
+/// closing one whose end must be seen at once (a listener a test drops to stand for a window
+/// that died).
+pub fn without_children<T>(f: impl FnOnce() -> T) -> T {
     let _held = SPAWNING.lock().unwrap_or_else(PoisonError::into_inner);
-    command.spawn()
+    f()
+}
+
+/// The next connection to `listener`, accepted while no child starts ([`without_children`]).
+/// The wait for one happens outside the lock: `listener` is made non-blocking and polled. The
+/// connection blocks.
+#[cfg(unix)]
+pub fn accept(
+    listener: &std::os::unix::net::UnixListener,
+) -> io::Result<std::os::unix::net::UnixStream> {
+    use std::os::fd::AsRawFd;
+    listener.set_nonblocking(true)?;
+    loop {
+        let mut ready = libc::pollfd {
+            fd: listener.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one pollfd that lives through the call.
+        if unsafe { libc::poll(&mut ready, 1, -1) } < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        match without_children(|| listener.accept()) {
+            // macOS hands the listener's non-blocking flag on to the connection.
+            Ok((stream, _)) => return stream.set_nonblocking(false).map(|()| stream),
+            // Another accept took it first, or the client gave up.
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// How long a process group [`end`] asked to stop has before it's killed.
@@ -240,5 +287,73 @@ mod tests {
         }
         assert!(!alive(), "its sleep {left} still runs");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Starts short-lived children on another thread, as other tests and the app's threads do,
+    /// until the returned flag is set; the thread returns how many it started.
+    #[cfg(unix)]
+    fn children_starting() -> (
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+        std::thread::JoinHandle<usize>,
+    ) {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopping = stop.clone();
+        let thread = std::thread::spawn(move || {
+            let (mut started, mut running) = (0, Vec::<Child>::new());
+            while !stopping.load(Ordering::Relaxed) {
+                // It outlives a socket it inherited by the time the test looks.
+                running.push(spawn(Command::new("/bin/sleep").arg("0.05")).unwrap());
+                running.retain_mut(|child| child.try_wait().unwrap().is_none());
+                started += 1;
+            }
+            for mut child in running {
+                let _ = child.wait();
+            }
+            started
+        });
+        (stop, thread)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sockets_made_and_closed_while_children_start_stay_closed() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::net::{UnixListener, UnixStream};
+        let path = std::path::PathBuf::from(format!("/tmp/hfc-sock-{}.sock", std::process::id()));
+        let (stop, children) = children_starting();
+        let (mut listening, mut open) = (0, 0);
+        for _ in 0..1000 {
+            // A closed listener: nothing answers on its path.
+            let _ = std::fs::remove_file(&path);
+            let listener = without_children(|| UnixListener::bind(&path)).unwrap();
+            without_children(|| drop(listener));
+            if UnixStream::connect(&path).is_ok() {
+                listening += 1;
+            }
+
+            // A connection accepted and closed: the client reads its end.
+            let _ = std::fs::remove_file(&path);
+            let listener = without_children(|| UnixListener::bind(&path)).unwrap();
+            let mut client = UnixStream::connect(&path).unwrap();
+            let accepted = accept(&listener).unwrap();
+            // SAFETY: F_GETFL only reads the descriptor's flags.
+            let flags = unsafe { libc::fcntl(accepted.as_raw_fd(), libc::F_GETFL) };
+            assert_eq!(flags & libc::O_NONBLOCK, 0, "the connection blocks");
+            without_children(|| drop(accepted));
+            client.set_nonblocking(true).unwrap();
+            if client.read(&mut [0; 1]).is_err() {
+                open += 1;
+            }
+            without_children(|| drop(listener));
+        }
+        stop.store(true, Ordering::Relaxed);
+        let started = children.join().unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(started > 0, "no child started");
+        assert_eq!(
+            (listening, open),
+            (0, 0),
+            "closed listeners that answered, and closed connections that didn't end"
+        );
     }
 }

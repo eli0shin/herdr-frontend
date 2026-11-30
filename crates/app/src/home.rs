@@ -289,6 +289,7 @@ fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use herdr_client::process::without_children;
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
@@ -373,8 +374,11 @@ mod tests {
         for name in ["settings.json", "keys.json"] {
             std::fs::write(config.join(name), "{}").unwrap();
         }
-        // A socket a window that died left behind.
-        drop(std::os::unix::net::UnixListener::bind(config.join(crate::control::SOCKET)).unwrap());
+        // A socket a window that died left behind. Made and closed while no child starts, which
+        // would keep it listening (`herdr_client::process`).
+        let listen = || std::os::unix::net::UnixListener::bind(config.join(crate::control::SOCKET));
+        let dead = without_children(listen).unwrap();
+        without_children(|| drop(dead));
 
         migrate(&config, &state);
         for name in MOVED {
@@ -394,15 +398,14 @@ mod tests {
 
         // An older window still running there: nothing moves until it's gone.
         std::fs::write(config.join(VIEW), "old window's").unwrap();
-        let old_window =
-            std::os::unix::net::UnixListener::bind(config.join(crate::control::SOCKET)).unwrap();
+        let old_window = without_children(listen).unwrap();
         migrate(&config, &state);
         assert_eq!(
             std::fs::read_to_string(config.join(VIEW)).unwrap(),
             "old window's"
         );
         assert!(config.join(crate::control::SOCKET).exists());
-        drop(old_window);
+        without_children(|| drop(old_window));
         migrate(&config, &state);
         assert!(!config.join(VIEW).exists());
         assert!(!config.join(crate::control::SOCKET).exists());

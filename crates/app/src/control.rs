@@ -164,7 +164,10 @@ impl Control {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }
-        let listener = UnixListener::bind(&path)?;
+        // Made while no child starts, and its connections accepted the same way: a child that
+        // inherited the listener, a session-long `hc connect` say, would keep it listening after
+        // this window died, and one that inherited a connection would keep it open.
+        let listener = herdr_client::process::without_children(|| UnixListener::bind(&path))?;
         let (tx, requests) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
@@ -172,7 +175,8 @@ impl Control {
         std::thread::Builder::new()
             .name("herdr-frontend-control".into())
             .spawn(move || {
-                for stream in listener.incoming() {
+                loop {
+                    let stream = herdr_client::process::accept(&listener);
                     if stopping.load(Ordering::SeqCst) {
                         break;
                     }
@@ -614,7 +618,8 @@ mod tests {
         answer: impl Fn(&Value) -> Value + Send + 'static,
     ) -> std::thread::JoinHandle<()> {
         let _ = std::fs::remove_file(path);
-        let listener = UnixListener::bind(path).unwrap();
+        let listener =
+            herdr_client::process::without_children(|| UnixListener::bind(path)).unwrap();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
@@ -652,10 +657,8 @@ mod tests {
     fn restart_running_waits_for_the_old_window_to_go_and_a_window_to_answer() {
         let path = std::env::temp_dir().join(format!("hf-restarted-{}.sock", std::process::id()));
         // The old window's process: gone (and reaped) after a moment.
-        let mut old = std::process::Command::new("sleep")
-            .arg("0.3")
-            .spawn()
-            .unwrap();
+        let mut old =
+            herdr_client::process::spawn(std::process::Command::new("sleep").arg("0.3")).unwrap();
         let pid = old.id();
         std::thread::spawn(move || old.wait());
         let started = std::time::Instant::now();

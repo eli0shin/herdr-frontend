@@ -319,7 +319,11 @@ fn one_window_serves_a_home_and_leaves_no_socket_behind() {
         let _fds = fds();
         std::os::unix::net::UnixListener::bind(&socket).unwrap()
     };
-    drop(stale);
+    {
+        // A child that is starting holds a copy until it execs: it would keep the socket open.
+        let _fds = fds();
+        drop(stale);
+    }
     assert!(socket.exists());
     let again = listen(&socket);
     assert!(again.is_ok(), "{:?}", again.err());
