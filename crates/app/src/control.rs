@@ -621,8 +621,10 @@ mod tests {
         let listener =
             herdr_client::process::without_children(|| UnixListener::bind(path)).unwrap();
         std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { return };
+            loop {
+                let Ok(stream) = herdr_client::process::accept(&listener) else {
+                    return;
+                };
                 let mut line = String::new();
                 let _ = BufReader::new(&stream).read_line(&mut line);
                 let Ok(cmd) = serde_json::from_str::<Value>(&line) else {

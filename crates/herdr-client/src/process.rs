@@ -10,13 +10,18 @@
 //! - every child herdr-frontend starts goes through [`spawn`], which holds one process-wide lock,
 //!   so no child starts while another's pipes are still open without close-on-exec;
 //! - listeners, and the connections they accept, are made under the same lock
-//!   ([`without_children`], [`accept`]), and one whose end must be seen at once is closed under
-//!   it: a child that is starting holds a copy of every descriptor until it execs, close-on-exec
-//!   or not. A client's end (`UnixStream::connect`) needs neither: a copy keeps no listener
-//!   listening, and an end that must be seen goes through `shutdown`, whatever holds a copy;
+//!   ([`without_children`], [`accept`]). A client's end (`UnixStream::connect`) needn't be: a
+//!   copy keeps no listener listening, and an end that must be seen goes through `shutdown`,
+//!   whatever holds a copy;
 //! - a child whose output is read ([`output`]) writes it to scratch files, which open
 //!   close-on-exec in one call and have no end to wait for, and is waited for with a deadline
 //!   ([`wait_with_deadline`]).
+//!
+//! A socket that closes can still answer for a moment, lock or not: a child that is starting
+//! holds a copy of every descriptor until its exec closes the close-on-exec ones, and one that
+//! failed to start (a program that isn't there) until the kernel has torn it down, which on
+//! macOS ends after `posix_spawn` returns. Neither lasts. A test that needs a closed listener
+//! gone waits until nothing answers on its path ([`unanswered`]).
 
 use std::fs::File;
 use std::io::{self, Read, Seek};
@@ -34,9 +39,7 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
     without_children(|| command.spawn())
 }
 
-/// Runs `f` while no child starts ([`self`]): making a socket (`UnixListener::bind`, say), or
-/// closing one whose end must be seen at once (a listener a test drops to stand for a window
-/// that died).
+/// Runs `f` while no child starts ([`self`]): making a socket (`UnixListener::bind`, say).
 pub fn without_children<T>(f: impl FnOnce() -> T) -> T {
     let _held = SPAWNING.lock().unwrap_or_else(PoisonError::into_inner);
     f()
@@ -73,6 +76,24 @@ pub fn accept(
             Err(e) => return Err(e),
         }
     }
+}
+
+/// Whether nothing answers on the socket at `path` within `timeout`: one that closed can still
+/// answer for a moment ([`self`]). Each try that connects waits in the listener's queue, which
+/// refuses once full (128 on macOS) as a closed one does, so the tries back off to 100 ms: 56
+/// in 5 s.
+#[cfg(unix)]
+pub fn unanswered(path: &Path, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    let mut pause = Duration::from_millis(1);
+    while std::os::unix::net::UnixStream::connect(path).is_ok() {
+        if Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(100));
+    }
+    true
 }
 
 /// How long a process group [`end`] asked to stop has before it's killed.
@@ -235,7 +256,7 @@ mod tests {
         .unwrap();
         assert!(started.elapsed() < Duration::from_secs(10));
         let left = String::from_utf8(out.stdout).unwrap();
-        let _ = Command::new("/bin/kill").arg(left.trim()).status();
+        let _ = spawn(Command::new("/bin/kill").arg(left.trim())).and_then(|mut kill| kill.wait());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -275,11 +296,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&trapped).unwrap(), "yes\n");
         let left = std::fs::read_to_string(&left).unwrap();
         let alive = || {
-            Command::new("/bin/kill")
-                .args(["-0", left.trim()])
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
+            spawn(
+                Command::new("/bin/kill")
+                    .args(["-0", left.trim()])
+                    .stderr(Stdio::null()),
+            )
+            .and_then(|mut kill| kill.wait())
+            .is_ok_and(|s| s.success())
         };
         let gone = Instant::now() + Duration::from_secs(5);
         while alive() && Instant::now() < gone {
@@ -301,9 +324,15 @@ mod tests {
         let thread = std::thread::spawn(move || {
             let (mut started, mut running) = (0, Vec::<Child>::new());
             while !stopping.load(Ordering::Relaxed) {
-                // It outlives a socket it inherited by the time the test looks.
-                running.push(spawn(Command::new("/bin/sleep").arg("0.05")).unwrap());
-                running.retain_mut(|child| child.try_wait().unwrap().is_none());
+                // One that inherited a socket holds it past the test's wait for its end.
+                running.push(spawn(Command::new("/bin/sleep").arg("0.1")).unwrap());
+                // One that fails to start holds a copy for a moment, which the wait outlasts.
+                if started % 10 == 0 {
+                    assert!(spawn(&mut Command::new("/nonexistent/program")).is_err());
+                }
+                if started % 50 == 0 {
+                    running.retain_mut(|child| child.try_wait().unwrap().is_none());
+                }
                 started += 1;
             }
             for mut child in running {
@@ -314,20 +343,39 @@ mod tests {
         (stop, thread)
     }
 
+    /// How long a closed socket may still answer: a child that's starting holds a copy until it
+    /// execs, and one that failed to start until it's torn down ([`super`]).
+    #[cfg(unix)]
+    const SETTLES: Duration = Duration::from_millis(50);
+
     #[cfg(unix)]
     #[test]
-    fn sockets_made_and_closed_while_children_start_stay_closed() {
+    fn a_listener_answers_until_it_closes_however_long_the_wait() {
+        let path = std::path::PathBuf::from(format!("/tmp/hfc-live-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = without_children(|| std::os::unix::net::UnixListener::bind(&path)).unwrap();
+        // Long enough for tries at a steady pace to fill its queue.
+        assert!(!unanswered(&path, Duration::from_secs(1)));
+        drop(listener);
+        assert!(unanswered(&path, Duration::from_secs(5)));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sockets_made_while_children_start_close_with_their_owner() {
         use std::os::fd::AsRawFd;
         use std::os::unix::net::{UnixListener, UnixStream};
         let path = std::path::PathBuf::from(format!("/tmp/hfc-sock-{}.sock", std::process::id()));
         let (stop, children) = children_starting();
         let (mut listening, mut open) = (0, 0);
-        for _ in 0..1000 {
+        let started_at = Instant::now();
+        while started_at.elapsed() < Duration::from_secs(2) {
             // A closed listener: nothing answers on its path.
             let _ = std::fs::remove_file(&path);
             let listener = without_children(|| UnixListener::bind(&path)).unwrap();
-            without_children(|| drop(listener));
-            if UnixStream::connect(&path).is_ok() {
+            drop(listener);
+            if !unanswered(&path, SETTLES) {
                 listening += 1;
             }
 
@@ -335,16 +383,16 @@ mod tests {
             let _ = std::fs::remove_file(&path);
             let listener = without_children(|| UnixListener::bind(&path)).unwrap();
             let mut client = UnixStream::connect(&path).unwrap();
+            client.set_read_timeout(Some(SETTLES)).unwrap();
             let accepted = accept(&listener).unwrap();
             // SAFETY: F_GETFL only reads the descriptor's flags.
             let flags = unsafe { libc::fcntl(accepted.as_raw_fd(), libc::F_GETFL) };
             assert_eq!(flags & libc::O_NONBLOCK, 0, "the connection blocks");
-            without_children(|| drop(accepted));
-            client.set_nonblocking(true).unwrap();
+            drop(accepted);
             if client.read(&mut [0; 1]).is_err() {
                 open += 1;
             }
-            without_children(|| drop(listener));
+            drop(listener);
         }
         stop.store(true, Ordering::Relaxed);
         let started = children.join().unwrap();
@@ -353,7 +401,7 @@ mod tests {
         assert_eq!(
             (listening, open),
             (0, 0),
-            "closed listeners that answered, and closed connections that didn't end"
+            "closed listeners that still answered, and closed connections that didn't end"
         );
     }
 }
