@@ -143,11 +143,13 @@ fn rune_ring(key: impl Into<String>, size: f32, color: Color) -> El {
         .children(arcs)
 }
 
-/// The peek bar's braille spinner in `font`, keyed `key`.
+/// The peek bar's braille spinner in `font`, keyed `key`: its frames are its children, keyed
+/// `frame-<i>`.
 pub fn braille(key: impl Into<String>, font: TextStyle, color: Color) -> El {
     let n = BRAILLE.len();
     let frames = BRAILLE.iter().enumerate().map(|(i, glyph)| {
         text(*glyph)
+            .key(format!("frame-{i}"))
             .font(font)
             .color(color)
             .absolute(0.0, 0.0)

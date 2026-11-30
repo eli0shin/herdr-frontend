@@ -277,7 +277,7 @@ impl App {
 
     /// Waits for the window to come to rest. herdr-frontend is at rest when the tree of its
     /// drawn frames stays the same for half a second (up to `max`), leaving out the working
-    /// spinners' arcs ([`at_rest`]); Herdr app gets `max`. True when it came to rest.
+    /// spinners' frames ([`at_rest`]); Herdr app gets `max`. True when it came to rest.
     pub fn settle(&self, max: Duration) -> bool {
         if self.which == Which::HerdrApp {
             std::thread::sleep(max);
@@ -401,22 +401,29 @@ impl Drop for App {
     }
 }
 
-/// The elements of a drawn `tree` that settle compares: all but the working spinners' arcs.
-/// Off macOS Rune draws a spinner as arc elements (`…/spinner/arc-N`) whose opacity changes every
-/// frame while an agent works (on macOS it is one native layer), and the spinner is the one
-/// motion allowed, so it never comes to rest.
+/// The elements of a drawn `tree` that settle compares: all but the working spinners' frames.
+/// A ring Rune draws (the sidebar's, the pickers', the tab bar's) is arc elements keyed `arc-N`:
+/// always off macOS, and on macOS while a popup, copy mode or the peek is open
+/// (`State::spinners_native`; otherwise it is a native layer, not in the tree). The peek bar's
+/// braille glyph is frames keyed `frame-N` (`view::spinner`). Their opacity changes every frame
+/// while an agent works, and the spinner is the one motion allowed, so they never come to rest.
 fn at_rest(tree: &Value) -> Vec<Value> {
     tree["elements"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|e| {
-            !e["path"]
-                .as_str()
-                .is_some_and(|p| p.contains("/spinner/arc-"))
-        })
+        .filter(|e| !e["path"].as_str().is_some_and(spinner_frame))
         .cloned()
         .collect()
+}
+
+/// Whether `path` is a spinner's frame: its last part is `arc-<n>` or `frame-<n>`.
+fn spinner_frame(path: &str) -> bool {
+    let last = path.rsplit('/').next().unwrap_or(path);
+    ["arc-", "frame-"].iter().any(|prefix| {
+        last.strip_prefix(prefix)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 /// The compositor's socket as an absolute path, when `WAYLAND_DISPLAY` names one relative to
