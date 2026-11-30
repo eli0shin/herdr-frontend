@@ -12,12 +12,14 @@
     {
       "name": "hide the sidebar",
       "keys": "cmd-b",
-      "herdr-app": {"do": "layout.toggle", "args": {"id": "sidebar"}}
+      "herdr-app": {"do": "layout.toggle", "args": {"id": "sidebar"}},
+      "expect": {"hides": ["Needs you", "Migrate the schema"]}
     },
     {
       "name": "show the sidebar",
       "keys": "ctrl-g b",
-      "herdr-app": {"do": "layout.toggle", "args": {"id": "sidebar"}}
+      "herdr-app": {"do": "layout.toggle", "args": {"id": "sidebar"}},
+      "expect": {"shows": ["Needs you", "Migrate the schema"]}
     }
   ]
 }

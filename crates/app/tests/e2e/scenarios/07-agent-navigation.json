@@ -3,14 +3,14 @@
   "inventory": "§7",
   "notes": "Next/previous agent in the list's order, numbered agents and the Ctrl+; jump bar, also with the sidebar hidden.",
   "steps": [
-    {"name": "next agent", "keys": "cmd-]", "herdr-app": {"do": "agent.next"}},
-    {"name": "next agent again", "keys": "ctrl-g j", "herdr-app": {"do": "agent.next"}},
-    {"name": "previous agent", "keys": "cmd-[", "herdr-app": {"do": "agent.prev"}},
-    {"name": "agent 2", "keys": "ctrl-g shift-2", "herdr-app": {"do": "navigator-status.agent-2"}},
-    {"name": "jump bar", "keys": "ctrl-;", "herdr-app": {"do": "mod.open", "args": {"name": "agent-jump"}}},
-    {"name": "leave the jump bar", "keys": "escape", "herdr-app": {"do": "overlay.close"}},
-    {"name": "hide the sidebar", "keys": "cmd-b", "herdr-app": {"do": "layout.toggle", "args": {"id": "sidebar"}}},
-    {"name": "jump bar shows the sidebar", "keys": "ctrl-;", "herdr-app": {"do": "mod.open", "args": {"name": "agent-jump"}}},
-    {"name": "jump to row 1, the sidebar hides again", "keys": "1", "herdr-app": {"skip": "keys go to herdr-frontend only"}}
+    {"name": "next agent", "keys": "cmd-]", "herdr-app": {"do": "agent.next"}, "expect": {"shows": ["server"]}},
+    {"name": "next agent again", "keys": "ctrl-g j", "herdr-app": {"do": "agent.next"}, "expect": {"shows": ["π - fix-login - work"], "hides": ["server"]}},
+    {"name": "previous agent", "keys": "cmd-[", "herdr-app": {"do": "agent.prev"}, "expect": {"shows": ["server"], "hides": ["π - fix-login - work"]}},
+    {"name": "agent 2", "keys": "ctrl-g shift-2", "herdr-app": {"do": "navigator-status.agent-2"}, "expect": {"shows": ["π - fix-login - work"], "hides": ["server"]}},
+    {"name": "jump bar", "keys": "ctrl-;", "herdr-app": {"do": "mod.open", "args": {"name": "agent-jump"}}, "expect": {"shows": ["JUMP"]}},
+    {"name": "leave the jump bar", "keys": "escape", "herdr-app": {"do": "overlay.close"}, "expect": {"hides": ["JUMP"]}},
+    {"name": "hide the sidebar", "keys": "cmd-b", "herdr-app": {"do": "layout.toggle", "args": {"id": "sidebar"}}, "expect": {"hides": ["Needs you"]}},
+    {"name": "jump bar shows the sidebar", "keys": "ctrl-;", "herdr-app": {"do": "mod.open", "args": {"name": "agent-jump"}}, "expect": {"shows": ["JUMP", "Needs you"]}},
+    {"name": "jump to row 1, the sidebar hides again", "keys": "1", "herdr-app": {"skip": "keys go to herdr-frontend only"}, "expect": {"shows": ["server"], "hides": ["JUMP", "Needs you"]}}
   ]
 }

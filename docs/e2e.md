@@ -167,7 +167,8 @@ When a feature ticket adds behavior, it adds steps to its area's file, or a new 
   "steps": [
     {"name": "select space 2", "do": "space.select", "args": {"index": 2}},
     {"name": "space picker", "keys": "ctrl-g s",
-     "herdr-app": {"do": "mod.open", "args": {"name": "space-picker"}}},
+     "herdr-app": {"do": "mod.open", "args": {"name": "space-picker"}},
+     "expect": {"shows": ["Go to space…"]}},
     {"name": "type in it", "type": "api", "herdr-app": {"skip": "typing goes to herdr-frontend only"}},
     {"name": "pi finishes", "status": {"agent": "pi", "to": "state=done:app=pi"}, "wait": 0.8}
   ]

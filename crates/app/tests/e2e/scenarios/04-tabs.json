@@ -8,8 +8,8 @@
     {"name": "previous tab", "keys": "cmd-shift-[", "herdr-app": {"do": "navigator-status.tab-prev"}},
     {"name": "new tab", "keys": "cmd-t", "herdr-app": {"do": "tab.new"}},
     {"name": "tab 1 by number", "keys": "cmd-1", "herdr-app": {"do": "navigator-status.tab-1"}},
-    {"name": "rename the tab", "do": "tab.rename", "args": {"id": "{{tb:work-1}}", "name": "shells"}},
-    {"name": "rename prompt", "keys": "f2", "herdr-app": {"skip": "tab.rename from a script fails instead of asking"}},
-    {"name": "cancel the prompt", "keys": "escape", "herdr-app": {"skip": "no prompt open"}}
+    {"name": "rename the tab", "do": "tab.rename", "args": {"id": "{{tb:work-1}}", "name": "shells"}, "expect": {"shows": ["shells"]}},
+    {"name": "rename prompt", "keys": "f2", "herdr-app": {"skip": "tab.rename from a script fails instead of asking"}, "expect": {"shows": ["Rename tab"]}},
+    {"name": "cancel the prompt", "keys": "escape", "herdr-app": {"skip": "no prompt open"}, "expect": {"hides": ["Rename tab"]}}
   ]
 }
