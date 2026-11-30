@@ -789,9 +789,19 @@ impl State {
     }
 
     /// Whether the last view drew the rings in Rune for a scroll that has since stopped: the
-    /// view runs again ([`State::pump`]) to give them back to their layers, which clears it.
+    /// view runs again ([`State::pump`]) to give them back to their layers.
     pub fn rings_due_back(&self) -> bool {
         self.rings_held.get() && !self.wheel.moving(crate::spinners::SCROLL_HOLD)
+    }
+
+    /// [`State::rings_due_back`], cleared as the poll takes it: the view it runs holds them
+    /// again only if a list still moves, and one with no ring left never would.
+    pub fn take_rings_due_back(&self) -> bool {
+        let due = self.rings_due_back();
+        if due {
+            self.rings_held.set(false);
+        }
+        due
     }
 
     /// The window's size in view points (window points over the zoom).
@@ -1951,7 +1961,7 @@ impl State {
         changed |= self.refresh_agents(now);
         // The rings' layers came, or a scroll that held the rings in Rune stopped: the view lays
         // out their boxes again.
-        changed |= crate::spinners::became_ready() || self.rings_due_back();
+        changed |= crate::spinners::became_ready() | self.take_rings_due_back();
         changed | std::mem::take(&mut self.redraw)
     }
 

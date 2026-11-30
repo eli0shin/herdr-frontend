@@ -726,6 +726,12 @@ mod tests {
         assert!(s.rings_due_back(), "stopped");
         let _ = s.spinners_native();
         assert!(!s.rings_due_back(), "the view ran");
+        // The poll takes it once, even when the view that follows has no ring left to clear it.
+        wheel.wheel("ag-list", Axis::Y, &e, &mut rune::Tx::default());
+        let _ = s.spinners_native();
+        std::thread::sleep(SCROLL_HOLD + std::time::Duration::from_millis(20));
+        assert!(s.take_rings_due_back());
+        assert!(!s.rings_due_back() && !s.take_rings_due_back());
     }
 
     #[test]
