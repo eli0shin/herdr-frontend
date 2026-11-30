@@ -46,8 +46,9 @@ pub const SIZE: (f32, f32) = (1200.0, 800.0);
 /// with font smoothing off on macOS (and iOS), and on Linux FreeType with light hinting, Ghostty's
 /// `freetype-load-flags` defaults, which Rune's `Hinted` mode draws (skrifa's light autohinter on
 /// whole-pixel pens). Measured against Ghostty 1.3.1 on Linux, `Hinted` puts JetBrains Mono's text
-/// on its pixels where `Off` left it 0.04 to 0.27 px low (`docs/research/linux.md` "The text on
-/// Linux").
+/// on its pixels where `Off` left it 0.04 to 0.27 px low. It doesn't match for CFF fonts like
+/// Operator Mono, which FreeType hints with its CFF driver in light mode rather than the autohinter
+/// (`docs/research/linux.md` "The text on Linux").
 pub const SMOOTHING: FontSmoothing = if cfg!(target_os = "linux") {
     FontSmoothing::Hinted
 } else {

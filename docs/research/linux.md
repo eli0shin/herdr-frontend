@@ -80,7 +80,7 @@ Wayland for every toolkit in `default/hypr/envs.lua`.
 | File drops | `wl_data_device` drops (`platform/wayland/drop.rs`). | `docs/research/rune.md` §7 says Linux has no drag and drop. That's stale at this pin. |
 | Menus | No native pop-up menus on Linux. | Our menus are our own views (`view/menu.rs`). Nothing to do. |
 | Theme | The desktop's dark or light setting through the Settings portal, with Rune's default `dbus` feature. | We build Rune with its defaults, so it's there. |
-| Text | Fonts through fontconfig, opened at run time (fontique `fontconfig-dlopen`, `rune-text/src/fonts/system_fonts/fontconfig.rs`). Rasterizing is Rune's own (swash/skrifa outlines) on every OS: `FontSmoothing::Off` runs the CoreGraphics-like pipeline arithmetically, and `FontSmoothing::Hinted` is FreeType's light autohint (`hintslight`) on whole-pixel pens, as Chromium draws on Linux (`rune-text/src/raster/coretext_match.rs`). | We set `Off` on every OS today (`lib.rs` `app`). Which one Linux takes is a parity question ([Fonts](#fonts)). |
+| Text | Fonts through fontconfig, opened at run time (fontique `fontconfig-dlopen`, `rune-text/src/fonts/system_fonts/fontconfig.rs`). Rasterizing is Rune's own (swash/skrifa outlines) on every OS: `FontSmoothing::Off` runs the CoreGraphics-like pipeline arithmetically, and `FontSmoothing::Hinted` is FreeType's light autohint (`hintslight`) on whole-pixel pens, as Chromium draws on Linux (`rune-text/src/raster/coretext_match.rs`). | `lib.rs` `SMOOTHING` is `Hinted` on Linux and `Off` elsewhere. `Hinted` matches Ghostty for TrueType fonts, not CFF ones ([The text on Linux](#the-text-on-linux)). |
 | Run-time libraries | Wayland, X11, Vulkan and fontconfig are all `dlopen`ed. `libxkbcommon` is linked (CI installs `libxkbcommon-dev`). | A release binary needs glibc, `libxkbcommon.so.0`, `libvulkan.so.1` with a Vulkan driver, `libwayland-client` and `libfontconfig`. Omarchy has all of them. |
 
 Rune is tested on Hyprland upstream: its changelog and unreleased notes fix Hyprland's
@@ -207,9 +207,10 @@ Linux, against an 18.7 pt one on macOS. Ghostty does the same. Eli decided (2026
 it himself if he wants ([answer 3](#3-text-size)).
 
 **Rendering.** `lib.rs` sets `FontSmoothing::Off` on every OS, because on macOS that's Ghostty's
-look. On Linux, Ghostty's text is FreeType's light hinting. Rune's `Hinted` mode is that pipeline.
-The choice should come from a pixel diff against Ghostty on the same Linux machine
-(`scripts/ghostty-diff`'s counterpart, [Phase 4](#phase-4-parity)).
+look. On Linux, Ghostty's text is FreeType's light hinting. Rune's `Hinted` mode is that pipeline for
+TrueType fonts, not for CFF ones like Operator Mono ([The text on Linux](#the-text-on-linux)).
+The choice comes from a pixel diff against Ghostty on the same Linux machine
+([Phase 4](#phase-4-parity)).
 
 ### Window placement, shadow, AeroSpace rules and Hyprland
 
@@ -440,12 +441,15 @@ Each of these is its own ticket, and the order follows what Eli sees most:
 
 8. **Ghostty diff on Linux.** Done: `just ghostty-diff` runs on Linux under Hyprland
    ([Ghostty diff on Linux](#ghostty-diff-on-linux)). That's the measuring tool for the next two.
-9. **The terminal text on Linux.** Done ([The text on Linux](#the-text-on-linux)): Rune's
-   `Hinted` mode, Ghostty's FreeType centering and FreeType's whole-pixel ppem for the cell. FreeType
-   itself wasn't needed: JetBrains Mono is on Ghostty's pixels, and what's left on Operator Mono is
-   Rune's hinter.
-10. **The glyph atlas on Linux.** The FreeType port of `renderGlyph` with fontconfig fallback,
-    emoji and the Nerd Font, behind `glyph::rasterize`. The diff checks Nerd Font icons and emoji.
+9. **The terminal text on Linux.** Done for JetBrains Mono, open for Operator Mono
+   ([The text on Linux](#the-text-on-linux)): Rune's `Hinted` mode, Ghostty's FreeType centering
+   and FreeType's whole-pixel ppem for the cell put JetBrains Mono on Ghostty's pixels. Operator
+   Mono, a CFF font, is hinted by FreeType's CFF driver in light mode, not by the autohinter
+   `Hinted` runs, so it stays off; step 10 closes it.
+10. **The glyph atlas on Linux.** Next, and needed: draw CFF fonts (Operator Mono) as FreeType does
+    in light mode, through FreeType or by matching its CFF hinting, behind `glyph::rasterize`, and
+    verify it against Ghostty at 1x and 2x. Then fontconfig fallback, emoji and the Nerd Font; the
+    diff checks Nerd Font icons and emoji.
 11. **Spinners and the GPU at rest.** `just latency --idle` on Linux (DRM fdinfo GPU time for us
     and Hyprland). Then keep Rune's rings, or move them to subsurfaces if the numbers say so.
 12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
@@ -582,12 +586,17 @@ Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
 - **JetBrains Mono** (`colors`, `nvim`, `nvim-checklist`, `boxes`, `images`) is on Ghostty's
   pixels: no pixel off by more than 64 at 2x, a mean difference under 1 of 255, and the ink
   within 0.03 px.
-- **Operator Mono** (`styles`, `long`, `long-20.4`) lost its horizontal offset (−0.18 px at 2x,
-  +0.16 at 1x, now 0.01), which was the centering. It still sits 0.1 to 0.3 px higher than
-  Ghostty's, with 2% to 3% of its pixels off by more than 64. Rune's `Hinted` mode runs the
-  autohinter on every font, while FreeType most likely hints a CFF font like Operator Mono with
-  its own CFF hinter in light mode, as it hints TrueType with its own interpreter. Matching that
-  is a change in Rune's rasterizing, not in this app.
+- **Operator Mono** (`styles`, `long`, `long-20.4`), Eli's font, is mixed, and step 9 stays
+  open for it. It lost its horizontal offset (−0.18 px at 2x, +0.16 at 1x, now 0.01), which was
+  the centering, and 20.4 pt at 1x has Ghostty's cell. But it sits 0.1 to 0.3 px higher than
+  Ghostty's, more of its pixels are off by more than 64 than under `Off` (2% to 3%, from 1% to
+  1.7%), `long` at 1x and `long-20.4` at 2x have a larger mean difference than under `Off`, and
+  at 1x it's further off vertically than `Off` left it.
+- **Why Operator Mono is off.** It's a CFF font. FreeType's CFF driver declares
+  `FT_MODULE_DRIVER_HINTS_LIGHTLY` (`cffdrivr.c:1328`), so in light mode FreeType hints it with
+  the driver's own (Adobe's) CFF hinter rather than the autohinter (`ftobjs.c:1013-1015`). Rune's
+  `Hinted` always autohints. JetBrains Mono, a TrueType font, is autohinted in light mode by both,
+  which is why it matches. Step 10 draws CFF fonts as FreeType does.
 
 All of it is behind `terminal::face::FREETYPE` and `Engine`: macOS draws, measures and centers
 exactly as before.
@@ -828,8 +837,9 @@ $ gsettings get org.gnome.desktop.interface font-hinting; ... font-antialiasing
 (`~/.config/fontconfig` doesn't exist). The only rendering line is the shared
 `font-synthetic-style = true`. So his Linux text is Ghostty 1.3.1's defaults: FreeType with light
 autohinting, no thickening, linear-corrected blending, and grayscale antialiasing. The desktop's
-fontconfig agrees (`10-hinting-slight.conf`, `10-yes-antialias.conf`). That's Rune's `Hinted`
-mode, or FreeType itself, chosen by the Phase 4 diff. The diff's reference is Ghostty 1.3.1 on
+fontconfig agrees (`10-hinting-slight.conf`, `10-yes-antialias.conf`). For TrueType fonts that's
+Rune's `Hinted` mode; CFF fonts take FreeType's CFF hinter in light mode
+([The text on Linux](#the-text-on-linux)). The diff's reference is Ghostty 1.3.1 on
 this machine, not the v1.4.0 our ports cite.
 
 ### Also found
