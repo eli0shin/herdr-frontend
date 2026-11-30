@@ -400,6 +400,12 @@ terminal font's own glyphs that Ghostty constrains, are resolved in Ghostty's fa
 rasterized with Ghostty's CoreText calls and constraints, once per glyph. They're drawn as images
 over the grid at device pixels (`renderer-gates.md` "Fidelity").
 
+On Linux the same cells are drawn as Ghostty's FreeType face draws them (`glyph/freetype.rs`,
+`docs/research/linux.md` "The glyph atlas on Linux"): the same fallback order, with fontconfig's
+discovery by character set, the installed Noto Color Emoji and the Noto Emoji Ghostty embeds;
+constrained outlines unhinted and the rest light-hinted, through skrifa; an exact-area
+rasterizer (`glyph/coverage.rs`); and color bitmaps resized as `stbir_resize_uint8` resizes them.
+
 ### Font fallback and shaping
 
 - Ghostty's `Collection` holds regular, bold, italic and bold-italic faces plus fallbacks.

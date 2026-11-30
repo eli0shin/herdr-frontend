@@ -465,12 +465,10 @@ Each of these is its own ticket, and the order follows what Eli sees most:
     `screencapture -l`. Herdr app runs on Eli's Omarchy machine too (class `herdr-app`), so a
     side-by-side with an isolated Herdr app config could follow.
 14. **Omarchy keys.** Done with step 1.
-15. **The glyph atlas on Linux.** Open, after steps 11 and 12. On macOS the atlas
-    (`glyph::rasterize`) draws the cells Ghostty constrains (Nerd Font icons, emoji, wide and
-    fallback characters) with Ghostty's constraints and fallback; on Linux those cells are still
-    ones Rune shapes, and Eli's prompt uses Nerd Font icons. Box drawing is the sprites', on
-    every OS, and already matches (`boxes` above). The Linux side rasterizes them as Ghostty's
-    FreeType face does, with fontconfig fallback, and the diff checks the icons and emoji.
+15. **The glyph atlas on Linux.** Done ([The glyph atlas on Linux](#the-glyph-atlas-on-linux)):
+    Nerd Font icons, emoji, wide and fallback characters are drawn as Ghostty's FreeType face
+    draws them. Before, Rune shaped them: with no Nerd Font on Linux the prompt's icons were
+    empty boxes.
 
 ## Ghostty diff on Linux
 
@@ -644,6 +642,42 @@ our own, or saving pre-hinted outlines as per-size font files, would work around
 fix it. Eli decided (2026-11-30) to leave it: no fork or patch of Rune. Operator Mono on Linux
 stays as the "after" column of the table in [The text on Linux](#the-text-on-linux), and the
 gap is known and accepted.
+
+## The glyph atlas on Linux
+
+The cells Ghostty constrains or falls back for (Nerd Font icons, emoji, wide and fallback
+characters) go through the glyph atlas on Linux too, drawn as Ghostty 1.3.1's FreeType face draws
+them (`glyph/freetype.rs`). Before, Rune shaped them, and with no Nerd Font of its own on Linux
+it drew the prompt's file-type icons as empty boxes.
+
+- **Fallback order:** the terminal font; the JetBrains Mono backup behind another terminal font;
+  the Symbols Nerd Font; the color emoji face; the text emoji face; then the faces fontconfig
+  sorts for the character's set at the font's size (`discoverFallback`). Ghostty embeds Noto
+  Color Emoji and Noto Emoji on Linux. Noto Emoji (868 KB, OFL) is embedded here too, Linux
+  only: `✔`, `⚠` and the like are text by default and draw from it. Noto Color Emoji is the
+  installed one (Omarchy's `noto-fonts-emoji`), which draws as Ghostty's does.
+- **Size:** a fallback face is resized by its ideograph width against the terminal font's, as
+  `Collection.scaleFactor` does, both measured as Ghostty's FreeType `getMetrics` measures them:
+  on light-hinted glyphs, advances in whole pixels, at FreeType's whole-pixel ppem. Measured
+  unhinted, CJK came out 7% small.
+- **Outlines:** through skrifa. A glyph its constraint moves or sizes is unhinted, and any other
+  is light-hinted (CFF by its own hinter, the rest autohinted). Its points are moved to the
+  constrained box, centered by whole pixels in a cell wider than the face, and rasterized by
+  exact area, as FreeType's smooth rasterizer does (`glyph/coverage.rs`).
+- **Color glyphs:** a bitmap strike's PNG, quantized to whole pixels, resized as
+  `stbir_resize_uint8` resizes it (Mitchell down, Catmull-Rom up), with the darker edges
+  Ghostty's shader gives them.
+
+Against Ghostty 1.3.1 on Eli's machine (mean difference, 0 to 255):
+
+| cells | 2x before | 2x after | 1x before | 1x after |
+| --- | --- | --- | --- | --- |
+| `long`'s icons | 2.80 | 0.84 | 3.79 | 1.86 |
+| `long`'s statusline | 5.02 | 2.93 | 7.53 | 5.76 |
+
+On a screen of emoji, text emoji and CJK (a scratch capture, not one of `ghostty-diff`'s):
+color emoji differ by 0.5 to 1.3, `✔︎`, `〰` and `☺︎` by 0.05 to 0.26, and 日本語 中文 by 0.05 to
+0.56 at 2x and 0.09 to 1.96 at 1x.
 
 ## Testing
 

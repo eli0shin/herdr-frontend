@@ -33,8 +33,8 @@ use std::ptr;
 use std::sync::{LazyLock, Mutex};
 
 use fontconfig_sys::constants::{
-    FC_FAMILY, FC_FILE, FC_INDEX, FC_MONO, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_ROMAN, FC_SPACING,
-    FC_STYLE, FC_WEIGHT, FC_WEIGHT_BOLD,
+    FC_CHARSET, FC_FAMILY, FC_FILE, FC_INDEX, FC_MONO, FC_SIZE, FC_SLANT, FC_SLANT_ITALIC,
+    FC_SLANT_ROMAN, FC_SPACING, FC_STYLE, FC_WEIGHT, FC_WEIGHT_BOLD,
 };
 use fontconfig_sys::statics::LIB_RESULT;
 use fontconfig_sys::{Fc, FcConfig, FcMatchPattern, FcPattern, FcResultMatch};
@@ -173,6 +173,65 @@ impl Fontconfig {
             (lib.FcFontSetDestroy)(set);
             found
         }
+    }
+
+    /// The faces that have `c`, best first, as Ghostty's fallback discovery sorts them for the
+    /// glyph atlas (`discoverFallback`, `Descriptor.toFcPattern` with a code point): a pattern of
+    /// `c`'s character set and the size in whole points, filled in and sorted untrimmed, each face
+    /// kept only if it has `c`. At most `limit` of them.
+    pub fn fallbacks(&self, c: char, points: f64, limit: usize) -> Vec<(PathBuf, u32)> {
+        let lib = self.lib;
+        let mut found = Vec::new();
+        // SAFETY: fontconfig calls on a pattern, character set and font set this function makes
+        // and destroys; the character sets read from the sorted faces live as long as the set.
+        unsafe {
+            let pattern = (lib.FcPatternCreate)();
+            if pattern.is_null() {
+                return found;
+            }
+            let chars = (lib.FcCharSetCreate)();
+            if !chars.is_null() {
+                (lib.FcCharSetAddChar)(chars, c as u32);
+                (lib.FcPatternAddCharSet)(pattern, FC_CHARSET.as_ptr(), chars);
+                (lib.FcCharSetDestroy)(chars);
+            }
+            (lib.FcPatternAddInteger)(pattern, FC_SIZE.as_ptr(), points.round() as c_int);
+            (lib.FcConfigSubstitute)(self.config, pattern, FcMatchPattern);
+            (lib.FcDefaultSubstitute)(pattern);
+            let mut result = 0;
+            let set = (lib.FcFontSort)(self.config, pattern, 0, ptr::null_mut(), &mut result);
+            (lib.FcPatternDestroy)(pattern);
+            if set.is_null() {
+                return found;
+            }
+            let fonts: &[*mut FcPattern] = match (*set).fonts.is_null() {
+                false if result == FcResultMatch => {
+                    std::slice::from_raw_parts((*set).fonts, (*set).nfont.max(0) as usize)
+                }
+                _ => &[],
+            };
+            for &font in fonts {
+                if found.len() == limit {
+                    break;
+                }
+                let mut has: *mut fontconfig_sys::FcCharSet = ptr::null_mut();
+                let covers = (lib.FcPatternGetCharSet)(font, FC_CHARSET.as_ptr(), 0, &mut has)
+                    == FcResultMatch
+                    && !has.is_null()
+                    && (lib.FcCharSetHasChar)(has, c as u32) != 0;
+                let Some(index) = index(lib, font).filter(|&i| i <= 0xFFFF) else {
+                    continue;
+                };
+                if !covers {
+                    continue;
+                }
+                if let Some(file) = self.strings(font, FC_FILE).into_iter().next() {
+                    found.push((PathBuf::from(file), index as u32));
+                }
+            }
+            (lib.FcFontSetDestroy)(set);
+        }
+        found
     }
 
     /// Every value of the string property `key` of `font`.

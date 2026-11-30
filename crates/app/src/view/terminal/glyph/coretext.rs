@@ -22,7 +22,7 @@ use skrifa::MetadataProvider;
 
 use super::constraint::{self, Constraint, GlyphBox};
 use super::discovery;
-use super::{Presentation, SYMBOLS_NERD_FONT};
+use super::{Presentation, SYMBOLS_NERD_FONT, ghostty_straight};
 use crate::view::terminal::font::{Face, FaceKey};
 
 /// A glyph's pixels and place, as `renderGlyph` returns them.
@@ -447,33 +447,6 @@ fn rasterize(
         color,
         data,
     })
-}
-
-/// The straight color Ghostty blends for a color glyph's premultiplied channel `v` at alpha `a`.
-/// Its color atlas is an sRGB texture (`Metal.zig` `initAtlasTexture`), so sampling decodes the
-/// premultiplied value, and with native blending its shader divides out the alpha and encodes
-/// again (`shaders.metal` `ATLAS_COLOR`): `encode(decode(v) / a)`. Where the glyph is partly
-/// covered, that's darker than `v / a`, and it's what Ghostty shows.
-fn ghostty_straight(v: u8, a: u8) -> u8 {
-    if a == 0 {
-        return 0;
-    }
-    let decode = |v: f64| {
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let encode = |v: f64| {
-        if v <= 0.0031308 {
-            v * 12.92
-        } else {
-            v.powf(1.0 / 2.4) * 1.055 - 0.055
-        }
-    };
-    let linear = decode(f64::from(v) / 255.0) / (f64::from(a) / 255.0);
-    (encode(linear.min(1.0)) * 255.0).round() as u8
 }
 
 #[cfg(test)]
