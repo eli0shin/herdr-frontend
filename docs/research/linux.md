@@ -233,10 +233,6 @@ The choice should come from a pixel diff against Ghostty on the same Linux machi
   o.window("dev\\.herdr\\.frontend", { opacity = "1.0 override 1.0 override" })
   ```
 
-  Hyprland animates windows opening, closing and moving (Omarchy: `windowsIn` "popin 87%").
-  That's the compositor's motion, not the app's. A `no_anim` rule would remove it for this window,
-  in the spirit of "no animations". Eli keeps those animations for every window, so it isn't a
-  default rule ([answer 7](#7-compositor-animations)).
 - `.window_drag()` on the tab strip and the sidebar's top row asks the compositor to move the
   window (`xdg_toplevel.move`). On Hyprland that drags the tile, as `Super`+drag does. That's
   harmless. Leave it.
@@ -712,32 +708,6 @@ autohinting, no thickening, linear-corrected blending, and grayscale antialiasin
 fontconfig agrees (`10-hinting-slight.conf`, `10-yes-antialias.conf`). That's Rune's `Hinted`
 mode, or FreeType itself, chosen by the Phase 4 diff. The diff's reference is Ghostty 1.3.1 on
 this machine, not the v1.4.0 our ports cite.
-
-### 7. Compositor animations
-
-```
-$ hyprctl getoption animations:enabled
-bool: true
-$ hyprctl animations -j   # the overridden leaves
-windowsIn   enabled  speed 4.10  popin 87%  easeOutQuint
-windowsOut  enabled  speed 1.49  popin 87%  linear
-windows     enabled  speed 3.79  easeOutQuint
-fadeIn / fadeOut / fade / border / layers*  enabled
-workspaces  disabled
-fadeSwitch  disabled
-```
-
-Eli runs Omarchy's default animations for every window, his Ghostty included. His
-`~/.config/hypr/looknfeel.lua` changes only gaps (`gaps_in = 0`, `gaps_out = 0`), the border
-(`border_size = 1`) and the scrolling column width. Its `animations = { enabled = false }`
-block is the template's and stays commented out. Omarchy itself turns off the workspace
-switch animation.
-
-**Recommendation: no `no_anim` rule by default.** The no-animations rule covers what the app
-draws. Window open, close and move animations are the compositor's, and Eli keeps them for every
-other window. A herdr-frontend-only exception would make it behave unlike his Ghostty. The README
-can mention the rule for anyone who wants it:
-`o.window("dev\\.herdr\\.frontend", { no_anim = true })`.
 
 ### Also found
 
