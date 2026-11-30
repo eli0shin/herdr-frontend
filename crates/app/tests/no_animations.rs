@@ -45,9 +45,8 @@ fn showing_the_sidebar_lands_in_one_frame() {
     assert_swaps("showing the sidebar", &run, AT);
 }
 
-/// `cmd-shift-p` is ⌘⇧P only on macOS: elsewhere Rune's scripts hold Ctrl with `cmd`, which the
-/// keymap reads as another chord.
-#[cfg(target_os = "macos")]
+/// ⌘⇧P on macOS. Off macOS a Rune script's `cmd` holds Ctrl, so it's Ctrl+Shift+P there, the
+/// palette's Linux key.
 #[test]
 fn opening_the_palette_lands_in_one_frame() {
     let script = json!([{ "t": AT, "type": "key", "name": "p", "cmd": true, "shift": true }]);

@@ -327,9 +327,14 @@ mod tests {
         assert_eq!(hint(Action::RenameTabOf("tb1".into())), None);
     }
 
+    /// Eli's macOS keys, whatever this platform's default is: the rows below are its table's.
+    fn mac() -> Keymap {
+        Keymap::from_json(crate::keys::ELI_MAC_KEYS).unwrap()
+    }
+
     #[test]
     fn rows_list_each_action_once_with_all_its_keys() {
-        let rows = rows(&Keymap::eli());
+        let rows = rows(&mac());
         let new_tab = row(&rows, "tab.new", None);
         assert_eq!(new_tab.keys, ["ctrl-g t", "cmd-t"], "the prefix key first");
         assert_eq!(new_tab.group, "tabs");
@@ -344,7 +349,7 @@ mod tests {
 
     #[test]
     fn keys_layout_eli_overrides_show_only_under_its_action() {
-        let rows = rows(&Keymap::eli());
+        let rows = rows(&mac());
         assert_eq!(row(&rows, "pane.navigate:left", None).keys, ["ctrl-h"]);
         assert_eq!(row(&rows, "pane.go:left", None).keys, ["cmd-alt-left"]);
     }

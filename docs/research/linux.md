@@ -37,8 +37,9 @@ and where that differs from the v4.5.0 sources above, the answers say so.
   Rune's changelog carries Hyprland-specific fixes. Nothing blocks a first run.
 - **Ctrl chords were broken on every Linux build:** Rune reports Ctrl as `cmd` off macOS, so the
   keymap read every Ctrl chord (`ctrl-g`, `ctrl-h`) as `cmd-ctrl-…`, and the terminal dropped
-  Ctrl+C. That's fixed (`chord::command`). Which key is `cmd` on Linux isn't built yet. Eli's
-  setup points to Super, Rune's `logo` ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)).
+  Ctrl+C. That's fixed (`chord::command`), and off macOS `cmd` is Super, Rune's `logo`. The
+  Linux default keys add Ghostty's Linux keys (`docs/keys.md` "On Linux",
+  [answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)).
 - **Fonts are the main macOS-only piece.** Off macOS, `config::fonts::discover` finds nothing, so
   the terminals always fall back to JetBrains Mono, and the glyph atlas rasterizes nothing (Rune
   shapes those cells). Ghostty on Linux discovers with fontconfig and rasterizes with FreeType.
@@ -96,12 +97,11 @@ there:
 Off macOS Rune sets `cmd` together with Ctrl. `crates/app/src/chord.rs` used to copy `m.cmd`
 into the keymap's `cmd`, so Ctrl+G arrived as `cmd-ctrl-g` and matched nothing. The terminal's
 key encoder (`keys.rs`) dropped every Ctrl chord as the app's, and mouse reports held Super
-with Ctrl. Now all three ask `chord::command`: ⌘ on macOS; off macOS, `cmd` only without Ctrl,
-which no keyboard sends. So on Linux Ctrl is Ctrl, no key is `cmd` yet, and Super chords name
-nothing.
+with Ctrl. Now all three ask `chord::command`: ⌘ on macOS; off macOS, Super (`m.logo`), and
+never Rune's `cmd` with Ctrl. So on Linux Ctrl is Ctrl and Super is `cmd`.
 
-**Counterpart ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)):** on Linux, the keymap's
-`cmd` is `m.logo` (Super, the key where ⌘ sits on a Mac keyboard and what Omarchy's manual
+**Counterpart, built ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)):** on Linux, the
+keymap's `cmd` is `m.logo` (Super, the key where ⌘ sits on a Mac keyboard and what Omarchy's manual
 calls "the Windows or Command key"), and `ctrl` is `m.ctrl`. Then one `keys.json` means the same
 physical keys on both machines.
 
@@ -390,10 +390,10 @@ and `fonts::discover` are today.
 
 ### Phase 1: it runs on Omarchy
 
-1. **Keys on Linux.** Done for Ctrl: off macOS, Ctrl reads as Ctrl in the keymap, the
-   terminal and mouse reports (`chord::command`). Left, per
-   [answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to): `cmd` comes from `m.logo`, with Linux tests for `cmd-d` (Super+D), and `no_animations`'s palette test on
-   Linux with Super.
+1. **Keys on Linux.** Done. Off macOS, Ctrl reads as Ctrl in the keymap, the terminal and
+   mouse reports, and `cmd` is Super (`m.logo`, `chord::command`). The Linux default key file
+   (`keys-linux.json`) adds Ghostty's Linux keys for the actions only taken Super chords reach,
+   and `ctrl-insert` and `ctrl-shift-c` copy (`docs/keys.md` "On Linux"). This was also step 14.
 2. **The window on Linux.** Done: the app id `dev.herdr.frontend` (`lib.rs` `APP_ID`), no
    `window.json` place off macOS (`window::KEEPS_PLACE`), `reveal` through `xdg-open`, and
    README "With Hyprland". Dropped: forwarding the activation token on a raise, since Eli turns
@@ -453,9 +453,7 @@ Each of these is its own ticket, and the order follows what Eli sees most:
 13. **The end-to-end harness on Linux**, herdr-frontend's side first. `grim` screenshots replace
     `screencapture -l`. Herdr app runs on Eli's Omarchy machine too (class `herdr-app`), so a
     side-by-side with an isolated Herdr app config could follow.
-14. **Omarchy keys.** `ctrl-insert` for copy (what `Super+C` sends a terminal there), and Linux
-    defaults, from Ghostty's Linux keys, for the actions only taken Super chords reach
-    ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)).
+14. **Omarchy keys.** Done with step 1.
 
 ## Testing
 
