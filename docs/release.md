@@ -451,9 +451,16 @@ whose `bin/herdr-frontend` it is (`update::Layout`). On macOS an update moves on
 `cargo test`, `target/debug`) has nothing to update: it never checks, and asking it to update says
 so. The window looks for its platform's download: the `.dmg` on macOS, the tarball on Linux.
 
-**In the window.** An installed app checks `releases/latest` when it starts and every 6 hours
-after (`update::CHECK_EVERY`), on its own thread: at most a few requests a day against GitHub's
-60 unauthenticated requests an hour. When the latest release is newer than the running version
+**In the window.** An installed app checks `releases/latest` when it starts and then every
+`update_check_minutes` of `settings.json` (60 by default, 5 at least; `docs/settings.md`), on its
+own thread: twelve requests an hour at the shortest interval, plus one after each wake, well
+inside GitHub's 60 unauthenticated requests an hour. The thread looks at the clock every 30 s (`update::due`), so an edit to
+`update_check_minutes` counts from the last check at once, without a restart. It also checks at
+the first look after the machine wakes from sleep: the wall clock ran ahead of the monotonic one,
+which stops while the machine sleeps. A check whose request never left the machine (`curl` exits
+5, 6 or 7: it couldn't resolve the proxy or host, or connect) means no network; it's tried again
+at each look, and none of those tries reach GitHub, so the check runs as soon as the network is
+back. When the latest release is newer than the running version
 and has its `.dmg` and `.sha256` up, the window downloads it (`stage`) in the background without
 asking. Once it's downloaded and checked:
 
@@ -467,7 +474,7 @@ With nothing downloaded yet it checks, downloads and then restarts, and the row 
 "Downloading <version>…" meanwhile. A download that a restart found from an earlier run is ready
 at startup. Failures are in-app toasts: a download or a swap that fails, or a check asked for by
 hand. A background check that can't reach GitHub says nothing (it only logs to stderr) and tries
-again at the next interval. Nothing shows outside the window: no notification and no sound.
+again at the next interval, or at the next look when there's no network. Nothing shows outside the window: no notification and no sound.
 
 **The restart.** The window starts a small shell in its own process group, which waits for the
 window's process to end and then runs the binary of the app the update swapped in (on macOS the

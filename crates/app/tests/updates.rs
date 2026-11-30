@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::agents_core;
-use herdr_frontend::update::{Busy, Release, Source, Updates, Version};
+use herdr_frontend::update::{Busy, CheckFailed, Release, Source, Updates, Version};
 use herdr_frontend::{SIZE, State, app};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
@@ -33,7 +33,7 @@ impl Fake {
 }
 
 impl Source for Fake {
-    fn latest(&self) -> Result<Release, String> {
+    fn latest(&self) -> Result<Release, CheckFailed> {
         Ok(Release {
             version: self.latest.clone(),
             ready: true,
@@ -208,4 +208,22 @@ fn a_build_that_isnt_installed_says_it_cant_update() {
     let toast = &rt.state.toasts.shown.last().expect("a toast").toast;
     assert_eq!(toast.title, "Can't update");
     assert_eq!(toast.body, "a checkout updates with `just install`");
+}
+
+#[test]
+fn update_check_minutes_sets_the_interval_while_the_window_runs() {
+    let fake = Fake::new("0.1.0");
+    let mut rt = runtime(&fake);
+    assert_eq!(
+        rt.state.updates.every(),
+        Duration::from_secs(60 * 60),
+        "every hour by default"
+    );
+    rt.state.with_settings(Settings {
+        update_check_minutes: 15.0,
+        ..Settings::fixture()
+    });
+    assert_eq!(rt.state.updates.every(), Duration::from_secs(15 * 60));
+    rt.state.with_settings(Settings::fixture());
+    assert_eq!(rt.state.updates.every(), Duration::from_secs(60 * 60));
 }
