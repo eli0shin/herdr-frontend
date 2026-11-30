@@ -71,7 +71,8 @@ else Neovim; the window follows the saved file. It edits no values itself (`docs
 ## `settings.json`
 
 The keys are Herdr app's (`~/.config/herdr-app/settings.json`), so a line copied from one works in
-the other, except the four `font_style*` keys, which are Ghostty's. Every key is optional; a missing one takes the default, which is Eli's current value.
+the other, except the four `font_style*` keys, which are Ghostty's, and `update_check_minutes`,
+which is herdr-frontend's own. Every key is optional; a missing one takes the default, which is Eli's current value.
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -92,8 +93,10 @@ the other, except the four `font_style*` keys, which are Ghostty's. Every key is
 | `appearance` | `"dark"` | `"dark"`, `"light"` or `"system"`: picks Rune's token set for shadows. |
 | `theme` | `"arctic"` | `arctic`, or the name of a file in `themes/`. |
 | `colors` | `{}` | Theme colors by name over the theme's own (`{"accent": "#ff8800"}`), `#rrggbb` or `#rrggbbaa`. Terminal colors too (`background`, `terminal_foreground`, `cursor`, `selection`, `ansi0`…`ansi15`). |
+| `update_check_minutes` | `60` | How often an installed app checks GitHub for a newer release, in minutes, after its check at startup; at least 5, which keeps it well inside GitHub's unauthenticated limit. An edit counts from the last check, within 30 s, without a restart. The app also checks right after the machine wakes or the network comes back (`docs/release.md` "Installing and updating"). herdr-frontend's own key. |
 
-A value out of range takes its default (or is clamped, where noted) and is reported; a `colors`
+A value out of range takes its default (or is clamped, where noted; an `update_check_minutes`
+under 5 takes 5) and is reported; a `colors`
 value that isn't a color is skipped and reported, and the rest apply. Keys
 herdr-frontend doesn't read are ignored: `sounds` and `telemetry` (it has neither, ever),
 `font_ligatures` (terminals are drawn without ligatures), `core`, `worktrees`, `option_as_alt`

@@ -14,12 +14,15 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering as Atomic};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use herdr_client::process;
 use model::{Action, AppCommand, Level, Toast};
 use serde_json::Value;
+
+use crate::config::settings::Settings;
 
 /// The script `curl … | bash` runs, and the updates run again.
 const INSTALL_SH: &str = include_str!("../../../install.sh");
@@ -30,9 +33,19 @@ pub const RELEASE_URL: &str =
     "https://api.github.com/repos/eli0shin/herdr-frontend/releases/latest";
 pub const RELEASE_URL_VAR: &str = "HERDR_FRONTEND_RELEASE_URL";
 
-/// How often the window checks, after its check at startup: four a day, far under GitHub's 60
-/// unauthenticated requests an hour.
-pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// How often the window's update thread looks at the clock between checks: how soon it sees a
+/// new `update_check_minutes`, a wake from sleep, or the network back.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// The wall clock running this far ahead of the monotonic one over one look means the machine
+/// slept: `Instant` counts no time asleep, on macOS (`CLOCK_UPTIME_RAW`) or Linux
+/// (`CLOCK_MONOTONIC`).
+const SLEPT: Duration = Duration::from_secs(60);
+
+/// `curl`'s exit codes for a request that never left the machine: it couldn't resolve the proxy
+/// (5) or the host (6), or couldn't connect (7). No network, and nothing GitHub counts against
+/// its limit.
+const OFFLINE_EXITS: [i32; 3] = [5, 6, 7];
 
 /// How long one request to GitHub may take, in seconds.
 const REQUEST_TIMEOUT_S: &str = "30";
@@ -222,11 +235,16 @@ impl Release {
     /// The latest release, from GitHub (or `HERDR_FRONTEND_RELEASE_URL`), read with `curl` as
     /// `install.sh` reads it. Its output goes through scratch files in `scratch`
     /// ([`herdr_client::process::output`]).
-    pub fn latest(scratch: &Path) -> Result<Release, String> {
+    pub fn latest(scratch: &Path) -> Result<Release, CheckFailed> {
         let url = std::env::var(RELEASE_URL_VAR)
             .ok()
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| RELEASE_URL.to_owned());
+        Release::read(&url, scratch)
+    }
+
+    /// The release at `url`, read with `curl`.
+    fn read(url: &str, scratch: &Path) -> Result<Release, CheckFailed> {
         let mut curl = Command::new("curl");
         curl.args(["-fsSL", "--max-time", REQUEST_TIMEOUT_S])
             .args(["-H", "Accept: application/vnd.github+json"])
@@ -234,7 +252,7 @@ impl Release {
                 "-H",
                 &format!("User-Agent: herdr-frontend/{}", Version::current()),
             ])
-            .arg(&url);
+            .arg(url);
         let out =
             process::output(&mut curl, scratch, CHECK_TIMEOUT).map_err(|e| match e.kind() {
                 std::io::ErrorKind::TimedOut => {
@@ -244,9 +262,45 @@ impl Release {
             })?;
         if !out.status.success() {
             let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            return Err(format!("can't read the latest release from {url}: {why}"));
+            return Err(CheckFailed {
+                why: format!("can't read the latest release from {url}: {why}"),
+                offline: out
+                    .status
+                    .code()
+                    .is_some_and(|code| OFFLINE_EXITS.contains(&code)),
+            });
         }
-        Release::parse(&String::from_utf8_lossy(&out.stdout))
+        Ok(Release::parse(&String::from_utf8_lossy(&out.stdout))?)
+    }
+}
+
+/// Why a check read no release.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckFailed {
+    pub why: String,
+    /// The request never left the machine: there's no network. The window checks again at its
+    /// next look, so it checks as soon as the network is back.
+    pub offline: bool,
+}
+
+impl From<String> for CheckFailed {
+    fn from(why: String) -> CheckFailed {
+        CheckFailed {
+            why,
+            offline: false,
+        }
+    }
+}
+
+impl From<&str> for CheckFailed {
+    fn from(why: &str) -> CheckFailed {
+        CheckFailed::from(why.to_owned())
+    }
+}
+
+impl fmt::Display for CheckFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.why)
     }
 }
 
@@ -494,7 +548,8 @@ fn update() -> Result<(), String> {
     let dir = stage_dir(&crate::control::state_home());
     println!("herdr-frontend {current} at {}", running.display());
     println!("Checking for updates...");
-    let new = match plan(&current, Release::latest(&dir), staged(&dir), moving, &app)? {
+    let latest = Release::latest(&dir).map_err(|e| e.why);
+    let new = match plan(&current, latest, staged(&dir), moving, &app)? {
         Plan::UpToDate => {
             println!("herdr-frontend {current} is up to date.");
             return restart_older_window(&current, &app);
@@ -667,7 +722,7 @@ fn restart_window(new: &Version, app: &Path, open: &Open) -> Result<(), String> 
 /// an installed app ([`GitHub`]), a fake in tests.
 pub trait Source: Send + Sync {
     /// The latest release.
-    fn latest(&self) -> Result<Release, String>;
+    fn latest(&self) -> Result<Release, CheckFailed>;
     /// The version downloaded already, if any.
     fn staged(&self) -> Option<Version>;
     /// Downloads and checks `version`, ready to swap in.
@@ -686,7 +741,7 @@ pub struct GitHub {
 }
 
 impl Source for GitHub {
-    fn latest(&self) -> Result<Release, String> {
+    fn latest(&self) -> Result<Release, CheckFailed> {
         Release::latest(&self.stage)
     }
 
@@ -716,7 +771,7 @@ impl Source for GitHub {
 enum Outcome {
     /// A check; `by_hand` when "Restart to update" asked for it.
     Checked {
-        latest: Result<Release, String>,
+        latest: Result<Release, CheckFailed>,
         by_hand: bool,
     },
     /// A download, or one found from an earlier run.
@@ -751,8 +806,9 @@ pub struct Notice {
     pub restart: bool,
 }
 
-/// The window's updates: a check at startup and every [`CHECK_EVERY`] on a thread of its own; a
-/// newer release found is downloaded and checked in the background without asking, then the
+/// The window's updates: a check at startup and every `update_check_minutes` on a thread of its
+/// own, and at once after the machine sleeps or the network comes back ([`due`]); a newer
+/// release found is downloaded and checked in the background without asking, then the
 /// sidebar shows "herdr-frontend <version> is ready" with "Restart to update" (and one toast
 /// says so). That click swaps the download in and restarts, with no wait for a download. Without
 /// a source (a build run from a checkout, the scenes, most tests) it never checks, and "Restart
@@ -772,6 +828,8 @@ pub struct Updates {
     tx: mpsc::Sender<Outcome>,
     rx: mpsc::Receiver<Outcome>,
     wake: Option<rune::Waker>,
+    /// `update_check_minutes`, in seconds, which the checks' thread reads at each look.
+    every: Arc<AtomicU64>,
 }
 
 impl Default for Updates {
@@ -795,7 +853,21 @@ impl Updates {
             tx,
             rx,
             wake: None,
+            every: Arc::new(AtomicU64::new(
+                Settings::default().update_check_every().as_secs(),
+            )),
         }
+    }
+
+    /// How often the checks run from now on (`update_check_minutes`), counted from the last
+    /// one: a check already due by the new interval runs at the thread's next look.
+    pub fn check_every(&self, every: Duration) {
+        self.every.store(every.as_secs(), Atomic::Relaxed);
+    }
+
+    /// How often the checks run.
+    pub fn every(&self) -> Duration {
+        Duration::from_secs(self.every.load(Atomic::Relaxed))
     }
 
     /// The window's own: GitHub's when this binary is an installed app and the window has a
@@ -820,8 +892,9 @@ impl Updates {
         self
     }
 
-    /// Starts the checks: what an earlier run downloaded, a check now, then one every
-    /// [`CHECK_EVERY`]. `wake` wakes the UI thread when one is done.
+    /// Starts the checks: what an earlier run downloaded, a check now, then one whenever
+    /// [`due`] says, at a look every [`LOOK_EVERY`]. `wake` wakes the UI thread when one is
+    /// done.
     pub fn start(&mut self, wake: rune::Waker) {
         // Once: a second setup doesn't start a second thread.
         if self.wake.is_some() {
@@ -831,7 +904,7 @@ impl Updates {
         let Some(source) = self.source.clone() else {
             return;
         };
-        let tx = self.tx.clone();
+        let (tx, every) = (self.tx.clone(), self.every.clone());
         let started = std::thread::Builder::new()
             .name("herdr-frontend-updates".into())
             .spawn(move || {
@@ -840,6 +913,7 @@ impl Updates {
                 }
                 loop {
                     let latest = source.latest();
+                    let offline = latest.as_ref().is_err_and(|e| e.offline);
                     let checked = Outcome::Checked {
                         latest,
                         by_hand: false,
@@ -848,7 +922,17 @@ impl Updates {
                         return;
                     }
                     wake();
-                    std::thread::sleep(CHECK_EVERY);
+                    let checked = Now::read();
+                    let mut looked = checked;
+                    loop {
+                        std::thread::sleep(LOOK_EVERY);
+                        let now = Now::read();
+                        let every = Duration::from_secs(every.load(Atomic::Relaxed));
+                        if due(every, now.since(checked), now.since(looked), offline) {
+                            break;
+                        }
+                        looked = now;
+                    }
                 }
             });
         if let Err(e) = started {
@@ -968,13 +1052,18 @@ impl Updates {
         notes
     }
 
-    fn checked(&mut self, latest: Result<Release, String>, by_hand: bool, notes: &mut Vec<Note>) {
+    fn checked(
+        &mut self,
+        latest: Result<Release, CheckFailed>,
+        by_hand: bool,
+        notes: &mut Vec<Note>,
+    ) {
         if by_hand && self.busy == Some(Busy::Checking) {
             self.busy = None;
         }
         let release = match latest {
             Ok(release) => release,
-            Err(why) => {
+            Err(CheckFailed { why, .. }) => {
                 if by_hand {
                     self.restart_after = false;
                     notes.push(Note::Toast(Toast::new(
@@ -1058,6 +1147,46 @@ impl Updates {
             ));
         }
     }
+}
+
+/// A moment by both clocks: the monotonic one, which stops while the machine sleeps, and the
+/// wall clock, which doesn't.
+#[derive(Clone, Copy)]
+struct Now {
+    mono: Instant,
+    wall: SystemTime,
+}
+
+impl Now {
+    fn read() -> Now {
+        Now {
+            mono: Instant::now(),
+            wall: SystemTime::now(),
+        }
+    }
+
+    fn since(&self, earlier: Now) -> Elapsed {
+        Elapsed {
+            mono: self.mono.saturating_duration_since(earlier.mono),
+            wall: self.wall.duration_since(earlier.wall).unwrap_or_default(),
+        }
+    }
+}
+
+/// Time passed by both clocks.
+#[derive(Clone, Copy, Debug)]
+struct Elapsed {
+    mono: Duration,
+    wall: Duration,
+}
+
+/// Whether the checks' thread checks now, at a look: `every` is up since the last check by
+/// either clock (the wall clock counts time asleep; the monotonic one holds when the wall clock
+/// is set back), the machine slept since the last look, or the last check found no network.
+fn due(every: Duration, since_check: Elapsed, since_look: Elapsed, offline: bool) -> bool {
+    offline
+        || since_check.mono.max(since_check.wall) >= every
+        || since_look.wall > since_look.mono + SLEPT
 }
 
 #[cfg(test)]
@@ -1376,7 +1505,7 @@ mod tests {
     /// A source whose answers the test sets, recording what it was asked to do.
     #[derive(Default)]
     struct Fake {
-        latest: Mutex<Option<Result<Release, String>>>,
+        latest: Mutex<Option<Result<Release, CheckFailed>>>,
         stage: Mutex<Option<Result<(), String>>>,
         staged_before: Mutex<Option<Version>>,
         downloads: Mutex<Vec<Version>>,
@@ -1385,7 +1514,7 @@ mod tests {
     }
 
     impl Source for Fake {
-        fn latest(&self) -> Result<Release, String> {
+        fn latest(&self) -> Result<Release, CheckFailed> {
             self.latest
                 .lock()
                 .unwrap()
@@ -1435,7 +1564,7 @@ mod tests {
         }
     }
 
-    fn check(u: &mut Updates, latest: Result<Release, String>) -> Vec<Note> {
+    fn check(u: &mut Updates, latest: Result<Release, CheckFailed>) -> Vec<Note> {
         u.tx.send(Outcome::Checked {
             latest,
             by_hand: false,
@@ -1619,6 +1748,66 @@ mod tests {
         );
         assert!(fake.swaps.lock().unwrap().is_empty());
         assert_eq!(fake.relaunched.load(SeqCst), 0);
+    }
+
+    fn elapsed(mono_s: u64, wall_s: u64) -> Elapsed {
+        Elapsed {
+            mono: Duration::from_secs(mono_s),
+            wall: Duration::from_secs(wall_s),
+        }
+    }
+
+    #[test]
+    fn the_checks_run_every_hour_by_default() {
+        let u = Updates::default();
+        assert_eq!(u.every(), Duration::from_secs(60 * 60));
+        u.check_every(Duration::from_secs(5 * 60));
+        assert_eq!(u.every(), Duration::from_secs(5 * 60), "read live");
+    }
+
+    #[test]
+    fn a_check_is_due_when_its_interval_is_up_by_either_clock() {
+        let hour = Duration::from_secs(60 * 60);
+        let look = elapsed(30, 30);
+        assert!(!due(hour, elapsed(59 * 60, 59 * 60), look, false));
+        assert!(due(hour, elapsed(60 * 60, 60 * 60), look, false));
+        // The wall clock set back an hour: the monotonic clock still counts.
+        assert!(due(hour, elapsed(60 * 60, 0), look, false));
+        // A shorter interval, from a settings.json edit, is due by it at the next look.
+        let quarter = Duration::from_secs(15 * 60);
+        assert!(!due(hour, elapsed(20 * 60, 20 * 60), look, false));
+        assert!(due(quarter, elapsed(20 * 60, 20 * 60), look, false));
+    }
+
+    #[test]
+    fn a_check_is_due_after_a_sleep_or_while_there_is_no_network() {
+        let hour = Duration::from_secs(60 * 60);
+        let since_check = elapsed(10 * 60, 10 * 60);
+        // Asleep for ten minutes over the last look: the wall clock ran on, the monotonic one
+        // didn't.
+        assert!(due(hour, since_check, elapsed(30, 30 + 10 * 60), false));
+        // A late look, or the wall clock nudged a little, isn't a sleep.
+        assert!(!due(hour, since_check, elapsed(30, 30 + 59), false));
+        // The last check had no network: every look checks again.
+        assert!(due(hour, since_check, elapsed(30, 30), true));
+    }
+
+    #[test]
+    fn a_request_that_never_left_the_machine_is_offline() {
+        let dir =
+            std::env::temp_dir().join(format!("herdr-frontend-offline-{}", std::process::id()));
+        // Nothing listens on port 1: `curl` can't connect (7).
+        let refused = Release::read("http://127.0.0.1:1/latest", &dir).unwrap_err();
+        assert!(refused.offline, "{refused:?}");
+        assert!(
+            refused.why.contains("http://127.0.0.1:1/latest"),
+            "{refused:?}"
+        );
+        // A request that ran and failed (here, no such file) is no news of the network.
+        let missing = dir.join("no-such-release.json");
+        let failed = Release::read(&format!("file://{}", missing.display()), &dir).unwrap_err();
+        assert!(!failed.offline, "{failed:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -32,8 +32,8 @@ and exits 0, installing nothing, so a dotfiles run that installs it everywhere d
 [herdr-core](https://github.com/herdrdev/herdr-core): if there's no `hc`, the script says how to
 install it, and installs nothing else.
 
-The app keeps itself up to date. It checks for a newer release when it starts and every 6 hours,
-downloads and checks it in the background, then says "herdr-frontend <version> is ready" at the
+The app keeps itself up to date. It checks for a newer release when it starts, every hour (`update_check_minutes` in
+`settings.json`), and right after the machine wakes or the network comes back, downloads and checks it in the background, then says "herdr-frontend <version> is ready" at the
 bottom of the sidebar. **Restart to update** there (or in the palette) swaps it in and restarts;
 your terminals keep running in herdr-core. From a shell, `herdr-frontend update` does the same
 (`docs/cli.md`). `docs/release.md` "Installing and updating" has the details.

@@ -17,6 +17,7 @@
 //! family a style draws with, by its style name (`config::fonts`).
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -27,6 +28,14 @@ pub const ZOOM_MAX: f32 = 3.0;
 
 /// The panels' text size before zoom: herdr-app's `ui_font_size`, which no file changes.
 pub const UI_FONT_SIZE: f32 = 13.0;
+
+/// How often the window checks for a newer release by default, in minutes, after its check at
+/// startup (`docs/release.md` "Installing and updating").
+pub const UPDATE_CHECK_MINUTES: f32 = 60.0;
+
+/// The shortest `update_check_minutes`: twelve checks an hour, well inside GitHub's 60
+/// unauthenticated requests an hour.
+pub const UPDATE_CHECK_MIN_MINUTES: f32 = 5.0;
 
 /// Eli's terminal and panel font family, as installed (`~/Library/Fonts/OperatorMono-*.otf`).
 pub const FONT: &str = "Operator Mono";
@@ -96,6 +105,9 @@ pub struct Settings {
     pub theme: String,
     /// Theme color overrides by name (`{"accent": "#ff8800"}`), `#rrggbb` or `#rrggbbaa`.
     pub colors: BTreeMap<String, String>,
+    /// How often the window checks GitHub for a newer release, in minutes, after its check at
+    /// startup: at least [`UPDATE_CHECK_MIN_MINUTES`]. herdr-frontend's own key.
+    pub update_check_minutes: f32,
 }
 
 impl Default for Settings {
@@ -120,6 +132,7 @@ impl Default for Settings {
             appearance: Appearance::Dark,
             theme: "arctic".into(),
             colors: BTreeMap::new(),
+            update_check_minutes: UPDATE_CHECK_MINUTES,
         }
     }
 }
@@ -150,6 +163,11 @@ impl Settings {
             &self.font_style_bold_italic,
         ]
         .map(|s| s.as_deref())
+    }
+
+    /// `update_check_minutes` as a duration.
+    pub fn update_check_every(&self) -> Duration {
+        Duration::try_from_secs_f32(self.update_check_minutes * 60.0).unwrap_or(Duration::MAX)
     }
 
     /// The settings a file's text gives, and what's wrong with it. Text that isn't a settings
@@ -203,6 +221,19 @@ impl Settings {
             21.0,
             d.minimum_contrast,
         );
+        if !self.update_check_minutes.is_finite() {
+            problems.push(format!(
+                "settings.json: update_check_minutes {} isn't a number of minutes; using {}",
+                self.update_check_minutes, d.update_check_minutes
+            ));
+            self.update_check_minutes = d.update_check_minutes;
+        } else if self.update_check_minutes < UPDATE_CHECK_MIN_MINUTES {
+            problems.push(format!(
+                "settings.json: update_check_minutes {} is under {UPDATE_CHECK_MIN_MINUTES}; using {UPDATE_CHECK_MIN_MINUTES}",
+                self.update_check_minutes
+            ));
+            self.update_check_minutes = UPDATE_CHECK_MIN_MINUTES;
+        }
         let clamp = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { 1.0 };
         self.terminal_line_height = clamp(self.terminal_line_height, 0.8, 2.0);
         self.terminal_cell_width = clamp(self.terminal_cell_width, 0.8, 2.0);
@@ -283,6 +314,8 @@ mod tests {
         assert!(s.copy_on_select);
         assert_eq!(s.appearance, Appearance::Dark);
         assert_eq!(s.theme, "arctic");
+        assert_eq!(s.update_check_minutes, 60.0);
+        assert_eq!(s.update_check_every(), Duration::from_secs(60 * 60));
     }
 
     #[test]
@@ -328,6 +361,27 @@ mod tests {
         assert_eq!(s.font, "Operator Mono");
         assert_eq!(problems.len(), 3, "{problems:?}");
         assert!(problems[0].contains("zoom 9 is outside 0.5..3"));
+    }
+
+    #[test]
+    fn the_update_check_takes_minutes_down_to_five() {
+        let (s, problems) = Settings::parse(r#"{"update_check_minutes": 15}"#).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(s.update_check_every(), Duration::from_secs(15 * 60));
+        let (s, problems) = Settings::parse(r#"{"update_check_minutes": 7.5}"#).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(s.update_check_every(), Duration::from_secs(450));
+        for under in ["1", "0", "-60", "4.9"] {
+            let (s, problems) =
+                Settings::parse(&format!(r#"{{"update_check_minutes": {under}}}"#)).unwrap();
+            assert_eq!(s.update_check_minutes, 5.0, "{under}");
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].contains("is under 5; using 5"), "{problems:?}");
+        }
+        // Too big for a duration is as good as never.
+        let (s, _) = Settings::parse(r#"{"update_check_minutes": 3e38}"#).unwrap();
+        assert_eq!(s.update_check_every(), Duration::MAX);
+        assert!(Settings::parse(r#"{"update_check_minutes": "hourly"}"#).is_err());
     }
 
     #[test]

@@ -903,6 +903,8 @@ impl State {
                 None => None,
             };
         }
+        // The next update check is counted by the new interval.
+        self.updates.check_every(s.update_check_every());
         // Icon files may have new bytes under the same paths.
         self.icons.borrow_mut().clear();
         if look {
@@ -2835,6 +2837,9 @@ impl State {
             s.face(scale);
         }
         s.serve(waker.clone());
+        // `init` gave the window its updates after its config.
+        s.updates
+            .check_every(s.config.settings.update_check_every());
         s.updates.start(waker.clone());
         s.images = Some(ImageCache::new(waker.clone()));
         if s.sources.home.is_some() && s.watcher.is_none() {
