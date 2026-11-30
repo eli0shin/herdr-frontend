@@ -19,6 +19,9 @@
 //! there again, unless that place is mostly off every connected display (a display that's gone,
 //! or that parking spot); then it opens centered on the main display. It never reopens zoomed
 //! or full screen.
+//!
+//! On Linux the window keeps no place ([`KEEPS_PLACE`]): Wayland gives a client no position and
+//! takes none, and Hyprland tiles the window and sizes it (`docs/research/linux.md`).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -27,6 +30,10 @@ use rune::{Chrome, Display, MacWindowOptions, WindowHandle, WindowOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::home::{Home, WINDOW};
+
+/// Whether the window saves its place in `window.json` and opens there again: on macOS. On
+/// Linux the compositor places it, and a Wayland client can neither read nor set its position.
+pub const KEEPS_PLACE: bool = cfg!(target_os = "macos");
 
 /// The frame: borderless and resizable.
 pub fn options(saved: Option<&Placement>) -> WindowOptions {
@@ -120,7 +127,8 @@ pub fn no_zoom() {
     unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
 }
 
-/// Elsewhere Rune maximizes on a double click; herdr-frontend runs on macOS only.
+/// Elsewhere Rune maximizes on a double click, and the compositor decides: Omarchy suppresses
+/// every window's maximize request.
 #[cfg(not(target_os = "macos"))]
 pub fn no_zoom() {}
 
@@ -139,8 +147,12 @@ impl Keeper {
         }
     }
 
-    /// The saved placement, if there is a readable one.
+    /// The saved placement, if there is a readable one and the window keeps its place
+    /// ([`KEEPS_PLACE`]).
     pub fn saved(&self) -> Option<Placement> {
+        if !KEEPS_PLACE {
+            return None;
+        }
         Placement::from_json(&self.home.as_ref()?.read(WINDOW)?)
     }
 
@@ -154,7 +166,8 @@ impl Keeper {
     }
 
     /// Brings the window forward and activates the app, restoring it if minimized (a bare
-    /// launch while it runs, `control::raise_running`).
+    /// launch while it runs, `control::raise_running`). On Wayland it asks for attention, and
+    /// the compositor decides.
     pub fn raise(&self) {
         if let Some(handle) = self.handle.borrow().as_ref() {
             handle.focus();
@@ -178,6 +191,9 @@ impl Keeper {
     /// which rebuilds AppKit's title bar views each time (half the UI thread's time while
     /// AeroSpace resized the window, when this ran on every size change).
     pub fn save(&self) {
+        if !KEEPS_PLACE {
+            return;
+        }
         let (Some(home), Some(handle)) = (&self.home, self.handle.borrow().clone()) else {
             return;
         };
@@ -271,6 +287,22 @@ mod tests {
         no_zoom();
         let action = defaults.stringForKey(&key).map(|v| v.to_string());
         assert_eq!(action, Some(global.unwrap_or_else(|| "None".into())));
+    }
+
+    #[test]
+    fn the_window_keeps_its_place_on_macos_only() {
+        let dir = std::env::temp_dir().join(format!("hf-window-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = Home::at(&dir);
+        let p = Placement {
+            position: (100, 50),
+            size: (2400, 1600),
+        };
+        home.save_now(WINDOW, p.to_json());
+        let saved = Keeper::new(Some(home)).saved();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(saved, KEEPS_PLACE.then_some(p));
+        assert_eq!(KEEPS_PLACE, cfg!(target_os = "macos"));
     }
 
     #[test]
