@@ -448,9 +448,7 @@ Each of these is its own ticket, and the order follows what Eli sees most:
 10. **CFF fonts on Linux.** Closed, known and accepted ([CFF fonts](#cff-fonts)). FreeType hints
     CFF fonts like Operator Mono with its CFF driver's hinter in light mode, and Rune's `Hinted`
     autohints them. A one-line change in Rune would put Operator Mono on Ghostty's pixels at 1x
-    and 2x; Eli decided to leave it, with no fork or patch of Rune. The glyph atlas this step also
-    listed (Ghostty's fallback, emoji and Nerd Font icons, constrained as Ghostty constrains
-    them) isn't built for Linux: there those cells stay ones Rune shapes.
+    and 2x; Eli decided to leave it, with no fork or patch of Rune.
 11. **Spinners and the GPU at rest.** `just latency --idle` on Linux (DRM fdinfo GPU time for us
     and Hyprland). Then keep Rune's rings, or move them to subsurfaces if the numbers say so.
 12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
@@ -459,6 +457,11 @@ Each of these is its own ticket, and the order follows what Eli sees most:
     `screencapture -l`. Herdr app runs on Eli's Omarchy machine too (class `herdr-app`), so a
     side-by-side with an isolated Herdr app config could follow.
 14. **Omarchy keys.** Done with step 1.
+15. **The glyph atlas on Linux.** Open, after steps 11 and 12. On macOS the atlas
+    (`glyph::rasterize`) draws the cells Ghostty constrains (Nerd Font icons, box drawing,
+    emoji) with Ghostty's constraints and fallback; on Linux those cells are still ones Rune
+    shapes, and Eli's prompt uses Nerd Font icons. The Linux side rasterizes them as Ghostty's
+    FreeType face does, with fontconfig fallback, and the diff checks the icons and emoji.
 
 ## Ghostty diff on Linux
 
