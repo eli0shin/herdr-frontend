@@ -35,6 +35,8 @@ fn main() {
         herdr_frontend::app().run();
         return;
     }
+    // Before Rune's launch threads, so the Dock files the app under its own number.
+    herdr_frontend::window::check_in();
     // `hc connect`, as Herdr app connects: the core `HC_SESSION` names, or the default one.
     let link = Live::new(Transport::Hc(HcCommand::found()));
     herdr_frontend::live(link, Some(Home::from_env())).run();

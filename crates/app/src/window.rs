@@ -132,6 +132,45 @@ pub fn no_zoom() {
 #[cfg(not(target_os = "macos"))]
 pub fn no_zoom() {}
 
+/// Checks the app in with Launch Services on the main thread, before Rune starts the window, so
+/// the Dock can reach it for its menu.
+///
+/// As it launches, Rune makes a symbol image on a thread of its own (`rune-launch-symbols`)
+/// while `NSApplication.shared` checks the app in on the main thread. That image registers the app
+/// with the Dock as its client, under the process serial number `GetCurrentProcess` gives, and
+/// before the check-in is done there is none: the Dock filed the app's port under `{0, 0}`. A
+/// right click on the app's Dock icon then found no port for the app, and the menu said
+/// "Application Not Responding" without asking it. Checked in first, the thread registers the
+/// app's own number. `NSApplication.shared` checks in through the same `GetCurrentProcess`, once
+/// per process, so it only happens earlier.
+#[cfg(target_os = "macos")]
+pub fn check_in() {
+    let _ = current_process();
+}
+
+/// Nothing to check in with elsewhere.
+#[cfg(not(target_os = "macos"))]
+pub fn check_in() {}
+
+/// This process's serial number (`ProcessSerialNumber`, high and low words), checking it in with
+/// Launch Services if it isn't yet; `None` when Launch Services has none for it.
+#[cfg(target_os = "macos")]
+fn current_process() -> Option<(u32, u32)> {
+    #[repr(C)]
+    struct ProcessSerialNumber {
+        high: u32,
+        low: u32,
+    }
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn GetCurrentProcess(psn: *mut ProcessSerialNumber) -> i16;
+    }
+    let mut psn = ProcessSerialNumber { high: 0, low: 0 };
+    // SAFETY: HIServices fills the struct it's handed, which has `ProcessSerialNumber`'s layout.
+    let err = unsafe { GetCurrentProcess(&mut psn) };
+    (err == 0 && (psn.high, psn.low) != (0, 0)).then_some((psn.high, psn.low))
+}
+
 /// The open window, once Rune made it, and where to save its place.
 #[derive(Clone, Default)]
 pub struct Keeper {
@@ -287,6 +326,19 @@ mod tests {
         no_zoom();
         let action = defaults.stringForKey(&key).map(|v| v.to_string());
         assert_eq!(action, Some(global.unwrap_or_else(|| "None".into())));
+    }
+
+    /// What `check_in` relies on: once the process has checked in, a thread of its own asking for
+    /// it (as Rune's launch thread does when it registers with the Dock) gets the same number as
+    /// the main thread. The race itself, against `NSApplication.shared`, needs a launched app and
+    /// the Dock: it was checked by hand, right-clicking a release build's Dock icon.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn once_checked_in_every_thread_gets_the_apps_own_process_number() {
+        check_in();
+        let main = current_process().expect("checked in, the process has a number");
+        let thread = std::thread::spawn(current_process).join().unwrap();
+        assert_eq!(thread, Some(main));
     }
 
     #[test]

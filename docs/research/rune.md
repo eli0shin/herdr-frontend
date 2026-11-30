@@ -506,6 +506,7 @@ $B --list-scenes ; $B --window KEY ...          # pick a window of a multi-windo
 | Native menu bar is macOS only | Windows and Linux menus | In-window menus (`rune_kit::Menu`), or a keymap with the palette |
 | No platform message dialog ([rune#637](https://github.com/anomalyco/rune/issues/637)) | Confirming before a window exists or while quitting | In-window `Dialog` with `on_close_request` / `on_quit_request` (macOS) |
 | Displays changing at runtime are not reported | Moving a window between monitors | `App::on_window_geometry` reports the scale; `rune::displays()` re-reads on demand |
+| macOS: Rune's launch threads register the app with the Dock before Launch Services has checked it in (`rune-launch-symbols` makes a symbol image while `NSApplication.shared` checks in on the main thread), so the Dock files the app's port under process number `{0, 0}` | Right-clicking the Dock icon shows "Application Not Responding" | `window::check_in` checks the app in on the main thread before `run` |
 | Very high churn | Bumps can break builds | Pin; bump on purpose with `check_rune_pins.py`; read `CHANGELOG.md` and `changelog/unreleased/` |
 
 ## 8. Recommended app skeleton
