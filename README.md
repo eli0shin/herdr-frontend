@@ -138,7 +138,8 @@ just tagged-build # build ghostty-vt-sys at a release tag, as a release does (`-
 default one. It reads the shared layout and never writes it except for edits it makes itself
 (adopting a labeled terminal, say). Its config (`settings.json`, `keys.json`, themes and
 programs) lives in `~/.config/herdr-frontend` and is never written by the app, so it can live in
-dotfiles. What the app writes (this window's view, place and zoom, the Agents list's shared state,
+dotfiles. The same folder holds `frontend`, the file Eli's tools read to choose between
+herdr-frontend and Herdr app (`docs/cli.md` "Frontend selection"). What the app writes (this window's view, place and zoom, the Agents list's shared state,
 the control socket) lives in `~/.local/state/herdr-frontend` (`docs/settings.md` "Config and
 state"; `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` move them, and `$HERDR_FRONTEND_HOME` is one
 folder for both). With no settings it looks like Eli's

@@ -53,7 +53,7 @@ and where that differs from the v4.5.0 sources above, the answers say so.
 - **Ship a tarball** for `x86_64` and `aarch64` (Omarchy also runs on Asahi), installed by
   `install.sh` into `~/.local/share/herdr-frontend` with a link in `~/.local/bin`, as Eli's other
   tools install on Linux. Not an AppImage, and not an Arch package.
-- **Eli's tools need no change.** They read `~/.config/herdr/frontend` and call `herdr-frontend`
+- **Eli's tools need no change.** They read `~/.config/herdr-frontend/frontend` and call `herdr-frontend`
   and `hc` from `PATH`, and the socket rule is the same on Linux.
 
 ## 1. Rune on Linux, as pinned
@@ -365,7 +365,7 @@ platform-specific:
 
 | Tool | What it does | On Linux |
 | --- | --- | --- |
-| `repos` | `readHerdrFrontend` reads `${XDG_CONFIG_HOME:-~/.config}/herdr/frontend`. `Bun.which` finds the binary on `PATH`. A terminal is a Herdr-app terminal when `HC_TERMINAL_ID` is set and `<frontend> ls` lists it. | Unchanged. |
+| `repos` | `readHerdrFrontend` reads `${XDG_CONFIG_HOME:-~/.config}/herdr-frontend/frontend`. `Bun.which` finds the binary on `PATH`. A terminal is a Herdr-app terminal when `HC_TERMINAL_ID` is set and `<frontend> ls` lists it. | Unchanged. |
 | `spawn-worker` | Reads the same file in bash, and runs `$frontend ls` and `do` plus `hc run`. | Unchanged. |
 | `agent-status` | `herdr_frontend()` reads the same file. It runs `<frontend> ls` and `hc get`. | Unchanged. |
 | Pi `auto-session-name.ts` | The same file and `ls` / `do tab.rename`. | Unchanged. |
@@ -375,9 +375,8 @@ What each Linux machine needs:
 - `herdr-frontend` on `PATH`, which `install.sh` links into `~/.local/bin` and Eli's fish config
   already adds;
 - `hc` on `PATH`;
-- `~/.config/herdr/frontend` containing `herdr-frontend`. Eli's dotfiles keep
-  `~/.config/herdr/config.toml` (the TUI's) and no `frontend` file, so it's set per machine, as on
-  the Mac.
+- `~/.config/herdr-frontend/frontend` containing `herdr-frontend`. Eli's dotfiles track
+  `~/.config/herdr-frontend`, the file included, so a machine with the dotfiles has it.
 
 One interplay is specific to Omarchy: Eli runs the herdr TUI there, and its panes set
 `HERDR_ENV=1`. `repos` resolves a terminal that `herdr-frontend ls` lists as `herdr-app` before
@@ -667,7 +666,7 @@ And checks to report back:
 - `ctrl-g s`, `ctrl-h/j/k/l` and `ctrl-g [` work; typing with fcitx5 composes;
 - with the Hyprland rules in place, `Super+C`/`Super+V` copy and paste;
 - `herdr-frontend ls` from a terminal in the window lists it, and `repos`/`spawn-worker` open a
-  space in it with `~/.config/herdr/frontend` set to `herdr-frontend`.
+  space in it with `~/.config/herdr-frontend/frontend` set to `herdr-frontend`.
 
 This worker could also build and run the Linux side locally in a Linux VM on this Mac (`colima`
 and `docker` are installed but not running), for headless runs closer to the machine than CI's.

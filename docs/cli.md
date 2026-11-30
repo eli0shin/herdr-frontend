@@ -11,10 +11,14 @@ where it calls `herdr-app`, with the same arguments, and reads the same JSON and
 The contract every tool follows. There is no shim: no wrapper binary or dispatch layer sits
 between a tool and the apps. Each tool reads the file itself and calls the app it names.
 
-- **File:** `${XDG_CONFIG_HOME:-$HOME/.config}/herdr/frontend`, so `~/.config/herdr/frontend`
-  unless `XDG_CONFIG_HOME` is set. An empty `XDG_CONFIG_HOME` counts as unset, as in herdr-core's
-  rule for its config folder. Tests select an app through a scratch `XDG_CONFIG_HOME`, never the
-  real file.
+- **File:** `${XDG_CONFIG_HOME:-$HOME/.config}/herdr-frontend/frontend`, so
+  `~/.config/herdr-frontend/frontend` unless `XDG_CONFIG_HOME` is set. It sits in
+  herdr-frontend's config folder, which Eli's dotfiles track, so every machine has it. An empty
+  `XDG_CONFIG_HOME` counts as unset, as in herdr-core's rule for its config folder.
+  `$HERDR_FRONTEND_HOME` doesn't move it: the file is the tools', and only `XDG_CONFIG_HOME` does.
+  This is the only place a tool looks; the herdr TUI's `~/.config/herdr/frontend`, where the
+  file used to be, is never read. Tests select an app through a scratch `XDG_CONFIG_HOME`, never
+  the real file.
 - **Contents:** one word, `herdr-app` or `herdr-frontend`. Whitespace around it, including the
   trailing newline, is ignored.
 - **Default:** a missing or unreadable file means `herdr-app`, which is how the tools behave
@@ -24,9 +28,9 @@ between a tool and the apps. Each tool reads the file itself and calls the app i
 - **Switching** is one edit:
 
   ```sh
-  mkdir -p ~/.config/herdr                         # the first time
-  echo herdr-frontend > ~/.config/herdr/frontend   # drive herdr-frontend
-  echo herdr-app > ~/.config/herdr/frontend        # back to Herdr app (or delete the file)
+  mkdir -p ~/.config/herdr-frontend                         # the first time
+  echo herdr-frontend > ~/.config/herdr-frontend/frontend   # drive herdr-frontend
+  echo herdr-app > ~/.config/herdr-frontend/frontend        # back to Herdr app (or delete the file)
   ```
 
 What changes with `herdr-frontend` selected:
