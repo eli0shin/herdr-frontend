@@ -367,7 +367,8 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
    signature) still exits non-zero. Linux takes the steps below with its own tools; they're
    [On Linux](#on-linux).
 2. Reads the latest release's tag from `releases/latest` (`plutil` parses the JSON, so it needs
-   no `jq`).
+   no `jq`). When the GitHub CLI is installed and logged in, the request carries its token
+   (`gh auth token --hostname github.com`), as the app's check does ([The token](#the-token)).
 3. Downloads `herdr-frontend-<version>-macos.dmg` and its `.sha256` and checks the SHA-256. A
    mismatch stops it before anything is mounted or installed. A release whose macOS job is still
    building has no `.dmg` yet; the failed download says to try again in a few minutes.
@@ -453,8 +454,9 @@ so. The window looks for its platform's download: the `.dmg` on macOS, the tarba
 
 **In the window.** An installed app checks `releases/latest` when it starts and then every
 `update_check_minutes` of `settings.json` (60 by default, 5 at least; `docs/settings.md`), on its
-own thread: twelve requests an hour at the shortest interval, plus one after each wake, well
-inside GitHub's 60 unauthenticated requests an hour. The thread looks at the clock every 30 s (`update::due`), so an edit to
+own thread: twelve requests an hour at the shortest interval, plus one after each wake, inside
+GitHub's 60 requests an hour for an address without a token, and far inside the 5000 an hour a
+user gets with one ([The token](#the-token)). The thread looks at the clock every 30 s (`update::due`), so an edit to
 `update_check_minutes` counts from the last check at once, without a restart. It also checks at
 the first look after the machine wakes from sleep: the wall clock ran ahead of the monotonic one,
 which stops while the machine sleeps. A check whose request never left the machine (`curl` exits
@@ -516,6 +518,25 @@ and the login shell use the temporary folder. `install.sh` runs in a process gro
 one still running at its deadline is stopped with its downloads (`SIGTERM` to the group, so its
 exit trap clears what it left, then `SIGKILL` after 5 s). `crates/app/tests/update_race.rs`
 runs the check and the installer while other threads keep starting children.
+
+#### The token
+
+GitHub's API allows 60 requests an hour from an address without a token, shared by every program
+on it, and 5000 an hour for a user with one. Eli is logged in with the GitHub CLI on every
+machine, so the checks (the window's and `herdr-frontend update`'s) and `install.sh` use its
+token when they can: `gh auth token --hostname github.com`, found on `PATH` or where programs
+usually are (`herdr_client::usual_dirs`, since an app opened from the Dock lacks the shell's
+`PATH`), given 5 s. It goes in an `Authorization: Bearer` header that `curl` reads from its stdin
+(`-H @-`), so it's in no process's arguments (`ps` doesn't show it), in no log, and on no disk:
+the app reads `gh`'s answer through a pipe (`herdr_client::process::secret_output`) and writes
+it into `curl`'s through another (`herdr_client::process::output_with_input`); `install.sh`
+pipes it from `printf`, a bash builtin. Only GitHub's API (`https://api.github.com/`) gets it,
+never a `HERDR_FRONTEND_RELEASE_URL` elsewhere, and the downloads from github.com go without it.
+When `gh` isn't installed, isn't logged in, answers no token or takes too long, the request goes
+unauthenticated, as before, and nothing is said. A token GitHub refuses (`curl` exits 22: a
+revoked one, say) is dropped, and the request is made once more without it.
+`crates/app/src/update.rs`'s tests and `crates/app/tests/install_script_linux.rs` check it
+with a fake `gh` and `curl`.
 
 ### herdr-core
 

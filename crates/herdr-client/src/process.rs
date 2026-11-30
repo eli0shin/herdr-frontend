@@ -15,7 +15,10 @@
 //!   whatever holds a copy;
 //! - a child whose output is read ([`output`]) writes it to scratch files, which open
 //!   close-on-exec in one call and have no end to wait for, and is waited for with a deadline
-//!   ([`wait_with_deadline`]).
+//!   ([`wait_with_deadline`]). A secret goes through a pipe instead, never a file: a child's
+//!   input ([`output_with_input`]), or a short output read once it has exited
+//!   ([`secret_output`]). [`spawn`] makes the pipe, so it's close-on-exec before another child
+//!   can start.
 //!
 //! A socket that closes can still answer for a moment, lock or not: a child that is starting
 //! holds a copy of every descriptor until its exec closes the close-on-exec ones, and one that
@@ -24,7 +27,7 @@
 //! gone waits until nothing answers on its path ([`unanswered`]).
 
 use std::fs::File;
-use std::io::{self, Read, Seek};
+use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -169,26 +172,116 @@ pub struct Output {
 /// running after `timeout` is killed, and is a `TimedOut` error. Neither stream has a size
 /// limit, and a child the command leaves running doesn't hold the answer up.
 pub fn output(command: &mut Command, scratch: &Path, timeout: Duration) -> io::Result<Output> {
+    run(command, None, scratch, timeout)
+}
+
+/// The most input [`output_with_input`] takes: well inside any pipe's buffer (16 KB at least),
+/// so writing it never waits for the child to read.
+pub const INPUT_LIMIT: usize = 4096;
+
+/// [`output`], with `input` on the child's stdin through a pipe, never a file: a secret (a
+/// token, say) the child reads there stays off the disk and out of its arguments. `input` is at
+/// most [`INPUT_LIMIT`] bytes, else it's an `InvalidInput` error; a child that exits without
+/// reading it is no error.
+pub fn output_with_input(
+    command: &mut Command,
+    input: &[u8],
+    scratch: &Path,
+    timeout: Duration,
+) -> io::Result<Output> {
+    if input.len() > INPUT_LIMIT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} bytes of input is over {INPUT_LIMIT}", input.len()),
+        ));
+    }
+    run(command, Some(input), scratch, timeout)
+}
+
+fn run(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    scratch: &Path,
+    timeout: Duration,
+) -> io::Result<Output> {
     std::fs::create_dir_all(scratch)?;
     let (mut stdout, child_stdout) = scratch_file(scratch, "stdout")?;
     let (mut stderr, child_stderr) = scratch_file(scratch, "stderr")?;
     command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(child_stdout)
         .stderr(child_stderr);
     let mut child = spawn(command)?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // It fits the pipe's buffer, so this doesn't wait; dropping `stdin` ends the input.
+        match stdin.write_all(input) {
+            Err(e) if e.kind() != io::ErrorKind::BrokenPipe => {
+                end(&mut child);
+                return Err(e);
+            }
+            _ => {}
+        }
+    }
     // The command holds its own `Stdio`s until it's dropped; the child has its copies.
-    let status = wait_with_deadline(&mut child, timeout).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            format!("it didn't finish within {} s", timeout.as_secs()),
-        )
-    })?;
+    let status = wait_with_deadline(&mut child, timeout).ok_or_else(|| timed_out(timeout))?;
     Ok(Output {
         status,
         stdout: read_back(&mut stdout)?,
         stderr: read_back(&mut stderr)?,
     })
+}
+
+/// Runs `command` with no input and its stderr discarded, and returns how it exited and what it
+/// wrote on stdout, read through a pipe rather than [`output`]'s scratch files: for a secret (a
+/// token), which mustn't reach the disk. The pipe is read once the child has exited, so its
+/// output must fit the pipe's buffer (16 KB at least); a child that writes more waits until
+/// `timeout`. A child still running at `timeout` is killed, and is a `TimedOut` error. Nothing a
+/// child it leaves running writes later is waited for.
+pub fn secret_output(
+    command: &mut Command,
+    timeout: Duration,
+) -> io::Result<(ExitStatus, Vec<u8>)> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = spawn(command)?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("the child has no stdout"))?;
+    let status = wait_with_deadline(&mut child, timeout).ok_or_else(|| timed_out(timeout))?;
+    // All the child wrote is in the pipe. A child of its own may still hold the other end, so
+    // the read takes what's there and doesn't wait for the end.
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        let fd = stdout.as_raw_fd();
+        // SAFETY: fcntl only reads and sets the flags of a descriptor `stdout` owns.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        // SAFETY: as above.
+        if flags == -1 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let mut bytes = Vec::new();
+    match stdout.read_to_end(&mut bytes) {
+        // What was read before it would wait is in `bytes`.
+        Err(e) if e.kind() != io::ErrorKind::WouldBlock => Err(e),
+        _ => Ok((status, bytes)),
+    }
+}
+
+fn timed_out(timeout: Duration) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        format!("it didn't finish within {} s", timeout.as_secs()),
+    )
 }
 
 /// A new file in `dir`, already removed, open twice: to read back, and for the child.
@@ -273,6 +366,66 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(10));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn output_with_input_gives_the_child_its_input_on_stdin() {
+        let dir = scratch("input");
+        let out = output_with_input(
+            Command::new("/bin/sh").args(["-c", "cat; echo"]),
+            b"secret",
+            &dir,
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, b"secret\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "no files left");
+        // A child that doesn't read it is fine.
+        let out = output_with_input(
+            &mut Command::new("/usr/bin/true"),
+            b"secret",
+            &dir,
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert!(out.status.success());
+        let err = output_with_input(
+            &mut Command::new("/bin/cat"),
+            &[b'x'; INPUT_LIMIT + 1],
+            &dir,
+            Duration::from_secs(20),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn secret_output_reads_stdout_without_waiting_for_a_child_left_running() {
+        let started = Instant::now();
+        // The background `sleep` keeps the pipe open after the child exits.
+        let (status, out) = secret_output(
+            Command::new("/bin/sh").args(["-c", "echo noise >&2; sleep 30 & echo $!; exit 4"]),
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(status.code(), Some(4));
+        let left = String::from_utf8(out).unwrap();
+        assert!(left.trim().parse::<u32>().is_ok(), "stdout only: {left:?}");
+        let _ = spawn(Command::new("/bin/kill").arg(left.trim())).and_then(|mut kill| kill.wait());
+
+        let err = secret_output(
+            Command::new("/bin/sleep").arg("30"),
+            Duration::from_millis(200),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     }
 
     #[cfg(unix)]

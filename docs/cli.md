@@ -141,7 +141,8 @@ herdr-app's `no Herdr window at` phrase, which `repos` (`/no Herdr window/`) mat
    checkout's `target/`) fails: a checkout updates with `just install` on macOS, and by building
    it again on Linux.
 2. Reads `releases/latest` and compares its version with its own, by number (`0.1.10` is newer
-   than `0.1.9`; a `-pre` version is older than its release).
+   than `0.1.9`; a `-pre` version is older than its release). It sends the GitHub CLI's token
+   when `gh` is logged in, as the window does (`docs/release.md` "Updates").
 3. Up to date: says so and exits 0. A window started before `install.sh` replaced the app still
    runs the version before; when it reports an older version, it's restarted on this one. On
    macOS an app that isn't in `~/Applications` (an older install's, in `/Applications`) is

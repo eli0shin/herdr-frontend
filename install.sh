@@ -24,6 +24,11 @@
 # HERDR_FRONTEND_RELEASE_URL (the latest release's JSON) and HERDR_FRONTEND_DOWNLOAD_URL (where
 # each release's files are, under v<version>/) point it at another server, a local one in tests.
 #
+# When the GitHub CLI is installed and logged in, the latest release is read from GitHub's API with
+# its token (`gh auth token`), on curl's stdin, so it's in no process's arguments: GitHub allows a
+# user 5000 requests an hour, and an address without a token 60. Without one it reads it
+# unauthenticated. The downloads, from github.com, need no token.
+#
 # The app's updates (`herdr-frontend update`, and the window's own) run this same script, built
 # into the binary, with HERDR_FRONTEND_UPDATE set and HERDR_FRONTEND_VERSION and
 # HERDR_FRONTEND_STAGE_DIR given:
@@ -137,10 +142,36 @@ trap cleanup EXIT
 
 # --- The release -------------------------------------------------------------------------------
 
+# The GitHub CLI's token for github.com, when it's installed and logged in: GitHub's API allows a
+# user 5000 requests an hour, and an address without a token 60. Only GitHub's API gets it.
+github_token() {
+    [[ $release_url == https://api.github.com/* ]] || return 0
+    command -v gh >/dev/null 2>&1 || return 0
+    local token
+    token=$(GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 gh auth token --hostname github.com 2>/dev/null) ||
+        return 0
+    if [[ $token =~ ^[[:graph:]]+$ ]]; then printf '%s\n' "$token"; fi
+}
+
+# Reads the latest release into $tmp/release.json, with the token when there's one. curl reads the
+# header from its stdin (`-H @-`), through a pipe from printf, a builtin, so the token is in no
+# process's arguments and on no disk. GitHub refusing it (curl's 22, a revoked token, say) asks
+# again without one.
+read_release() {
+    local token status=0
+    token=$(github_token)
+    if [[ -n $token ]]; then
+        printf 'Authorization: Bearer %s\n' "$token" |
+            curl -fsSL -H 'Accept: application/vnd.github+json' -H @- "$release_url" -o "$tmp/release.json" ||
+            status=$?
+        [[ $status == 22 ]] || return "$status"
+    fi
+    curl -fsSL -H 'Accept: application/vnd.github+json' "$release_url" -o "$tmp/release.json"
+}
+
 version=${HERDR_FRONTEND_VERSION:-}
 if [[ -z $version ]]; then
-    curl -fsSL -H 'Accept: application/vnd.github+json' "$release_url" -o "$tmp/release.json" ||
-        fail "can't read the latest release from $release_url"
+    read_release || fail "can't read the latest release from $release_url"
     if [[ $platform == macos ]]; then
         tag=$(plutil -extract tag_name raw -o - "$tmp/release.json" 2>/dev/null) ||
             fail "the latest release at $release_url has no tag_name"

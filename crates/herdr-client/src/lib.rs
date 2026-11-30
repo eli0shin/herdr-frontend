@@ -37,7 +37,7 @@ pub use stream::{AttachStream, EventItem, EventStream, StreamControl, StreamItem
 pub use supervisor::{Backoff, Supervisor, SupervisorHandle, SupervisorOptions, Update};
 #[cfg(unix)]
 pub use transport::socket_path;
-pub use transport::{HcCommand, Transport, find_hc, hc_version};
+pub use transport::{HcCommand, Transport, find_hc, hc_version, usual_dirs};
 
 /// Called from a client thread when something is ready to look at. Rune's `Waker` is this type.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;

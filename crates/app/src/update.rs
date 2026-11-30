@@ -47,6 +47,12 @@ const SLEPT: Duration = Duration::from_secs(60);
 /// its limit.
 const OFFLINE_EXITS: [i32; 3] = [5, 6, 7];
 
+/// `curl`'s exit code for an HTTP error answer (`-f`): a token GitHub refused, say.
+const HTTP_ERROR_EXIT: i32 = 22;
+
+/// How long `gh auth token` may take before it's killed and the check goes without a token.
+const GH_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// How long one request to GitHub may take, in seconds.
 const REQUEST_TIMEOUT_S: &str = "30";
 
@@ -233,33 +239,32 @@ impl Release {
     }
 
     /// The latest release, from GitHub (or `HERDR_FRONTEND_RELEASE_URL`), read with `curl` as
-    /// `install.sh` reads it. Its output goes through scratch files in `scratch`
+    /// `install.sh` reads it, with the GitHub CLI's token when GitHub's API is asked
+    /// ([`github_token`]). Its output goes through scratch files in `scratch`
     /// ([`herdr_client::process::output`]).
     pub fn latest(scratch: &Path) -> Result<Release, CheckFailed> {
         let url = std::env::var(RELEASE_URL_VAR)
             .ok()
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| RELEASE_URL.to_owned());
-        Release::read(&url, scratch)
+        let token = takes_token(&url)
+            .then(|| find_gh().and_then(|gh| github_token(&gh, GH_TIMEOUT)))
+            .flatten();
+        Release::read(&url, scratch, Path::new("curl"), token.as_deref())
     }
 
-    /// The release at `url`, read with `curl`.
-    fn read(url: &str, scratch: &Path) -> Result<Release, CheckFailed> {
-        let mut curl = Command::new("curl");
-        curl.args(["-fsSL", "--max-time", REQUEST_TIMEOUT_S])
-            .args(["-H", "Accept: application/vnd.github+json"])
-            .args([
-                "-H",
-                &format!("User-Agent: herdr-frontend/{}", Version::current()),
-            ])
-            .arg(url);
-        let out =
-            process::output(&mut curl, scratch, CHECK_TIMEOUT).map_err(|e| match e.kind() {
-                std::io::ErrorKind::TimedOut => {
-                    format!("can't read the latest release from {url}: {e}")
-                }
-                _ => format!("can't run curl: {e}"),
-            })?;
+    /// The release at `url`, read with the `curl` at `curl`, sending `token` when there's one.
+    /// GitHub refusing it (a revoked token, say) asks again without one.
+    fn read(
+        url: &str,
+        scratch: &Path,
+        curl: &Path,
+        token: Option<&str>,
+    ) -> Result<Release, CheckFailed> {
+        let mut out = Release::request(url, scratch, curl, token)?;
+        if token.is_some() && out.status.code() == Some(HTTP_ERROR_EXIT) {
+            out = Release::request(url, scratch, curl, None)?;
+        }
         if !out.status.success() {
             let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
             return Err(CheckFailed {
@@ -272,6 +277,78 @@ impl Release {
         }
         Ok(Release::parse(&String::from_utf8_lossy(&out.stdout))?)
     }
+
+    /// One `curl` of `url`. A `token` goes in an `Authorization` header that `curl` reads from
+    /// its stdin (`-H @-`), through a pipe, so it's in no process's arguments and on no disk.
+    fn request(
+        url: &str,
+        scratch: &Path,
+        curl: &Path,
+        token: Option<&str>,
+    ) -> Result<process::Output, String> {
+        let mut command = Command::new(curl);
+        command
+            .args(["-fsSL", "--max-time", REQUEST_TIMEOUT_S])
+            .args(["-H", "Accept: application/vnd.github+json"])
+            .args([
+                "-H",
+                &format!("User-Agent: herdr-frontend/{}", Version::current()),
+            ]);
+        let out = match token {
+            Some(token) => {
+                command.args(["-H", "@-"]).arg(url);
+                let header = format!("Authorization: Bearer {token}\n");
+                process::output_with_input(&mut command, header.as_bytes(), scratch, CHECK_TIMEOUT)
+            }
+            None => process::output(command.arg(url), scratch, CHECK_TIMEOUT),
+        };
+        out.map_err(|e| match e.kind() {
+            std::io::ErrorKind::TimedOut => {
+                format!("can't read the latest release from {url}: {e}")
+            }
+            _ => format!("can't run curl: {e}"),
+        })
+    }
+}
+
+/// Whether a request to `url` gets the GitHub CLI's token: only GitHub's API does, never a
+/// `HERDR_FRONTEND_RELEASE_URL` elsewhere.
+fn takes_token(url: &str) -> bool {
+    url.starts_with("https://api.github.com/")
+}
+
+/// The GitHub CLI, `gh`: on `PATH`, or where programs usually are, since an app opened from the
+/// Dock doesn't have the shell's `PATH` ([`herdr_client::usual_dirs`]).
+fn find_gh() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    std::env::split_paths(&path)
+        .chain(
+            home.as_deref()
+                .map(herdr_client::usual_dirs)
+                .unwrap_or_default(),
+        )
+        .map(|dir| dir.join("gh"))
+        .find(|gh| gh.is_file())
+}
+
+/// The GitHub CLI at `gh`'s token for github.com, when it's logged in: GitHub's API allows a
+/// user 5000 requests an hour, and an address without a token 60. `None`, quietly, when `gh`
+/// can't run, isn't logged in, answers something that isn't a token, or takes longer than
+/// `timeout`. Its answer comes through a pipe ([`process::secret_output`]), so the token is never
+/// on disk.
+fn github_token(gh: &Path, timeout: Duration) -> Option<String> {
+    let mut command = Command::new(gh);
+    command
+        .args(["auth", "token", "--hostname", "github.com"])
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1");
+    let (status, out) = process::secret_output(&mut command, timeout).ok()?;
+    if !status.success() {
+        return None;
+    }
+    let token = String::from_utf8(out).ok()?.trim().to_owned();
+    (!token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic())).then_some(token)
 }
 
 /// Why a check read no release.
@@ -1797,7 +1874,8 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("herdr-frontend-offline-{}", std::process::id()));
         // Nothing listens on port 1: `curl` can't connect (7).
-        let refused = Release::read("http://127.0.0.1:1/latest", &dir).unwrap_err();
+        let refused =
+            Release::read("http://127.0.0.1:1/latest", &dir, Path::new("curl"), None).unwrap_err();
         assert!(refused.offline, "{refused:?}");
         assert!(
             refused.why.contains("http://127.0.0.1:1/latest"),
@@ -1805,9 +1883,134 @@ mod tests {
         );
         // A request that ran and failed (here, no such file) is no news of the network.
         let missing = dir.join("no-such-release.json");
-        let failed = Release::read(&format!("file://{}", missing.display()), &dir).unwrap_err();
+        let failed = Release::read(
+            &format!("file://{}", missing.display()),
+            &dir,
+            Path::new("curl"),
+            None,
+        )
+        .unwrap_err();
         assert!(!failed.offline, "{failed:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A scratch folder for one test, empty.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "herdr-frontend-update-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// An executable script at `dir/name`.
+    fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// A `curl` in `dir` that notes its arguments in `dir/args` and its stdin in `dir/stdin`, then
+    /// answers a release of 9.9.9; one given a header on stdin fails as GitHub refusing it does
+    /// when `refuse`.
+    fn fake_curl(dir: &Path, refuse: bool) -> PathBuf {
+        let refused = if refuse {
+            r#"[ -s "$d/stdin" ] && { echo 'curl: (22) The requested URL returned error: 401' >&2; exit 22; }"#
+        } else {
+            ""
+        };
+        script(
+            dir,
+            "curl",
+            &format!(
+                r#"d=$(dirname "$0"); printf '%s\n' "$@" >>"$d/args"; echo -- >>"$d/args"; cat >"$d/stdin"
+{refused}
+echo '{{"tag_name": "v9.9.9", "assets": []}}'"#
+            ),
+        )
+    }
+
+    #[test]
+    fn the_check_sends_the_github_clis_token_on_stdin_never_in_arguments() {
+        let dir = scratch("token");
+        let gh = script(
+            &dir,
+            "gh",
+            r#"[ "$*" = "auth token --hostname github.com" ] && echo gho_secret123"#,
+        );
+        let token = github_token(&gh, GH_TIMEOUT);
+        assert_eq!(token.as_deref(), Some("gho_secret123"));
+        let curl = fake_curl(&dir, false);
+        let release = Release::read(RELEASE_URL, &dir, &curl, token.as_deref()).unwrap();
+        assert_eq!(release.version, v("9.9.9"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("stdin")).unwrap(),
+            "Authorization: Bearer gho_secret123\n"
+        );
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        assert!(args.contains("-H\n@-\n"), "{args}");
+        assert!(
+            !args.contains("gho_secret123"),
+            "the token is in curl's arguments: {args}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_a_token_from_gh_the_check_goes_unauthenticated() {
+        let dir = scratch("no-token");
+        let long = Duration::from_secs(20);
+        // Not logged in, missing, an answer that isn't a token, and one that hangs.
+        let logged_out = script(
+            &dir,
+            "gh-logged-out",
+            "echo 'no oauth token found for github.com' >&2; exit 1",
+        );
+        assert_eq!(github_token(&logged_out, long), None);
+        assert_eq!(github_token(&dir.join("no-gh"), long), None);
+        let garbled = script(&dir, "gh-garbled", "printf 'gho_a\\nX-Other: b\\n'");
+        assert_eq!(github_token(&garbled, long), None);
+        let empty = script(&dir, "gh-empty", "true");
+        assert_eq!(github_token(&empty, long), None);
+        let hangs = script(&dir, "gh-hangs", "exec sleep 30");
+        let started = Instant::now();
+        assert_eq!(github_token(&hangs, Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(10));
+
+        let curl = fake_curl(&dir, false);
+        let release = Release::read(RELEASE_URL, &dir, &curl, None).unwrap();
+        assert_eq!(release.version, v("9.9.9"));
+        assert_eq!(std::fs::read_to_string(dir.join("stdin")).unwrap(), "");
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        assert!(
+            !args.contains("@-") && !args.contains("Authorization"),
+            "{args}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_token_github_refuses_is_dropped_for_an_unauthenticated_request() {
+        let dir = scratch("refused");
+        let curl = fake_curl(&dir, true);
+        let release = Release::read(RELEASE_URL, &dir, &curl, Some("gho_revoked")).unwrap();
+        assert_eq!(release.version, v("9.9.9"));
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        assert_eq!(args.matches("--\n").count(), 2, "two requests: {args}");
+        assert_eq!(std::fs::read_to_string(dir.join("stdin")).unwrap(), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_githubs_api_gets_the_token() {
+        assert!(takes_token(RELEASE_URL));
+        assert!(!takes_token("http://127.0.0.1:8080/latest"));
+        assert!(!takes_token("file:///tmp/latest.json"));
+        assert!(!takes_token("https://api.github.com.example.com/latest"));
     }
 
     #[test]
