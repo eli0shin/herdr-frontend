@@ -90,10 +90,10 @@ pub fn placements(rt: &Runtime<State>, scratch: &mut Vec<MotionElement>) -> Vec<
         .iter()
         .find(|e| key(e) == Some(TOASTS))
         .map(|e| window(e.visible));
-    // Window points, x y w h, as the toasts' are.
+    // In the zoomed view's points, x y w h, as the toasts' box is.
     let tooltip = rt
         .help_tooltip()
-        .map(|(_, r)| r)
+        .map(|(_, r)| window(r))
         .filter(|_| cfg!(target_os = "linux"));
     scratch
         .iter()

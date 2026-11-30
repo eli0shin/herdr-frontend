@@ -59,6 +59,13 @@ use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW, st
 /// for the compositor to have applied it, which waits on the frame before it (a refresh or two).
 const SETTLE: Duration = Duration::from_millis(50);
 
+/// While Rune has drawn a frame this recently (two refreshes at 60 Hz), a step waits for its next
+/// frame and commits right after it ([`Layers::show`]), so the compositor takes both in one
+/// composite. A step committed on its own between Rune's frames had the compositor composite
+/// once more and Rune's next frame miss a refresh: a `yes` flood showed 89 to 93% of its
+/// refreshes, against 99 to 100% with the steps riding Rune's frames.
+const RUNE_DRAWING: Duration = Duration::from_millis(35);
+
 /// The subsurfaces came, and the window hasn't been told ([`became_ready`]).
 static BECAME: AtomicBool = AtomicBool::new(false);
 
@@ -405,10 +412,11 @@ impl Ticker {
                     // after it.
                     let next = ((t / dt - 0.5).floor() + 1.5) * dt;
                     let mut wait = next - t + 0.001;
-                    if let Some(l) = layers().as_ref()
-                        && let Some(left) = l.settling()
-                    {
-                        wait = wait.min(left.as_secs_f64());
+                    if let Some(l) = layers().as_ref() {
+                        // Look again once the rings settle, or once Rune stops drawing.
+                        for left in [l.settling(), l.drawing()].into_iter().flatten() {
+                            wait = wait.min(left.as_secs_f64());
+                        }
                     }
                     std::thread::sleep(Duration::from_secs_f64(wait.max(0.001)));
                     if stopped.load(Ordering::Acquire) {
@@ -450,6 +458,8 @@ struct Layers {
     step: usize,
     /// When the window was last committed for the rings, while they're synchronized.
     synced_at: Option<Instant>,
+    /// When Rune last drew a frame ([`Layers::show`]).
+    drawn_at: Option<Instant>,
     ticker: Option<Ticker>,
 }
 
@@ -497,8 +507,16 @@ impl Layers {
             shown: 0,
             step: 0,
             synced_at: None,
+            drawn_at: None,
             ticker: None,
         })
+    }
+
+    /// How long Rune counts as drawing yet, after its last frame ([`RUNE_DRAWING`]).
+    fn drawing(&self) -> Option<Duration> {
+        self.drawn_at
+            .map(|at| RUNE_DRAWING.saturating_sub(at.elapsed()))
+            .filter(|left| !left.is_zero())
     }
 
     /// How long the rings stay synchronized yet, after the window's last commit for them.
@@ -575,7 +593,11 @@ impl Layers {
             // The rings' changes land with the frame Rune just presented.
             self.parent.commit();
             self.synced_at = Some(Instant::now());
+        } else if !still && self.settling().is_none() {
+            // A step that's due rides the frame Rune just presented.
+            self.turn(step_at(now()));
         }
+        self.drawn_at = Some(Instant::now());
         let _ = self.conn.flush();
         if self.shown > 0 && !still {
             if self.ticker.is_none() {
@@ -586,13 +608,19 @@ impl Layers {
         }
     }
 
-    /// A step: every ring turns to it at once, each committing alone.
+    /// The step thread's: a step while Rune isn't drawing, which would carry it
+    /// ([`RUNE_DRAWING`]).
     fn tick(&mut self) {
-        if self.settling().is_some() {
+        if self.settling().is_some() || self.drawing().is_some() {
             return;
         }
+        self.turn(step_at(now()));
+        let _ = self.conn.flush();
+    }
+
+    /// Every ring turns to `step` at once, each committing alone, back in desynchronized mode.
+    fn turn(&mut self, step: usize) {
         self.synced_at = None;
-        let step = step_at(now());
         if step == self.step {
             return;
         }
@@ -608,7 +636,6 @@ impl Layers {
             }
             ring.attach(step);
         }
-        let _ = self.conn.flush();
     }
 
     fn stop(&mut self) {

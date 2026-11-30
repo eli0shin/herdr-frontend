@@ -233,3 +233,39 @@ fn turning_rings_in_layers_ask_rune_for_no_frames() {
         }
     }
 }
+
+/// Rune's `.help` tooltip over a ring is cut out of its layer, at Eli's zoom of 1.1: Rune
+/// reports it in the zoomed view's points, and the layers are in window points. Linux only,
+/// where Rune draws tooltips in the window.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
+    let zoom = 1.1;
+    let mut rt = busy(SIZE, zoom, true);
+    let all = rt.elements();
+    let sort = all
+        .iter()
+        .find(|e| e.key.as_deref() == Some("ag-sort"))
+        .expect("the sort button");
+    let [x, y, w, h] = sort.rect;
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    frames(&mut rt, 90);
+    let (_, tip) = rt.help_tooltip().expect("the sort button's tooltip");
+    let window = tip.map(|v| v * zoom);
+    let shown = layers(&rt);
+    eprintln!("tip {tip:?} window {window:?}");
+    for p in &shown {
+        eprintln!("{p:?}");
+    }
+    let overlaps = |a: [f32; 4], b: [f32; 4]| {
+        a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+    };
+    for p in &shown {
+        let over = overlaps(window, p.visible);
+        assert_eq!(p.tooltip, over.then_some(window), "{p:?} under {window:?}");
+    }
+    assert!(
+        shown.iter().any(|p| p.tooltip.is_some()),
+        "the tooltip is over a ring"
+    );
+}
