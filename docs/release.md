@@ -146,8 +146,11 @@ the account's included Actions usage. `ci.yml` stays on Linux.
    Apple silicon only, so it fails unless `lipo -archs` reports `arm64` alone, and its
    `Info.plist` says so: `LSArchitecturePriority` is `arm64` alone, `LSRequiresNativeExecution`
    keeps it off Rosetta, and `LSMinimumSystemVersion` is the binary's own minimum macOS (its
-   `LC_BUILD_VERSION` minos, from `vtool`). The libghostty-vt xcframework's macOS slice is
-   universal; `ghostty-vt-sys` thins it to arm64. The build takes about 4.5 minutes here (fat
+   `LC_BUILD_VERSION` minos, from `vtool`). The icon is `assets/icon/Assets.car`, named by
+   `CFBundleIconName`, with `herdr-frontend.icns` as `CFBundleIconFile`; both are compiled from the
+   Icon Composer icon `assets/icon/herdr-frontend.icon` by `just icon` and committed. An app with
+   only an .icns shows on a gray tile on macOS 26 and later. The libghostty-vt xcframework's
+   macOS slice is universal; `ghostty-vt-sys` thins it to arm64. The build takes about 4.5 minutes here (fat
    LTO); the final link peaks at 2.6 GB, well inside the runner's 7 GB.
 3. Signs the app (below), with the hardened runtime and `assets/macos/herdr-frontend.entitlements`.
 4. With the Developer ID: zips the app with `ditto`, notarizes the zip, staples the ticket to the
@@ -156,7 +159,7 @@ the account's included Actions usage. `ci.yml` stays on Linux.
 5. Builds the .dmg with `hdiutil` (UDZO, compressed) from the stapled app, signs it, notarizes
    and staples it, and checks it with `spctl --assess --type open`.
 6. Mounts the .dmg read-only and checks what a download gets: the Applications link, the app's
-   signature, that the binary is arm64 alone, the license files, the stapled ticket when
+   signature, that the binary is arm64 alone, the license files and icon, the stapled ticket when
    notarized, and that the app's own `--version` reports the version being released.
 7. Writes the SHA-256 file and prints both paths. On Actions it also writes `dmg`, `sha256` and
    `signing` to the step's outputs.

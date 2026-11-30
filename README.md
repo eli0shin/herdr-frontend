@@ -115,7 +115,7 @@ just test         # pin check, fmt, clippy, tests and bindings check, as CI runs
 just snap [scene] # render a scene headless to target/snap/<scene>.png
 just bundle       # build target/release/herdr-frontend.app (`just install` installs it)
 just package      # build the release .dmg, arm64, in target/dist/ (docs/release.md)
-just icon         # regenerate assets/icon/herdr-frontend.icns from its SVG (needs ImageMagick)
+just icon         # regenerate the app icon from assets/icon/herdr-frontend.icon (needs Xcode)
 just e2e          # the full app and Herdr app through every scenario, screenshots side by side
 just ghostty-diff # compare the terminal renderer with Ghostty.app (opens Ghostty windows)
 just pane-budget  # time many terminal panes changing at once against the 120 Hz frame

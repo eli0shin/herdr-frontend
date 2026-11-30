@@ -72,7 +72,7 @@ package-dry-run:
 install:
     scripts/install-macos
 
-# Regenerate assets/icon/herdr-frontend.icns from its SVG (needs ImageMagick).
+# Regenerate assets/icon/Assets.car and herdr-frontend.icns from herdr-frontend.icon (needs Xcode).
 icon:
     scripts/make-icon
 
