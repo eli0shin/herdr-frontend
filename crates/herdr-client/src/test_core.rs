@@ -24,11 +24,15 @@ impl FakeCore {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = PathBuf::from(format!("/tmp/hfc-fake-{}-{id}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path).unwrap();
+        // Made, and its connections accepted, while no child starts: a child that inherited a
+        // connection would keep it open after the script ends it (`crate::process`).
+        let listener = crate::process::without_children(|| UnixListener::bind(&path)).unwrap();
         let script = std::sync::Arc::new(script);
         std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { return };
+            loop {
+                let Ok(stream) = crate::process::accept(&listener) else {
+                    return;
+                };
                 let script = script.clone();
                 std::thread::spawn(move || {
                     script(Peer {

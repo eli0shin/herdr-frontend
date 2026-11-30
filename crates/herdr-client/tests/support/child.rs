@@ -6,7 +6,8 @@
 //! pipe to its end then waits for that other child to exit as well. When that child is a window's
 //! own `hc connect`, which lives until the test drops the window, the read never ends: the test
 //! hangs with its core running. Files are opened close-on-exec at once, and reading one never
-//! waits for a writer.
+//! waits for a writer. Children start under herdr-client's spawn lock
+//! ([`herdr_client::process::spawn`]), so none inherits a socket the test is making.
 
 #![allow(dead_code)]
 
@@ -36,7 +37,9 @@ impl Captured {
         ];
         let spawned = File::create(&files[0])
             .and_then(|out| Ok((out, File::create(&files[1])?)))
-            .and_then(|(out, err)| command.stdin(Stdio::null()).stdout(out).stderr(err).spawn());
+            .and_then(|(out, err)| {
+                herdr_client::process::spawn(command.stdin(Stdio::null()).stdout(out).stderr(err))
+            });
         match spawned {
             Ok(child) => Ok(Captured {
                 child,

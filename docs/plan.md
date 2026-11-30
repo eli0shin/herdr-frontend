@@ -110,6 +110,11 @@ The tracker holds the dependency graph. These are the stages:
   thread spawns in between inherits its write end, and the pipe closes only when that child
   exits too. Those test children write to files instead
   (`crates/herdr-client/tests/support/child.rs`), and are killed when the test lets go of them.
+- Every child a test starts goes through `herdr_client::process::spawn` (or `output`, or
+  `child.rs`, which use it). A test binds a listener in `herdr_client::process::without_children`
+  (and accepts with `process::accept`): a child that starts meanwhile would keep it open after
+  it's dropped. A test that needs a dropped listener gone waits for `process::unanswered`: a child
+  that is starting, or failed to start, holds a copy for a moment either way.
 - The window tests (`crates/app/tests/window/`) watch every step that can block: opening and
   closing the window, frame loops, CLI calls, core calls. A step that times out fails with what
   it waited on: the command, the socket, the window's state and the child processes still alive.

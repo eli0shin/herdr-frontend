@@ -289,6 +289,10 @@ fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use herdr_client::process::{unanswered, without_children};
+
+    /// How long a dropped listener may still answer ([`herdr_client::process`]).
+    const CLOSES: std::time::Duration = std::time::Duration::from_secs(5);
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
@@ -373,8 +377,12 @@ mod tests {
         for name in ["settings.json", "keys.json"] {
             std::fs::write(config.join(name), "{}").unwrap();
         }
-        // A socket a window that died left behind.
-        drop(std::os::unix::net::UnixListener::bind(config.join(crate::control::SOCKET)).unwrap());
+        // A socket a window that died left behind. Made while no child starts, which would keep
+        // it listening, and gone once a child that was starting lets go (`herdr_client::process`).
+        let socket = config.join(crate::control::SOCKET);
+        let listen = || std::os::unix::net::UnixListener::bind(&socket);
+        drop(without_children(listen).unwrap());
+        assert!(unanswered(&socket, CLOSES));
 
         migrate(&config, &state);
         for name in MOVED {
@@ -394,8 +402,7 @@ mod tests {
 
         // An older window still running there: nothing moves until it's gone.
         std::fs::write(config.join(VIEW), "old window's").unwrap();
-        let old_window =
-            std::os::unix::net::UnixListener::bind(config.join(crate::control::SOCKET)).unwrap();
+        let old_window = without_children(listen).unwrap();
         migrate(&config, &state);
         assert_eq!(
             std::fs::read_to_string(config.join(VIEW)).unwrap(),
@@ -403,6 +410,7 @@ mod tests {
         );
         assert!(config.join(crate::control::SOCKET).exists());
         drop(old_window);
+        assert!(unanswered(&socket, CLOSES));
         migrate(&config, &state);
         assert!(!config.join(VIEW).exists());
         assert!(!config.join(crate::control::SOCKET).exists());

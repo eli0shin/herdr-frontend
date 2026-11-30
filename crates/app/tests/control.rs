@@ -10,25 +10,15 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use herdr_client::process::{unanswered, without_children};
 use herdr_frontend::control::{Control, HOME_VAR, SOCKET};
 use model::{Effect, Model};
 use serde_json::{Map, Value, json};
 use support::*;
 
-/// macOS has no `SOCK_CLOEXEC`: a socket is made close-on-exec just after it is created, so a
-/// child another test spawns in between keeps it open (and a closed socket listening). Sockets
-/// are made and children spawned under this lock.
-static FDS: Mutex<()> = Mutex::new(());
-
-fn fds() -> MutexGuard<'static, ()> {
-    FDS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 fn listen(path: &Path) -> std::io::Result<Control> {
-    let _fds = fds();
     Control::listen(path, || {})
 }
 
@@ -126,10 +116,7 @@ fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()
         };
     }
     command.args(args);
-    let mut child = {
-        let _fds = fds();
-        child::Captured::spawn(&mut command).unwrap()
-    };
+    let mut child = child::Captured::spawn(&mut command).unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while child.try_wait().is_none() {
         if Instant::now() >= deadline {
@@ -314,12 +301,10 @@ fn one_window_serves_a_home_and_leaves_no_socket_behind() {
     );
     drop(first);
     assert!(!socket.exists(), "the socket goes with its window");
-    // A socket left by a window that died is taken over.
-    let stale = {
-        let _fds = fds();
-        std::os::unix::net::UnixListener::bind(&socket).unwrap()
-    };
-    drop(stale);
+    // A socket left by a window that died is taken over. Made while no child starts, which would
+    // keep it listening, and gone once a child that was starting lets go (`herdr_client::process`).
+    drop(without_children(|| std::os::unix::net::UnixListener::bind(&socket)).unwrap());
+    assert!(unanswered(&socket, Duration::from_secs(5)));
     assert!(socket.exists());
     let again = listen(&socket);
     assert!(again.is_ok(), "{:?}", again.err());
@@ -330,13 +315,10 @@ fn a_request_wakes_the_window_and_a_late_answer_times_out_politely() {
     let home = Home::new("wake");
     let woken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = woken.clone();
-    let _control = {
-        let _fds = fds();
-        Control::listen(home.0.join(SOCKET), move || {
-            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        })
-        .unwrap()
-    };
+    let _control = Control::listen(home.0.join(SOCKET), move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    })
+    .unwrap();
     // Nobody drains: the connection gives up after the answer timeout.
     let out = run_in(&home, &["ls"], || {});
     assert_eq!(out.status.code(), Some(1), "{out:?}");
