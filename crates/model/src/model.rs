@@ -24,8 +24,8 @@ use herdr_proto::{Changes, CloseReason, RpcError, Terminal, TerminalSet};
 use herdr_shared::attention::Seen;
 use herdr_shared::{Alert, Raise};
 use herdr_shared::{
-    Attention, Axis, Content, DOCUMENT, EditError, Intent, Layout, Orphan, Report, SeenTracker,
-    SeenWrite, Space, Tab, adoption, closed, labels, local, machine_of, qualify,
+    Attention, Axis, Content, DOCUMENT, EditError, Intent, Layout, Orphan, SeenTracker, SeenWrite,
+    Space, Tab, adoption, closed, labels, local, machine_of, qualify,
 };
 
 use crate::action::{Action, AppCommand, Direction};
@@ -951,17 +951,17 @@ impl Model {
                 let Some(m) = self.world.machine_mut(machine.as_deref()) else {
                     return;
                 };
-                let report = m.mirror.finish_read(result);
+                m.mirror.finish_read(result);
                 m.refresh();
-                self.reported(machine, report, fx);
+                self.reported(machine, fx);
             }
             Event::DocWritten { machine, result } => {
                 let Some(m) = self.world.machine_mut(machine.as_deref()) else {
                     return;
                 };
-                let report = m.mirror.finish_write(result);
+                m.mirror.finish_write(result);
                 m.refresh();
-                self.reported(machine, report, fx);
+                self.reported(machine, fx);
             }
             Event::Reply { token, result } => self.reply(token, result, fx),
             Event::Executed { token, result } => self.executed(token, result, fx),
@@ -1012,19 +1012,11 @@ impl Model {
         }
     }
 
-    /// A finished layout round: say when edits were given up after conflicts that didn't stop,
-    /// and pace a machine whose calls fail. An edit another screen's write overtook just gives
-    /// way to its layout, and a layout that can't take an edit says so when one is made (`edit`,
-    /// `layout_ready`).
-    fn reported(&mut self, machine: Option<String>, report: Report, fx: &mut Effects) {
+    /// A finished layout round: pace a machine whose calls fail. It says nothing: edits another
+    /// screen's write overtook just give way to its layout, and a layout that can't take an edit
+    /// says so when one is made (`edit`, `layout_ready`).
+    fn reported(&mut self, machine: Option<String>, fx: &mut Effects) {
         self.scan = true;
-        if let Some(notice) = report.notice {
-            fx.push(Effect::Toast(Toast::new(
-                Level::Warning,
-                "Layout unavailable",
-                notice,
-            )));
-        }
         let failing = self
             .world
             .machine(machine.as_deref())
