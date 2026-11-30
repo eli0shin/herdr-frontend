@@ -95,7 +95,8 @@ Then write the report.
 A capture first waits for the window to come to rest. herdr-frontend is at rest once the element tree of its
 drawn frames has stayed the same for half a second (up to 6 s), leaving out the working spinners'
 frames, which move as long as an agent works: elements whose last path part is `arc-<n>` (the arcs
-of a ring Rune draws: always off macOS, and on macOS while a popup, copy mode or the peek is open)
+of a ring Rune draws: on macOS and under Wayland while a popup, copy mode or the peek is open or,
+under Wayland, a list scrolls; always elsewhere)
 or `frame-<n>` (the peek bar's braille glyph). Herdr app gets a fixed `--settle`.
 Then the harness saves:
 
