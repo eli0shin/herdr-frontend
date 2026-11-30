@@ -104,12 +104,14 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
         })
         .on_close(State::on_close)
         .on_quit(State::on_close)
+        .on_display_close(spinners::display_closing)
         .init({
             let tap = tap.clone();
             move || {
                 let mut s = State::new(Box::new(link::Offline), home, keeper);
                 s.reveal = Some(reveal);
                 s.urgent_waker = Some(std::sync::Arc::new(move || handle.wake_urgent()));
+                // On Linux, once the window's Wayland subsurfaces exist (`State::pump`).
                 s.native_spinners = cfg!(target_os = "macos");
                 // An installed app checks GitHub for a newer release; a checkout's build doesn't.
                 s.updates = update::Updates::installed(state.as_deref());

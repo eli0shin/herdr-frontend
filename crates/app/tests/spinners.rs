@@ -104,6 +104,7 @@ fn each_layer_sits_on_its_ring_in_its_row_at_every_zoom() {
             assert!(near(layer.visible, window), "nothing clips it: {layer:?}");
             assert_eq!(layer.opacity, 1.0);
             assert_eq!(layer.covered, None);
+            assert_eq!(layer.tooltip, None);
             // On its ring, 12 points square, in its sidebar row or tab pill.
             let ring = ancestor(&all, b, &["spinner", "tab-working"]);
             assert_eq!(ring.rect, b.rect);
@@ -231,4 +232,49 @@ fn turning_rings_in_layers_ask_rune_for_no_frames() {
             }
         }
     }
+}
+
+/// Rune's `.help` tooltip over a ring is cut out of its layer, at Eli's zoom of 1.1: Rune
+/// reports it in the zoomed view's points, and the layers are in window points. The Agents list,
+/// short enough to scroll, is scrolled until a working row sits under the sort button, whose
+/// tooltip then covers its ring. Linux only, where Rune draws tooltips in the window.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
+    let zoom = 1.1;
+    let mut rt = busy((900.0, 216.0), zoom, true);
+    let find = |rt: &Runtime<State>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no {key}"))
+            .rect
+    };
+    let [lx, ly, lw, lh] = find(&rt, "ag-list");
+    // To the list's end, which brings the first working row up under the brand row.
+    for _ in 0..3 {
+        rt.wheel_xy(lx + lw / 2.0, ly + lh / 2.0, 0.0, -40.0);
+        frames(&mut rt, 1);
+    }
+    // The scroll holds the rings in Rune for a moment (`spinners::SCROLL_HOLD`).
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rt.state.settle();
+    frames(&mut rt, 3);
+    let [x, y, w, h] = find(&rt, "ag-sort");
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    frames(&mut rt, 90);
+    let (_, tip) = rt.help_tooltip().expect("the sort button's tooltip");
+    let window = tip.map(|v| v * zoom);
+    let shown = layers(&rt);
+    let overlaps = |a: [f32; 4], b: [f32; 4]| {
+        a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+    };
+    for p in &shown {
+        let over = overlaps(window, p.visible);
+        assert_eq!(p.tooltip, over.then_some(window), "{p:?} under {window:?}");
+    }
+    assert!(
+        shown.iter().any(|p| p.tooltip.is_some()),
+        "the tooltip is over a ring"
+    );
 }

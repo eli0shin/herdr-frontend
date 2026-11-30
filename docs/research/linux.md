@@ -258,19 +258,20 @@ Hyprland's cost there (foot posts it and costs the same), but a small surface co
 
 - **Rune-drawn rings** were the expected outcome, since Hyprland has no shadow pass. They aren't
   cheap.
-- **So**, the Wayland counterpart of a layer is a `wl_subsurface`: a small surface of
-  its own, placed with `set_position`, which in synchronized mode lands with the parent's next
-  commit (what `presentsWithTransaction` buys on macOS). Each ring would cycle through its
-  pre-drawn frames as `wl_shm` buffers, so a tick costs Hyprland a damage the size of the ring and costs
-  us no GPU frame. That needs Rune to expose its `wl_surface` (`WindowHandle::with_raw_handle`
-  does), and it's real work, which the numbers ask for.
+- **So** the rings are `wl_subsurface`s, the Wayland counterpart of a layer: a small surface
+  each, placed with `set_position`, cycling through its pre-drawn steps as `wl_shm` buffers, on
+  the window's `wl_surface` (`WindowHandle::with_raw_handle`). Two working agents take 6% of the
+  GPU instead of 15%. A ring's place lands with the window's next commit, which the app can only
+  send after Rune's frame, so on a zoom or a live resize a ring can land a frame after its row:
+  known and accepted (`docs/latency.md` "Rings in subsurfaces").
 
 ### presentsWithTransaction
 
 `spinners::stage` makes the Metal layer present inside Core Animation's transaction, so the
-frame and the ring layers land in one refresh. It's macOS-only and stays so. With Rune-drawn rings
-there's nothing to synchronize. With subsurfaces, Wayland's synchronized subsurface commits do
-the same thing.
+frame and the ring layers land in one refresh. It's macOS-only and stays so. The Linux rings'
+subsurfaces have nothing like it the app can reach: their places land with the window's next
+commit, which the app sends after Rune's frame, and the compositor may apply it a refresh later
+(`docs/latency.md` "Rings in subsurfaces").
 
 ### The control socket and CLI
 
@@ -453,10 +454,10 @@ Each of these is its own ticket, and the order follows what Eli sees most:
     CFF fonts like Operator Mono with its CFF driver's hinter in light mode, and Rune's `Hinted`
     autohints them. A one-line change in Rune would put Operator Mono on Ghostty's pixels at 1x
     and 2x; Eli decided to leave it, with no fork or patch of Rune.
-11. **Spinners and the GPU at rest.** Measured: `just latency --idle` runs on Linux (DRM fdinfo
-    GPU time, the compositor found by `SO_PEERCRED`), and Rune-drawn rings cost 15% of the GPU
-    with two agents working, most of it Hyprland's ([Spinner CALayers](#spinner-calayers-77)). Next: the rings in
-    subsurfaces of their own.
+11. **Spinners and the GPU at rest.** Done: `just latency --idle` runs on Linux (DRM fdinfo
+    GPU time, the compositor found by `SO_PEERCRED`). Rune-drawn rings cost 15% of the GPU with
+    two agents working, most of it Hyprland's; in subsurfaces of their own they cost 6%
+    ([Spinner CALayers](#spinner-calayers-77)).
 12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
     presented-at times, and the same report.
 13. **The end-to-end harness on Linux**, herdr-frontend's side first. `grim` screenshots replace

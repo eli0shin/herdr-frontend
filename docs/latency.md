@@ -626,6 +626,47 @@ monitor, measured from the same counters:
 - A small surface committing costs Hyprland 3.3 ms a step instead of 9: what rings in
   subsurfaces of their own, as the macOS layers are, would cost it.
 
+#### Rings in subsurfaces
+
+So on Linux under Wayland the rings are subsurfaces of the window's own surface
+(`src/spinners/wayland.rs`, `docs/sidebar.md` "Spinners"), each with its twelve steps drawn once
+into shared-memory buffers. A step commits only that ring's small surface. The same run, the
+window full screen on the 4K monitor at 1.333:
+
+| two agents working | frames drawn per s | herdr-frontend GPU, ms/s | Hyprland GPU, ms/s | GPU busy |
+| --- | --- | --- | --- | --- |
+| rings Rune draws | 13.8 | 21 | 130 | 15% |
+| rings in subsurfaces | 0.5 | 1 | 58 | 6% |
+
+The window draws nothing for a step: 0.5 frames a second is its 2.5 s refresh.
+
+While Rune is drawing anyway (output streaming, a flood), a ring's step waits for Rune's next
+frame and commits right after it, so Hyprland takes both in one composite. Committed on its own
+between Rune's frames, each step had Hyprland composite once more and Rune's next frame miss a
+refresh: `just latency`'s `yes` flood showed 89 to 93% of its refreshes, and one run failed the
+90% check. With the steps riding Rune's frames it showed 99% in three runs out of three, against
+96 to 97% with the rings Rune draws.
+
+A subsurface's place lands with the window surface's next commit. After each frame Rune draws,
+the window's surface is committed once more for the rings that moved, and the compositor may
+apply that commit a refresh after the frame. Recordings of the monitor (`gpu-screen-recorder`'s
+KMS capture, checked frame by frame for each ring's offset from its row's text) with a scroll of
+the Agents list (wheel notches and trackpad swipes from a wlr virtual pointer), sidebar toggles,
+zoom steps and live resizes showed:
+
+- **A scroll**: no ring off its row. Rune reports where a box went (`Runtime::motion_elements`) a
+  frame after a scroll moves it, which put a ring a frame behind its row on a wheel's notch, so a
+  frame that scrolls the Agents list or the tab strip draws its rings in Rune and hands them
+  back once the list has been still for 150 ms (`spinners::SCROLL_HANDOVER`).
+- **A zoom**: in 2 of the 6 steps the recorder caught (it takes about 36 of the 60 composites a
+  second), the rings landed a frame after their rows.
+- **A live resize**: a frame where Hyprland still showed Rune's previous buffer, partly blank,
+  with the rings already where their rows would be.
+
+A ring a frame late on a zoom or a resize is known and accepted (Eli, 2026-11-30): the app has no
+hook with the frame's layout before Rune presents, where a ring's place would go into the frame's
+own commit.
+
 ## While streaming
 
 Ticket 067 measured the GPU while terminals stream output, on v0.1.4, against Ghostty and a

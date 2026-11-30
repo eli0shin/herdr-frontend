@@ -58,6 +58,12 @@ libc = "0.2.191"
 # time. The version and `dlopen` Rune's text stack (fontique) already uses.
 [target.'cfg(target_os = "linux")'.dependencies]
 yeslogic-fontconfig-sys = { version = "6.0.1", features = ["dlopen"] }
+# The working rings' subsurfaces under Wayland (`src/spinners/wayland.rs`), on winit's own
+# display connection: the versions and features Rune's Wayland code uses.
+wayland-backend = { version = "0.3.17", features = ["client_system"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client"] }
+libc = "0.2.191"
 
 [features]
 # Rune's frame log (`RUNE_FRAME_LOG=<file>`): what each frame a window draws redrew and why, which

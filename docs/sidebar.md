@@ -77,6 +77,20 @@ off shows only its visible part, and a hidden or off-screen row has no layer. Th
 out of a layer they overlap. Every layer takes the theme's working color and turns on one timer,
 all at the same step. With motion reduced in System Settings, they hold still at the first step.
 
+On Linux under Wayland, each ring is a subsurface of the window's own surface instead
+(`src/spinners/wayland.rs`), its twelve steps drawn once into shared-memory buffers: a step
+commits only that small surface, and the window draws nothing. While Rune draws frames anyway, a
+step commits right after Rune's next one, for the compositor to take both in one composite. After each frame Rune draws, a
+ring that moved, came or went takes its new place and the window's surface is committed again,
+for it to land with that frame. The compositor may apply that commit a refresh later, so on a
+zoom or a live resize a ring can land a frame after its row; that's known and accepted. A frame
+that scrolls the Agents list or the tab strip draws its rings in Rune
+(`spinners::SCROLL_HANDOVER`), because Rune reports where a box went a frame after a scroll
+moves it, and hands them back once the list has been still for 150 ms. Each ring's surface sits
+where a logical pixel meets a device pixel, and the ring is drawn into its buffer at the offset
+left over, so at a fractional scale it lands on the device pixels Rune laid its box out on. Off
+Wayland (X11), Rune draws the rings.
+
 While a popup, a menu, a dialog, copy mode's bar or the peek is open, Rune draws the rings itself
 instead, as before, since a layer would draw over them; the window then draws a frame for each
 step again until it closes. Headless runs (`--snap`, `--script`, the tests) draw them in Rune

@@ -1793,6 +1793,9 @@ dependencies = [
  "serde_json",
  "skrifa",
  "terminal",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "yeslogic-fontconfig-sys",
 ]
 

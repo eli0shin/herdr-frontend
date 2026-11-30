@@ -6,9 +6,15 @@
 //! Rune would, and moves by the same distance with an instant scroll, from where it last
 //! reported being. A trackpad's precise deltas and their momentum go on to Rune, which follows
 //! them 1:1; the terminal panes take the wheel in their own handler.
-use std::cell::RefCell;
+//!
+//! Each viewport's scrolls also say when one last moved ([`Offsets::moving`]): a frame that
+//! scrolls the Agents list or the tab strip draws its working rings in Rune
+//! (`State::spinners_native`), since the rings' own layers would land a frame after their rows
+//! (`crate::spinners`).
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use rune::{El, ScrollPos, Tx, WheelEvent};
 
@@ -21,11 +27,35 @@ pub enum Axis {
     Y,
 }
 
-/// Where each viewport is scrolled to, by key, as it last reported it.
+/// Where each viewport is scrolled to, by key, as it last reported it, and when one last moved.
 #[derive(Clone, Default)]
-pub struct Offsets(Rc<RefCell<HashMap<&'static str, ScrollPos>>>);
+pub struct Offsets {
+    at: Rc<RefCell<HashMap<&'static str, ScrollPos>>>,
+    moved: Rc<Cell<Option<Instant>>>,
+}
 
 impl Offsets {
+    /// Whether a viewport moved, or a wheel or trackpad turned one, within `hold`.
+    pub fn moving(&self, hold: Duration) -> bool {
+        self.moved.get().is_some_and(|at| at.elapsed() < hold)
+    }
+
+    fn moves(&self) {
+        self.moved.set(Some(Instant::now()));
+    }
+
+    /// `at` reported for `key`: a move when it was somewhere else.
+    fn reported(&self, key: &'static str, at: ScrollPos) {
+        if self
+            .at
+            .borrow_mut()
+            .insert(key, at)
+            .is_some_and(|was| was.offset != at.offset)
+        {
+            self.moves();
+        }
+    }
+
     /// A wheel event over the viewport keyed `key`, which scrolls along `axis`: a notch along
     /// it scrolls it there now, and is taken. Anything else is left to whoever is next.
     pub fn wheel(&self, key: &'static str, axis: Axis, e: &WheelEvent, tx: &mut Tx) -> bool {
@@ -33,10 +63,14 @@ impl Offsets {
             Axis::X => e.dx,
             Axis::Y => e.dy,
         };
+        // Whoever scrolls it, a notch here or a trackpad in Rune, it moves this frame.
+        if delta != 0.0 {
+            self.moves();
+        }
         if !e.notch || e.precise || e.touch || delta == 0.0 {
             return false;
         }
-        let mut offsets = self.0.borrow_mut();
+        let mut offsets = self.at.borrow_mut();
         let Some(at) = offsets.get_mut(key) else {
             return false;
         };
@@ -53,9 +87,7 @@ impl Offsets {
 pub fn notches_at_once(viewport: El, key: &'static str, axis: Axis, s: &State) -> El {
     let seen = s.wheel.clone();
     viewport
-        .on_scroll_offset(move |at: ScrollPos| {
-            seen.0.borrow_mut().insert(key, at);
-        })
+        .on_scroll_offset(move |at: ScrollPos| seen.reported(key, at))
         .on_wheel(move |s: &mut State, e: WheelEvent, tx| s.wheel.wheel(key, axis, &e, tx))
 }
 
@@ -73,7 +105,7 @@ mod tests {
         let mut pos = ScrollPos::default();
         (pos.offset, pos.max) = ([0.0, y], [0.0, max]);
         let offsets = Offsets::default();
-        offsets.0.borrow_mut().insert("list", pos);
+        offsets.at.borrow_mut().insert("list", pos);
         offsets
     }
 
@@ -82,16 +114,16 @@ mod tests {
         let offsets = at(100.0, 300.0);
         let mut tx = Tx::default();
         assert!(offsets.wheel("list", Axis::Y, &notch(0.0, -40.0), &mut tx));
-        assert_eq!(offsets.0.borrow()["list"].offset, [0.0, 140.0], "down");
+        assert_eq!(offsets.at.borrow()["list"].offset, [0.0, 140.0], "down");
         assert!(offsets.wheel("list", Axis::Y, &notch(0.0, 400.0), &mut tx));
         assert_eq!(
-            offsets.0.borrow()["list"].offset,
+            offsets.at.borrow()["list"].offset,
             [0.0, 0.0],
             "back to the top, no further"
         );
         assert!(offsets.wheel("list", Axis::Y, &notch(0.0, -900.0), &mut tx));
         assert_eq!(
-            offsets.0.borrow()["list"].offset,
+            offsets.at.borrow()["list"].offset,
             [0.0, 300.0],
             "to the end, no further"
         );
@@ -121,6 +153,30 @@ mod tests {
             !offsets.wheel("other", Axis::Y, &notch(0.0, -40.0), &mut tx),
             "never laid out"
         );
-        assert_eq!(offsets.0.borrow()["list"].offset, [0.0, 100.0], "unmoved");
+        assert_eq!(offsets.at.borrow()["list"].offset, [0.0, 100.0], "unmoved");
+    }
+
+    /// A notch, a trackpad's delta or a reported offset elsewhere all count as moving; a first
+    /// report, the same offset again or a turn along the other axis don't.
+    #[test]
+    fn a_viewport_moves_on_any_scroll_and_on_a_new_offset() {
+        let hold = Duration::from_secs(60);
+        let offsets = Offsets::default();
+        let mut pos = ScrollPos::default();
+        offsets.reported("list", pos);
+        offsets.reported("list", pos);
+        assert!(!offsets.moving(hold), "first report, then the same");
+        offsets.wheel("list", Axis::Y, &notch(-40.0, 0.0), &mut Tx::default());
+        assert!(!offsets.moving(hold), "the other axis");
+        let mut precise = notch(0.0, -3.0);
+        precise.precise = true;
+        offsets.wheel("list", Axis::Y, &precise, &mut Tx::default());
+        assert!(offsets.moving(hold), "a trackpad, left to Rune");
+        let offsets = Offsets::default();
+        offsets.reported("list", pos);
+        pos.offset = [0.0, 12.0];
+        offsets.reported("list", pos);
+        assert!(offsets.moving(hold), "Rune moved it (momentum)");
+        assert!(!offsets.moving(Duration::ZERO));
     }
 }

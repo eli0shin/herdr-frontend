@@ -8,8 +8,8 @@
 //! with a quarter arc on it), and the peek bar's braille glyph. Each goes round once per
 //! [`PERIOD`].
 //!
-//! In the window, a ring is drawn by Core Animation, in a small layer of its own over Rune's
-//! ([`crate::spinners`]): Rune lays out an empty box keyed [`NATIVE`] where it goes, and a step
+//! In the window, a ring is drawn in a small layer of its own over Rune's ([`crate::spinners`]):
+//! Core Animation's on macOS, a Wayland subsurface on Linux. Rune lays out an empty box keyed [`NATIVE`] where it goes, and a step
 //! of the turn redraws only that layer, so the window presents nothing while nothing else
 //! changes. Rune draws the rings itself while a popup, a dialog, copy mode's bar or the peek is
 //! open ([`State::spinners_native`]), since a layer over Rune's would draw over them, and

@@ -2,7 +2,8 @@
 //! ring's turn redraws only its layer, about 12 points square, so the window's Metal layer
 //! presents nothing while nothing else changes, and WindowServer composites only that small
 //! rect. Drawn whole, each step cost a full-window present, about 2.4 ms of WindowServer's GPU
-//! at 5K (`docs/latency.md` "At rest").
+//! at 5K (`docs/latency.md` "At rest"). This is macOS's; on Linux under Wayland the layers are
+//! subsurfaces (`wayland`).
 //!
 //! Rune lays out an empty box keyed [`NATIVE`] where each ring goes (`view::spinner::ring`).
 //! After every frame Rune draws, [`frame_drawn`] reads where those boxes ended up
@@ -38,6 +39,25 @@ use crate::view::spinner::NATIVE;
 #[cfg(target_os = "macos")]
 use crate::view::spinner::step_at;
 
+#[cfg(target_os = "linux")]
+mod wayland;
+
+/// Whether a frame that scrolls the Agents list or the tab strip draws its rings in Rune
+/// (`State::spinners_native`). Rune reports where a box went (`Runtime::motion_elements`) a frame
+/// after a scroll moves it, so a layer placed after that frame lands where its row was: on
+/// Linux a recording showed a ring a frame behind its row on a wheel's notch
+/// (`docs/latency.md` "Rings in subsurfaces"). macOS's layers stay as they are.
+pub const SCROLL_HANDOVER: bool = cfg!(target_os = "linux");
+
+/// How long after a list last moved its rings stay Rune's: past a wheel's notches a person turns
+/// one after another, and a trackpad's momentum, which reports every frame it moves.
+pub const SCROLL_HOLD: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// The clock every ring's step is read from, from when the window opened.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+static ORIGIN: std::sync::LazyLock<std::time::Instant> =
+    std::sync::LazyLock::new(std::time::Instant::now);
+
 /// The toasts' column, drawn over the shell (`toast::view`).
 const TOASTS: &str = "toasts";
 
@@ -52,6 +72,10 @@ pub struct Placement {
     pub opacity: f32,
     /// The toasts' column, where it overlaps the visible part: the layer leaves it out.
     pub covered: Option<[f32; 4]>,
+    /// The `.help` tooltip Rune draws, where it overlaps the visible part: the layer leaves it
+    /// out too. Only on Linux, where Rune draws tooltips in the window; macOS shows them in a
+    /// window of their own.
+    pub tooltip: Option<[f32; 4]>,
 }
 
 /// The rings' layers for the frame `rt` last drew, in tree order: none for a box that's
@@ -66,6 +90,11 @@ pub fn placements(rt: &Runtime<State>, scratch: &mut Vec<MotionElement>) -> Vec<
         .iter()
         .find(|e| key(e) == Some(TOASTS))
         .map(|e| window(e.visible));
+    // In the zoomed view's points, x y w h, as the toasts' box is.
+    let tooltip = rt
+        .help_tooltip()
+        .map(|(_, r)| window(r))
+        .filter(|_| cfg!(target_os = "linux"));
     scratch
         .iter()
         .filter(|e| key(e) == Some(NATIVE))
@@ -76,6 +105,7 @@ pub fn placements(rt: &Runtime<State>, scratch: &mut Vec<MotionElement>) -> Vec<
             visible: window(e.visible),
             opacity: e.opacity,
             covered: toasts.filter(|t| overlap(*t, window(e.visible))),
+            tooltip: tooltip.filter(|t| overlap(*t, window(e.visible))),
         })
         .collect()
 }
@@ -100,8 +130,24 @@ pub fn srgb(c: rune::Color, alpha: f32) -> [f64; 4] {
 
 /// `App::on_window`: the layers' clock starts with the window's, which Rune's `Cycle`s read.
 pub fn window_opened() {
-    #[cfg(target_os = "macos")]
-    std::sync::LazyLock::force(&mac::ORIGIN);
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    std::sync::LazyLock::force(&ORIGIN);
+}
+
+/// Whether the rings' layers came since the last time this was asked: the window draws its rings
+/// in them from then on (`State::pump` sets `native_spinners`). Only Linux's come after the
+/// window opens, once its Wayland subsurfaces exist (`wayland`).
+pub fn became_ready() -> bool {
+    #[cfg(target_os = "linux")]
+    return wayland::became_ready();
+    #[cfg(not(target_os = "linux"))]
+    return false;
+}
+
+/// `App::on_display_close`: the Wayland rings go while the display is still open.
+pub fn display_closing() {
+    #[cfg(target_os = "linux")]
+    wayland::display_closing();
 }
 
 /// `App::on_frame_stage`: as a frame enters [`FrameStage::Acquire`], the Metal layer of a window
@@ -126,15 +172,23 @@ pub fn frame_drawn(rt: &Runtime<State>) {
     if rt.state.native_spinners {
         mac::frame_drawn(rt);
     }
-    #[cfg(not(target_os = "macos"))]
+    // Every live window: its first frame makes the subsurfaces, if it's on Wayland.
+    #[cfg(target_os = "linux")]
+    wayland::frame_drawn(rt);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = rt;
+    // A scroll that held the rings in Rune has stopped: a frame whose poll sees it
+    // (`State::pump`) gives them back.
+    if rt.state.rings_due_back()
+        && let Some(wake) = &rt.state.urgent_waker
+    {
+        wake();
+    }
 }
 
 #[cfg(target_os = "macos")]
 mod mac {
     use std::cell::RefCell;
-    use std::sync::LazyLock;
-    use std::time::Instant;
 
     use objc2::msg_send;
     use objc2::rc::Retained;
@@ -150,12 +204,9 @@ mod mac {
     use rune::raw_window_handle::RawWindowHandle;
     use rune::{Color, MotionElement, Runtime, WindowHandle};
 
-    use super::{Placement, placements, srgb, step_at};
+    use super::{ORIGIN, Placement, placements, srgb, step_at};
     use crate::State;
     use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW};
-
-    /// The clock every layer's step is read from, from when the window opened.
-    pub(super) static ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
 
     fn now() -> f64 {
         ORIGIN.elapsed().as_secs_f64()
@@ -604,6 +655,7 @@ mod mac {
                 visible: r,
                 opacity: 1.0,
                 covered: None,
+                tooltip: None,
             }
         }
 
@@ -655,6 +707,32 @@ mod mac {
 mod tests {
     use super::*;
     use crate::config::theme::Theme;
+
+    /// A trackpad over the Agents list holds the rings in Rune while it scrolls; once it has
+    /// been still for the hold they're due back, until the view runs and lays out their boxes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_scroll_holds_the_rings_in_rune_until_it_stops() {
+        use crate::view::wheel::Axis;
+        let mut s = State::default();
+        s.native_spinners = true;
+        let mut e = rune::WheelEvent::default();
+        (e.dy, e.precise) = (-3.0, true);
+        let wheel = s.wheel.clone();
+        wheel.wheel("ag-list", Axis::Y, &e, &mut rune::Tx::default());
+        assert!(!s.spinners_native(), "scrolling: Rune draws them");
+        assert!(!s.rings_due_back(), "still scrolling");
+        std::thread::sleep(SCROLL_HOLD + std::time::Duration::from_millis(20));
+        assert!(s.rings_due_back(), "stopped");
+        let _ = s.spinners_native();
+        assert!(!s.rings_due_back(), "the view ran");
+        // The poll takes it once, even when the view that follows has no ring left to clear it.
+        wheel.wheel("ag-list", Axis::Y, &e, &mut rune::Tx::default());
+        let _ = s.spinners_native();
+        std::thread::sleep(SCROLL_HOLD + std::time::Duration::from_millis(20));
+        assert!(s.take_rings_due_back());
+        assert!(!s.rings_due_back() && !s.take_rings_due_back());
+    }
 
     #[test]
     fn a_layer_paints_the_theme_s_working_colour_as_rune_does() {

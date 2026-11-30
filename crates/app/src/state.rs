@@ -503,8 +503,12 @@ pub struct State {
     tap: Option<Tap>,
     pub window: Keeper,
     /// The window draws the working rings in layers of their own (`crate::spinners`): a live
-    /// window on macOS. Headless runs, scenes and tests draw them in Rune.
+    /// window on macOS, and on Linux once their Wayland subsurfaces exist
+    /// (`spinners::became_ready`). Headless runs, scenes and tests draw them in Rune.
     pub native_spinners: bool,
+    /// The last view drew the rings in Rune because a list was scrolling
+    /// ([`State::spinners_native`]), for the frame after it stops to hand them back.
+    rings_held: std::cell::Cell<bool>,
     /// The iOS app's own state (`crate::ios`); `None` on the desktop.
     pub ios: Option<Box<crate::ios::Ios>>,
     ui: Ui,
@@ -721,6 +725,7 @@ impl State {
             tap: None,
             window,
             native_spinners: false,
+            rings_held: std::cell::Cell::new(false),
             ios: None,
             ui: Ui::default(),
             tick_at: None,
@@ -763,13 +768,39 @@ impl State {
     /// (`view::spinner`): in a window that draws them so, unless something Rune draws over the
     /// shell is open, a popup or menu, a dialog, copy mode's bar or the peek, which a layer
     /// would draw over. Rune draws them then, and the picker's.
+    ///
+    /// Nor while the Agents list or the tab strip scrolls (`spinners::SCROLL_HANDOVER`): the
+    /// layers move to where Rune laid their boxes out, which for a frame that scrolls is where
+    /// they were before it (`docs/sidebar.md` "Spinners"). Rune draws them until the scroll has
+    /// stopped for [`spinners::SCROLL_HOLD`](crate::spinners::SCROLL_HOLD), and the frame after
+    /// that hands them back ([`State::rings_due_back`]).
     pub fn spinners_native(&self) -> bool {
+        let scrolling =
+            crate::spinners::SCROLL_HANDOVER && self.wheel.moving(crate::spinners::SCROLL_HOLD);
+        self.rings_held.set(self.native_spinners && scrolling);
         self.native_spinners
+            && !scrolling
             && !matches!(
                 self.model.mode(),
                 model::Mode::Popup(_) | model::Mode::Copy(_)
             )
             && self.model.peeked().is_none()
+    }
+
+    /// Whether the last view drew the rings in Rune for a scroll that has since stopped: the
+    /// view runs again ([`State::pump`]) to give them back to their layers.
+    pub fn rings_due_back(&self) -> bool {
+        self.rings_held.get() && !self.wheel.moving(crate::spinners::SCROLL_HOLD)
+    }
+
+    /// [`State::rings_due_back`], cleared as the poll takes it: the view it runs holds them
+    /// again only if a list still moves, and one with no ring left never would.
+    pub fn take_rings_due_back(&self) -> bool {
+        let due = self.rings_due_back();
+        if due {
+            self.rings_held.set(false);
+        }
+        due
     }
 
     /// The window's size in view points (window points over the zoom).
@@ -1927,6 +1958,13 @@ impl State {
         changed |= self.drain_terminals();
         changed |= self.place_grids();
         changed |= self.refresh_agents(now);
+        // The rings' layers came, or a scroll that held the rings in Rune stopped: the view lays
+        // out their boxes again.
+        if crate::spinners::became_ready() {
+            self.native_spinners = true;
+            changed = true;
+        }
+        changed |= self.take_rings_due_back();
         changed | std::mem::take(&mut self.redraw)
     }
 
