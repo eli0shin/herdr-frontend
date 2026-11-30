@@ -174,10 +174,17 @@ fn a_drm_client_is_its_device_id_and_drawing_time() {
                 drm-engine-capacity-video:\t2\n";
     assert_eq!(
         gpu::drm_client(i915),
-        Some((("0000:00:02.0".to_owned(), 11), 1500))
+        Some((("0000:00:02.0".to_owned(), 11), Some(1500)))
     );
     let amdgpu = "drm-driver:\tamdgpu\ndrm-client-id:\t4\ndrm-engine-gfx:\t42 ns\n";
-    assert_eq!(gpu::drm_client(amdgpu), Some(((String::new(), 4), 42)));
+    assert_eq!(
+        gpu::drm_client(amdgpu),
+        Some(((String::new(), 4), Some(42)))
+    );
+    // xe counts cycles, not time: a client with no time, which `times` won't read as none.
+    let xe = "drm-driver:\txe\ndrm-client-id:\t3\ndrm-cycles-rcs:\t123\n\
+              drm-total-cycles-rcs:\t456\n";
+    assert_eq!(gpu::drm_client(xe), Some(((String::new(), 3), None)));
     assert_eq!(gpu::drm_client("pos:\t0\nflags:\t02\n"), None);
 }
 

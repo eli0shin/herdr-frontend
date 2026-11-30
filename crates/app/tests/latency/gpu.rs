@@ -8,7 +8,12 @@
 //!   `/proc/<pid>/fdinfo` (the kernel's `drm-usage-stats`: i915's and v3d's `render`, amdgpu's
 //!   `gfx`, msm's `gpu`); the compositor is the process serving `$WAYLAND_DISPLAY`; the busy share
 //!   is every client's time on that engine over the time measured. Only the person's own
-//!   processes can be read, which on a desktop is every process that draws.
+//!   processes can be read, which on a desktop is every process that draws. A driver that
+//!   publishes GPU cycles instead of time (Intel's xe: `drm-cycles-*`) isn't read yet: the
+//!   measurement stops rather than report nothing as no cost.
+//!
+//! The fdinfo parts are Linux's (`linux::times`); `tests/latency_harness.rs` checks them on
+//! every OS.
 
 use std::collections::HashMap;
 
@@ -33,14 +38,13 @@ pub fn busy(samples: &[f64], before: &Times, after: &Times, seconds: f64) -> f64
 
 /// The `drm-engine-<name>` that draws, per driver: the engine a renderer's and a compositor's
 /// work runs on.
-// Linux's (`linux::times`); `tests/latency_harness.rs` checks it on every OS.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const DRAWING_ENGINES: [&str; 3] = ["render", "gfx", "gpu"];
 
-/// A DRM client's `(device, id)` and its drawing engine's time, ns, from an fdinfo file.
-// Linux's (`linux::times`); `tests/latency_harness.rs` checks it on every OS.
+/// A DRM client's `(device, id)` and its drawing engine's time, ns, from an fdinfo file: `None`
+/// for the time when the client's driver publishes none (xe's `drm-cycles-*`).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn drm_client(text: &str) -> Option<((String, u64), u64)> {
+pub fn drm_client(text: &str) -> Option<((String, u64), Option<u64>)> {
     let field = |key: &str| {
         text.lines()
             .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))
@@ -48,12 +52,15 @@ pub fn drm_client(text: &str) -> Option<((String, u64), u64)> {
     };
     let id = field("drm-client-id")?.parse().ok()?;
     let device = field("drm-pdev").unwrap_or_default().to_owned();
-    let ns = DRAWING_ENGINES
+    let times: Vec<u64> = DRAWING_ENGINES
         .iter()
         .filter_map(|e| field(&format!("drm-engine-{e}")))
         .filter_map(|v| v.strip_suffix(" ns")?.trim().parse::<u64>().ok())
-        .sum();
-    Some(((device, id), ns))
+        .collect();
+    Some((
+        (device, id),
+        (!times.is_empty()).then(|| times.iter().sum()),
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -152,10 +159,12 @@ mod linux {
 
     /// Every DRM client's time on its drawing engine so far, summed by process. A client
     /// (`drm-client-id` on a device, `drm-pdev`) is counted once, under the first process found
-    /// holding it, however many descriptors share it.
+    /// holding it, however many descriptors share it. An error when no client publishes that
+    /// time, which would read as a GPU costing nothing.
     pub fn times() -> Result<Times, String> {
         let mut times = Times::new();
         let mut seen = HashSet::new();
+        let (mut clients, mut timed) = (0, 0);
         let procs = std::fs::read_dir("/proc").map_err(|e| format!("/proc: {e}"))?;
         for entry in procs.flatten() {
             let Some(pid) = entry
@@ -178,12 +187,29 @@ mod linux {
                 if !seen.insert(client.0) {
                     continue;
                 }
+                clients += 1;
+                let Some(ns) = client.1 else { continue };
+                timed += 1;
                 let name = std::fs::read_to_string(entry.path().join("comm"))
                     .map(|n| n.trim().to_owned())
                     .unwrap_or_default();
                 let slot = times.entry(pid).or_insert_with(|| (name, 0));
-                slot.1 += client.1;
+                slot.1 += ns;
             }
+        }
+        if clients == 0 {
+            return Err(
+                "no DRM clients in /proc/*/fdinfo: the GPU's driver publishes no usage \
+                        stats, or they can't be read"
+                    .into(),
+            );
+        }
+        if timed == 0 {
+            return Err(format!(
+                "{clients} DRM clients, and none publishes its drawing engine's time \
+                 (drm-engine-render, -gfx or -gpu, in ns): a driver that counts cycles instead, \
+                 like Intel's xe (drm-cycles-*), isn't supported yet"
+            ));
         }
         Ok(times)
     }

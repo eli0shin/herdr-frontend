@@ -588,7 +588,9 @@ the window manager places the window, as it places any app.
 
 - **GPU time** is each process's DRM clients' time on the engine that draws, from
   `/proc/<pid>/fdinfo` (the kernel's `drm-usage-stats`: `drm-engine-render` on Intel's i915,
-  `drm-engine-gfx` on amdgpu). A client open on several descriptors counts once.
+  `drm-engine-gfx` on amdgpu). A client open on several descriptors counts once. Intel's newer
+  xe driver publishes GPU cycles instead (`drm-cycles-*`), which isn't read yet: with no client
+  publishing time, the run stops and says so rather than report a GPU that cost nothing.
 - **The compositor** is the process serving `$WAYLAND_DISPLAY`, the peer of a connection to its
   socket (`SO_PEERCRED`).
 - **The busy share** is every client's time on that engine over the phase. Linux has no instant

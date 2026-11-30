@@ -245,21 +245,25 @@ still means a Rune frame (a partial redraw into Rune's kept texture plus a whole
 Wayland WSI damages the whole surface unless the app passes `VK_KHR_incremental_present`
 regions, and wgpu doesn't.
 
-**Measure first.** `just latency --idle` reads Metal's `accumulatedGPUTime` from `ioreg`. Its
-Linux counterpart is the kernel's DRM client usage stats in `/proc/<pid>/fdinfo/<fd>`
-(`drm-engine-gfx` and the like, in ns), for herdr-frontend and for Hyprland. amdgpu, i915 and xe
-publish them. Whether the machine's driver does is a check on the machine.
-`/sys/class/drm/card*/device/gpu_busy_percent` (amdgpu) gives the busy share. With two agents
-working:
+**Measured** (`docs/latency.md` "On Linux"). `just latency --idle` reads Metal's
+`accumulatedGPUTime` from `ioreg` on macOS, and on Linux the kernel's DRM client usage stats in
+`/proc/<pid>/fdinfo/<fd>`: each client's time on the engine that draws, in ns
+(`drm-engine-render` on i915, `drm-engine-gfx` on amdgpu). Intel's newer xe driver publishes
+GPU cycles instead (`drm-cycles-*`), which the harness doesn't read yet: it stops and says so.
+The compositor is the process serving `$WAYLAND_DISPLAY` (`SO_PEERCRED`), and the busy share is
+every client's time over the phase. On Eli's machine (i915), with two agents working and the
+window full screen on the 4K monitor at 1.333, Rune-drawn rings cost 15% of the GPU: 21 ms/s
+ours and 130 ms/s Hyprland's, 9.4 ms of Hyprland's GPU a step. Exact damage doesn't lower
+Hyprland's cost there (foot posts it and costs the same), but a small surface committing does:
 
-- **If Rune-drawn rings are cheap**, keep them. That's the expected outcome, since Hyprland has
-  no shadow pass.
-- **If they aren't**, the Wayland counterpart of a layer is a `wl_subsurface`: a small surface of
+- **Rune-drawn rings** were the expected outcome, since Hyprland has no shadow pass. They aren't
+  cheap.
+- **So**, the Wayland counterpart of a layer is a `wl_subsurface`: a small surface of
   its own, placed with `set_position`, which in synchronized mode lands with the parent's next
   commit (what `presentsWithTransaction` buys on macOS). Each ring would cycle through its
   pre-drawn frames as `wl_shm` buffers, so a tick costs Hyprland a damage the size of the ring and costs
   us no GPU frame. That needs Rune to expose its `wl_surface` (`WindowHandle::with_raw_handle`
-  does), and it's real work, so only if the numbers ask for it.
+  does), and it's real work, which the numbers ask for.
 
 ### presentsWithTransaction
 
@@ -449,8 +453,10 @@ Each of these is its own ticket, and the order follows what Eli sees most:
     CFF fonts like Operator Mono with its CFF driver's hinter in light mode, and Rune's `Hinted`
     autohints them. A one-line change in Rune would put Operator Mono on Ghostty's pixels at 1x
     and 2x; Eli decided to leave it, with no fork or patch of Rune.
-11. **Spinners and the GPU at rest.** `just latency --idle` on Linux (DRM fdinfo GPU time for us
-    and Hyprland). Then keep Rune's rings, or move them to subsurfaces if the numbers say so.
+11. **Spinners and the GPU at rest.** Measured: `just latency --idle` runs on Linux (DRM fdinfo
+    GPU time, the compositor found by `SO_PEERCRED`), and Rune-drawn rings cost 15% of the GPU
+    with two agents working, most of it Hyprland's ([Spinner CALayers](#spinner-calayers-77)). Next: the rings in
+    subsurfaces of their own.
 12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
     presented-at times, and the same report.
 13. **The end-to-end harness on Linux**, herdr-frontend's side first. `grim` screenshots replace
