@@ -214,6 +214,11 @@ not a git submodule. Move to later 1.x releases on purpose. They only add API.
 `crates/ghostty-vt-sys` implements this: `build.rs` holds the pins (version, URLs, SHA-256s, and
 Zig's), caches the downloads outside `target/`, and links the macOS slice thinned to the target
 architecture. On Linux it builds the source once into that cache and links the static library.
+It runs Zig with no git repository (`GIT_DIR` pointing at nothing). The library's version always
+comes from `LIB_VERSION`, but with a repository around the source the build also checks any
+`vX.Y.Z` tag at HEAD against Ghostty's app version in `build.zig.zon` and stops when they differ.
+The source unpacks under our `target/`, so at one of our release tags it stopped. CI's
+`tagged-build` job (`just tagged-build`) builds it in a copy of the tree tagged `v9.9.9`.
 To bump, change the constants in `build.rs`, run `just bindings`, and commit both.
 
 Don't copy either reference pin:
