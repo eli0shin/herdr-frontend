@@ -448,7 +448,7 @@ Each of these is its own ticket, and the order follows what Eli sees most:
    `Hinted` runs, so it stays off; step 10 closes it.
 10. **CFF fonts and the glyph atlas on Linux.** Draw CFF fonts (Operator Mono) as FreeType does
     in light mode. Measured ([CFF fonts](#cff-fonts)): it's one line in Rune, which puts Operator
-    Mono on Ghostty's pixels at 1x and 2x, and it waits on Rune (`rune.md` "Asks for Rune"). Then
+    Mono on Ghostty's pixels at 1x and 2x; how it lands is open. Then
     the glyph atlas on Linux: fontconfig fallback, emoji and the Nerd Font, behind
     `glyph::rasterize`; the diff checks Nerd Font icons and emoji.
 11. **Spinners and the GPU at rest.** `just latency --idle` on Linux (DRM fdinfo GPU time for us
