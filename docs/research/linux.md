@@ -458,8 +458,10 @@ Each of these is its own ticket, and the order follows what Eli sees most:
     GPU time, the compositor found by `SO_PEERCRED`). Rune-drawn rings cost 15% of the GPU with
     two agents working, most of it Hyprland's; in subsurfaces of their own they cost 6%
     ([Spinner CALayers](#spinner-calayers-77)).
-12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
-    presented-at times, and the same report.
+12. **Latency on Linux.** Done: `just latency` runs on Linux with the same report, on screen
+    being Hyprland's `wp_presentation` time. A key reaches the screen in a median of 25 to 27 ms
+    (31 to 34 on the Mac), and every flood shows 99 to 100% of its refreshes
+    (`docs/latency.md` "Keys and floods on Linux").
 13. **The end-to-end harness on Linux**, herdr-frontend's side first. `grim` screenshots replace
     `screencapture -l`. Herdr app runs on Eli's Omarchy machine too (class `herdr-app`), so a
     side-by-side with an isolated Herdr app config could follow.

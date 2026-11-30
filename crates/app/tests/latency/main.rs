@@ -1,4 +1,4 @@
-//! Input-to-frame latency on this Mac (`docs/latency.md`): herdr-frontend in a real window on an
+//! Input-to-frame latency on this machine, macOS or Linux (`docs/latency.md`): herdr-frontend in a real window on an
 //! isolated, seeded herdr-core, with its latency trace on (`terminal::latency`), keys typed into a
 //! shell through its control socket, and a report of where each key's time went on its way to
 //! the screen. Then programs flood the terminal ([`FLOODS`]: `yes`, `cat` of a big file, a
