@@ -36,8 +36,9 @@ View and Stage Manager are out of scope.
   Rune builds for iOS too and has an iOS host: `LayerHost` draws a `Runtime` into a
   `CAMetalLayer` that a UIKit view owns. What iOS lacks is the shell around it: a UIKit app that
   owns the view, the display link, touch, the hardware and on-screen keyboards
-  (`UITextInput`), the clipboard and the safe areas. Rune hasn't built that shell yet; it's its
-  M6 milestone.
+  (`UITextInput`), the clipboard and the safe areas. Rune hasn't built that shell (its plan
+  lists it as M6), so herdr-frontend writes it in this repo, in Rust with objc2, against Rune as
+  pinned.
 - **Size and Neovim.** Ticket 059's corruption comes from a viewer that answers Neovim's mode
   2048 size query at a grid that isn't the pty's. An iOS herdr-frontend avoids it by keeping the
   desktop's rules: draw at the core's grid, answer at the core's grid, take the size only for
@@ -192,9 +193,9 @@ wait) or TCP's own timeouts. The desktop's next real use takes the size back soo
   (winit owns the scene delegate)" (`rune:crates/rune/README.md`). So the app needs a thin UIKit
   host: a view whose layer is a `CAMetalLayer`, a `CADisplayLink`, `UITextInput` for the
   on-screen keyboard and dictation, `pressesBegan` and `UIKeyCommand` for hardware keys,
-  `UIPasteboard`, `UIPointerInteraction`, and the safe-area and keyboard-frame callbacks. This
-  can be written in Swift or in Rust with objc2. Either way it should be shared with Rune
-  upstream rather than kept here.
+  `UIPasteboard`, `UIPointerInteraction`, and the safe-area and keyboard-frame callbacks. It's
+  written in this repo, in Rust with objc2 like the macOS-only code already here, against Rune
+  as pinned and through its public `LayerHost` API, so Rune itself doesn't change.
 - **Multitasking.** Split View and Stage Manager are out of scope. Full screen still resizes
   (rotation, the keyboard), which `LayerHost::resize` covers.
 - **Verified for this doc:** `cargo check -p rune --target aarch64-apple-ios` passes at the
@@ -632,12 +633,8 @@ Each with my recommendation.
 11. **Distribution.** Recommendation: TestFlight with internal testers only, under the team that
     already signs the Mac app, uploaded by a macOS job in the release workflow. No public App
     Store listing until it's worth the review.
-12. **The UIKit host's language.** Recommendation: Rust with objc2, like the macOS-only code
-    already here, contributed to Rune as its iOS shell (its M6) rather than kept in this repo.
-    Swift is quicker to write but adds a second language and build system.
-13. **Whether to build it at all.** Herdr's own phone app already does much of this (inbox, real terminals,
-    compose, spaces). What a herdr-frontend app adds is Eli's own layout and keys, the
-    Agents list's rules, his theme and font, and §4's size rules, which fix the Neovim corruption
-    he hits in Herdr's app. Recommendation: build it only if that's worth an app of its own; the
-    first step is the iOS spike `terminal-rendering.md` already lists (libghostty-vt's iOS slice
-    plus Rune's `LayerHost`), now with the SSH transport.
+
+Already settled, so not listed above: the app gets built, and its UIKit host is written in this
+repo in Rust with objc2, against Rune as pinned (§2). The first step is the iOS spike
+`terminal-rendering.md` already lists (libghostty-vt's iOS slice plus Rune's `LayerHost`), now
+with the SSH transport.
