@@ -1,5 +1,11 @@
 # herdr-frontend
 
+## 0.3.3
+
+### Patch Changes
+
+- [#134](https://github.com/eli0shin/herdr-frontend/pull/134) [`24eacb6`](https://github.com/eli0shin/herdr-frontend/commit/24eacb63d25b1eb62c6a39324a87797ff67880c6) Thanks [@eli0shin](https://github.com/eli0shin)! - The app checks for a new release every hour instead of every 6 hours, and `update_check_minutes` in `settings.json` sets how often (at least 5 minutes; an edit applies without a restart). It also checks right after the machine wakes from sleep or the network comes back.
+
 ## 0.3.2
 
 ### Patch Changes
