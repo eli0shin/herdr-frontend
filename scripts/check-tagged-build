@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Builds ghostty-vt-sys the way a release does: inside a git checkout whose HEAD carries a
+# release-style tag (v9.9.9), with an empty libghostty-vt cache so the Linux Zig build runs.
+# libghostty-vt's build versions itself from the git repository around its source unless
+# crates/ghostty-vt-sys/build.rs keeps it out, and stops on a vX.Y.Z tag that isn't its own; the
+# v0.3.0 release's Linux job failed that way. CI's `tagged-build` job runs it on Linux.
+#
+# The build runs in a throwaway copy of this tree (tracked and untracked files, uncommitted edits
+# included) with its own git repository, so this checkout's tags are never touched. Arguments go
+# to cargo: `--target aarch64-unknown-linux-gnu` runs the Linux build from an Apple silicon Mac.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# Its real path: Zig can't find its own tools under macOS's /var, a symlink to /private/var.
+tmp=$(cd "$tmp" && pwd -P)
+repo="$tmp/repo"
+mkdir "$repo"
+
+# Every file git would commit here, skipping tracked files deleted from the working tree.
+git ls-files -z --cached --others --exclude-standard |
+    while IFS= read -r -d '' file; do
+        [[ -e $file ]] && printf '%s\0' "$file"
+    done |
+    tar --null -T - -cf - | tar -xf - -C "$repo"
+
+git() {
+    command git -C "$repo" -c core.hooksPath=/dev/null -c commit.gpgSign=false \
+        -c user.name=check-tagged-build -c user.email=check-tagged-build@localhost "$@"
+}
+git init -q
+git add -A
+git commit -q --no-verify -m tagged
+git tag v9.9.9
+echo "check-tagged-build: building ghostty-vt-sys at $(git describe --tags) in $repo" >&2
+
+# The target directory inside the tagged repository, where the release's Zig build ran, and a new
+# libghostty-vt cache so build.rs builds rather than copying a cached library.
+cd "$repo"
+CARGO_TARGET_DIR="$repo/target" GHOSTTY_VT_CACHE_DIR="$tmp/ghostty-vt-cache" \
+    cargo build --locked -p ghostty-vt-sys "$@"
+echo "check-tagged-build: ghostty-vt-sys builds at a release tag" >&2

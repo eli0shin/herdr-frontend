@@ -131,6 +131,7 @@ just ghostty-diff # compare the terminal renderer with Ghostty (macOS: Ghostty w
 just pane-budget  # time many terminal panes changing at once against the 120 Hz frame
 just check-pins   # check the Rune pin against Rune's patch list at that rev
 just bindings     # regenerate the libghostty-vt bindings (`--check` fails on a diff)
+just tagged-build # build ghostty-vt-sys at a release tag, as a release does (`--target aarch64-unknown-linux-gnu` for the Linux build on a Mac)
 ```
 
 `just run` connects with `hc connect`, as Herdr app does: the core `HC_SESSION` names, or your

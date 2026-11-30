@@ -88,6 +88,10 @@ scroll-latency:
 check-pins:
     scripts/check-rune-pins
 
+# Build ghostty-vt-sys in a copy of this tree at a release tag with an empty libghostty-vt cache, as a release does (CI's tagged-build job). Arguments go to cargo, such as `--target aarch64-unknown-linux-gnu` for the Linux Zig build on a Mac.
+tagged-build *args:
+    scripts/check-tagged-build {{args}}
+
 # Regenerate crates/ghostty-vt-sys/src/bindings.rs from the pinned headers (`--check` fails on a diff).
 bindings *args:
     cargo run --locked -p ghostty-vt-sys --features bindgen --bin ghostty-vt-bindgen -- {{args}}

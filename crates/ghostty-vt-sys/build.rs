@@ -241,7 +241,12 @@ fn build_from_source(cache: &Path, out: &Path, target: &str, tree: &Path) {
         .arg(format!("-Dtarget={target}"))
         .current_dir(&source)
         // A new, empty global cache, as PACKAGING-LIBGHOSTTY.md requires for Zig 0.17.
-        .env("ZIG_GLOBAL_CACHE_DIR", work.join("zig-global-cache")));
+        .env("ZIG_GLOBAL_CACHE_DIR", work.join("zig-global-cache"))
+        // No git repository, as for a tarball unpacked anywhere else. Without a version option the
+        // build versions itself from the repository around the source, and `work` sits in our
+        // `target/`, in our checkout: at a release tag of ours its build stops, as the tag isn't
+        // its own. A GIT_DIR that doesn't exist also overrides one a git hook passes down.
+        .env("GIT_DIR", work.join("no-git-repository")));
     if fs::rename(&part, tree).is_err() {
         // Another build finished first; keep its tree.
         let _ = fs::remove_dir_all(&part);
