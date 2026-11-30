@@ -60,7 +60,8 @@ Each job uploads its `target/e2e/<run>/` (report, screenshots, trees, the app's 
 
 - **Its own cores only.** Each app run of each scenario gets a fresh herdr-core: `HC_SESSION=test-hfe<pid>-<n>`
   with scratch XDG directories under `/tmp/hfe-<pid>-<n>/`, every inherited `HC_*` variable
-  removed. Both apps start with that environment. When the run ends, the harness stops that core with
+  removed, and the harness's `hc` first on `PATH`, so the apps run the same herdr-core. Both apps
+  start with that environment. When the run ends, the harness stops that core with
   `hc server stop` and removes the scratch folder.
 - **Its own homes only.** herdr-frontend gets `HERDR_FRONTEND_HOME=<scratch>/frontend`, one
   folder for its config and state. Herdr app

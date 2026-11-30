@@ -16,7 +16,8 @@ pub struct Core {
     hc: PathBuf,
     /// The scratch folder: XDG dirs, the apps' homes, the seeded folders.
     pub scratch: PathBuf,
-    /// What every process on this core gets: `HC_SESSION`, the XDG dirs and `SHELL`.
+    /// What every process on this core gets: `HC_SESSION`, the XDG dirs, `SHELL`, and `PATH`
+    /// with this core's `hc` first.
     env: Vec<(String, String)>,
     pub conn: Connection,
 }
@@ -38,6 +39,16 @@ impl Core {
             ("HC_SESSION".to_owned(), session),
             ("SHELL".to_owned(), "/bin/sh".to_owned()),
         ];
+        // The apps find herdr-core on `PATH` first (`herdr_client::find_hc`): this one, the
+        // harness's, and not whatever else is installed (on CI, nothing else is).
+        if let Some(dir) = hc.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let path = std::env::join_paths(
+                std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&path)),
+            )
+            .map_err(|e| format!("PATH: {e}"))?;
+            env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+        }
         for (var, dir) in [
             ("XDG_STATE_HOME", "state"),
             ("XDG_CONFIG_HOME", "config"),
