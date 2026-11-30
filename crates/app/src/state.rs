@@ -773,7 +773,7 @@ impl State {
     /// layers move to where Rune laid their boxes out, which for a frame that scrolls is where
     /// they were before it (`docs/sidebar.md` "Spinners"). Rune draws them until the scroll has
     /// stopped for [`spinners::SCROLL_HOLD`](crate::spinners::SCROLL_HOLD), and the frame after
-    /// that hands them back ([`State::rings_handed_back`]).
+    /// that hands them back ([`State::rings_due_back`]).
     pub fn spinners_native(&self) -> bool {
         let scrolling =
             crate::spinners::SCROLL_HANDOVER && self.wheel.moving(crate::spinners::SCROLL_HOLD);
@@ -789,13 +789,9 @@ impl State {
     }
 
     /// Whether the last view drew the rings in Rune for a scroll that has since stopped: the
-    /// view runs again to give them back to their layers.
-    pub fn rings_handed_back(&self) -> bool {
-        let back = self.rings_held.get() && !self.wheel.moving(crate::spinners::SCROLL_HOLD);
-        if back {
-            self.rings_held.set(false);
-        }
-        back
+    /// view runs again ([`State::pump`]) to give them back to their layers, which clears it.
+    pub fn rings_due_back(&self) -> bool {
+        self.rings_held.get() && !self.wheel.moving(crate::spinners::SCROLL_HOLD)
     }
 
     /// The window's size in view points (window points over the zoom).
@@ -1953,6 +1949,9 @@ impl State {
         changed |= self.drain_terminals();
         changed |= self.place_grids();
         changed |= self.refresh_agents(now);
+        // The rings' layers came, or a scroll that held the rings in Rune stopped: the view lays
+        // out their boxes again.
+        changed |= crate::spinners::became_ready() || self.rings_due_back();
         changed | std::mem::take(&mut self.redraw)
     }
 

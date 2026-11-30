@@ -135,6 +135,15 @@ pub fn ready() -> bool {
     return false;
 }
 
+/// Whether the rings' layers came since the last time this was asked: the view lays out boxes
+/// for them (`State::pump`). Only Linux's come after the window opens.
+pub fn became_ready() -> bool {
+    #[cfg(target_os = "linux")]
+    return wayland::became_ready();
+    #[cfg(not(target_os = "linux"))]
+    return false;
+}
+
 /// `App::on_display_close`: the Wayland rings go while the display is still open.
 pub fn display_closing() {
     #[cfg(target_os = "linux")]
@@ -169,8 +178,9 @@ pub fn frame_drawn(rt: &Runtime<State>) {
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = rt;
-    // A scroll that held the rings in Rune has stopped: the view gives them back.
-    if rt.state.rings_handed_back()
+    // A scroll that held the rings in Rune has stopped: a frame whose poll sees it
+    // (`State::pump`) gives them back.
+    if rt.state.rings_due_back()
         && let Some(wake) = &rt.state.urgent_waker
     {
         wake();
@@ -697,6 +707,26 @@ mod mac {
 mod tests {
     use super::*;
     use crate::config::theme::Theme;
+
+    /// A trackpad over the Agents list holds the rings in Rune while it scrolls; once it has
+    /// been still for the hold they're due back, until the view runs and lays out their boxes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_scroll_holds_the_rings_in_rune_until_it_stops() {
+        use crate::view::wheel::Axis;
+        let mut s = State::default();
+        s.native_spinners = true;
+        let mut e = rune::WheelEvent::default();
+        (e.dy, e.precise) = (-3.0, true);
+        let wheel = s.wheel.clone();
+        wheel.wheel("ag-list", Axis::Y, &e, &mut rune::Tx::default());
+        assert!(!s.spinners_native(), "scrolling: Rune draws them");
+        assert!(!s.rings_due_back(), "still scrolling");
+        std::thread::sleep(SCROLL_HOLD + std::time::Duration::from_millis(20));
+        assert!(s.rings_due_back(), "stopped");
+        let _ = s.spinners_native();
+        assert!(!s.rings_due_back(), "the view ran");
+    }
 
     #[test]
     fn a_layer_paints_the_theme_s_working_colour_as_rune_does() {

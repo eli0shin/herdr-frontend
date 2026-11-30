@@ -61,6 +61,9 @@ const SETTLE: Duration = Duration::from_millis(50);
 /// The rings are in subsurfaces: the view lays out empty boxes for them.
 static READY: AtomicBool = AtomicBool::new(false);
 
+/// They came, and the view hasn't been told ([`became_ready`]).
+static BECAME: AtomicBool = AtomicBool::new(false);
+
 /// The window's rings. The UI thread places them after its frames, and the step thread
 /// ([`Ticker`]) turns them.
 static LAYERS: Mutex<Option<Layers>> = Mutex::new(None);
@@ -73,6 +76,11 @@ thread_local! {
 /// Whether the rings are in subsurfaces ([`super::ready`]).
 pub(super) fn ready() -> bool {
     READY.load(Ordering::Acquire)
+}
+
+/// Whether they came since this was last asked ([`super::became_ready`]).
+pub(super) fn became_ready() -> bool {
+    BECAME.swap(false, Ordering::AcqRel)
 }
 
 fn layers() -> MutexGuard<'static, Option<Layers>> {
@@ -101,6 +109,7 @@ pub(super) fn frame_drawn(rt: &Runtime<State>) {
         };
         *guard = Some(made);
         READY.store(true, Ordering::Release);
+        BECAME.store(true, Ordering::Release);
         drop(guard);
         if let Some(wake) = &rt.state.urgent_waker {
             wake();
