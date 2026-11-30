@@ -206,9 +206,9 @@ Herdr app's is involved. herdr-frontend still reads no font folder of its own.
 **Size.** Ghostty sizes text at 72 DPI on macOS and 96 DPI elsewhere (`terminal/src/face.rs`
 `DEFAULT_DPI` already follows it). At the same point size, Linux text is 4/3 as large relative to
 the UI's logical points. The defaults (17 pt × zoom 1.1) would draw a 25 px em at scale 1 on
-Linux, against an 18.7 pt one on macOS. Ghostty does the same, and Eli's Ghostty config allows a
-machine-local `ghostty-local.conf`. Eli's Linux Ghostty is at 13 pt against 16 on the Mac, so
-herdr-frontend's settings need a per-machine size ([answer 3](#3-text-size)).
+Linux, against an 18.7 pt one on macOS. Ghostty does the same. Eli decided (2026-11-30): Linux uses the same
+`settings.json` `font_size` as the Mac, with no per-machine or per-OS size or override; he adjusts
+it himself if he wants ([answer 3](#3-text-size)).
 
 **Rendering.** `lib.rs` sets `FontSmoothing::Off` on every OS, because on macOS that's Ghostty's
 look. On Linux, Ghostty's text is FreeType's light hinting. Rune's `Hinted` mode is that pipeline.
@@ -652,14 +652,9 @@ $ gsettings get org.gnome.desktop.interface text-scaling-factor
   so nothing else scales it. 13 pt is 17.3 logical pixels, or 23.1 device pixels at scale 1.333.
   On the Mac, 16 pt at 72 DPI is 16 logical pixels. Eli's Linux text is about 8% larger in
   logical pixels than his Mac text, not 33% larger, as the same point size would make it.
-- **A per-machine size, not a per-OS one.** Eli's own pattern is a shared file plus a git-ignored
-  per-machine override (`config-file = ?"~/.config/ghostty/ghostty-local.conf"`; the dotfiles'
-  `.gitignore` has `**/*-local.*`). One `settings.json` can't hold both machines, since the same
-  `font_size` draws about 4/3 as large on Linux. herdr-frontend wants an optional machine-local
-  override of `settings.json`, in the dotfiles' `*-local.*` naming, rather than a Linux key in
-  `settings.json`. The machine-local zoom (`zoom.json`) already exists, but it scales the panels
-  too, and Eli's Ghostty change is to the text only. For the same Mac-to-Linux ratio as Eli's
-  Ghostty (13/16), the Linux `font_size` is 17 × 13/16 ≈ 13.8 at zoom 1.1.
+- **Decision (Eli, 2026-11-30): the same `font_size` as the Mac.** No per-machine or per-OS size,
+  override file or Linux key. Nothing OS- or device-specific in settings for now; he changes the
+  size himself if he wants.
 
 ### 4. Operator Mono
 
