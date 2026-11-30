@@ -41,11 +41,11 @@ may tile the Herdr app window, so its screenshots can be a different size from h
 
 ## On CI
 
-`ci.yml` runs `just e2e --app frontend` on every PR, on a macOS runner (Apple silicon, a step of
-the `macos` job) and on Linux (the `e2e (linux)` job), with the pinned `hc` (`HERDR_TEST_HC`).
-Herdr app isn't on the runners, so CI never compares: it checks that herdr-frontend opens on each
-seeded core, does every step, captures every step, and shows what each `expect` asks for. Any of
-those failing fails the job.
+`ci.yml` runs `just e2e --app frontend` on every PR, on a macOS 27 runner (Apple silicon, the
+`xcode-27` image, a step of the `macos` job) and on Linux (the `e2e (linux)` job), with the
+pinned `hc` (`HERDR_TEST_HC`). Herdr app isn't on the runners, so CI never compares: it checks
+that herdr-frontend opens on each seeded core, does every step, captures every step, and shows
+what each `expect` asks for. Any of those failing fails the job.
 
 - **macOS:** the runner's logged-in desktop; the window opens on its display.
 - **Linux:** `scripts/headless-wayland just e2e --app frontend` starts sway with
