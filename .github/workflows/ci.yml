@@ -71,6 +71,13 @@ jobs:
     # macos-27 label), with Xcode 27 as its default. Xcode's actool compiles the Icon Composer
     # icon for the iOS bundle; its SDKs link the macOS and iOS builds.
     runs-on: xcode-27
+    # The runner is a virtual machine whose paravirtualized GPU loses glyphs Rune's Metal backend
+    # uploaded by blit (`docs/research/rune.md` §7), which no real Mac does. The tests that
+    # compare frames dumped frame by frame (`switching`, `no_animations`) are left out here
+    # (`crates/app/build.rs`); `check` runs them on Linux. A one-frame `--snap` (`glyph_placement`)
+    # uploads every glyph in place and stays. Job-wide, so every step builds the app the same way.
+    env:
+      HERDR_NO_DRAWN_FRAMES: "1"
     # Each part has its own timeout, so one that hangs fails its step and the parts after it still
     # run; the job's is the cap on them all.
     timeout-minutes: 120

@@ -5,6 +5,11 @@
 //! it, never one between. A wheel's notch scrolls a popup list or the keys help in its frame.
 //! The working spinners, the one motion allowed, are masked out of the comparison: they keep
 //! turning, all pointing the same way at once.
+//!
+//! Not built in the macOS CI job (`cfg(no_drawn_frames)`, `build.rs`): its runner draws on a
+//! virtual machine's GPU, which loses glyphs (`docs/research/rune.md` §7).
+
+#![cfg(not(no_drawn_frames))]
 
 mod frames;
 

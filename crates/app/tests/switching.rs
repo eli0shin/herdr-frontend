@@ -4,6 +4,11 @@
 //! they show after, never a fade between them with the split gap's border color flashing
 //! through. Frame by frame through the real renderer, headless: the app's `--scene`, `--script`
 //! and `--frames` (Rune's tooling).
+//!
+//! Not built in the macOS CI job (`cfg(no_drawn_frames)`, `build.rs`): its runner draws on a
+//! virtual machine's GPU, which loses glyphs (`docs/research/rune.md` §7).
+
+#![cfg(not(no_drawn_frames))]
 
 mod frames;
 
