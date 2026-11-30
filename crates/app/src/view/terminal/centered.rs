@@ -296,7 +296,6 @@ fn save(dir: &Path, stem: &str, keep: &str, file: &str, bytes: &[u8]) -> std::io
     Ok(())
 }
 
-/// A PostScript name as a file name: letters and digits, anything else `_`.
 /// Ghostty's shift for a face `face_width` pixels wide in a cell `cell_width` wide: CoreText's
 /// fraction of a pixel on macOS, FreeType's whole pixels on Linux (`terminal::face::FREETYPE`).
 fn shift(cell_width: f64, face_width: f64) -> f64 {
@@ -307,6 +306,7 @@ fn shift(cell_width: f64, face_width: f64) -> f64 {
     }
 }
 
+/// A PostScript name as a file name: letters and digits, anything else `_`.
 fn file_stem(postscript: &str) -> String {
     let stem: String = postscript
         .chars()
