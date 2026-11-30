@@ -93,6 +93,8 @@ pub struct Mirror {
     version: u64,
     /// The highest version a `doc` event announced.
     announced: u64,
+    /// `announced` when the round in flight started.
+    asked: u64,
     /// A `missed`, a reconnect or a failed call: read again.
     stale: bool,
     layout: Layout,
@@ -109,6 +111,7 @@ impl Mirror {
             base: None,
             version: 0,
             announced: 0,
+            asked: 0,
             stale: true,
             layout: Layout::Loading,
             flight: None,
@@ -208,6 +211,7 @@ impl Mirror {
         if waits && !self.stale && self.announced <= self.version {
             return None;
         }
+        self.asked = self.announced;
         if self.needs_read() {
             self.flight = Some(Flight::Read);
             return Some(Round::Read(DocGet {
@@ -324,11 +328,13 @@ impl Mirror {
         };
         self.layout = match error.kind {
             ErrorKind::NeedsUpdate | ErrorKind::NeedsLogin => {
-                // The versions announced so far were asked for and refused: only news reads
+                // The versions announced when the round started were refused: only news reads
                 // again, or a refused read of an announced version would repeat at once,
-                // forever.
+                // forever. A version announced since is news: it reads once more.
                 self.stale = false;
-                self.announced = self.announced.min(self.version);
+                if self.announced <= self.asked {
+                    self.announced = self.announced.min(self.version);
+                }
                 Layout::Blocked(reason)
             }
             _ => Layout::Unavailable(reason),
@@ -715,6 +721,28 @@ mod tests {
         m.finish_read(read(one_space(), 6));
         assert_eq!(m.layout(), &Layout::Ready);
         assert_eq!(m.version(), 6);
+    }
+
+    #[test]
+    fn a_version_announced_during_a_refused_round_reads_once_more() {
+        let e = error(ErrorKind::NeedsUpdate, "update hc on devbox");
+        let mut m = ready(one_space(), 4);
+        m.note_doc(5);
+        assert!(matches!(m.next_round(), Some(Round::Read(_))));
+        m.note_doc(6);
+        m.finish_read(Err(e.clone()));
+        assert!(matches!(m.next_round(), Some(Round::Read(_))), "6 is news");
+        m.finish_read(Err(e.clone()));
+        assert_eq!(m.next_round(), None);
+        // The same while a write is in flight.
+        let mut m = ready(one_space(), 4);
+        m.edit(rename("c1", "x")).unwrap();
+        let _ = write(&mut m);
+        m.note_doc(5);
+        m.finish_write(Err(e.clone()));
+        assert!(matches!(m.next_round(), Some(Round::Read(_))), "5 is news");
+        m.finish_read(Err(e.clone()));
+        assert_eq!(m.next_round(), None);
     }
 
     #[test]
