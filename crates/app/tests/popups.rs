@@ -654,6 +654,50 @@ fn settings_lists_the_files_and_opens_one_in_the_editor() {
     assert_eq!(list(&rt).popup, Popup::Machines);
 }
 
+/// The settings dialog (`cmd-,`) and the Machines dialog have no field: J and K move their
+/// cursor through the window's keys, as ↓ and ↑ do. The palette's field still types them.
+#[test]
+fn j_and_k_move_in_popups_without_a_field() {
+    let (mut rt, _fake) = runtime();
+    ch(&mut rt, "⌘", ',');
+    frames(&mut rt, 2);
+    assert_eq!(list(&rt).popup, Popup::Settings);
+    assert_eq!(focused(&rt).as_deref(), Some("settings"));
+    assert_eq!(list(&rt).cursor, 0);
+    ch(&mut rt, "", 'j');
+    ch(&mut rt, "", 'j');
+    assert_eq!(list(&rt).cursor, 2);
+    ch(&mut rt, "", 'k');
+    assert_eq!(list(&rt).cursor, 1);
+    ch(&mut rt, "", 'k');
+    ch(&mut rt, "", 'k');
+    assert_eq!(list(&rt).cursor, list(&rt).rows - 1, "wraps as ↑ does");
+    for c in ['h', 'l'] {
+        ch(&mut rt, "", c);
+        assert_eq!(list(&rt).cursor, list(&rt).rows - 1, "{c}: as ←/→, nothing");
+    }
+    // Up to Machines (the row before the last), and Enter opens the Machines dialog.
+    ch(&mut rt, "", 'k');
+    press(&mut rt, "", Key::Enter);
+    frames(&mut rt, 2);
+    assert_eq!(list(&rt).popup, Popup::Machines);
+    assert_eq!(focused(&rt).as_deref(), Some("machines"));
+    let rows = list(&rt).rows;
+    assert!(rows >= 2, "this computer and Add a machine");
+    let start = list(&rt).cursor;
+    ch(&mut rt, "", 'j');
+    assert_eq!(list(&rt).cursor, (start + 1) % rows);
+    ch(&mut rt, "", 'k');
+    assert_eq!(list(&rt).cursor, start);
+    press(&mut rt, "", Key::Escape);
+    // A popup with a field types them.
+    ch(&mut rt, "⌘⇧", 'p');
+    frames(&mut rt, 2);
+    assert_eq!(list(&rt).popup, Popup::Palette);
+    type_text(&mut rt, "jk");
+    assert_eq!(rt.state.popup_field.text, "jk");
+}
+
 #[test]
 fn the_terminal_menus_rename_asks_for_the_panes_name() {
     let (mut rt, fake) = runtime();

@@ -85,7 +85,7 @@ too. The peek bar's braille spinner is always Rune's: it shows only with the pee
 ## The sort menu
 
 The sort button opens a popup under it: "Sort agents", then "Priority" and "Grouped by space", with
-a check on the current one. A click picks one; ↑/↓ (or Ctrl+N/P), Enter and Esc work too. It sets
+a check on the current one. A click picks one; ↑/↓ (or J/K, Ctrl+N/P), Enter and Esc work too. It sets
 `agents.sort`.
 
 ## The order it publishes

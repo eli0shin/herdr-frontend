@@ -206,9 +206,9 @@ pub enum TerminalAction {
 /// palette, help) and the prompt and confirm dialogs (§22 "Keys inside Eli's popups").
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PopupAction {
-    /// ↑, Ctrl+P, K in the machine filter.
+    /// ↑, Ctrl+P; K in a popup without a text field.
     Up,
-    /// ↓, Ctrl+N, J in the machine filter.
+    /// ↓, Ctrl+N; J in a popup without a text field.
     Down,
     /// Enter: go, save, confirm, or "only this machine".
     Choose,
