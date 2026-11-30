@@ -57,11 +57,28 @@ impl KeyInfo {
     }
 }
 
+/// Rune's modifiers as a mouse report's: Cmd is Super, and off macOS Ctrl is only Ctrl
+/// ([`command`](crate::chord::command)).
+pub fn term_mods(m: rune::Mods) -> Mods {
+    let mut mods = Mods::NONE;
+    for (held, bit) in [
+        (m.shift, Mods::SHIFT),
+        (m.ctrl, Mods::CTRL),
+        (m.alt, Mods::ALT),
+        (crate::chord::command(m) || m.logo, Mods::SUPER),
+    ] {
+        if held {
+            mods = mods | bit;
+        }
+    }
+    mods
+}
+
 /// What `ev` is to a terminal, or `None` for a key the terminal doesn't take: chords with Cmd,
 /// and keys with nothing to encode.
 pub fn encode(ev: &KeyEvent, info: KeyInfo) -> Option<TermKey> {
     let m = ev.mods;
-    if m.cmd || m.logo {
+    if crate::chord::command(m) || m.logo {
         return None;
     }
     let mut mods = Mods::NONE;
@@ -385,7 +402,12 @@ mod tests {
         cmd: false,
         logo: false,
     };
-    const CTRL: RuneMods = RuneMods { ctrl: true, ..NONE };
+    /// Ctrl as Rune reports it from the keyboard: off macOS with `cmd` beside it.
+    const CTRL: RuneMods = RuneMods {
+        ctrl: true,
+        cmd: !cfg!(target_os = "macos"),
+        ..NONE
+    };
     const ALT: RuneMods = RuneMods { alt: true, ..NONE };
     const SHIFT: RuneMods = RuneMods {
         shift: true,
@@ -439,6 +461,9 @@ mod tests {
         assert_eq!(bytes(&with("/", CTRL)), Some(vec![0x1f]));
         assert_eq!(bytes(&with(" ", CTRL)), Some(vec![0x00]));
         assert_eq!(bytes(&with("\\", CTRL)), Some(vec![0x1c]));
+        // Off macOS Rune hands a Ctrl chord over as `Key::Command`, with no text.
+        assert_eq!(bytes(&key(Key::Command('c'), CTRL)), Some(vec![0x03]));
+        assert_eq!(bytes(&key(Key::Command('g'), CTRL)), Some(vec![0x07]));
         // Modified named keys get xterm's modifier parameter.
         assert_eq!(bytes(&key(Key::Left, CTRL)), Some(b"\x1b[1;5D".to_vec()));
         assert_eq!(bytes(&key(Key::Up, SHIFT)), Some(b"\x1b[1;2A".to_vec()));
@@ -561,5 +586,28 @@ mod tests {
         );
         assert_eq!(encode(&with("t", cmd), KeyInfo::default()), None);
         assert_eq!(encode(&key(Key::Backspace, cmd), KeyInfo::default()), None);
+        // The logo key: ⌘ on macOS, Super elsewhere, which isn't the terminal's either.
+        let logo = RuneMods {
+            logo: true,
+            cmd: cfg!(target_os = "macos"),
+            ..RuneMods::default()
+        };
+        assert_eq!(encode(&with("t", logo), KeyInfo::default()), None);
+    }
+
+    #[test]
+    fn a_mouse_report_holds_ctrl_as_ctrl_and_cmd_as_super() {
+        assert_eq!(term_mods(CTRL), Mods::CTRL);
+        assert_eq!(term_mods(SHIFT), Mods::SHIFT);
+        let cmd = RuneMods {
+            cmd: true,
+            logo: true,
+            ..NONE
+        };
+        assert_eq!(term_mods(cmd), Mods::SUPER);
+        assert_eq!(
+            term_mods(RuneMods { ctrl: true, ..cmd }),
+            Mods::CTRL | Mods::SUPER
+        );
     }
 }

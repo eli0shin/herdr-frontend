@@ -32,9 +32,10 @@ needs one is marked, and [Testing](#testing) says what Eli would run.
   (`zwp_text_input_v3`), clipboard and primary selection, fractional scale, frame-callback pacing,
   `wp_presentation` timestamps, file drops and activation tokens are all in the pinned tree, and
   Rune's changelog carries Hyprland-specific fixes. Nothing blocks a first run.
-- **One bug in our code on every Linux build:** Rune reports Ctrl as `cmd` off macOS, so
-  `chord.rs` reads every Ctrl chord (`ctrl-g`, `ctrl-h`) as `cmd-ctrl-…` and the keymap misses it.
-  On Linux `cmd` has to come from Super (Rune's `logo`).
+- **Ctrl chords were broken on every Linux build:** Rune reports Ctrl as `cmd` off macOS, so the
+  keymap read every Ctrl chord (`ctrl-g`, `ctrl-h`) as `cmd-ctrl-…`, and the terminal dropped
+  Ctrl+C. That's fixed (`chord::command`). Which key is `cmd` on Linux (Super, Rune's `logo`, is
+  the proposal) is still open.
 - **Fonts are the main macOS-only piece.** Off macOS, `config::fonts::discover` finds nothing, so
   the terminals always fall back to JetBrains Mono, and the glyph atlas rasterizes nothing (Rune
   shapes those cells). Ghostty on Linux discovers with fontconfig and rasterizes with FreeType.
@@ -65,7 +66,7 @@ Wayland for every toolkit in `default/hypr/envs.lua`.
 | Tiling | Hyprland tiles any normal toplevel. Rune can float a window on open (`App::float_on_open`, with a fix for Hyprland's explicit-sync race, `window/chrome/float_on_open.rs`), and that's opt-in. | No rule is needed to tile, unlike AeroSpace. |
 | Placement | Wayland gives a client no position, and sets none. `WindowOptions::position` and `WindowHandle::center` do nothing there. | Window placement is the tiler's. `window.json`'s position means nothing on Wayland. |
 | Maximize | Off macOS, a double click on a `.window_drag()` region calls `set_maximized` (`window/chrome.rs` `titlebar_double_click`). | Omarchy suppresses every client's maximize request (`o.window(".*", { suppress_event = "maximize" })`, `default/hypr/windows.lua`), so on Omarchy it does nothing, as `no_zoom` makes it on macOS. On another compositor, it would maximize. |
-| Keyboard | xkbcommon keymaps from `wl_keyboard`. `Mods.cmd` is the primary shortcut key: ⌘ on macOS, **Ctrl elsewhere**. `Mods.logo` is Super (`rune-edit/src/keys.rs`). | The `chord.rs` bug, [§2 Keys](#keys). |
+| Keyboard | xkbcommon keymaps from `wl_keyboard`. `Mods.cmd` is the primary shortcut key: ⌘ on macOS, **Ctrl elsewhere**. `Mods.logo` is Super (`rune-edit/src/keys.rs`). | How the keymap reads them, [§2 Keys](#keys). |
 | IME | `zwp_text_input_v3` through winit, with Rune's patch keeping it alive across seat capability changes. | Omarchy runs fcitx5 (`omarchy-base.packages`). Its `Ctrl+Space` bind returns fcitx5 to direct input in a terminal-tagged window, for tmux's prefix (`bindings/input-method.lua`). Eli's prefix is `ctrl-g`, so that bind doesn't matter here. Needs a run on the machine. |
 | Clipboard | arboard with `wayland-data-control`, on a worker thread. Primary selection over `zwp_primary_selection_v1` where the compositor has it, Hyprland included (`clipboard/primary.rs`). | Eli's Ghostty never pastes the primary selection (`shift+insert=ignore`). Our terminal panes handle their own mouse, so check that a middle click pastes nothing. |
 | Scale | `wp_fractional_scale_v1` with `wp_viewporter` in winit. Omarchy's monitor scale is `auto` (`config/hypr/monitors.lua`), so 1.6 or 1.75 is likely. | Cell metrics are whole device pixels at any scale already. Text size, see [Fonts](#fonts). |
@@ -88,12 +89,14 @@ there:
 
 ### Keys
 
-`crates/app/src/chord.rs` copies `m.cmd` into the keymap's `cmd`. On macOS that's ⌘. Off macOS
-Rune sets `cmd` together with Ctrl, so Ctrl+G arrives as `cmd-ctrl-g` and matches nothing.
-`tests/no_animations.rs` already notes it ("elsewhere Rune's scripts hold Ctrl with `cmd`, which
-the keymap reads as another chord") and runs only on macOS.
+Off macOS Rune sets `cmd` together with Ctrl. `crates/app/src/chord.rs` used to copy `m.cmd`
+into the keymap's `cmd`, so Ctrl+G arrived as `cmd-ctrl-g` and matched nothing. The terminal's
+key encoder (`keys.rs`) dropped every Ctrl chord as the app's, and mouse reports held Super
+with Ctrl. Now all three ask `chord::command`: ⌘ on macOS; off macOS, `cmd` only without Ctrl,
+which no keyboard sends. So on Linux Ctrl is Ctrl, no key is `cmd` yet, and Super chords name
+nothing.
 
-**Counterpart:** on Linux, the keymap's `cmd` is `m.logo` (Super, the key where ⌘ sits on a Mac
+**Proposed counterpart (question 2):** on Linux, the keymap's `cmd` is `m.logo` (Super, the key where ⌘ sits on a Mac
 keyboard and what Omarchy's manual calls "the Windows or Command key"), and `ctrl` is `m.ctrl`.
 Then one `keys.json` means the same physical keys on both machines.
 
@@ -389,9 +392,10 @@ and `fonts::discover` are today.
 
 ### Phase 1: it runs on Omarchy
 
-1. **Keys on Linux.** In `chord.rs`, `cmd` comes from `m.logo` off macOS, and `ctrl` from
-   `m.ctrl`. Add Linux tests for `ctrl-g s`, `ctrl-h` and `cmd-d` (Super+D). Make
-   `no_animations`'s palette test run on Linux with Super.
+1. **Keys on Linux.** Done for Ctrl: off macOS, Ctrl reads as Ctrl in the keymap, the
+   terminal and mouse reports (`chord::command`). Left for question 2: `cmd` comes from
+   `m.logo`, with Linux tests for `cmd-d` (Super+D), and `no_animations`'s palette test on
+   Linux with Super.
 2. **The window on Linux.**
    - `rune::set_app_id("dev.herdr.frontend")`.
    - Skip `window.json`'s position and size on Wayland.

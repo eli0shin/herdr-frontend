@@ -6,17 +6,33 @@
 //! With no base (a headless key, a script without `"code"`), a shifted US symbol stands for its
 //! key (`!` is `shift-1`).
 //!
-//! macOS only: `cmd` is ⌘ and `ctrl` the Control key, as Rune reports them there.
+//! `cmd` is ⌘ and `ctrl` the Control key ([`command`] says when `cmd` is held).
 
 use model::{Chord, Key as Named, Mods, Press};
 use rune::{Key, KeyEvent};
 
+/// Whether the keymap's `cmd` is held.
+///
+/// On macOS it's ⌘, which Rune reports as `cmd`. Elsewhere Rune sets `cmd` with Ctrl, its primary
+/// shortcut key there, so a key's `cmd` says only that Ctrl is down. Read as ⌘, every Ctrl chord
+/// (`ctrl-g`, `ctrl-h`) would be `cmd-ctrl-…` and match nothing. Off macOS `cmd` therefore counts
+/// only without Ctrl: an event neither a keyboard nor a Rune script sends (a script's `"cmd"`
+/// holds Ctrl there too), but hand-built ones do (tests, `e2e::key_event`).
+/// Which real key is `cmd` on Linux is Eli's call (`docs/research/linux.md`, question 2).
+pub fn command(m: rune::Mods) -> bool {
+    m.cmd && (cfg!(target_os = "macos") || !m.ctrl)
+}
+
 /// The press `ev` is, with `base` the character its key types unmodified. `None` for keys no
-/// binding can name (modifiers alone, media keys).
+/// binding can name (modifiers alone, media keys, Super off macOS).
 pub fn press(ev: &KeyEvent, base: Option<char>) -> Option<Press> {
     let m = ev.mods;
+    // Super off macOS: no binding names it yet, and Super+T isn't `t`.
+    if m.logo && !command(m) {
+        return None;
+    }
     let mods = Mods {
-        cmd: m.cmd,
+        cmd: command(m),
         ctrl: m.ctrl,
         alt: m.alt,
         shift: m.shift,
@@ -152,6 +168,50 @@ mod tests {
         assert_eq!(spell(press(&ctrl_s, None)), one("ctrl-s"));
         let ctrl_semi = ev(Key::Text(";".into()), false, true, false, false);
         assert_eq!(spell(press(&ctrl_semi, Some(';'))), one("ctrl-;"));
+    }
+
+    /// A key as Rune reports it from the keyboard on this platform (`mods_from_keys`): `cmd`
+    /// follows the logo key on macOS (⌘) and Ctrl elsewhere.
+    fn typed(key: Key, logo: bool, ctrl: bool, shift: bool) -> KeyEvent {
+        let mac = cfg!(target_os = "macos");
+        KeyEvent {
+            key,
+            mods: RuneMods {
+                cmd: if mac { logo } else { ctrl },
+                ctrl,
+                alt: false,
+                shift,
+                logo,
+            },
+        }
+    }
+
+    #[test]
+    fn ctrl_chords_from_the_keyboard_are_ctrl_on_every_platform() {
+        // Off macOS a Ctrl chord comes as `Key::Command` with `cmd` set beside Ctrl.
+        let ctrl = |c| typed(Key::Command(c), false, true, false);
+        assert_eq!(spell(press(&ctrl('g'), Some('g'))), one("ctrl-g"));
+        assert_eq!(spell(press(&ctrl('h'), Some('h'))), one("ctrl-h"));
+        assert_eq!(spell(press(&ctrl(';'), Some(';'))), one("ctrl-;"));
+        assert_eq!(spell(press(&ctrl('1'), Some('1'))), one("ctrl-1"));
+        let back = typed(Key::Tab, false, true, true);
+        assert_eq!(spell(press(&back, None)), one("ctrl-shift-tab"));
+        // Ctrl+Shift+V, which Omarchy's paste sends a terminal.
+        let paste = typed(Key::Command('V'), false, true, true);
+        assert_eq!(spell(press(&paste, Some('v'))), one("ctrl-shift-v"));
+    }
+
+    #[test]
+    fn the_logo_key_is_cmd_on_macos_and_names_nothing_elsewhere() {
+        if cfg!(target_os = "macos") {
+            let cmd_t = typed(Key::Command('t'), true, false, false);
+            assert_eq!(spell(press(&cmd_t, Some('t'))), one("cmd-t"));
+        } else {
+            let super_t = typed(Key::Text("t".into()), true, false, false);
+            assert_eq!(press(&super_t, Some('t')), None);
+            let super_ctrl = typed(Key::Command('t'), true, true, false);
+            assert_eq!(press(&super_ctrl, Some('t')), None);
+        }
     }
 
     #[test]
