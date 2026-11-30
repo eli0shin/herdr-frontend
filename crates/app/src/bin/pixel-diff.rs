@@ -6,8 +6,9 @@
 //! Each `--region` is also reported on its own: the cells from `COL`, `ROW`, `COLS` wide and `ROWS`
 //! tall. A negative `ROW` counts from the grid's bottom, so `-1` is the last row.
 //!
-//! Both images are captures at the device scale `S` (default 2, a Mac's; Eli's Linux monitor is
-//! 1.333) with the grid at their top left: Ghostty's window and our `--snap`. The cell is JetBrains Mono's at 14 pt, or the font of the settings file
+//! Both images are captures at the device scale `S` (default 2; the capture's `scale` file says
+//! which: 2 on a Mac, 1 or 2 on Linux) with the grid at their top left: Ghostty's window and our
+//! `--snap`. The cell is JetBrains Mono's at 14 pt, or the font of the settings file
 //! `HERDR_FRONTEND_SETTINGS` names, as the snap's `screen-file` scene drew it. The screen is replayed into a terminal to tell each cell's kind, so the report can
 //! say how text, decorated text, sprites and backgrounds each compare, and how each sprite
 //! character does on its own. For text it also measures where the ink sits in each cell, which
