@@ -69,6 +69,9 @@ jobs:
     concurrency:
       group: release-artifacts-${{ inputs.tag }}
       cancel-in-progress: false
+      # Every job waits its turn: with the default queue a run for the same tag (a redo by hand)
+      # would cancel the job still pending, as version.yml queues its runs.
+      queue: max
     steps:
       - uses: actions/checkout@v7
         with:
@@ -161,6 +164,9 @@ jobs:
     concurrency:
       group: release-artifacts-${{ inputs.tag }}
       cancel-in-progress: false
+      # Every job waits its turn: with the default queue a run for the same tag (a redo by hand)
+      # would cancel the job still pending, as version.yml queues its runs.
+      queue: max
     steps:
       - uses: actions/checkout@v7
         with:

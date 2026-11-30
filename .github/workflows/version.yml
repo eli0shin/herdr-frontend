@@ -60,7 +60,7 @@ jobs:
         if: steps.changesets.outputs.published == 'true'
         run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
-  # The release's macOS build and upload. A release created with GITHUB_TOKEN starts no `release`
+  # The release's macOS and Linux builds and uploads. A release created with GITHUB_TOKEN starts no `release`
   # workflow, so the run that created it calls the artifacts workflow itself.
   artifacts:
     needs: version

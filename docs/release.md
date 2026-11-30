@@ -351,8 +351,9 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 
 `install.sh`, at the repository root:
 
-1. Skips anything but macOS on Apple silicon: Linux and Windows have no build, and an Intel Mac
-   has no Intel build. It prints one line,
+1. Skips anything but macOS on Apple silicon. Linux has a release tarball ([Linux](#linux)),
+   but `install.sh` doesn't install it yet (`docs/research/linux.md` Phase 3). Windows has no
+   build, and an Intel Mac has no Intel build. It prints one line,
    `herdr-frontend: macOS on Apple silicon only; skipping install on <os>/<arch>.`, and exits 0
    having installed nothing, so a dotfiles run (dot's bash package runs it wherever
    `herdr-frontend` isn't on `PATH`) doesn't fail on another machine. The update's `stage` and
