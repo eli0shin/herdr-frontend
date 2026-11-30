@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# ios-design [simulator]: builds the iOS design build (design/ios, ticket 076) and opens it in the
+# iOS Simulator: the iPad mini unless a simulator is named ("iPhone 17"). It installs beside the
+# real app as "herdr design" (dev.herdr.frontend.design) and never connects anywhere.
+set -euo pipefail
+[[ $(uname -s) == Darwin ]] || { echo 'ios-design needs macOS with Xcode.' >&2; exit 1; }
+cd "$(dirname "$0")/.."
+name=${1:-iPad mini (A17 Pro)}
+udid=$(xcrun simctl list devices available --json | python3 -I -c '
+import json, sys
+for runtime, devices in json.load(sys.stdin)["devices"].items():
+    for d in devices:
+        if "iOS" in runtime and d["name"] == sys.argv[1]:
+            print(d["udid"]); sys.exit()
+' "$name")
+[[ -n $udid ]] || { echo "ios-design: no simulator called \"$name\" (xcrun simctl list devices)" >&2; exit 1; }
+xcodebuild -project design/ios/HerdrDesign.xcodeproj -scheme HerdrDesign \
+    -destination "platform=iOS Simulator,id=$udid" -derivedDataPath target/ios-design/dd build >&2
+xcrun simctl boot "$udid" 2>/dev/null || true
+open -b com.apple.iphonesimulator --args -CurrentDeviceUDID "$udid" 2>/dev/null || true
+xcrun simctl bootstatus "$udid" >/dev/null
+xcrun simctl install "$udid" target/ios-design/dd/Build/Products/Debug-iphonesimulator/HerdrDesign.app
+xcrun simctl launch --terminate-running-process "$udid" dev.herdr.frontend.design

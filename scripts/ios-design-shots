@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# ios-design-shots: renders every screenshot in docs/design/ios.md. It makes its own iPad mini
+# and iPhone simulators ("herdr-design …", so no one else's simulator is touched), puts font
+# files in their Files app (JetBrains Mono from assets/fonts, and Operator Mono from
+# ~/Library/Fonts when it's installed; never committed), runs the design build's UI test
+# (design/ios/HerdrDesignShots), which taps through every screen and state, and writes the
+# shots, straightened and at 1x, into docs/design/ios/.
+set -euo pipefail
+[[ $(uname -s) == Darwin ]] || { echo 'ios-design-shots needs macOS with Xcode.' >&2; exit 1; }
+cd "$(dirname "$0")/.."
+command -v magick >/dev/null || { echo 'ios-design-shots needs ImageMagick (magick).' >&2; exit 1; }
+runtime=$(xcrun simctl list runtimes --json | python3 -I -c '
+import json, sys
+ios = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+print(ios[-1]["identifier"])')
+device() { # name type
+    local udid
+    udid=$(xcrun simctl list devices --json | python3 -I -c '
+import json, sys
+for devices in json.load(sys.stdin)["devices"].values():
+    for d in devices:
+        if d["name"] == sys.argv[1]: print(d["udid"]); sys.exit()' "$1")
+    [[ -n $udid ]] || udid=$(xcrun simctl create "$1" "$2" "$runtime")
+    xcrun simctl boot "$udid" 2>/dev/null || true
+    xcrun simctl bootstatus "$udid" >/dev/null
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+    # Files' On My iPad / On My iPhone.
+    local data=~/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Shared/AppGroup
+    for g in "$data"/*/; do
+        if [[ $(plutil -extract MCMMetadataIdentifier raw -o - "$g/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null) == group.com.apple.FileProvider.LocalStorage ]]; then
+            mkdir -p "$g/File Provider Storage"
+            cp assets/fonts/JetBrainsMono-Variable.ttf "$g/File Provider Storage/"
+            for f in Book BookItalic Bold BoldItalic; do
+                cp ~/Library/Fonts/OperatorMono-$f.otf "$g/File Provider Storage/" 2>/dev/null || true
+            done
+        fi
+    done
+    echo "$udid"
+}
+pad=$(device "herdr-design iPad mini" com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro)
+phone=$(device "herdr-design iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-17)
+raw=target/ios-design/shots
+rm -rf "$raw" && mkdir -p "$raw"
+xcodebuild -project design/ios/HerdrDesign.xcodeproj -scheme HerdrDesign -derivedDataPath target/ios-design/dd \
+    -destination "platform=iOS Simulator,id=$pad" build-for-testing >&2
+for pair in "$pad:testPad" "$phone:testPhone"; do
+    # A fresh install each run: no fonts or choices left from the last one.
+    xcrun simctl uninstall "${pair%%:*}" dev.herdr.frontend.design 2>/dev/null || true
+    TEST_RUNNER_SHOTS_DIR="$PWD/$raw" xcodebuild -project design/ios/HerdrDesign.xcodeproj -scheme HerdrDesign \
+        -derivedDataPath target/ios-design/dd -destination "platform=iOS Simulator,id=${pair%%:*}" \
+        test-without-building -only-testing:"HerdrDesignShots/Shots/${pair#*:}" >&2 ||
+        echo "ios-design-shots: ${pair#*:} reported failures; the shots it took are kept" >&2
+done
+out=docs/design/ios
+mkdir -p "$out"
+for f in "$raw"/*.png; do
+    # XCTest's shots carry their orientation; straighten them and halve them to 1x.
+    magick "$f" -auto-orient -strip -resize 50% -quality 84 "$out/$(basename "${f%.png}").jpg"
+done
+echo "$out"

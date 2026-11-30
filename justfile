@@ -96,6 +96,15 @@ bindings *args:
 ci:
     scripts/local-ci
 
+# Build the iOS design build (design/ios, ticket 076) and open it in the Simulator: the iPad mini
+# unless a simulator is named, such as "iPhone 17". It installs beside the real app as "herdr design".
+ios-design simulator="iPad mini (A17 Pro)":
+    scripts/ios-design "{{simulator}}"
+
+# Re-render docs/design/ios.md's screenshots: taps through the design build on its own simulators.
+ios-design-shots:
+    scripts/ios-design-shots
+
 # Serve the throwaway iOS/iPadOS UI prototype (ticket 073, prototypes/ios/) to this Mac and to a
 # phone or iPad on the same network. `prototypes/ios/shots.sh` re-renders its screenshots.
 prototype-ios port="8073":
