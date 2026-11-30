@@ -14,10 +14,10 @@ use std::sync::OnceLock;
 
 use rune::GpuBackend;
 
-/// The backend to ask Rune for, or `None` for Rune's default. Asks the system for its GPU once.
+/// The backend to ask Rune for, or `None` for Rune's default. Asks the system for its GPUs once.
 pub fn backend() -> Option<GpuBackend> {
     static BACKEND: OnceLock<Option<GpuBackend>> = OnceLock::new();
-    *BACKEND.get_or_init(|| system_gpu().and_then(|name| for_gpu(&name)))
+    *BACKEND.get_or_init(|| gpus().iter().find_map(|name| for_gpu(name)))
 }
 
 /// The backend for the GPU named `name`: wgpu's on a paravirtualized one ("Apple Paravirtual
@@ -26,17 +26,23 @@ fn for_gpu(name: &str) -> Option<GpuBackend> {
     name.contains("Paravirtual").then_some(GpuBackend::Wgpu)
 }
 
-/// The system's default GPU's name. Apple silicon has one GPU, so asking switches nothing.
+/// The Mac's GPUs' names (Apple silicon has one), listed as Rune's Metal backend lists them: not
+/// through `MTLCreateSystemDefaultDevice`, which connects to the window server to find the main
+/// display's GPU and costs a headless run several milliseconds more.
 #[cfg(target_os = "macos")]
-fn system_gpu() -> Option<String> {
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-    Some(MTLCreateSystemDefaultDevice()?.name().to_string())
+fn gpus() -> Vec<String> {
+    use objc2_metal::{MTLCopyAllDevices, MTLDevice};
+    MTLCopyAllDevices()
+        .to_vec()
+        .iter()
+        .map(|device| device.name().to_string())
+        .collect()
 }
 
 /// Elsewhere wgpu picks the backend, and Rune has no other.
 #[cfg(not(target_os = "macos"))]
-fn system_gpu() -> Option<String> {
-    None
+fn gpus() -> Vec<String> {
+    Vec::new()
 }
 
 #[cfg(test)]
