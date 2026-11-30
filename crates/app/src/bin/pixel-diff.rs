@@ -1,12 +1,13 @@
 //! Compares what Ghostty.app drew for a screen with what herdr-frontend's renderer drew for the
 //! same bytes, cell by cell (`docs/research/renderer-gates.md`, `scripts/ghostty-diff`).
 //!
-//!     pixel-diff [--region NAME=COL,ROW,COLS,ROWS]... GHOSTTY.png OURS.png SCREEN.bin COLS ROWS [DIFF.png]
+//!     pixel-diff [--scale S] [--region NAME=COL,ROW,COLS,ROWS]... GHOSTTY.png OURS.png SCREEN.bin COLS ROWS [DIFF.png]
 //!
 //! Each `--region` is also reported on its own: the cells from `COL`, `ROW`, `COLS` wide and `ROWS`
 //! tall. A negative `ROW` counts from the grid's bottom, so `-1` is the last row.
 //!
-//! Both images are 2x captures with the grid at their top left: Ghostty's window and our
+//! Both images are captures at the device scale `S` (default 2; the capture's `scale` file says
+//! which: 2 on a Mac, 1 or 2 on Linux) with the grid at their top left: Ghostty's window and our
 //! `--snap`. The cell is JetBrains Mono's at 14 pt, or the font of the settings file
 //! `HERDR_FRONTEND_SETTINGS` names, as the snap's `screen-file` scene drew it. The screen is replayed into a terminal to tell each cell's kind, so the report can
 //! say how text, decorated text, sprites and backgrounds each compare, and how each sprite
@@ -262,18 +263,28 @@ impl Region {
 
 fn run(args: &[String]) -> Result<(), String> {
     let mut specs = Vec::new();
+    let mut scale = 2.0_f32;
     let mut args = args;
-    while let [flag, spec, rest @ ..] = args {
-        if flag != "--region" {
-            break;
+    while let [flag, value, rest @ ..] = args {
+        match flag.as_str() {
+            "--region" => specs.push(value.as_str()),
+            "--scale" => {
+                scale = value
+                    .parse()
+                    .ok()
+                    .filter(|s: &f32| *s > 0.0)
+                    .ok_or("--scale isn't a positive number")?;
+            }
+            _ => break,
         }
-        specs.push(spec.as_str());
         args = rest;
     }
     let [ghostty, ours, screen, cols, rows, rest @ ..] = args else {
-        return Err("usage: pixel-diff [--region NAME=COL,ROW,COLS,ROWS]... \
+        return Err(
+            "usage: pixel-diff [--scale S] [--region NAME=COL,ROW,COLS,ROWS]... \
                     GHOSTTY.png OURS.png SCREEN.bin COLS ROWS [DIFF.png]"
-            .into());
+                .into(),
+        );
     };
     let cols: u16 = cols.parse().map_err(|_| "COLS isn't a number")?;
     let rows: u16 = rows.parse().map_err(|_| "ROWS isn't a number")?;
@@ -294,7 +305,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let o = Image::read(ours)?;
     // The font the snap drew with: `HERDR_FRONTEND_SETTINGS`' or JetBrains Mono at 14 pt.
     let face = fixtures::screen_font()?
-        .at(2.0)
+        .at(scale)
         .map_err(|e| e.to_string())?;
     let (cw, ch) = (
         face.metrics.cell_width as usize,

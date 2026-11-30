@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The renderer's pixel diff against Ghostty.app (docs/research/renderer-gates.md): for each screen,
+# The renderer's pixel diff against Ghostty (docs/research/renderer-gates.md): for each screen,
 # capture Ghostty drawing it (scripts/ghostty-capture), draw the same bytes at the same grid with
 # herdr-frontend's renderer (`--snap --scene screen-file`), and compare them cell by cell
 # (`pixel-diff`). Results go to target/ghostty/<screen>/: ghostty.png, ours.png, diff.png and
@@ -10,6 +10,11 @@
 #
 # `--reuse` keeps each screen's last Ghostty capture and only draws and compares ours again, so a
 # renderer fix can be checked without opening Ghostty.
+#
+# On Linux, Ghostty draws on a headless Hyprland output at scale 2, or GHOSTTY_DIFF_SCALE=1
+# (scripts/ghostty-capture), with the session unlocked, and ours draws at the capture's scale over
+# the same pixels. The cells are Ghostty's at 96 DPI times that scale, so the sizes below are
+# macOS's: JetBrains Mono 14 pt is 22 x 49 px at 2x there.
 #
 # Opens a Ghostty window for a few seconds per screen. macOS on a 2x display, JetBrains Mono 14 pt
 # (a 17 x 37 px cell), except `styles`: regular, bold, italic and bold italic in Operator Mono
@@ -33,9 +38,22 @@ screens=("$@")
 [ ${#screens[@]} -gt 0 ] || screens=(colors boxes nvim nvim-checklist styles long long-20.4 images)
 
 cargo build --quiet -p herdr-frontend --bins
-bin=target/debug
+bin=${CARGO_TARGET_DIR:-target}/debug
 fixtures=$PWD/crates/app/fixtures
 streams=$PWD/crates/terminal/tests/streams
+# Where the programs Neovim's screens run are, and Ghostty's own terminfo.
+if [ "$(uname -s)" = Linux ]; then
+    tools_path=$(dirname "$(command -v nvim)"):/usr/bin:/bin
+    terminfo=()
+else
+    tools_path=/opt/homebrew/bin:/usr/bin:/bin
+    terminfo=(TERMINFO=/Applications/Ghostty.app/Contents/Resources/terminfo)
+fi
+
+# A PNG's size, `WIDTH HEIGHT`, from its header.
+png_size() {
+    od -An -tu1 -j16 -N8 "$1" | awk '{ print $1 * 16777216 + $2 * 65536 + $3 * 256 + $4, $5 * 16777216 + $6 * 65536 + $7 * 256 + $8 }'
+}
 
 for screen in "${screens[@]}"; do
     out=target/ghostty/$screen
@@ -77,7 +95,7 @@ for screen in "${screens[@]}"; do
                 cp "$streams/meters.py" "$streams/sample.txt" "$streams/pager.txt" "$scratch/"
                 printf ':set number cursorline\r:vsplit sample.txt\r:split pager.txt\r:set number\r\027l9Gvjj$' >"$scratch/keys"
                 scripts/ghostty-capture "$out" --keep 3 -- /usr/bin/env -i HOME="$scratch" \
-                    TERM=xterm-256color PATH=/opt/homebrew/bin:/usr/bin:/bin LANG=en_US.UTF-8 \
+                    TERM=xterm-256color PATH="$tools_path" LANG=en_US.UTF-8 \
                     /bin/sh -c "cd '$scratch' && exec nvim --clean --cmd 'set termguicolors' -s keys meters.py"
                 ;;
             nvim-checklist)
@@ -86,8 +104,8 @@ for screen in "${screens[@]}"; do
                 scratch=$(mktemp -d)
                 printf ':%%s/nam/name' >"$scratch/keys"
                 scripts/ghostty-capture "$out" --keep 3 -- /usr/bin/env -i HOME="$scratch" \
-                    TERM=xterm-ghostty TERMINFO=/Applications/Ghostty.app/Contents/Resources/terminfo \
-                    PATH=/opt/homebrew/bin:/usr/bin:/bin LANG=en_US.UTF-8 \
+                    TERM=xterm-ghostty ${terminfo[@]+"${terminfo[@]}"} \
+                    PATH="$tools_path" LANG=en_US.UTF-8 \
                     /bin/sh -c "cd '$scratch' && exec nvim -n -i NONE -u '$fixtures/nvim-checklist.lua' -s keys"
                 ;;
             *)
@@ -123,15 +141,25 @@ for screen in "${screens[@]}"; do
             --region bold-italic=0,3,$cols,1 --region o=0,4,$cols,1 --region icons=0,5,$cols,2
             --region statusline=0,7,$cols,1 --region tail=$((cols - 40)),0,40,8)
     fi
-    # The snap's size in points: the grid at half a cell's pixels a cell, rounded up.
-    width=$(( (cols * cell_w + 1) / 2 ))
-    height=$(( (rows * cell_h + 1) / 2 ))
+    # The capture's device scale: 2 on a Mac (a capture from before the scale was kept is one).
+    scale=2
+    [ -s "$out/scale" ] && scale=$(cat "$out/scale")
+    if [ "$(uname -s)" = Darwin ]; then
+        # The snap's size in points: the grid at half a cell's pixels a cell, rounded up.
+        width=$(( (cols * cell_w + 1) / 2 ))
+        height=$(( (rows * cell_h + 1) / 2 ))
+    else
+        # Ghostty's window in points, rounded up: it holds the grid, whatever the cell.
+        read -r png_w png_h < <(png_size "$out/ghostty.png")
+        read -r width height < <(awk -v w="$png_w" -v h="$png_h" -v s="$scale" \
+            'function up(x) { return x == int(x) ? x : int(x) + 1 } BEGIN { print up(w / s), up(h / s) }')
+    fi
     HERDR_FRONTEND_SCREEN="$out/screen.bin" HERDR_FRONTEND_GRID="${cols}x${rows}" \
         HERDR_FRONTEND_SETTINGS="$settings" \
         "$bin/herdr-frontend" --snap "$out/ours.png" --scene screen-file \
-        --size "${width}x${height}" --scale 2 >/dev/null 2>&1
+        --size "${width}x${height}" --scale "$scale" >/dev/null 2>&1
     HERDR_FRONTEND_SETTINGS="$settings" \
-        "$bin/pixel-diff" ${regions[@]+"${regions[@]}"} "$out/ghostty.png" "$out/ours.png" \
+        "$bin/pixel-diff" --scale "$scale" ${regions[@]+"${regions[@]}"} "$out/ghostty.png" "$out/ours.png" \
         "$out/screen.bin" "$cols" "$rows" "$out/diff.png" | tee "$out/report.md"
     echo
 done

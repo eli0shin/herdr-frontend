@@ -2791,6 +2791,11 @@ impl State {
     pub fn setup(s: &mut State, waker: rune::Waker) {
         s.waker = Some(waker.clone());
         s.centered.borrow_mut().start(waker.clone());
+        // A headless snap draws one frame, and Rune's text takes faces registered before it:
+        // the face at the snap's scale, with its centered faces, is made now, not in that frame.
+        if let Some(scale) = headless_scale() {
+            s.face(scale);
+        }
         s.serve(waker.clone());
         s.updates.start(waker.clone());
         s.images = Some(ImageCache::new(waker.clone()));
@@ -3859,6 +3864,28 @@ impl State {
         s.control = None;
         latency::finish();
     }
+}
+
+/// The device scale of a headless run (`--snap` and the like), Rune's `--scale` (2 by default),
+/// or `None` in a window.
+fn headless_scale() -> Option<f32> {
+    if !rune::is_headless() {
+        return None;
+    }
+    let args: Vec<String> = std::env::args().collect();
+    let value = args.iter().enumerate().find_map(|(i, arg)| {
+        arg.strip_prefix("--scale=").map(str::to_owned).or_else(|| {
+            (arg == "--scale")
+                .then(|| args.get(i + 1).cloned())
+                .flatten()
+        })
+    });
+    Some(
+        value
+            .and_then(|v| v.parse().ok())
+            .filter(|s: &f32| *s > 0.0)
+            .unwrap_or(2.0),
+    )
 }
 
 /// The whole lines in `lines`, toward zero. Rune divides the wheel's points by the zoom and
