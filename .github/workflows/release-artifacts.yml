@@ -177,9 +177,19 @@ jobs:
           rustup show
       - name: build
         id: package
-        # The same script `just package` runs on Linux.
-        run: scripts/release-linux target/dist
+        # The same script `just package` runs on Linux. A tag from before the Linux build (a run by
+        # hand for an older release) has no script: it gets no Linux download, and says so.
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! -x scripts/release-linux ]]; then
+            echo "::notice title=No Linux build::$TAG predates scripts/release-linux, so it has no Linux download."
+            echo "$TAG predates the Linux build: no Linux download." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/release-linux target/dist
       - name: upload
+        if: steps.package.outputs.tarball != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -188,6 +198,7 @@ jobs:
         run: gh release upload "$TAG" "$TARBALL" "$SHA256" --clobber --repo "$GITHUB_REPOSITORY"
       - name: release notes and summary
         # A Linux install section of its own, replaced on each run; the macos job's stays as it is.
+        if: steps.package.outputs.tarball != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}

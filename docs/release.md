@@ -326,7 +326,9 @@ other Linux tools' installs have (`docs/research/linux.md` "Auto-update and `ins
 two files with `gh release upload --clobber`, and writes its own **Install on Linux** section into
 the release notes, between `<!-- release-artifacts: install-linux -->` markers, beside the macOS
 one. It needs no secrets and no environment. It shares the `macos` job's concurrency group, so the
-two never edit the notes at once; the second waits for the first.
+two never edit the notes at once; the second waits for the first. A tag from before the Linux
+build, run again by hand, has no `scripts/release-linux`: the job uploads nothing and its summary
+says so.
 
 A release is the only time that job runs, so `package-linux.yml` runs the same script on every PR
 that changes what goes into the tarball (the script, the justfile, these two workflows, the Cargo
