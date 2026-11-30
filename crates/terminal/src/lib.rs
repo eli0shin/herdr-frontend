@@ -42,7 +42,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-pub use face::{DesiredSize, FaceError};
+pub use face::{DesiredSize, Engine, FaceError};
 pub use metrics::{FaceMetrics, Metrics, Modifier, Modifiers};
 pub use size::{CellSize, GridSize, Padding, PaddingBalance, ScreenSize, Size, SizeReport};
 

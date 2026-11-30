@@ -41,6 +41,20 @@ fn units(face: &Face) -> i32 {
     (dx * 1000.0 / face.pixels()).round() as i32
 }
 
+/// Source Code Pro at 17 pt, off center at `scale`. Under CoreText its own cell does it, by a
+/// fraction of a pixel. FreeType moves glyphs only by whole pixels and only into room, which a
+/// monospace face's own rounded cell never leaves, so there the cell is made 20% wider, as
+/// `terminal_cell_width` would.
+fn off_center(scale: f32) -> Face {
+    let font = Font::from_family(&family(), 17.0).unwrap();
+    let font = if terminal::face::FREETYPE {
+        font.adjusted(1.0, 1.2)
+    } else {
+        font
+    };
+    font.at(scale).unwrap()
+}
+
 /// The left edge of `o`'s outline in a font file, in font units.
 fn o_left(data: &[u8]) -> f32 {
     use skrifa::instance::{LocationRef, Size};
@@ -78,7 +92,7 @@ fn o_left(data: &[u8]) -> f32 {
 #[test]
 fn an_installed_family_draws_from_faces_centered_once_and_kept() {
     let dir = state("kept");
-    let face = Font::from_family(&family(), 17.0).unwrap().at(2.2).unwrap();
+    let face = off_center(2.2);
     let moved = units(&face);
     assert_ne!(moved, 0, "Source Code Pro at 17 pt, 2.2x, is off center");
 
@@ -147,7 +161,7 @@ fn the_bundled_font_and_a_size_with_nothing_to_move_draw_as_they_are() {
 #[test]
 fn a_thread_makes_them_and_the_face_draws_from_them_once_taken() {
     let dir = state("thread");
-    let face = Font::from_family(&family(), 17.0).unwrap().at(2.4).unwrap();
+    let face = off_center(2.4);
     assert_ne!(units(&face), 0);
     let (woke, wakes) = mpsc::channel();
     let woke = Mutex::new(woke);

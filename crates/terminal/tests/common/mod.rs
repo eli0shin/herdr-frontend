@@ -2,7 +2,7 @@
 //!
 //! The fonts whose licenses allow it are checked in (OFL): Geist Mono in `tests/fonts/`, and
 //! JetBrains Mono in the workspace's `assets/fonts/`, which the app draws terminals with too.
-//! Eli's Operator Mono is commercial, so it's read from where it's installed (`~/Library/Fonts`)
+//! Eli's Operator Mono is commercial, so it's read from where it's installed ([`eli_fonts`])
 //! and the tests that need it skip when it isn't there. System fonts are read from `/System/Library/Fonts` and skip
 //! the same way.
 
@@ -37,12 +37,17 @@ pub fn checked_in(file: &str) -> PathBuf {
         .join(file)
 }
 
-/// Where Eli's Operator Mono is installed, `~/Library/Fonts`.
+/// Where Eli's Operator Mono is installed: `~/Library/Fonts` on macOS,
+/// `~/.local/share/fonts/operator-mono` on his Linux machine.
 pub fn eli_fonts() -> PathBuf {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
-    home.join("Library/Fonts")
+    if cfg!(target_os = "macos") {
+        home.join("Library/Fonts")
+    } else {
+        home.join(".local/share/fonts/operator-mono")
+    }
 }
 
 /// A font in the workspace's `assets/fonts/`.

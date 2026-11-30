@@ -13,7 +13,7 @@
 //! On Linux, Ghostty's face is FreeType's (`getMetrics` in `ghostty:src/font/face/freetype.zig`,
 //! the same at `v1.3.1` and `v1.4.0`), which reads the same tables but scales them by FreeType's
 //! whole-pixel ppem ([`DesiredSize::freetype_ppem`]) where CoreText scales by the exact size
-//! ([`FREETYPE`]). The advances keep the exact size, as FreeType's horizontal scale does.
+//! ([`Engine`]). The advances keep the exact size, as FreeType's horizontal scale does.
 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::tables::os2::SelectionFlags;
@@ -29,10 +29,26 @@ pub const DEFAULT_DPI: f32 = if cfg!(target_vendor = "apple") {
     96.0
 };
 
-/// Whether Ghostty's face here is FreeType's, which scales the font's tables by a whole-pixel ppem
-/// ([`DesiredSize::freetype_ppem`]), as on Linux, or CoreText's, which scales them by the exact
-/// size, as on macOS.
-pub const FREETYPE: bool = cfg!(target_os = "linux");
+/// Which of Ghostty's faces the metrics follow: CoreText's, which scales the font's tables by the
+/// exact size, as on macOS, or FreeType's, which scales them by a whole-pixel ppem
+/// ([`DesiredSize::freetype_ppem`]), as on Linux.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Engine {
+    CoreText,
+    FreeType,
+}
+
+impl Engine {
+    /// This platform's: FreeType on Linux, CoreText elsewhere.
+    pub const HERE: Engine = if cfg!(target_os = "linux") {
+        Engine::FreeType
+    } else {
+        Engine::CoreText
+    };
+}
+
+/// Whether this platform's face is FreeType's ([`Engine::HERE`]).
+pub const FREETYPE: bool = matches!(Engine::HERE, Engine::FreeType);
 
 /// The size to load a face at: points and the screen's DPI, as Ghostty's `DesiredSize`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,14 +107,34 @@ impl std::fmt::Display for FaceError {
 impl std::error::Error for FaceError {}
 
 impl FaceMetrics {
-    /// Read the metrics of face `index` in a font file (0 unless it's a collection).
+    /// Read the metrics of face `index` in a font file (0 unless it's a collection), as this
+    /// platform's Ghostty does ([`Engine::HERE`]).
     pub fn from_data(data: &[u8], index: u32, size: DesiredSize) -> Result<FaceMetrics, FaceError> {
-        let font = FontRef::from_index(data, index).map_err(FaceError::Font)?;
-        FaceMetrics::from_font(&font, size)
+        FaceMetrics::from_data_in(data, index, size, Engine::HERE)
     }
 
-    /// Read the metrics of a face at a size.
+    /// [`FaceMetrics::from_data`] as `engine` reads them.
+    pub fn from_data_in(
+        data: &[u8],
+        index: u32,
+        size: DesiredSize,
+        engine: Engine,
+    ) -> Result<FaceMetrics, FaceError> {
+        let font = FontRef::from_index(data, index).map_err(FaceError::Font)?;
+        FaceMetrics::from_font_in(&font, size, engine)
+    }
+
+    /// Read the metrics of a face at a size, as this platform's Ghostty does ([`Engine::HERE`]).
     pub fn from_font(font: &FontRef, size: DesiredSize) -> Result<FaceMetrics, FaceError> {
+        FaceMetrics::from_font_in(font, size, Engine::HERE)
+    }
+
+    /// [`FaceMetrics::from_font`] as `engine` reads them.
+    pub fn from_font_in(
+        font: &FontRef,
+        size: DesiredSize,
+        engine: Engine,
+    ) -> Result<FaceMetrics, FaceError> {
         let head = font.head().map_err(|_| FaceError::MissingTable("head"))?;
         let hhea = font.hhea().map_err(|_| FaceError::MissingTable("hhea"))?;
         let os2 = font.os2().ok();
@@ -108,10 +144,9 @@ impl FaceMetrics {
         // The tables' scale: the exact size under CoreText, FreeType's whole-pixel ppem under
         // FreeType. The advances and outlines keep the exact size either way.
         let exact = f64::from(size.pixels());
-        let px_per_em = if FREETYPE {
-            f64::from(size.freetype_ppem())
-        } else {
-            exact
+        let px_per_em = match engine {
+            Engine::FreeType => f64::from(size.freetype_ppem()),
+            Engine::CoreText => exact,
         };
         let px_per_unit = px_per_em / units_per_em;
         let px = |units: f64| units * px_per_unit;
