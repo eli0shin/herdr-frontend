@@ -2,6 +2,10 @@
 //! (`ftgrays.c`): each line between two points adds the signed area it closes to the right of
 //! it to the cells it crosses, row by row, and a running sum along each row gives a pixel's
 //! coverage, non-zero winding clamped to full. Curves are flattened into lines first.
+//!
+//! zeno, which Rune's text stack carries, rasterizes this way too, in FreeType's own fixed point;
+//! it isn't one of the app's dependencies, and this one is measured against Ghostty's pixels
+//! (`docs/research/linux.md` "The glyph atlas on Linux").
 
 /// A `width` × `height` pixel mask an outline is drawn into, y down.
 pub struct Coverage {

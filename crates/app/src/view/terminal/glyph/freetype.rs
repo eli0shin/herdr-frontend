@@ -19,9 +19,10 @@
 //!   pixels, resized to its box as `stbir_resize_uint8` resizes it (Mitchell down, Catmull-Rom
 //!   up, premultiplied), and handed over with the darker edges Ghostty's shader gives them.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::path::{Path as FilePath, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use skrifa::bitmap::{BitmapData, BitmapStrikes};
 use skrifa::instance::{LocationRef, Size};
@@ -37,6 +38,7 @@ use super::constraint::{self, Constraint, GlyphBox};
 use super::coverage::Coverage;
 use super::{NOTO_EMOJI, Presentation, SYMBOLS_NERD_FONT, ghostty_straight};
 use crate::config::fonts::fontconfig::{Fontconfig, Query};
+use crate::view::terminal::font::JETBRAINS_MONO;
 use crate::view::terminal::font::{Face, FaceKey};
 
 /// A glyph's pixels and place, as `renderGlyph` returns them.
@@ -56,6 +58,23 @@ const DISCOVERED: usize = 16;
 /// The embedded fonts' bytes, shared by every size.
 static NERD: LazyLock<Arc<[u8]>> = LazyLock::new(|| Arc::from(SYMBOLS_NERD_FONT));
 static EMOJI_TEXT: LazyLock<Arc<[u8]>> = LazyLock::new(|| Arc::from(NOTO_EMOJI));
+static BACKUP: LazyLock<Arc<[u8]>> = LazyLock::new(|| Arc::from(JETBRAINS_MONO));
+
+/// Installed font files read so far, by path: each is read once, whatever sizes and zooms its
+/// faces are drawn at (Noto Color Emoji is 10 MB, a CJK collection tens).
+static FILES: LazyLock<Mutex<HashMap<PathBuf, Arc<[u8]>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The bytes of the font file at `path`, read the first time.
+fn file(path: &FilePath) -> Option<Arc<[u8]>> {
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(data) = files.get(path) {
+        return Some(data.clone());
+    }
+    let data: Arc<[u8]> = Arc::from(std::fs::read(path).ok()?);
+    files.insert(path.to_owned(), data.clone());
+    Some(data)
+}
 
 /// One face of a font file at a size.
 struct Font {
@@ -88,9 +107,13 @@ impl Font {
     }
 
     /// The installed face of the file at `path`.
-    fn open(path: &std::path::Path, index: u32, px: f64) -> Option<Font> {
-        let data: Arc<[u8]> = Arc::from(std::fs::read(path).ok()?);
-        Font::new(data, index, px, format!("{}#{index}", path.display()))
+    fn open(path: &FilePath, index: u32, px: f64) -> Option<Font> {
+        Font::new(
+            file(path)?,
+            index,
+            px,
+            format!("{}#{index}", path.display()),
+        )
     }
 
     fn font(&self) -> Option<FontRef<'_>> {
@@ -158,8 +181,11 @@ struct Faces {
     ppem: f64,
     backup: Option<Font>,
     nerd: Font,
-    emoji: Option<Font>,
+    /// The installed Noto Color Emoji, opened the first time a character is looked for in it.
+    emoji: OnceCell<Option<Font>>,
     emoji_text: Option<Font>,
+    /// The terminal font's size, which the emoji face is opened at (no size adjustment).
+    px: f64,
     /// The faces discovery found, in the order it found them.
     fallbacks: Vec<Font>,
 }
@@ -189,14 +215,10 @@ impl Faces {
         )?;
         let measured = Measured::of(&primary, ppem).unwrap_or_default();
         let nerd = Font::new(NERD.clone(), 0, px, "nerd".into())?;
-        let backup = face.backup().and_then(|data| {
-            let font = Font::new(Arc::from(data), 0, px, "backup".into())?;
+        let backup = face.backup().and_then(|_| {
+            let font = Font::new(BACKUP.clone(), 0, px, "backup".into())?;
             Some(resized(font, &measured, ppem))
         });
-        // No size adjustment for the emoji faces.
-        let emoji = installed("Noto Color Emoji")
-            .and_then(|(path, index)| Font::open(&path, index, px))
-            .filter(|f| f.color);
         let emoji_text = Font::new(EMOJI_TEXT.clone(), 0, px, "emoji-text".into());
         Some(Faces {
             primary,
@@ -204,8 +226,9 @@ impl Faces {
             ppem,
             backup,
             nerd,
-            emoji,
+            emoji: OnceCell::new(),
             emoji_text,
+            px,
             fallbacks: Vec::new(),
         })
     }
@@ -215,7 +238,14 @@ impl Faces {
             Which::Primary => Some(&self.primary),
             Which::Backup => self.backup.as_ref(),
             Which::Nerd => Some(&self.nerd),
-            Which::Emoji => self.emoji.as_ref(),
+            Which::Emoji => self
+                .emoji
+                .get_or_init(|| {
+                    installed("Noto Color Emoji")
+                        .and_then(|(path, index)| Font::open(&path, index, self.px))
+                        .filter(|f| f.color)
+                })
+                .as_ref(),
             Which::EmojiText => self.emoji_text.as_ref(),
             Which::Fallback(i) => self.fallbacks.get(i),
         }
@@ -317,6 +347,7 @@ struct Measured {
     /// `水`'s advance, unless its outline is wider than that.
     ic_width: Option<f64>,
     line_height: f64,
+    ascent: f64,
 }
 
 impl Measured {
@@ -377,13 +408,14 @@ impl Measured {
             ex_height,
             ic_width,
             line_height: f64::from(m.ascent - m.descent + m.leading),
+            ascent: f64::from(m.ascent),
         })
     }
 
     fn cap(&self) -> f64 {
         self.cap_height
             .filter(|v| *v > 0.0)
-            .unwrap_or(0.75 * self.line_height)
+            .unwrap_or(0.75 * self.ascent)
     }
     fn ex(&self) -> f64 {
         self.ex_height

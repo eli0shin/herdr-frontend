@@ -52,7 +52,6 @@ use terminal::Rgb;
 
 use super::font::Face;
 
-/// The Symbols Nerd Font 3.4.0 Ghostty embeds as a fallback (`ghostty:src/font/embedded.zig`).
 /// The Noto Emoji Ghostty embeds on Linux as its text emoji face, after the color one
 /// (`ghostty:src/font/embedded.zig` `emoji_text`, at `v1.3.1`): `✔`, `⚠` and the like, which are
 /// text by default, draw from it where the terminal font and the Nerd Font don't have them.
@@ -60,6 +59,7 @@ use super::font::Face;
 pub const NOTO_EMOJI: &[u8] =
     include_bytes!("../../../../../../assets/fonts/NotoEmoji-Regular.ttf");
 
+/// The Symbols Nerd Font 3.4.0 Ghostty embeds as a fallback (`ghostty:src/font/embedded.zig`).
 pub const SYMBOLS_NERD_FONT: &[u8] =
     include_bytes!("../../../../../../assets/fonts/SymbolsNerdFont-Regular.ttf");
 

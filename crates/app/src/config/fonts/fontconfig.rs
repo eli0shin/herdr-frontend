@@ -177,8 +177,8 @@ impl Fontconfig {
 
     /// The faces that have `c`, best first, as Ghostty's fallback discovery sorts them for the
     /// glyph atlas (`discoverFallback`, `Descriptor.toFcPattern` with a code point): a pattern of
-    /// `c`'s character set and the size in whole points, filled in and sorted untrimmed, each face
-    /// kept only if it has `c`. At most `limit` of them.
+    /// `c`'s character set, the size in whole points and `FC_MONO` spacing, filled in and sorted
+    /// untrimmed, each face kept only if it has `c`. At most `limit` of them.
     pub fn fallbacks(&self, c: char, points: f64, limit: usize) -> Vec<(PathBuf, u32)> {
         let lib = self.lib;
         let mut found = Vec::new();
@@ -196,6 +196,8 @@ impl Fontconfig {
                 (lib.FcCharSetDestroy)(chars);
             }
             (lib.FcPatternAddInteger)(pattern, FC_SIZE.as_ptr(), points.round() as c_int);
+            // Always, as for the terminal font: fontconfig's sort then prefers monospace faces.
+            (lib.FcPatternAddInteger)(pattern, FC_SPACING.as_ptr(), FC_MONO);
             (lib.FcConfigSubstitute)(self.config, pattern, FcMatchPattern);
             (lib.FcDefaultSubstitute)(pattern);
             let mut result = 0;
