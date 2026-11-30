@@ -440,8 +440,10 @@ Each of these is its own ticket, and the order follows what Eli sees most:
 
 8. **Ghostty diff on Linux.** Done: `just ghostty-diff` runs on Linux under Hyprland
    ([Ghostty diff on Linux](#ghostty-diff-on-linux)). That's the measuring tool for the next two.
-9. **The terminal text on Linux.** `FontSmoothing::Off` against `Hinted` (and FreeType itself, if
-   neither matches), chosen by the diff against Ghostty on the same machine.
+9. **The terminal text on Linux.** Done ([The text on Linux](#the-text-on-linux)): Rune's
+   `Hinted` mode, Ghostty's FreeType centering and FreeType's whole-pixel ppem for the cell. FreeType
+   itself wasn't needed: JetBrains Mono is on Ghostty's pixels, and what's left on Operator Mono is
+   Rune's hinter.
 10. **The glyph atlas on Linux.** The FreeType port of `renderGlyph` with fontconfig fallback,
     emoji and the Nerd Font, behind `glyph::rasterize`. The diff checks Nerd Font icons and emoji.
 11. **Spinners and the GPU at rest.** `just latency --idle` on Linux (DRM fdinfo GPU time for us
@@ -537,6 +539,58 @@ What it says, for steps 9 and 10:
   Mono offsets were those faults, not rendering. And until the capture ran util-linux's `script`
   with `-f`, it lost the last bytes of a command still running at the capture (Neovim's screens),
   so `nvim-checklist`'s first row was replayed from an unfinished screen.
+
+## The text on Linux
+
+Step 9 makes the terminal text follow Ghostty's FreeType face on Linux, where it followed its
+CoreText face everywhere. Three changes, each measured with the Ghostty diff on Eli's machine:
+
+- **Rasterizing.** `lib::SMOOTHING` is `FontSmoothing::Hinted` on Linux: Rune's light autohint
+  on whole-pixel pens, Ghostty's default `freetype-load-flags` (hinting, autohint, light). macOS
+  keeps `Off`, CoreText with font smoothing off.
+- **Centering.** Ghostty's FreeType face moves a glyph by `round((cell − face width) / 2)`, whole
+  pixels so the hinted outline stays on the grid, and only when the face is narrower than its cell
+  (`renderGlyph` in `freetype.zig`). CoreText's moves it by the exact fraction. The centered faces
+  take the FreeType shift on Linux (`font_shift::freetype_dx`), which a monospace face's own
+  rounded cell never leaves room for, so they're made only for a cell widened by
+  `terminal_cell_width`.
+- **Cell metrics.** The font's tables are scaled by FreeType's whole-pixel ppem
+  (`DesiredSize::freetype_ppem`, `terminal::Engine::FreeType`), as Ghostty's FreeType face scales
+  them; the advances keep the exact size. Operator Mono 20.4 pt at 1x is now Ghostty's 15 × 32
+  cell, not 15 × 33 (`tests/golden.rs` `freetype_cells_are_ghosttys_on_linux`).
+
+Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
+
+| Screen | Scale | Mean difference, before → after (0-255) | Pixels off by > 64, before → after | Ink dx, dy (px), after |
+| --- | --- | --- | --- | --- |
+| colors | 2 | 2.08 → 0.64 | 0.59% → 0.00% | 0.00, −0.01 |
+| nvim | 2 | 2.47 → 0.71 | 1.01% → 0.00% | 0.00, −0.01 |
+| nvim-checklist | 2 | 2.01 → 0.58 | 0.83% → 0.00% | 0.00, 0.00 |
+| boxes | 2 | 2.30 → 0.62 | 0.88% → 0.00% | 0.00, −0.01 |
+| images | 2 | 2.30 → 0.79 | 0.91% → 0.00% | 0.00, −0.03 |
+| styles | 2 | 4.18 → 3.71 | 1.73% → 2.02% | +0.01, −0.21 |
+| long | 2 | 3.98 → 3.86 | 1.57% → 2.27% | +0.02, −0.20 |
+| long-20.4 | 2 | 2.77 → 3.31 | 1.08% → 1.78% | −0.01, +0.09 |
+| colors | 1 | 5.47 → 1.26 | 2.81% → 0.03% | 0.00, 0.00 |
+| nvim | 1 | 6.71 → 1.59 | 4.01% → 0.09% | 0.00, 0.00 |
+| nvim-checklist | 1 | 5.68 → 1.30 | 3.31% → 0.05% | 0.00, +0.02 |
+| boxes | 1 | 6.37 → 1.49 | 3.36% → 0.11% | 0.00, 0.00 |
+| styles | 1 | 5.30 → 5.23 | 1.45% → 2.49% | +0.01, −0.13 |
+| long | 1 | 5.70 → 6.25 | 1.62% → 3.10% | +0.02, −0.27 |
+| long-20.4 | 1 | (cell too tall to compare) → 6.18 | → 3.31% | +0.01, −0.30 |
+
+- **JetBrains Mono** (`colors`, `nvim`, `nvim-checklist`, `boxes`, `images`) is on Ghostty's
+  pixels: no pixel off by more than 64 at 2x, a mean difference under 1 of 255, and the ink
+  within 0.03 px.
+- **Operator Mono** (`styles`, `long`, `long-20.4`) lost its horizontal offset (−0.18 px at 2x,
+  +0.16 at 1x, now 0.01), which was the centering. It still sits 0.1 to 0.3 px higher than
+  Ghostty's, with 2% to 3% of its pixels off by more than 64. Rune's `Hinted` mode runs the
+  autohinter on every font, while FreeType most likely hints a CFF font like Operator Mono with
+  its own CFF hinter in light mode, as it hints TrueType with its own interpreter. Matching that
+  is a change in Rune's rasterizing, not in this app.
+
+All of it is behind `terminal::face::FREETYPE` and `Engine`: macOS draws, measures and centers
+exactly as before.
 
 ## Testing
 
