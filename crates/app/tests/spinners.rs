@@ -242,7 +242,7 @@ fn turning_rings_in_layers_ask_rune_for_no_frames() {
 #[test]
 fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
     let zoom = 1.1;
-    let mut rt = busy((900.0, 240.0), zoom, true);
+    let mut rt = busy((900.0, 216.0), zoom, true);
     let find = |rt: &Runtime<State>, key: &str| {
         rt.elements()
             .into_iter()
