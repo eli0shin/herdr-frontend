@@ -1796,6 +1796,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "wgpu",
  "yeslogic-fontconfig-sys",
 ]
 

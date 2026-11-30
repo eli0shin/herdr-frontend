@@ -12,9 +12,9 @@
 //! moves with its row in the same refresh: a scroll of the Agents list, the sidebar shown or
 //! hidden, a resize, the zoom. A box its ancestors clip (the list's edge) shows only its
 //! visible part; one that's gone, faded out or clipped away has no layer. The toasts' column,
-//! which Rune draws over everything, is cut out of a layer it overlaps. While Rune draws
-//! anything else over the shell (a popup, menu, dialog, copy mode's bar, the peek), Rune draws
-//! the rings itself (`State::spinners_native`), so a layer never draws over them.
+//! which Rune draws over everything, is cut out of a layer it overlaps. Anything else Rune draws
+//! over the shell (a popup, menu, dialog, copy mode's bar, the peek) goes in a surface above the
+//! layers (`crate::over`), so a layer never draws over it and the rings stay in their layers.
 //!
 //! wgpu reads `presentsWithTransaction` as Rune takes the frame's drawable, and Rune turns it off
 //! whenever its own reasons for it end (a live resize, a moving window frame). So
@@ -25,10 +25,12 @@
 //! at launch with an agent already working or when the first agent starts, lands with its row.
 //!
 //! Every layer shows the same step at the same moment: one timer steps them all, at
-//! [`STEPS`](crate::view::spinner::STEPS) a turn, on the step [`step_at`] reads from one clock.
-//! That clock starts as the window opens ([`window_opened`]), close to the clock Rune samples
-//! its `Cycle`s from, so when Rune takes the rings over for a popup and gives them back, they
-//! carry on near the angle they were at.
+//! [`STEPS`](crate::view::spinner::STEPS) a turn, on the step [`step_at`](crate::view::spinner::step_at) reads from one clock.
+//! That clock is the one Rune samples its `Cycle`s from (`Runtime::wall_start`, [`clock`]), and
+//! a drawn frame places the layers at the step of the clock it was built at (`Runtime::clock`):
+//! a ring Rune draws (the picker's, or one a scroll holds in Rune on Linux) and a layer show the
+//! same step in the same frame, and a ring handed back to its layer carries on from the step
+//! Rune showed, never a step back.
 //! The layers move with no animation: each change lands in the transaction that makes it.
 //! With motion reduced (System Settings), they hold still at the first step, as Rune's do.
 
@@ -36,11 +38,9 @@ use rune::{FrameStage, FrameStageEvent, MotionElement, Runtime, StageBoundary};
 
 use crate::State;
 use crate::view::spinner::NATIVE;
-#[cfg(target_os = "macos")]
-use crate::view::spinner::step_at;
 
 #[cfg(target_os = "linux")]
-mod wayland;
+pub(crate) mod wayland;
 
 /// Whether a frame that scrolls the Agents list or the tab strip draws its rings in Rune
 /// (`State::spinners_native`). Rune reports where a box went (`Runtime::motion_elements`) a frame
@@ -53,10 +53,25 @@ pub const SCROLL_HANDOVER: bool = cfg!(target_os = "linux");
 /// one after another, and a trackpad's momentum, which reports every frame it moves.
 pub const SCROLL_HOLD: std::time::Duration = std::time::Duration::from_millis(150);
 
-/// The clock every ring's step is read from, from when the window opened.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-static ORIGIN: std::sync::LazyLock<std::time::Instant> =
-    std::sync::LazyLock::new(std::time::Instant::now);
+/// Where the clock every ring's step is read from starts: the window's, which Rune's `Cycle`s
+/// read (`Runtime::wall_start`), as of the last drawn frame.
+static ORIGIN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Seconds on the rings' clock, Rune's window clock: `Runtime::clock` for a frame built now.
+pub fn clock() -> f64 {
+    let origin = *ORIGIN.lock().unwrap_or_else(|e| e.into_inner());
+    origin.map_or(0.0, |t| t.elapsed().as_secs_f64())
+}
+
+/// The rings' clock starts where `rt`'s window clock does.
+fn follow_clock(rt: &Runtime<State>) {
+    if let Some(start) = rt.wall_start {
+        let mut origin = ORIGIN.lock().unwrap_or_else(|e| e.into_inner());
+        if *origin != Some(start) {
+            *origin = Some(start);
+        }
+    }
+}
 
 /// The toasts' column, drawn over the shell (`toast::view`).
 const TOASTS: &str = "toasts";
@@ -115,6 +130,20 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
 
+/// The latest time on the rings' clock their layers showed a step for. A frame places them at the
+/// clock it was built at (`Runtime::clock`), which can be a little behind the step the timer has
+/// already shown: the step never goes back for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shown(f64);
+
+impl Shown {
+    /// The step to show for `t`, or for the latest time shown if that's later.
+    pub fn step(&mut self, t: f64) -> usize {
+        self.0 = self.0.max(t);
+        crate::view::spinner::step_at(self.0)
+    }
+}
+
 /// `c` at `alpha` of its strength, as `CGColor`'s sRGB components: Rune's colours are linear
 /// light (`Rgba::color`), and Core Graphics takes them gamma-encoded, as the theme's hex has
 /// them. Alpha stays as it is, straight.
@@ -126,12 +155,6 @@ pub fn srgb(c: rune::Color, alpha: f32) -> [f64; 4] {
         k(c.b),
         f64::from((c.a * alpha).clamp(0.0, 1.0)),
     ]
-}
-
-/// `App::on_window`: the layers' clock starts with the window's, which Rune's `Cycle`s read.
-pub fn window_opened() {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    std::sync::LazyLock::force(&ORIGIN);
 }
 
 /// Whether the rings' layers came since the last time this was asked: the window draws its rings
@@ -168,6 +191,7 @@ fn stage(stage: FrameStage, boundary: StageBoundary) {
 /// `App::on_frame_drawn` in a window that draws its rings natively: puts the layers where this
 /// frame's boxes are.
 pub fn frame_drawn(rt: &Runtime<State>) {
+    follow_clock(rt);
     #[cfg(target_os = "macos")]
     if rt.state.native_spinners {
         mac::frame_drawn(rt);
@@ -187,6 +211,9 @@ pub fn frame_drawn(rt: &Runtime<State>) {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) use mac::{content_layer, metal_layer};
+
+#[cfg(target_os = "macos")]
 mod mac {
     use std::cell::RefCell;
 
@@ -204,12 +231,12 @@ mod mac {
     use rune::raw_window_handle::RawWindowHandle;
     use rune::{Color, MotionElement, Runtime, WindowHandle};
 
-    use super::{ORIGIN, Placement, placements, srgb, step_at};
+    use super::{Placement, Shown, clock, placements, srgb};
     use crate::State;
     use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW};
 
     fn now() -> f64 {
-        ORIGIN.elapsed().as_secs_f64()
+        clock()
     }
 
     /// One step, in seconds.
@@ -233,8 +260,25 @@ mod mac {
         let still = rt.system_reduced_motion();
         LAYERS.with_borrow_mut(|layers| {
             let root = || content_layer(&handle);
-            place(layers, root, &shown, rt.state.chrome.working, scale, still);
+            let look = Look {
+                color: rt.state.chrome.working,
+                scale,
+                still,
+                t: rt.clock,
+            };
+            place(layers, root, &shown, look);
         });
+    }
+
+    /// How a frame draws its rings: in `color` at `scale` device pixels a point, held still
+    /// (motion reduced) or turned to the step of `t` on the rings' clock, the clock the frame was
+    /// built at.
+    #[derive(Clone, Copy)]
+    struct Look {
+        color: Color,
+        scale: f64,
+        still: bool,
+        t: f64,
     }
 
     /// A drawn frame's rings, `shown`, in `layers`. The first frame makes the layers' host in
@@ -245,15 +289,13 @@ mod mac {
         layers: &mut Option<Layers>,
         root: impl FnOnce() -> Option<Retained<CALayer>>,
         shown: &[Placement],
-        color: Color,
-        scale: f64,
-        still: bool,
+        look: Look,
     ) {
         if layers.is_none() {
             *layers = root().map(Layers::on);
         }
         if let Some(l) = layers.as_mut() {
-            l.show(shown, color, scale, still);
+            l.show(shown, look);
         }
     }
 
@@ -292,6 +334,8 @@ mod mac {
         color: Option<Color>,
         scale: f64,
         step: usize,
+        /// The latest time on the rings' clock a step was shown for ([`Shown`]).
+        at: Shown,
         timer: Option<CFRetained<CFRunLoopTimer>>,
     }
 
@@ -325,7 +369,7 @@ mod mac {
     }
 
     /// The content view's layer, while the window is open.
-    fn content_layer(handle: &WindowHandle) -> Option<Retained<CALayer>> {
+    pub(crate) fn content_layer(handle: &WindowHandle) -> Option<Retained<CALayer>> {
         handle
             .with_raw_handle(|h| {
                 let RawWindowHandle::AppKit(appkit) = h.as_raw() else {
@@ -344,7 +388,7 @@ mod mac {
     }
 
     /// The CAMetalLayer in `root` that wgpu draws into.
-    fn metal_layer(root: &CALayer) -> Option<Retained<AnyObject>> {
+    pub(crate) fn metal_layer(root: &CALayer) -> Option<Retained<AnyObject>> {
         let class = AnyClass::get(c"CAMetalLayer")?;
         // SAFETY: the sublayers are CALayers, read on the UI thread.
         let sublayers = unsafe { root.sublayers() }?;
@@ -379,12 +423,20 @@ mod mac {
                 color: None,
                 scale: 0.0,
                 step: 0,
+                at: Shown::default(),
                 timer: None,
             }
         }
 
-        /// The layers as this frame's `shown` boxes, in Core Animation's current transaction.
-        fn show(&mut self, shown: &[Placement], color: Color, scale: f64, still: bool) {
+        /// The layers as this frame's `shown` boxes, in Core Animation's current transaction, at
+        /// the step Rune's rings show in the frame.
+        fn show(&mut self, shown: &[Placement], look: Look) {
+            let Look {
+                color,
+                scale,
+                still,
+                t,
+            } = look;
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             self.host.setFrame(self.root.bounds());
@@ -396,7 +448,7 @@ mod mac {
                     style(r, color, scale);
                 }
             }
-            self.step = if still { 0 } else { step_at(now()) };
+            self.step = if still { 0 } else { self.at.step(t) };
             for (i, p) in shown.iter().enumerate() {
                 if i == self.rings.len() {
                     let ring = Ring::new();
@@ -468,7 +520,7 @@ mod mac {
 
         /// A step: every ring turns to it at once.
         fn tick(&mut self) {
-            let step = step_at(now());
+            let step = self.at.step(now());
             if step == self.step {
                 return;
             }
@@ -668,9 +720,13 @@ mod mac {
             assert!(!presents_with_transaction(&metal));
             // The first frame, with no agent working yet, makes the layers' host all the same...
             let draw = |shown: &[Placement]| {
-                LAYERS.with_borrow_mut(|l| {
-                    place(l, || Some(root.clone()), shown, working, 2.0, true)
-                });
+                let look = Look {
+                    color: working,
+                    scale: 2.0,
+                    still: true,
+                    t: 0.0,
+                };
+                LAYERS.with_borrow_mut(|l| place(l, || Some(root.clone()), shown, look));
             };
             draw(&[]);
             // ...so the frame the first ring comes in, and each after it moving the ring a row (a
@@ -732,6 +788,53 @@ mod tests {
         std::thread::sleep(SCROLL_HOLD + std::time::Duration::from_millis(20));
         assert!(s.take_rings_due_back());
         assert!(!s.rings_due_back() && !s.take_rings_due_back());
+    }
+
+    /// A ring's layer across a popup's opening and closing, as the window steps it: the timer at
+    /// each step's start, a little late, and each drawn frame at the clock it was built at, a
+    /// little before it's drawn, so sometimes behind the step the timer has just shown. While the
+    /// popup is open the picker's ring is Rune's, sampled at the frame's clock. The layer never
+    /// goes back a step, and in every frame not built behind the timer it shows exactly the step
+    /// Rune's ring shows.
+    #[test]
+    fn a_ring_s_step_never_goes_back_across_a_popup_open_and_close() {
+        use crate::view::spinner::{PERIOD, STEPS, step_at};
+        let dt = f64::from(PERIOD) / STEPS as f64;
+        let mut shown = Shown::default();
+        let mut last: Option<usize> = None;
+        let mut forward = |step: usize, at: &str| {
+            if let Some(was) = last {
+                let ahead = (step + STEPS - was) % STEPS;
+                assert!(ahead <= 1, "{at}: from step {was} back to {step}");
+            }
+            last = Some(step);
+        };
+        // Frames at 60 Hz, each drawn 6 ms after its clock, for three seconds; the popup opens at
+        // one second and closes at two.
+        let (mut frame, mut tick) = (0.0, 0.5 * dt + 0.001);
+        let mut behind_frames = 0;
+        while frame < 3.0 {
+            let drawn = frame + 0.006;
+            while tick <= drawn {
+                let step = shown.step(tick);
+                forward(step, &format!("timer at {tick:.4}"));
+                tick += dt;
+            }
+            let step = shown.step(frame);
+            forward(step, &format!("frame at {frame:.4}"));
+            let behind = shown.0 > frame;
+            let open = (1.0..2.0).contains(&frame);
+            if behind {
+                behind_frames += 1;
+            } else {
+                assert_eq!(step, step_at(frame), "frame at {frame:.4}, open: {open}");
+            }
+            frame += 1.0 / 60.0;
+        }
+        assert!(
+            behind_frames > 0,
+            "some frames were built behind the timer's step"
+        );
     }
 
     #[test]

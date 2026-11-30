@@ -506,6 +506,11 @@ pub struct State {
     /// window on macOS, and on Linux once their Wayland subsurfaces exist
     /// (`spinners::became_ready`). Headless runs, scenes and tests draw them in Rune.
     pub native_spinners: bool,
+    /// What Rune draws over the shell has a surface of its own above the rings' layers
+    /// (`crate::over`), so the rings stay in their layers while a popup, copy mode's bar or the
+    /// peek is open. False where that surface can't be made: Rune then draws the rings while one
+    /// is.
+    pub over_layer: bool,
     /// The last view drew the rings in Rune because a list was scrolling
     /// ([`State::spinners_native`]), for the frame after it stops to hand them back.
     rings_held: std::cell::Cell<bool>,
@@ -725,6 +730,7 @@ impl State {
             tap: None,
             window,
             native_spinners: false,
+            over_layer: true,
             rings_held: std::cell::Cell::new(false),
             ios: None,
             ui: Ui::default(),
@@ -765,9 +771,10 @@ impl State {
     }
 
     /// Whether this frame's working rings are layers of their own over the window
-    /// (`view::spinner`): in a window that draws them so, unless something Rune draws over the
-    /// shell is open, a popup or menu, a dialog, copy mode's bar or the peek, which a layer
-    /// would draw over. Rune draws them then, and the picker's.
+    /// (`view::spinner`): in a window that draws them so. What Rune draws over the shell, a
+    /// popup or menu, a dialog, copy mode's bar or the peek, is in a surface above them
+    /// (`crate::over`); where that surface can't be made, Rune draws them while one is open.
+    /// The rings inside a popup (the picker's) are always Rune's (`view::spinner::over_ring`).
     ///
     /// Nor while the Agents list or the tab strip scrolls (`spinners::SCROLL_HANDOVER`): the
     /// layers move to where Rune laid their boxes out, which for a frame that scrolls is where
@@ -778,13 +785,25 @@ impl State {
         let scrolling =
             crate::spinners::SCROLL_HANDOVER && self.wheel.moving(crate::spinners::SCROLL_HOLD);
         self.rings_held.set(self.native_spinners && scrolling);
-        self.native_spinners
-            && !scrolling
-            && !matches!(
-                self.model.mode(),
-                model::Mode::Popup(_) | model::Mode::Copy(_)
-            )
-            && self.model.peeked().is_none()
+        self.native_spinners && !scrolling && (self.over_layer || !self.over_shell())
+    }
+
+    /// Whether something Rune draws over the shell is open: a popup or menu, a dialog, copy
+    /// mode's bar or the peek.
+    fn over_shell(&self) -> bool {
+        matches!(
+            self.model.mode(),
+            model::Mode::Popup(_) | model::Mode::Copy(_)
+        ) || self.model.peeked().is_some()
+    }
+
+    /// The view runs again at the next poll, which the app's waker brings on: for what a frame
+    /// learned as it drew (`crate::over`).
+    pub fn redraw_soon(&mut self) {
+        self.redraw = true;
+        if let Some(wake) = &self.urgent_waker {
+            wake();
+        }
     }
 
     /// Whether the last view drew the rings in Rune for a scroll that has since stopped: the
@@ -801,6 +820,11 @@ impl State {
             self.rings_held.set(false);
         }
         due
+    }
+
+    /// The window's size in its points, the zoom's included.
+    pub fn window_points(&self) -> (f32, f32) {
+        self.window_points
     }
 
     /// The window's size in view points (window points over the zoom).

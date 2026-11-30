@@ -52,9 +52,9 @@ use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, deleg
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 
-use super::{ORIGIN, Placement, placements, srgb};
+use super::{Placement, Shown, clock, placements, srgb};
 use crate::State;
-use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW, step_at};
+use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW};
 
 /// How long after the window's extra commit the rings stay in synchronized mode: long enough
 /// for the compositor to have applied it, which waits on the frame before it (a refresh or two).
@@ -93,7 +93,7 @@ fn layers() -> MutexGuard<'static, Option<Layers>> {
 }
 
 fn now() -> f64 {
-    ORIGIN.elapsed().as_secs_f64()
+    clock()
 }
 
 /// One step, in seconds.
@@ -128,7 +128,7 @@ pub(super) fn frame_drawn(rt: &Runtime<State>) {
     let shown = SCRATCH.with_borrow_mut(|scratch| placements(rt, scratch));
     let scale = handle.scale().unwrap_or(1.0);
     let still = rt.system_reduced_motion();
-    l.show(&shown, rt.state.chrome.working, scale, still);
+    l.show(&shown, rt.state.chrome.working, scale, still, rt.clock);
 }
 
 /// The display is closing: the surfaces go first, while it's still open.
@@ -351,6 +351,8 @@ impl Ring {
         let qh = l.queue.handle();
         let surface = l.compositor.create_surface(&qh, ());
         let sub = l.subcompositor.get_subsurface(&surface, &l.parent, &qh, ());
+        // A new subsurface goes on top of its siblings: under what's drawn over the shell.
+        sub.place_below(&l.over.surface);
         let viewport = l.viewporter.get_viewport(&surface, &qh, ());
         // No input: a click on a ring goes to the window under it.
         let none = l.compositor.create_region(&qh, ());
@@ -444,6 +446,146 @@ impl Drop for Ticker {
 /// The objects the queue dispatches events for: none it acts on.
 struct Noop;
 
+/// The subsurface what Rune draws over the shell presents into (`crate::over`): Vulkan's, through
+/// wgpu, which attaches and commits its frames. It sits over the window and the rings, takes no
+/// input, and stays synchronized, so a frame it presents ahead of the window's applies with the
+/// window's commit. With nothing over the shell it's a transparent pixel (`crate::over` presents
+/// a cleared frame as it shrinks it): still mapped, so the swapchain's frames go on, and next to
+/// nothing for the compositor to blend.
+struct Over {
+    surface: WlSurface,
+    viewport: WpViewport,
+    /// Its size in logical pixels, the window's while it shows.
+    size: (i32, i32),
+}
+
+impl Over {
+    fn new(
+        compositor: &WlCompositor,
+        subcompositor: &WlSubcompositor,
+        viewporter: &WpViewporter,
+        parent: &WlSurface,
+        qh: &QueueHandle<Noop>,
+    ) -> Over {
+        let surface = compositor.create_surface(qh, ());
+        let sub = subcompositor.get_subsurface(&surface, parent, qh, ());
+        sub.set_position(0, 0);
+        let viewport = viewporter.get_viewport(&surface, qh, ());
+        let none = compositor.create_region(qh, ());
+        surface.set_input_region(Some(&none));
+        none.destroy();
+        Over {
+            surface,
+            viewport,
+            size: (0, 0),
+        }
+    }
+
+    /// Its size from its next commit, in logical pixels.
+    fn resize(&mut self, size: (i32, i32)) {
+        let size = (size.0.max(1), size.1.max(1));
+        if self.size != size {
+            self.size = size;
+            self.viewport.set_destination(size.0, size.1);
+        }
+    }
+}
+
+/// What `crate::over` holds for the upper surface on Wayland. The surface itself is the rings'
+/// [`Layers`]', made with them; it outlives every swapchain on it, and isn't destroyed at
+/// [`display_closing`], where the swapchain may still be live.
+pub(crate) struct OverHost;
+
+impl OverHost {
+    /// A surface on the subsurface, in `instance`, once the rings' layers exist.
+    pub(crate) fn make(
+        rt: &Runtime<State>,
+        instance: &wgpu::Instance,
+    ) -> Option<(OverHost, wgpu::Surface<'static>)> {
+        use wgpu::rwh::{
+            RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
+        };
+        let handle = rt.state.window.handle()?;
+        let display = handle
+            .with_raw_display_handle(|d| match d.as_raw() {
+                rune::raw_window_handle::RawDisplayHandle::Wayland(w) => Some(w.display),
+                _ => None,
+            })
+            .ok()??;
+        let surface = {
+            let guard = layers();
+            let l = guard.as_ref()?;
+            std::ptr::NonNull::new(l.over.surface.id().as_ptr().cast::<std::ffi::c_void>())?
+        };
+        let target = wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
+                display,
+            ))),
+            raw_window_handle: RawWindowHandle::Wayland(WaylandWindowHandle::new(surface)),
+        };
+        // SAFETY: winit's display, open while the event loop runs, and our subsurface's
+        // `wl_surface`, never destroyed before the display closes (`OverHost`).
+        let made = unsafe { instance.create_surface_unsafe(target) }.ok()?;
+        Some((OverHost, made))
+    }
+
+    /// The window's size, `points`, for the frame about to present into it.
+    pub(crate) fn show(&mut self, points: (f32, f32)) {
+        let (w, h) = points;
+        if let Some(l) = layers().as_mut() {
+            l.over.resize((w.round() as i32, h.round() as i32));
+        }
+    }
+
+    /// A pixel, from the surface's next commit, which lands with the window's.
+    pub(crate) fn hide(&mut self) {
+        if let Some(l) = layers().as_mut() {
+            l.over.resize((1, 1));
+        }
+    }
+
+    /// What's last presented into it stays there while it's a pixel: `crate::over` clears it.
+    pub(crate) const CLEARS: bool = true;
+
+    /// Commits what [`OverHost::hide`] changed, when no cleared frame could commit it.
+    pub(crate) fn commit(&mut self) {
+        if let Some(l) = layers().as_ref() {
+            l.over.surface.commit();
+            let _ = l.conn.flush();
+        }
+    }
+
+    /// With its swapchain gone (Rune let go of the GPU): it shows nothing from the window's next
+    /// commit, until a new swapchain attaches a frame.
+    pub(crate) fn unmap(self) {
+        if let Some(l) = layers().as_ref() {
+            l.over.surface.attach(None, 0, 0);
+            l.over.surface.commit();
+            let _ = l.conn.flush();
+        }
+    }
+
+    /// Premultiplied, as Rune draws and Wayland's buffers are.
+    pub(crate) fn alpha(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeAlphaMode {
+        [
+            wgpu::CompositeAlphaMode::PreMultiplied,
+            wgpu::CompositeAlphaMode::Inherit,
+        ]
+        .into_iter()
+        .find(|m| modes.contains(m))
+        .unwrap_or(wgpu::CompositeAlphaMode::Auto)
+    }
+
+    /// One that never waits on a frame callback: a synchronized subsurface's come only as the
+    /// window's commits land, so FIFO could hold a present up.
+    pub(crate) fn present_mode(modes: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+        [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate]
+            .into_iter()
+            .find(|m| modes.contains(m))
+            .unwrap_or(wgpu::PresentMode::Fifo)
+    }
+}
+
 struct Layers {
     conn: Connection,
     queue: EventQueue<Noop>,
@@ -454,9 +596,13 @@ struct Layers {
     shm: WlShm,
     viewporter: WpViewporter,
     rings: Vec<Ring>,
+    /// The surface what Rune draws over the shell presents into (`crate::over`), above the rings.
+    over: Over,
     /// How many of `rings` show.
     shown: usize,
     step: usize,
+    /// The latest time on the rings' clock a step was shown for.
+    at: Shown,
     /// When the window was last committed for the rings, while they're synchronized.
     synced_at: Option<Instant>,
     /// When Rune last drew a frame ([`Layers::show`]).
@@ -496,6 +642,7 @@ impl Layers {
         // at `display_closing`, before winit's windows).
         let id = unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.cast()) }.ok()?;
         let parent = WlSurface::from_id(&conn, id).ok()?;
+        let over = Over::new(&compositor, &subcompositor, &viewporter, &parent, &qh);
         Some(Layers {
             conn,
             queue,
@@ -505,8 +652,10 @@ impl Layers {
             shm,
             viewporter,
             rings: Vec::new(),
+            over,
             shown: 0,
             step: 0,
+            at: Shown::default(),
             synced_at: None,
             drawn_at: None,
             ticker: None,
@@ -527,8 +676,9 @@ impl Layers {
             .filter(|left| !left.is_zero())
     }
 
-    /// The rings as this frame's `shown` boxes, landing with the frame.
-    fn show(&mut self, shown: &[Placement], color: Color, scale: f64, still: bool) {
+    /// The rings as this frame's `shown` boxes, landing with the frame, built at `t` on the rings'
+    /// clock.
+    fn show(&mut self, shown: &[Placement], color: Color, scale: f64, still: bool, t: f64) {
         // What winit's last read of the connection put in this queue (buffer releases).
         let _ = self.queue.dispatch_pending(&mut Noop);
         let grid = Grid::new(scale);
@@ -539,7 +689,7 @@ impl Layers {
             self.shown == 0
         };
         if restep {
-            self.step = if still { 0 } else { step_at(now()) };
+            self.step = if still { 0 } else { self.at.step(t) };
         }
         let looks: Vec<Look> = shown
             .iter()
@@ -596,7 +746,8 @@ impl Layers {
             self.synced_at = Some(Instant::now());
         } else if !still && self.settling().is_none() {
             // A step that's due rides the frame Rune just presented.
-            self.turn(step_at(now()));
+            let step = self.at.step(now());
+            self.turn(step);
         }
         self.drawn_at = Some(Instant::now());
         let _ = self.conn.flush();
@@ -615,7 +766,8 @@ impl Layers {
         if self.settling().is_some() || self.drawing().is_some() {
             return;
         }
-        self.turn(step_at(now()));
+        let step = self.at.step(now());
+        self.turn(step);
         let _ = self.conn.flush();
     }
 

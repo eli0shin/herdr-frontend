@@ -23,6 +23,8 @@ model = { path = "../model" }
 # `tooling` keeps `--snap`, `--tree` and `--script` in release builds (debug builds always have
 # them), so the installed app still draws scenes headless instead of opening a window on the core.
 rune = { workspace = true, features = ["tooling"] }
+# The upper surface over the rings (`src/over.rs`): Rune's own wgpu, the version in Cargo.lock.
+wgpu = { version = "30.0.2", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 # The control socket's JSON (`src/control.rs`) and saved state. The version the other crates use.
 serde_json = "1.0.154"
