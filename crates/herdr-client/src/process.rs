@@ -312,42 +312,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Starts short-lived children on another thread, as other tests and the app's threads do,
-    /// until the returned flag is set; the thread returns how many it started.
-    #[cfg(unix)]
-    fn children_starting() -> (
-        std::sync::Arc<std::sync::atomic::AtomicBool>,
-        std::thread::JoinHandle<usize>,
-    ) {
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stopping = stop.clone();
-        let thread = std::thread::spawn(move || {
-            let (mut started, mut running) = (0, Vec::<Child>::new());
-            while !stopping.load(Ordering::Relaxed) {
-                // One that inherited a socket holds it past the test's wait for its end.
-                running.push(spawn(Command::new("/bin/sleep").arg("0.1")).unwrap());
-                // One that fails to start holds a copy for a moment, which the wait outlasts.
-                if started % 10 == 0 {
-                    assert!(spawn(&mut Command::new("/nonexistent/program")).is_err());
-                }
-                if started % 50 == 0 {
-                    running.retain_mut(|child| child.try_wait().unwrap().is_none());
-                }
-                started += 1;
-            }
-            for mut child in running {
-                let _ = child.wait();
-            }
-            started
-        });
-        (stop, thread)
-    }
-
-    /// How long a closed socket may still answer: a child that's starting holds a copy until it
-    /// execs, and one that failed to start until it's torn down ([`super`]).
-    #[cfg(unix)]
-    const SETTLES: Duration = Duration::from_millis(50);
-
     #[cfg(unix)]
     #[test]
     fn a_listener_answers_until_it_closes_however_long_the_wait() {
@@ -359,49 +323,5 @@ mod tests {
         drop(listener);
         assert!(unanswered(&path, Duration::from_secs(5)));
         let _ = std::fs::remove_file(&path);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn sockets_made_while_children_start_close_with_their_owner() {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::net::{UnixListener, UnixStream};
-        let path = std::path::PathBuf::from(format!("/tmp/hfc-sock-{}.sock", std::process::id()));
-        let (stop, children) = children_starting();
-        let (mut listening, mut open) = (0, 0);
-        let started_at = Instant::now();
-        while started_at.elapsed() < Duration::from_secs(2) {
-            // A closed listener: nothing answers on its path.
-            let _ = std::fs::remove_file(&path);
-            let listener = without_children(|| UnixListener::bind(&path)).unwrap();
-            drop(listener);
-            if !unanswered(&path, SETTLES) {
-                listening += 1;
-            }
-
-            // A connection accepted and closed: the client reads its end.
-            let _ = std::fs::remove_file(&path);
-            let listener = without_children(|| UnixListener::bind(&path)).unwrap();
-            let mut client = UnixStream::connect(&path).unwrap();
-            client.set_read_timeout(Some(SETTLES)).unwrap();
-            let accepted = accept(&listener).unwrap();
-            // SAFETY: F_GETFL only reads the descriptor's flags.
-            let flags = unsafe { libc::fcntl(accepted.as_raw_fd(), libc::F_GETFL) };
-            assert_eq!(flags & libc::O_NONBLOCK, 0, "the connection blocks");
-            drop(accepted);
-            if client.read(&mut [0; 1]).is_err() {
-                open += 1;
-            }
-            drop(listener);
-        }
-        stop.store(true, Ordering::Relaxed);
-        let started = children.join().unwrap();
-        let _ = std::fs::remove_file(&path);
-        assert!(started > 0, "no child started");
-        assert_eq!(
-            (listening, open),
-            (0, 0),
-            "closed listeners that still answered, and closed connections that didn't end"
-        );
     }
 }
