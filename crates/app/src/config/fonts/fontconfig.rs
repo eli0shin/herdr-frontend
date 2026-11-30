@@ -13,6 +13,10 @@
 //!   JetBrains Mono (`docs/settings.md` "Fonts"). With a style name the face must have that style
 //!   too, as CoreText matches it: Operator Mono's Bold has the regular weight class, so a bare
 //!   "Operator Mono" sorts Bold first, and only the style name finds Book.
+//! - Without a style name, the traits must hold, as CoreText's symbolic traits filter: bold is a
+//!   weight of `FC_WEIGHT_BOLD` or more, italic any slant but roman. fontconfig's sort keeps every
+//!   face, so a family with no italic would otherwise draw its regular face upright for italic,
+//!   where macOS leaves the style to Rune's oblique of the regular face.
 //!
 //! A family matches any of a face's family names (Operator Mono Book is also "Operator Mono
 //! Book"), and names and styles compare as fontconfig compares them: case aside, and family names
@@ -29,8 +33,8 @@ use std::ptr;
 use std::sync::{LazyLock, Mutex};
 
 use fontconfig_sys::constants::{
-    FC_FAMILY, FC_FILE, FC_INDEX, FC_MONO, FC_SLANT, FC_SLANT_ITALIC, FC_SPACING, FC_STYLE,
-    FC_WEIGHT, FC_WEIGHT_BOLD,
+    FC_FAMILY, FC_FILE, FC_INDEX, FC_MONO, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_ROMAN, FC_SPACING,
+    FC_STYLE, FC_WEIGHT, FC_WEIGHT_BOLD,
 };
 use fontconfig_sys::statics::LIB_RESULT;
 use fontconfig_sys::{Fc, FcConfig, FcMatchPattern, FcPattern, FcResultMatch};
@@ -147,11 +151,20 @@ impl Fontconfig {
                 .iter()
                 .find(|&&font| {
                     let face = |key| self.strings(font, key);
+                    let traits = || {
+                        let weight = integer(lib, font, FC_WEIGHT);
+                        let slant = integer(lib, font, FC_SLANT);
+                        (!query.bold || weight.is_some_and(|w| w >= FC_WEIGHT_BOLD))
+                            && (!query.italic || slant.is_some_and(|s| s != FC_SLANT_ROMAN))
+                    };
                     index(lib, font).is_some_and(|i| i <= 0xFFFF)
                         && face(FC_FAMILY).iter().any(|f| same_family(f, query.family))
-                        && query.style.is_none_or(|style| {
-                            face(FC_STYLE).iter().any(|s| s.eq_ignore_ascii_case(style))
-                        })
+                        && match query.style {
+                            Some(style) => {
+                                face(FC_STYLE).iter().any(|s| s.eq_ignore_ascii_case(style))
+                            }
+                            None => traits(),
+                        }
                 })
                 .and_then(|&font| {
                     let file = self.strings(font, FC_FILE).into_iter().next()?;
@@ -201,10 +214,21 @@ impl Drop for Fontconfig {
 ///
 /// `font` is a live pattern.
 unsafe fn index(lib: &Fc, font: *mut FcPattern) -> Option<c_int> {
-    let mut index = 0;
+    // SAFETY: as the caller's.
+    unsafe { integer(lib, font, FC_INDEX) }.filter(|&index| index >= 0)
+}
+
+/// `font`'s first value of the integer property `key`. `None` for another type (a variable
+/// font's weight range, say).
+///
+/// # Safety
+///
+/// `font` is a live pattern.
+unsafe fn integer(lib: &Fc, font: *mut FcPattern, key: &CStr) -> Option<c_int> {
+    let mut value = 0;
     // SAFETY: a getter on a live pattern into a local.
-    let got = unsafe { (lib.FcPatternGetInteger)(font, FC_INDEX.as_ptr(), 0, &mut index) };
-    (got == FcResultMatch && index >= 0).then_some(index)
+    let got = unsafe { (lib.FcPatternGetInteger)(font, key.as_ptr(), 0, &mut value) };
+    (got == FcResultMatch).then_some(value)
 }
 
 /// Whether two family names are the same as fontconfig compares them
@@ -277,17 +301,22 @@ mod tests {
     }
 
     #[test]
-    fn traits_sort_and_a_style_name_must_match() {
+    fn the_traits_and_a_style_name_must_match() {
         let Some((fc, dir)) = fixture("traits") else {
             return;
         };
         let source = Some("SourceCodePro-Regular.otf".to_owned());
-        // A family with one face draws bold from it: the traits only sort.
-        let bold = Query {
-            bold: true,
-            ..query("Source Code Pro")
-        };
-        assert_eq!(file_of(fc.discover(&bold)), source);
+        assert_eq!(file_of(fc.discover(&query("Source Code Pro"))), source);
+        // The traits filter, as CoreText's do: the family's one face is neither bold nor italic,
+        // so those styles find nothing and Rune draws them from the regular face.
+        for (bold, italic) in [(true, false), (false, true), (true, true)] {
+            let styled = Query {
+                bold,
+                italic,
+                ..query("Source Code Pro")
+            };
+            assert_eq!(file_of(fc.discover(&styled)), None, "{styled:?}");
+        }
         let named = |style| Query {
             style: Some(style),
             ..query("Source Code Pro")
