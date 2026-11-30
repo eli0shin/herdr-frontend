@@ -134,12 +134,18 @@ on the phone. The app holds one libghostty-vt terminal per attached pane, fed by
 stream's first paint (screen, history, title), and draws it at the core's grid. A new tab, a
 split or a command is a `terminal.run` on the space's machine, as on the desktop.
 
-iOS suspends an app soon after it leaves the screen, which ends its sockets
-([`beginBackgroundTask`](https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:))
-only buys a short delay). So the app reconnects whenever it comes back, as after any dropped
+iOS suspends an app soon after it leaves the screen, and "while the app is suspended the system
+may choose to reclaim resources out from underneath a network socket" ([TN2277](https://developer.apple.com/library/archive/technotes/tn2277/_index.html)). *May*: a
+suspended app's connection can also linger, and a phone that drops off Wi-Fi sends nothing. So
+the app doesn't rely on iOS to close it. When its scene goes to the background, it detaches every
+pane and closes the SSH channel itself, inside a
+[`beginBackgroundTask`](https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:)),
+which gives it a short while to finish. It reconnects when it comes back, as after any dropped
 connection (`herdr-core-protocol.md` §1 "Reconnect"): a fresh snapshot, documents read again, and
-every shown pane reattached with `resumed: true`. While the app is in the background, nothing is
-attached, so nothing on the Mac is resized by it.
+every shown pane reattached with `resumed: true`. If the network vanishes before the app can
+close (a tunnel, flight mode), the core keeps the phone's viewers until the SSH session times out
+(the client's `ServerAliveInterval` or sshd's `ClientAliveInterval` keepalives), or until the
+desktop's next real use takes the size back.
 
 ### Shared state, config and the rule about Herdr app's files
 
@@ -172,8 +178,11 @@ attached, so nothing on the Mac is resized by it.
 - **Input goes in through the runtime.** The host feeds `Runtime::touch(id, phase, x, y, time)`,
   `pointer_*`, `key`, `key_with` and `physical_key_input`, and `ime(Ime)`
   (`rune:crates/rune/src/runtime/input/api.rs`). Taps, long presses, pans, pinches and drags are
-  recognized from touches (the `touch-*` entries in `rune:changelog/unreleased/`). On iOS
-  `tx.key_base()` is `None`, which matters because `chord::press` names a key by its base.
+  recognized from touches (the `touch-*` entries in `rune:changelog/unreleased/`).
+  `chord::press` names a key by `tx.key_base()`, the character it types with no modifiers.
+  Rune's winit path has no base on iOS (`rune:crates/rune/src/window/keys.rs`), but under
+  `LayerHost` the host supplies it: `key_with` and `physical_key_input` take a `base`, which the
+  UIKit host fills from `UIKey.charactersIgnoringModifiers`.
 - **Safe areas and the keyboard.** `Runtime::set_safe_area` and `set_keyboard_inset`, read in
   views as `Cx::safe_area()` and `Cx::keyboard_inset()` (`runtime/cx.rs`). The host sets them from
   UIKit.
@@ -272,8 +281,8 @@ Compiling isn't running. These parts of `crates/app` are macOS-only or desktop-o
 - **The prefix.** Ctrl-G followed by a key works unchanged. A hardware keyboard hides the key bar,
   as Herdi and the Herdr app do.
 - **Option as Alt.** The desktop's `option_as_alt` and the Alt word-motion bytes
-  (`docs/settings.md`, `keys.md`) carry over; on iOS `key_base` is `None`, so the physical key
-  code has to stand in.
+  (`docs/settings.md`, `keys.md`) carry over unchanged, as long as the host passes each key's
+  base character (§2).
 
 ### On-screen keyboard
 
@@ -355,10 +364,12 @@ are in `crates/app/src/state.rs` and carry over unchanged:
    phone's own resize sends Neovim the report at that grid, and the desktop's terminal, which
    follows the `size` event, sends the same report. The desktop pane shows the smaller grid with
    background around it until it is used again.
-3. **Give it back by leaving.** When the phone goes to the background, iOS ends the connection,
-   the core drops its viewers, and the size returns to the desktop, the next most recently active
-   viewer (`viewers.rs` `detach`). The desktop's terminal resizes on the `size` event, and that
-   resize sends Neovim the report at the desktop's grid. Nothing has to be clicked.
+3. **Give it back by leaving.** When the phone goes to the background, the app detaches its
+   panes and closes the connection itself (§1), the core drops its viewers, and the size returns
+   to the desktop, the next most recently active viewer (`viewers.rs` `detach`). The desktop's
+   terminal resizes on the `size` event, and that resize sends Neovim the report at the desktop's
+   grid. Nothing has to be clicked. If the network died first, the size stays with the phone
+   until SSH's keepalive ends the session or the desktop pane is used.
 4. **Real use takes it back, on either side.** The desktop takes it back on focus, a click,
    typing or coming to the front, and the phone takes it back on showing or focusing a pane, each
    with RESIZE then FOCUS(1) and, under mode 2048, its in-band report again.
@@ -372,7 +383,7 @@ are in `crates/app/src/state.rs` and carry over unchanged:
 | Eli at the desk, phone in his pocket (app in the background, disconnected) | the desktop | the desktop's grid |
 | He opens the agent on the phone | the phone (its shown pane takes it) | the phone's grid, from both viewers' matching reports |
 | He brings up the keyboard and answers | the phone; the grid doesn't change | unchanged |
-| He locks the phone | the desktop again, once the connection drops | the desktop's grid, from the desktop's resize report |
+| He locks the phone | the desktop again: the app detached as it went to the background | the desktop's grid, from the desktop's resize report |
 | He sits down and clicks the pane while the phone is still open | the desktop (real use) | the desktop's grid; the phone's copy follows and agrees |
 
 Whether merely looking on the phone should take the size, or only typing (as in Herdr's app,
@@ -400,7 +411,8 @@ uses it.
   Safari's bars. The pill at the top switches variants; ☰ there has the key flows, the keyboard
   mode and the state.
 - Keys: tap a terminal to type (on the Mac, your keyboard works). Long-press a line to select.
-  ⌃G is the prefix: t new tab, v split, s spaces, p go to, [ copy, j and k for the next and
+  ⌃G is the prefix: t new tab, v split, s spaces, g go to (new: the desktop opens the picker
+  with ⌘P, and ⌃G p is its previous tab), [ copy, j and k for the next and
   previous agent, b agents. ← and → switch variants on the Mac when you aren't typing.
 - `prototypes/ios/shots.sh` renders every screenshot below with headless Chrome into
   `docs/images/ios/`. It needs Google Chrome, ImageMagick and bash 4 or later (Homebrew's).
@@ -447,8 +459,9 @@ With the on-screen keyboard up, and the popups:
 
 What the mini's size means:
 
-- Its points are as dense as an iPhone's (both 163 pt per inch; an 11-inch iPad has 132), so
-  text at the same point size is physically smaller than on a big iPad. The prototype draws the
+- Its points are about as small as an iPhone's (163 pt per inch, against about 153 on the
+  6.3-inch iPhone the prototype models and 132 on an 11-inch iPad), so text at the same point
+  size is physically smaller than on a big iPad. The prototype draws the
   terminal at 13 pt on the mini, 14 pt on an 11-inch iPad and 12.5 pt on the iPhone. The desktop
   uses Operator Mono at 18.7 pt. The phone's font size is decision 5.
 - In landscape, a 300 pt sidebar leaves 833 pt: a two-pane split gets about 57 columns a pane at
@@ -579,8 +592,8 @@ Each with my recommendation.
 
 1. **Does looking at a terminal on the phone take its size, or only typing?** Recommendation:
    on the iPhone, showing a pane takes it, because the desktop's grid can't be read on a phone.
-   Nothing changes on the desktop while the phone is in a pocket, since iOS disconnects in the
-   background (§4). On the iPad mini, the same rule as the desktop's window in front: shown panes
+   Nothing changes on the desktop while the phone is in a pocket, since the app detaches as it
+   goes to the background (§1, §4). On the iPad mini, the same rule as the desktop's window in front: shown panes
    take it.
 2. **Connect through the Mac, or to every machine directly?** Recommendation: through the Mac's
    core first, as the desktop does. It's one key, one route, and no new code paths for machines.

@@ -339,7 +339,7 @@ function prefixKey(key) {
     case 't': return newTab(false);
     case 'v': return newTab(true);
     case 's': return act('spaces');
-    case 'p': return act('palette');
+    case 'g': return act('palette');
     case 'b': return act('browse');
     case 'j': return nextAgent(1);
     case 'k': return nextAgent(-1);
@@ -438,8 +438,8 @@ function termView(tid, opts = {}) {
     ${opts.head || ''}<div class="term" data-term="${tid}" style="--tfs:${fontSize()}px">${rows}</div>
     <button class="latest" data-act="latest" data-arg="${tid}" style="display:none">↓ Latest</button></div>`;
 }
-// The mini's points are as small as an iPhone's (both 163 pt per inch), so it gets about the same
-// size; an 11-inch iPad's points are bigger (132 per inch).
+// The mini's points are about as small as an iPhone's (163 pt per inch, the iPhone about 153), so it
+// gets about the same size; an 11-inch iPad's points are bigger (132 per inch).
 function fontSize() { const d = dev(); return d.kind !== 'ipad' ? 12.5 : Math.min(d.w, d.h) > 800 ? 14 : 13; }
 
 function paneArea(splits) {
@@ -480,7 +480,7 @@ function kbArea(extra = '') {
   const bar = `<div class="accbar">${k('esc', 'Escape')}${`<button class="key ${S.ctrl ? 'on' : ''}" data-act="ctrl">ctrl</button>`}${k('tab', 'Tab')}
     <button class="key accent ${S.prefix ? 'on' : ''}" data-act="key" data-arg="C-g">⌃G</button>${k('←', 'ArrowLeft')}${k('↓', 'ArrowDown')}${k('↑', 'ArrowUp')}${k('→', 'ArrowRight')}
     ${k('|', '|')}${k('~', '~')}${k('/', '/')}${k('-', '-')}${extra}<button class="key" data-act="paste">paste</button><button class="key" data-act="hidekb">⌄</button></div>`;
-  const prefix = S.prefix ? `<div class="prefixrow"><span class="muted">⌃G then</span> <span><b>t</b> new tab</span> <span><b>v</b> split</span> <span><b>s</b> spaces</span> <span><b>p</b> go to</span> <span><b>[</b> copy</span> <span><b>j</b>/<b>k</b> next/prev agent</span> <span><b>b</b> agents</span></div>` : '';
+  const prefix = S.prefix ? `<div class="prefixrow"><span class="muted">⌃G then</span> <span><b>t</b> new tab</span> <span><b>v</b> split</span> <span><b>s</b> spaces</span> <span><b>g</b> go to</span> <span><b>[</b> copy</span> <span><b>j</b>/<b>k</b> next/prev agent</span> <span><b>b</b> agents</span></div>` : '';
   if (REAL) return prefix + bar;
   const rows = S.digits ? ['1234567890', '-/:;()$&@"', '.,?!\''] : ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
   const key = (c) => `<button class="k" data-act="key" data-arg="${esc(S.shift ? c.toUpperCase() : c)}">${esc(S.shift ? c.toUpperCase() : c)}</button>`;
@@ -564,7 +564,7 @@ function overlays() {
   if (S.overlay === 'spaces') h += spacesView();
   if (S.overlay === 'panemap') h += paneMapView();
   if (S.overlay === 'machines') h += machinesView();
-  if (S.overlay === 'keys') h += `<div class="scrim" data-act="close"></div><div class="popup" style="left:5%;right:5%;top:15%;padding:14px;font-size:13px;line-height:1.7"><b>Keys</b><br>⌃G t new tab · ⌃G v split · ⌃G s spaces · ⌃G p go to · ⌃G [ copy mode · ⌃G j/k next/prev agent · ⌃G b agents<br><span class="muted">Hardware keyboard: the desktop's keys.json, ⌘ shortcuts included.</span></div>`;
+  if (S.overlay === 'keys') h += `<div class="scrim" data-act="close"></div><div class="popup" style="left:5%;right:5%;top:15%;padding:14px;font-size:13px;line-height:1.7"><b>Keys</b><br>⌃G t new tab · ⌃G v split · ⌃G s spaces · ⌃G g go to · ⌃G [ copy mode · ⌃G j/k next/prev agent · ⌃G b agents<br><span class="muted">Hardware keyboard: the desktop's keys.json, ⌘ shortcuts included.</span></div>`;
   return h + bannerView() + toastView() + calloutView();
 }
 
