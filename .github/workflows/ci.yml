@@ -17,10 +17,11 @@ concurrency:
 jobs:
   # Everything runs here, on every PR: these jobs are the check, and nothing is run locally as a
   # gate. Standard GitHub-hosted runners, macOS included, are free on this public repository.
-  # `check` is the Linux build and tests, `macos` the same on Apple silicon, where the macOS-only
-  # code and tests run too (CoreText, the libghostty-vt xcframework link, the spinner layers, the
-  # centered fonts), `ios` builds the iOS app, `tagged-build` builds libghostty-vt on Linux at a
-  # release tag, and `e2e` runs the whole app through the scenarios on both (docs/e2e.md).
+  # `check` is the Linux build and tests, `tagged-build` builds libghostty-vt on Linux at a release
+  # tag, and `e2e` runs the whole app through the scenarios on Linux (docs/e2e.md). `macos` does
+  # all of it that needs a Mac, on one runner: the same tests on Apple silicon, where the
+  # macOS-only code and tests run too (CoreText, the libghostty-vt xcframework link, the spinner
+  # layers, the centered fonts), the iOS app's build, and the scenarios.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -60,54 +61,71 @@ jobs:
         run: just tagged-build
 
   macos:
-    # Apple silicon, the macOS the release builds on (release-artifacts.yml).
-    runs-on: macos-26
-    timeout-minutes: 60
+    # Everything that needs a Mac, as one job on one runner: Apple silicon runners are scarce, and
+    # a job that waits too long for one is cancelled before it starts, so a run asks for one. Its
+    # parts are steps, each named for what it checks, and each runs even if one before it failed,
+    # so the job's failing steps name the parts that failed. They share the setup and one Cargo
+    # cache (`just test` and `just e2e` build the same debug app).
+    #
+    # The newest macOS GitHub has: `xcode-27` is its macOS 27 image on Apple silicon (there is no
+    # macos-27 label), with Xcode 27 as its default. Xcode's actool compiles the Icon Composer
+    # icon for the iOS bundle; its SDKs link the macOS and iOS builds.
+    runs-on: xcode-27
+    # Each part has its own timeout, so one that hangs fails its step and the parts after it still
+    # run; the job's is the cap on them all.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - name: just test
+      - id: setup
+        uses: ./.github/actions/setup
+      - name: macos (just test)
+        # As `check`, on Apple silicon, where the macOS-only code and tests run too.
+        timeout-minutes: 45
         run: just test
       - name: failed frames
-        if: failure()
+        if: failure() && steps.setup.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: frames-failures-macos
           path: target/tmp/frames-failures
           if-no-files-found: ignore
-
-  ios:
-    # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so neither job
-    # above builds it. Clippy for an iPhone and the simulator, then the simulator's app bundle
-    # (the icon through actool). Its plain parts (the key mapping, the iOS state, the SSH
-    # transport) are tested by `just test` above; running tests in a simulator adds nothing here.
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - name: just ios-check
+      - name: ios (just ios-check)
+        # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so no other
+        # step builds it. Clippy for an iPhone and the simulator, then the simulator's app bundle
+        # (the icon through actool). Its plain parts (the key mapping, the iOS state, the SSH
+        # transport) are tested by `just test`; running tests in a simulator adds nothing here.
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 30
         run: just ios-check
+      - name: e2e (just e2e)
+        # As the `e2e` job, in the runner's logged-in desktop: the window opens on its display.
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 30
+        run: just e2e --app frontend
+      - name: e2e report
+        # The run's report, screenshots, trees and app logs (target/e2e/<run>/).
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos
+          path: target/e2e/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: leave the report out of the cache
+        if: always()
+        run: rm -rf target/e2e
 
   e2e:
     # The whole app in a real window on isolated cores, through every scenario, herdr-frontend
     # alone: Herdr app isn't on the runners, and the side-by-side comparison is local only
-    # (docs/e2e.md "On CI"). On Linux the window opens on a headless sway, drawn by lavapipe.
-    name: e2e (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux
-            os: ubuntu-latest
-          - name: macos
-            os: macos-26
-    runs-on: ${{ matrix.os }}
+    # (docs/e2e.md "On CI"). The window opens on a headless sway, drawn by lavapipe. The macOS
+    # run is a step of the `macos` job.
+    name: e2e (linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: packages
-        if: runner.os == 'Linux'
         # As `check`, plus sway for a compositor to open the window on, grim for the
         # screenshots and jq for scripts/headless-wayland.
         run: |
@@ -115,19 +133,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev sway grim jq
       - uses: ./.github/actions/setup
       - name: just e2e
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            scripts/headless-wayland just e2e --app frontend
-          else
-            just e2e --app frontend
-          fi
+        run: scripts/headless-wayland just e2e --app frontend
       - name: report
         # The run's report, screenshots, trees and app logs (target/e2e/<run>/).
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-${{ matrix.name }}
+          name: e2e-linux
           path: target/e2e/
           if-no-files-found: ignore
           retention-days: 14

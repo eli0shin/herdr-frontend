@@ -107,8 +107,9 @@ It takes the release's `tag` and runs:
 
 Its `check` job, on Linux, checks that the release exists and that the tag's `package.json`,
 `Cargo.toml` and `Cargo.lock` carry the tag's version. Its `macos` job then runs
-`scripts/release-macos` on a `macos-26` runner (Apple silicon), uploads the two files with
-`gh release upload --clobber`, and writes an **Install** section into the release notes, between
+`scripts/release-macos` on an `xcode-27` runner (GitHub's macOS 27 image on Apple silicon, with
+Xcode 27; there is no `macos-27` label), uploads the two files with `gh release upload --clobber`,
+and writes an **Install** section into the release notes, between
 `<!-- release-artifacts: install -->` markers that each run replaces. The section says whether the
 download is notarized, and the job summary says the same. The `macos` job needs `contents: write`
 for the upload and the notes edit, which `version.yml` grants the `artifacts` job.
@@ -135,9 +136,9 @@ allowed:
 So the release build runs on GitHub's macOS runner, which is Apple hardware, from this workflow
 only. Standard runners, macOS included, are free and unlimited in public repositories
 ([GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)),
-so a release costs nothing, and neither do `ci.yml`'s macOS jobs, which build and test every PR
-on the same runners (but never sign or package). If the repository goes private, the macOS
-minutes draw on the account's included Actions usage.
+so a release costs nothing, and neither does `ci.yml`'s `macos` job, which builds and tests
+every PR on the same kind of runner (but never signs or packages). If the repository goes
+private, the macOS minutes draw on the account's included Actions usage.
 
 ### What it builds
 

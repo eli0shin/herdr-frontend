@@ -41,10 +41,11 @@ may tile the Herdr app window, so its screenshots can be a different size from h
 
 ## On CI
 
-`ci.yml`'s `e2e` jobs run `just e2e --app frontend` on every PR, on a macOS runner (Apple silicon)
-and on Linux, with the pinned `hc` (`HERDR_TEST_HC`). Herdr app isn't on the runners, so CI never
-compares: it checks that herdr-frontend opens on each seeded core, does every step, captures
-every step, and shows what each `expect` asks for. Any of those failing fails the job.
+`ci.yml` runs `just e2e --app frontend` on every PR, on a macOS 27 runner (Apple silicon, the
+`xcode-27` image, a step of the `macos` job) and on Linux (the `e2e (linux)` job), with the
+pinned `hc` (`HERDR_TEST_HC`). Herdr app isn't on the runners, so CI never compares: it checks
+that herdr-frontend opens on each seeded core, does every step, captures every step, and shows
+what each `expect` asks for. Any of those failing fails the job.
 
 - **macOS:** the runner's logged-in desktop; the window opens on its display.
 - **Linux:** `scripts/headless-wayland just e2e --app frontend` starts sway with
@@ -53,7 +54,7 @@ every step, and shows what each `expect` asks for. Any of those failing fails th
   harness waits for the window to map with app id `dev.herdr.frontend` (`swaymsg -t get_tree`).
   The same script runs it locally on a Linux machine without opening a window on its screen.
 
-Each job uploads its `target/e2e/<run>/` (report, screenshots, trees, the app's logs) as the
+Each run uploads its `target/e2e/<run>/` (report, screenshots, trees, the app's logs) as the
 `e2e-macos` or `e2e-linux` artifact, whether it passed or not.
 
 ## What it touches, and what it never does
