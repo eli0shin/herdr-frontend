@@ -3639,8 +3639,10 @@ impl State {
     /// the alternate screen, which has no scrollback, the arrows (xterm's alternate scroll);
     /// both in whole lines. Otherwise the scrollback moves: a notch by whole lines, a trackpad
     /// (and its momentum) or a free-spinning wheel smoothly, by the pixel, with part of a row in
-    /// view between rows, in the frame the event lands. Only the terminal in use sends the
-    /// program anything: over another pane the wheel moves the scrollback alone.
+    /// view between rows, in the frame the event lands. The wheel goes to the pane under the
+    /// pointer, in use or not, and with the window in the background too, as Herdr app and every
+    /// macOS terminal scroll: it never moves focus. Its DATA from a pane that doesn't hold its
+    /// size tells the core the pane's grid first ([`State::send_data`]).
     pub fn pane_wheel(&mut self, pane: &str, ev: &WheelEvent, tx: &mut Tx) -> bool {
         let Some(address) = self.surface_address(pane) else {
             return false;
@@ -3652,7 +3654,6 @@ impl State {
             ev.dy
         };
         let speed = self.config.settings.terminal_scroll_speed;
-        let in_use = self.in_use() == Some(address.as_str());
         let line = self.face(self.scale).cell_pt().1;
         let zoom = self.zoom();
         let Some(viewer) = self.viewers.get_mut(&address) else {
@@ -3662,9 +3663,6 @@ impl State {
             .shown()
             .is_some_and(|s| s.active_screen == ActiveScreen::Alternate);
         let to_program = viewer.tracks_mouse() && !ev.mods.shift;
-        if !in_use && (alternate || to_program) {
-            return true;
-        }
         let notched = ev.notch || !ev.precise;
         if !notched && !alternate && !to_program {
             // Rune's delta and the cell are both in the zoomed view's points.

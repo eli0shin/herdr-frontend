@@ -53,9 +53,9 @@ fn shell(rt: &mut Runtime<State>, fake: &Fake, text: &str) {
     program(rt, fake, &bytes);
 }
 
-/// The DATA frames `t1` was sent since `from`, joined.
-fn typed(fake: &Fake, from: usize) -> Vec<u8> {
-    fake.sent_to("t1")[from..]
+/// The DATA frames `address` was sent since `from`, joined.
+fn data_to(fake: &Fake, address: &str, from: usize) -> Vec<u8> {
+    fake.sent_to(address)[from..]
         .iter()
         .filter_map(|o| match o {
             Out::Input(bytes) => Some(bytes.clone()),
@@ -63,6 +63,11 @@ fn typed(fake: &Fake, from: usize) -> Vec<u8> {
         })
         .flatten()
         .collect()
+}
+
+/// The DATA frames `t1` was sent since `from`, joined.
+fn typed(fake: &Fake, from: usize) -> Vec<u8> {
+    data_to(fake, "t1", from)
 }
 
 fn mark(fake: &Fake) -> usize {
@@ -600,23 +605,123 @@ fn an_image_alone_is_ctrl_v_for_a_local_program() {
     assert_eq!(typed(&fake, from), b"\x16");
 }
 
+/// The DATA frames `address` was sent since `from`, joined, as text.
+fn typed_to(fake: &Fake, address: &str, from: usize) -> String {
+    String::from_utf8(data_to(fake, address, from)).unwrap()
+}
+
+/// Where the middle of `t2`'s grid (`pn-2`) is in the window.
+fn middle_of_t2(rt: &Runtime<State>) -> (f32, f32) {
+    let grid = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("screen") && e.path.contains("pane-pn-2/"))
+        .expect("t2's grid");
+    (
+        grid.rect[0] + grid.rect[2] / 2.0,
+        grid.rect[1] + grid.rect[3] / 2.0,
+    )
+}
+
+/// Neovim in the focused pane, an agent's chat beside it: the wheel over the chat scrolls the
+/// chat, as Herdr app does, whatever its program does with the wheel, and the keyboard stays in
+/// Neovim. Hovering there still sends the chat's program nothing.
 #[test]
-fn only_the_pane_in_use_sends_the_program_pointer_input() {
+fn the_wheel_goes_to_the_pane_under_the_pointer_without_focusing_it() {
     let (mut rt, fake, _) = runtime();
-    // t2 tracks the mouse, but pn-1 (t1) has the keyboard.
+    assert_eq!(rt.state.in_use(), Some("t1"));
+    let (x, y) = middle_of_t2(&rt);
+    let stays = |rt: &Runtime<State>| {
+        assert_eq!(rt.state.in_use(), Some("t1"), "the keyboard moved");
+        assert_eq!(rt.state.model.focused_pane().as_deref(), Some("pn-1"));
+    };
+
+    // Its scrollback, on the primary screen.
+    let lines: String = (1..=100).map(|i| format!("line {i}\r\n")).collect();
+    fake.output("t2", format!("\x1bc{lines}").as_bytes());
+    frames(&mut rt, 3);
+    let from = fake.sent_to("t2").len();
+    rt.wheel_xy(x, y, 0.0, 40.0);
+    frames(&mut rt, 3);
+    let shown = &rt.state.viewers["t2"].pane.as_ref().unwrap().snapshot;
+    assert!(!shown.scrollbar.at_bottom, "t2 scrolled back");
+    assert_eq!(
+        typed_to(&fake, "t2", from),
+        "",
+        "the scrollback is the terminal's"
+    );
+    stays(&rt);
+
+    // A program tracking the mouse hears wheel buttons, at the cell under the pointer.
     fake.output("t2", b"\x1bc\x1b[?1003h\x1b[?1006h");
     frames(&mut rt, 3);
-    let (x, y) = rt.find("pane-pn-2").expect("pane 2");
+    let from = fake.sent_to("t2").len();
     rt.wheel_xy(x, y, 0.0, 40.0);
     rt.pointer_move(x + 20.0, y + 20.0);
     frames(&mut rt, 3);
+    let sent = typed_to(&fake, "t2", from);
+    assert_eq!(sent.matches("\x1b[<64;").count(), 3, "{sent:?}");
     assert!(
-        !fake
-            .sent_to("t2")
-            .iter()
-            .any(|o| matches!(o, Out::Input(_) | Out::Automatic(_))),
-        "the program heard pointer input from a pane without the keyboard"
+        !sent.contains("\x1b[<35;"),
+        "hovering a pane without the keyboard reports motion: {sent:?}"
     );
+    stays(&rt);
+
+    // On the alternate screen, the arrows.
+    fake.output("t2", b"\x1bc\x1b[?1049h");
+    frames(&mut rt, 3);
+    let from = fake.sent_to("t2").len();
+    rt.wheel_xy(x, y, 0.0, -40.0);
+    frames(&mut rt, 3);
+    assert_eq!(typed_to(&fake, "t2", from), "\x1b[B\x1b[B\x1b[B");
+    stays(&rt);
+    assert!(
+        !fake.sent_to("t2").contains(&Out::Focus(true)),
+        "t2 was focused"
+    );
+}
+
+/// Another app in front, the pointer over a pane of this window: the wheel still scrolls that
+/// pane, as every macOS terminal does, and the window stays in the background, its focus
+/// where it was. Its DATA first tells the core the pane's grid, as any DATA from the
+/// background does.
+#[test]
+fn the_wheel_scrolls_a_pane_while_the_window_is_in_the_background() {
+    let (mut rt, fake, _) = runtime();
+    fake.output("t2", b"\x1bc\x1b[?1000h\x1b[?1006h");
+    shell(&mut rt, &fake, "\x1b[?1049h");
+    rt.window_focus(false);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.in_use(), None);
+    let marks = [mark(&fake), fake.sent_to("t2").len()];
+
+    // The focused pane, on the alternate screen: arrows.
+    let from = mark(&fake);
+    let (x, y) = cell(&rt, 2, 2);
+    rt.wheel_xy(x, y, 0.0, -40.0);
+    frames(&mut rt, 3);
+    assert_eq!(typed_to(&fake, "t1", from), "\x1b[B\x1b[B\x1b[B");
+
+    // Another pane, tracking the mouse: wheel buttons, after its grid. (A run of the wheel stays
+    // with the pane it began on for half a second, as Chromium latches it.)
+    rt.frame(0.6);
+    let from = fake.sent_to("t2").len();
+    let (x, y) = middle_of_t2(&rt);
+    rt.wheel_xy(x, y, 0.0, 40.0);
+    frames(&mut rt, 3);
+    let sent = fake.sent_to("t2")[from..].to_vec();
+    assert!(matches!(sent.first(), Some(Out::Resize { .. })), "{sent:?}");
+    let reports = typed_to(&fake, "t2", from);
+    assert_eq!(reports.matches("\x1b[<64;").count(), 3, "{reports:?}");
+
+    assert_eq!(rt.state.in_use(), None, "the window came to the front");
+    assert_eq!(rt.state.model.focused_pane().as_deref(), Some("pn-1"));
+    for (address, from) in ["t1", "t2"].into_iter().zip(marks) {
+        assert!(
+            !fake.sent_to(address)[from..].contains(&Out::Focus(true)),
+            "{address} was focused"
+        );
+    }
 }
 
 #[test]

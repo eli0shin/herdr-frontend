@@ -28,6 +28,7 @@ What herdr-frontend does (`crates/app/src/state.rs`):
 | A pane stops being shown, or the window goes to the background | Nothing. It doesn't take the size again until it is shown in the front window again. |
 | A click in the pane in use after another viewer moved its grid | RESIZE, which takes the size back. Herdr app does the same on a mouse-down. |
 | Typing in the pane in use | DATA. The core applies the grid told last. |
+| The wheel over any pane whose program hears it (wheel buttons while it tracks the mouse, arrows on the alternate screen), in use or not, the window in front or not | DATA, as typing. A pane shown in the front window told its grid already; in a window in the background, the row below. Scrolling a pane's scrollback sends nothing. |
 | DATA from a pane that isn't shown in the front window (a drop or paste into a window in the background, a file landing after `terminal.put`) | RESIZE first, with its pane's grid, or with the core's grid when no shown pane draws it. That way the core never applies a stale grid. |
 | The terminal engine answers the program's query | AUTOMATIC_INPUT when the stream confirmed it (`hello.features` and the attach reply). If the stream didn't, only a pane shown in the front window answers, as DATA, and only while no other viewer has moved its grid. Every other reply is dropped, because as DATA it would take the size. |
 
@@ -38,8 +39,9 @@ leaves under whole rows is background above the grid, so a grid at the pane's si
 bottom row on the pane's bottom edge, and the rows of a grid at another size stay where they are
 when the resize lands. Split panes are laid out in whole cells, so a grid that holds its pane's size fills it to
 the divider. herdr-frontend takes the size only for panes it shows while its window is in front,
-and takes it back from another viewer only on real use (focusing the pane, a click, typing) or
-when the pane's grid changes.
+and takes it back from another viewer only on real use (focusing the pane, a click, typing, the
+wheel going to its program) or when the pane's grid changes. DATA from a pane in a window in the
+background (a drop, a paste, the wheel) takes it too, after telling the core its pane's grid.
 
 The one exception is a grid that herdr-frontend itself makes the core apply: RESIZE, or DATA that
 applies the grid it told. Its local terminal moves to that grid as the frame is sent, as Ghostty
@@ -70,7 +72,7 @@ Choices made on purpose:
   refits hidden tabs about a second after its window settles, and reattaches without `resumed`
   after a core restart (`herdr-core-protocol.md` §4, items 1-3). herdr-frontend follows those
   sizes without fighting them, and takes the size back on its next real use: focusing the pane,
-  a click, or typing.
+  a click, typing, or the wheel going to its program.
 
 ## Two viewers and in-band size reports
 
