@@ -254,7 +254,8 @@ impl State {
     /// anywhere on iOS does, in place of the desktop's right-click menu (the menu's More… opens
     /// that). False for the pointer's right-click, which is the desktop's.
     pub(crate) fn ios_long_press(&mut self, pane: &str, p: rune::PointerEvent) -> bool {
-        if !self.ios.as_ref().is_some_and(|ios| ios.finger) {
+        // The peek keeps the desktop's menu: it draws no touch selection.
+        if pane == super::PEEK || !self.ios.as_ref().is_some_and(|ios| ios.finger) {
             return false;
         }
         let Some(address) = self.surface_address(pane) else {

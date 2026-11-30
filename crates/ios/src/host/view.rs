@@ -26,7 +26,7 @@ use objc2_ui_kit::{
     UIUserInterfaceStyle, UIView, UIViewController,
 };
 use rune::embed::LayerHost;
-use rune::{PhysicalInput, TouchPhase};
+use rune::{GesturePhase, PhysicalInput, TouchPhase, WheelEvent};
 
 use herdr_frontend::State;
 use herdr_frontend::ios::{Device, Machine, Press, Request};
@@ -268,26 +268,32 @@ impl Host {
         self.wake();
     }
 
-    /// A trackpad's two fingers or a mouse wheel on the iPad: scrolls, as on the desktop.
+    /// A trackpad's two fingers or a mouse wheel on the iPad: scrolls point by point, as the
+    /// desktop's trackpad does (UIKit reports both as translations in points).
     fn scroll(&mut self, state: UIGestureRecognizerState, at: (f32, f32), moved: (f32, f32)) {
         let rt = self.layer.runtime_mut();
-        match state {
+        let (phase, delta) = match state {
             UIGestureRecognizerState::Began => {
-                self.scrolled = moved;
                 rt.state.ios_finger(false);
-                rt.wheel_began();
-                rt.wheel_xy(at.0, at.1, moved.0, moved.1);
+                (GesturePhase::Began, moved)
             }
-            UIGestureRecognizerState::Changed => {
-                let (dx, dy) = (moved.0 - self.scrolled.0, moved.1 - self.scrolled.1);
-                self.scrolled = moved;
-                rt.wheel_xy(at.0, at.1, dx, dy);
-            }
-            _ => {
-                self.scrolled = (0.0, 0.0);
-                rt.wheel_ended();
-            }
-        }
+            UIGestureRecognizerState::Changed => (
+                GesturePhase::Moved,
+                (moved.0 - self.scrolled.0, moved.1 - self.scrolled.1),
+            ),
+            _ => (GesturePhase::Ended, (0.0, 0.0)),
+        };
+        self.scrolled = if phase == GesturePhase::Ended {
+            (0.0, 0.0)
+        } else {
+            moved
+        };
+        rt.wheel_event(
+            WheelEvent::new(delta.0, delta.1)
+                .at(at.0, at.1)
+                .precise(true)
+                .phase(phase),
+        );
         self.wake();
     }
 
