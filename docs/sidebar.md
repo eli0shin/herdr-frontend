@@ -79,7 +79,8 @@ all at the same step. With motion reduced in System Settings, they hold still at
 
 On Linux under Wayland, each ring is a subsurface of the window's own surface instead
 (`src/spinners/wayland.rs`), its twelve steps drawn once into shared-memory buffers: a step
-commits only that small surface, and the window draws nothing. After each frame Rune draws, a
+commits only that small surface, and the window draws nothing. While Rune draws frames anyway, a
+step commits right after Rune's next one, for the compositor to take both in one composite. After each frame Rune draws, a
 ring that moved, came or went takes its new place and the window's surface is committed again,
 for it to land with that frame. The compositor may apply that commit a refresh later, so on a
 zoom or a live resize a ring can land a frame after its row; that's known and accepted. A frame

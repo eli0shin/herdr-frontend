@@ -640,6 +640,13 @@ window full screen on the 4K monitor at 1.333:
 
 The window draws nothing for a step: 0.5 frames a second is its 2.5 s refresh.
 
+While Rune is drawing anyway (output streaming, a flood), a ring's step waits for Rune's next
+frame and commits right after it, so Hyprland takes both in one composite. Committed on its own
+between Rune's frames, each step had Hyprland composite once more and Rune's next frame miss a
+refresh: `just latency`'s `yes` flood showed 89 to 93% of its refreshes, and one run failed the
+90% check. With the steps riding Rune's frames it showed 99% in three runs out of three, against
+96 to 97% with the rings Rune draws.
+
 A subsurface's place lands with the window surface's next commit. After each frame Rune draws,
 the window's surface is committed once more for the rings that moved, and the compositor may
 apply that commit a refresh after the frame. Recordings of the monitor (`gpu-screen-recorder`'s

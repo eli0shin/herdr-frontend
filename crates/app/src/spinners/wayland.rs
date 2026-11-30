@@ -8,7 +8,8 @@
 //!   ours, on the window's `wl_surface` (`WindowHandle::with_raw_handle`), as Rune's own CPU
 //!   frames are (`rune:crates/rune/src/platform/cpu_frames/wayland.rs`). They take no input: a
 //!   click goes through to the window. Each ring's [`STEPS`] frames are drawn once, on the CPU,
-//!   into `wl_shm` buffers, and a step attaches the next one.
+//!   into `wl_shm` buffers, and a step attaches the next one: right after Rune's next frame while
+//!   Rune is drawing ([`RUNE_DRAWING`]), from a thread of its own while it isn't.
 //! - **With Rune's frames.** A subsurface's place is the window surface's state, which applies
 //!   with its next commit. After each frame Rune draws ([`frame_drawn`]), a ring that moves,
 //!   comes, goes or changes is put in synchronized mode, its new buffer and place are made
