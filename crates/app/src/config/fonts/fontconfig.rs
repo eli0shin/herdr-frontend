@@ -33,11 +33,11 @@ use std::ptr;
 use std::sync::{LazyLock, Mutex};
 
 use fontconfig_sys::constants::{
-    FC_FAMILY, FC_FILE, FC_INDEX, FC_MONO, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_ROMAN, FC_SPACING,
-    FC_STYLE, FC_WEIGHT, FC_WEIGHT_BOLD,
+    FC_CHARSET, FC_FAMILY, FC_FILE, FC_INDEX, FC_LANG, FC_MONO, FC_SIZE, FC_SLANT, FC_SLANT_ITALIC,
+    FC_SLANT_ROMAN, FC_SPACING, FC_STYLE, FC_WEIGHT, FC_WEIGHT_BOLD,
 };
 use fontconfig_sys::statics::LIB_RESULT;
-use fontconfig_sys::{Fc, FcConfig, FcMatchPattern, FcPattern, FcResultMatch};
+use fontconfig_sys::{Fc, FcConfig, FcLangEqual, FcMatchPattern, FcPattern, FcResultMatch};
 
 /// What a discovery asks for: Ghostty's `Descriptor`, less its size, codepoint and variations,
 /// which the terminal font's lookup doesn't set.
@@ -48,6 +48,16 @@ pub struct Query<'a> {
     pub style: Option<&'a str>,
     pub bold: bool,
     pub italic: bool,
+}
+
+/// A face fallback discovery found ([`Fontconfig::fallbacks`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fallback {
+    pub file: PathBuf,
+    pub index: u32,
+    /// Its presentation is emoji: its languages include `und-zsye`, as Ghostty's
+    /// `DeferredFace.hasCodepoint` reads it, without opening the file.
+    pub emoji: bool,
 }
 
 /// A fontconfig configuration to look faces up in.
@@ -175,6 +185,76 @@ impl Fontconfig {
         }
     }
 
+    /// The faces that have `c`, best first, as Ghostty's fallback discovery sorts them for the
+    /// glyph atlas (`discoverFallback`, `Descriptor.toFcPattern` with a code point): a pattern of
+    /// `c`'s character set, the size in whole points and `FC_MONO` spacing, filled in and sorted
+    /// untrimmed, each face kept only if it has `c`. At most `limit` of them.
+    pub fn fallbacks(&self, c: char, points: f64, limit: usize) -> Vec<Fallback> {
+        let lib = self.lib;
+        let mut found = Vec::new();
+        // SAFETY: fontconfig calls on a pattern, character set and font set this function makes
+        // and destroys; the character sets read from the sorted faces live as long as the set.
+        unsafe {
+            let pattern = (lib.FcPatternCreate)();
+            if pattern.is_null() {
+                return found;
+            }
+            let chars = (lib.FcCharSetCreate)();
+            if !chars.is_null() {
+                (lib.FcCharSetAddChar)(chars, c as u32);
+                (lib.FcPatternAddCharSet)(pattern, FC_CHARSET.as_ptr(), chars);
+                (lib.FcCharSetDestroy)(chars);
+            }
+            (lib.FcPatternAddInteger)(pattern, FC_SIZE.as_ptr(), points.round() as c_int);
+            // Always, as for the terminal font: fontconfig's sort then prefers monospace faces.
+            (lib.FcPatternAddInteger)(pattern, FC_SPACING.as_ptr(), FC_MONO);
+            (lib.FcConfigSubstitute)(self.config, pattern, FcMatchPattern);
+            (lib.FcDefaultSubstitute)(pattern);
+            let mut result = 0;
+            let set = (lib.FcFontSort)(self.config, pattern, 0, ptr::null_mut(), &mut result);
+            (lib.FcPatternDestroy)(pattern);
+            if set.is_null() {
+                return found;
+            }
+            let fonts: &[*mut FcPattern] = match (*set).fonts.is_null() {
+                false if result == FcResultMatch => {
+                    std::slice::from_raw_parts((*set).fonts, (*set).nfont.max(0) as usize)
+                }
+                _ => &[],
+            };
+            for &font in fonts {
+                if found.len() == limit {
+                    break;
+                }
+                let mut has: *mut fontconfig_sys::FcCharSet = ptr::null_mut();
+                let covers = (lib.FcPatternGetCharSet)(font, FC_CHARSET.as_ptr(), 0, &mut has)
+                    == FcResultMatch
+                    && !has.is_null()
+                    && (lib.FcCharSetHasChar)(has, c as u32) != 0;
+                let Some(index) = index(lib, font).filter(|&i| i <= 0xFFFF) else {
+                    continue;
+                };
+                if !covers {
+                    continue;
+                }
+                let mut langs: *mut fontconfig_sys::FcLangSet = ptr::null_mut();
+                let emoji = (lib.FcPatternGetLangSet)(font, FC_LANG.as_ptr(), 0, &mut langs)
+                    == FcResultMatch
+                    && !langs.is_null()
+                    && (lib.FcLangSetHasLang)(langs, c"und-zsye".as_ptr().cast()) == FcLangEqual;
+                if let Some(file) = self.strings(font, FC_FILE).into_iter().next() {
+                    found.push(Fallback {
+                        file: PathBuf::from(file),
+                        index: index as u32,
+                        emoji,
+                    });
+                }
+            }
+            (lib.FcFontSetDestroy)(set);
+        }
+        found
+    }
+
     /// Every value of the string property `key` of `font`.
     ///
     /// # Safety
@@ -267,6 +347,32 @@ mod tests {
             return None;
         };
         Some((fc, dir))
+    }
+
+    /// A Nerd Font icon is found in the one face that has it, at its index, as text; a
+    /// character no face has is found nowhere.
+    #[test]
+    fn fallbacks_are_the_faces_that_have_the_character() {
+        let Some((fc, dir)) = fixture("fallbacks") else {
+            return;
+        };
+        let found = fc.fallbacks('\u{f015}', 14.0, 4);
+        let names: Vec<_> = found
+            .iter()
+            .map(|f| {
+                (
+                    f.file.file_name().unwrap().to_string_lossy().into_owned(),
+                    f.index,
+                    f.emoji,
+                )
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [("SymbolsNerdFont-Regular.ttf".to_owned(), 0, false)]
+        );
+        assert!(fc.fallbacks('\u{10FFFD}', 14.0, 4).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn query(family: &str) -> Query<'_> {

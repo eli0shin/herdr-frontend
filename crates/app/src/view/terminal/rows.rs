@@ -1025,7 +1025,7 @@ mod tests {
         assert!(face.covers('\u{e0a0}'));
         let row = built("\u{e0a0} a");
         assert_eq!(row.text, "  a");
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
             assert_eq!(row.atlas.iter().map(|c| c.col).collect::<Vec<_>>(), [0]);
         }
     }

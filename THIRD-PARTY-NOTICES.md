@@ -175,6 +175,7 @@ and Zig's compiler runtime:
 | ---- | ----- | ------ | ------- |
 | JetBrains Mono 2.304 | `assets/fonts/JetBrainsMono-Variable.ttf`, `assets/fonts/JetBrainsMono-Italic-Variable.ttf` | [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono) | SIL Open Font License 1.1, [assets/fonts/OFL-JetBrainsMono.txt](assets/fonts/OFL-JetBrainsMono.txt) |
 | Symbols Nerd Font 3.4.0 | `assets/fonts/SymbolsNerdFont-Regular.ttf` | [ryanoasis/nerd-fonts](https://github.com/ryanoasis/nerd-fonts) | MIT, [assets/fonts/MIT-SymbolsNerdFont.txt](assets/fonts/MIT-SymbolsNerdFont.txt) |
+| Noto Emoji 1.002 (the Linux build only), the copy Ghostty 1.3.1 embeds | `assets/fonts/NotoEmoji-Regular.ttf` | [googlefonts/noto-emoji](https://github.com/googlefonts/noto-emoji) | SIL Open Font License 1.1, [assets/fonts/OFL-NotoEmoji.txt](assets/fonts/OFL-NotoEmoji.txt) |
 | Geist Mono (tests only, not in the app) | `crates/terminal/tests/fonts/GeistMono-Variable.ttf` | [vercel/geist-font](https://github.com/vercel/geist-font) | SIL Open Font License 1.1, [crates/terminal/tests/fonts/OFL-GeistMono.txt](crates/terminal/tests/fonts/OFL-GeistMono.txt) |
 | Source Code Pro 2.042 (tests only, not in the app) | `crates/font-shift/tests/fonts/SourceCodePro-Regular.otf` | [adobe-fonts/source-code-pro](https://github.com/adobe-fonts/source-code-pro) | SIL Open Font License 1.1, [crates/font-shift/tests/fonts/OFL-SourceCodePro.txt](crates/font-shift/tests/fonts/OFL-SourceCodePro.txt) |
 

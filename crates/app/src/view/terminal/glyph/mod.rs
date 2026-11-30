@@ -23,15 +23,24 @@
 //!   in sRGB (Ghostty uses Display P3 for its P3 surface; ours is sRGB) with the darker edges
 //!   Ghostty's shader gives them, text glyphs as an alpha mask in the cell's color.
 //!
+//! On Linux the same cells are drawn as Ghostty's FreeType face draws them ([`freetype`]): the
+//! same fallback order with fontconfig's discovery and the installed emoji fonts, the same
+//! constraints, outlines unhinted when constrained and light-hinted otherwise, and color bitmaps
+//! resized to their box.
+//!
 //! What it doesn't take: clusters of several code points other than a variation selector
 //! (combining marks, emoji ZWJ sequences, skin tones). Those stay pinned cells Rune shapes, as do
-//! all cells off macOS.
+//! all cells elsewhere.
 
 pub mod constraint;
 #[cfg(target_vendor = "apple")]
 mod coretext;
+#[cfg(target_os = "linux")]
+mod coverage;
 #[cfg(target_vendor = "apple")]
 pub mod discovery;
+#[cfg(target_os = "linux")]
+mod freetype;
 mod tables;
 
 use std::cell::RefCell;
@@ -42,6 +51,13 @@ use rune::Pixels;
 use terminal::Rgb;
 
 use super::font::Face;
+
+/// The Noto Emoji Ghostty embeds on Linux as its text emoji face, after the color one
+/// (`ghostty:src/font/embedded.zig` `emoji_text`, at `v1.3.1`): `✔`, `⚠` and the like, which are
+/// text by default, draw from it where the terminal font and the Nerd Font don't have them.
+#[cfg(target_os = "linux")]
+pub const NOTO_EMOJI: &[u8] =
+    include_bytes!("../../../../../../assets/fonts/NotoEmoji-Regular.ttf");
 
 /// The Symbols Nerd Font 3.4.0 Ghostty embeds as a fallback (`ghostty:src/font/embedded.zig`).
 pub const SYMBOLS_NERD_FONT: &[u8] =
@@ -178,9 +194,52 @@ fn rasterize(face: &Face, text: &str, constraint_width: u32) -> Option<GlyphImag
     })
 }
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(target_os = "linux")]
+fn rasterize(face: &Face, text: &str, constraint_width: u32) -> Option<GlyphImage> {
+    let (c, presentation) = single(text)?;
+    let r = freetype::render(face, c, presentation, constraint_width)?;
+    Some(GlyphImage {
+        x: r.x,
+        top: r.top,
+        width: r.width,
+        height: r.height,
+        color: r.color,
+        data: r.data,
+        tinted: RefCell::new(HashMap::new()),
+    })
+}
+
+#[cfg(not(any(target_vendor = "apple", target_os = "linux")))]
 fn rasterize(_: &Face, _: &str, _: u32) -> Option<GlyphImage> {
     None
+}
+
+/// The straight color Ghostty blends for a color glyph's premultiplied channel `v` at alpha `a`.
+/// Its color atlas is an sRGB texture (`Metal.zig` `initAtlasTexture`), so sampling decodes the
+/// premultiplied value, and with native blending its shader divides out the alpha and encodes
+/// again (`shaders.metal` `ATLAS_COLOR`): `encode(decode(v) / a)`. Where the glyph is partly
+/// covered, that's darker than `v / a`, and it's what Ghostty shows.
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+fn ghostty_straight(v: u8, a: u8) -> u8 {
+    if a == 0 {
+        return 0;
+    }
+    let decode = |v: f64| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let encode = |v: f64| {
+        if v <= 0.0031308 {
+            v * 12.92
+        } else {
+            v.powf(1.0 / 2.4) * 1.055 - 0.055
+        }
+    };
+    let linear = decode(f64::from(v) / 255.0) / (f64::from(a) / 255.0);
+    (encode(linear.min(1.0)) * 255.0).round() as u8
 }
 
 /// What presentation a cell asks for.
@@ -204,7 +263,7 @@ pub fn is_emoji_presentation(c: char) -> bool {
 }
 
 /// The one character a cell holds, with a variation selector read as its presentation.
-#[cfg(any(target_vendor = "apple", test))]
+#[cfg(any(target_vendor = "apple", target_os = "linux", test))]
 fn single(text: &str) -> Option<(char, Presentation)> {
     let mut chars = text.chars();
     let c = chars.next()?;
