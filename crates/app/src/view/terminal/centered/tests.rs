@@ -230,3 +230,15 @@ fn a_face_with_new_bytes_replaces_its_old_files() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// Operator Mono 18.7 pt × 2 in a cell 20% wider (32 px): FreeType's face is its rounded 27 px
+/// advance, so Ghostty moves it 2.5 px rounded, 3; CoreText moves the exact fraction.
+#[test]
+fn the_shift_is_ghosttys_for_this_platforms_face() {
+    let exact = super::shift(32.0, 27.43);
+    if terminal::face::FREETYPE {
+        assert_eq!(exact, 3.0);
+    } else {
+        assert_eq!(exact, font_shift::ghostty_dx(32.0, 27.43));
+    }
+}
