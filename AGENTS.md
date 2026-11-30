@@ -46,8 +46,8 @@ and runs `tickets lint`. Only the orchestrator runs `tickets done`.
 - CI on the PR is the check. GitHub Actions runs the full test suite and the e2e scenarios on
   macOS and Linux runners, and every job must be green on the PR. Don't run the whole suite or
   `just ci` locally before pushing: push, and let PR CI run it. Run only what you need while
-  developing. When the PR is ready, tell the orchestrator with `ask_orchestrator`, including the
-  head SHA and the green GitHub runs.
+  developing. When the PR is pushed, tell the orchestrator with `ask_orchestrator`, including the
+  head SHA. Never poll or wait on CI: PR Watch tells you when a check fails.
 - Run commands through the `justfile` recipes. Never report a recipe as passing unless you ran it
   and it passed; if a tool is missing, say so and stop instead of substituting other commands.
 - Never leave a failing build. If a check fails or hangs and you think your change didn't cause it,
