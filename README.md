@@ -11,18 +11,22 @@ Status: under construction. See `docs/` for research and the plan.
 
 ## Install
 
-On an Apple silicon Mac (there's no Intel build):
+On an Apple silicon Mac (there's no Intel build), or on Linux on x86_64:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash
 ```
 
-It downloads the latest [GitHub Release](https://github.com/eli0shin/herdr-frontend/releases)'s
+On a Mac it downloads the latest
+[GitHub Release](https://github.com/eli0shin/herdr-frontend/releases)'s
 `herdr-frontend-<version>-macos.dmg` (notarized by Apple) and checks its SHA-256, installs
 `herdr-frontend.app` into `/Applications`, and links the `herdr-frontend` command into
-`~/.local/bin`. It's safe to run again. Anywhere else (Linux, an Intel Mac) it prints
-`herdr-frontend: macOS on Apple silicon only; skipping install on <os>/<arch>.` and exits 0,
-installing nothing, so a dotfiles run that installs it everywhere doesn't fail. herdr-frontend needs
+`~/.local/bin`. On Linux it downloads `herdr-frontend-<version>-linux-x86_64.tar.gz` and checks
+its SHA-256, puts its `herdr-frontend` folder in `~/.local/share`, adds its desktop entry and icon
+there so launchers list it, and links the command the same way. It's safe to run again. Anywhere
+else (an Intel Mac, another architecture, a musl Linux) it prints
+`herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on <os>/<arch>.`
+and exits 0, installing nothing, so a dotfiles run that installs it everywhere doesn't fail. herdr-frontend needs
 [herdr-core](https://github.com/herdrdev/herdr-core): if there's no `hc`, the script says how to
 install it, and installs nothing else.
 

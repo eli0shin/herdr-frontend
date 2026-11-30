@@ -3,15 +3,20 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash
 #
-# Downloads herdr-frontend-<version>-macos.dmg and its .sha256, checks the checksum, copies
-# herdr-frontend.app out of the .dmg into /Applications and links the herdr-frontend command into
-# ~/.local/bin (docs/release.md "Installing and updating"). Apple silicon Macs only: anywhere else
-# (Linux, an Intel Mac) it says so in one line and exits 0, installing nothing, so a dotfiles run
-# on another machine doesn't fail. Safe to run again: it replaces an older app, and leaves the same
-# version alone. It never installs anything else: with no herdr-core it says how to get one.
+# On an Apple silicon Mac it downloads herdr-frontend-<version>-macos.dmg and its .sha256, checks
+# the checksum, copies herdr-frontend.app out of the .dmg into /Applications and links the
+# herdr-frontend command into ~/.local/bin (docs/release.md "Installing and updating"). On Linux
+# (x86_64, glibc) it downloads herdr-frontend-<version>-linux-x86_64.tar.gz and its .sha256, checks
+# the checksum, puts its herdr-frontend folder in ~/.local/share ($XDG_DATA_HOME), adds the desktop
+# entry and icon there, and links the command the same way. Anywhere else (an Intel Mac, another
+# architecture or a musl Linux) it says so in one line and exits 0, installing nothing, so a
+# dotfiles run on another machine doesn't fail. Safe to run again: it replaces an older app, and
+# leaves the same version alone. It never installs anything else: with no herdr-core it says how to
+# get one.
 #
-# HERDR_FRONTEND_APP_DIR and HERDR_FRONTEND_BIN_DIR move the app and the command, as for
-# `just install`. HERDR_FRONTEND_VERSION installs that version instead of the latest.
+# HERDR_FRONTEND_APP_DIR (the folder that holds herdr-frontend.app, or the herdr-frontend folder on
+# Linux) and HERDR_FRONTEND_BIN_DIR move the app and the command, as for `just install`.
+# HERDR_FRONTEND_VERSION installs that version instead of the latest.
 # HERDR_FRONTEND_RELEASE_URL (the latest release's JSON) and HERDR_FRONTEND_DOWNLOAD_URL (where
 # each release's files are, under v<version>/) point it at another server, a local one in tests.
 #
@@ -20,7 +25,8 @@
 # HERDR_FRONTEND_STAGE_DIR given:
 #
 # - `stage` downloads and checks the version as an install does, into
-#   <stage dir>/<version>/herdr-frontend.app, and leaves the installed app alone;
+#   <stage dir>/<version>/herdr-frontend.app (herdr-frontend on Linux), and leaves the installed
+#   app alone;
 # - `swap` checks that staged app again and swaps it in for the installed one.
 #
 # Neither links the command or prints the notes; the update restarts the window itself.
@@ -29,7 +35,6 @@ set -euo pipefail
 repo=eli0shin/herdr-frontend
 release_url=${HERDR_FRONTEND_RELEASE_URL:-https://api.github.com/repos/$repo/releases/latest}
 download_url=${HERDR_FRONTEND_DOWNLOAD_URL:-https://github.com/$repo/releases/download}
-apps=${HERDR_FRONTEND_APP_DIR:-/Applications}
 bin=${HERDR_FRONTEND_BIN_DIR:-$HOME/.local/bin}
 mode=${HERDR_FRONTEND_UPDATE:-install}
 stage_dir=${HERDR_FRONTEND_STAGE_DIR:-}
@@ -49,25 +54,66 @@ case $mode in
     *) fail "HERDR_FRONTEND_UPDATE is \"$mode\": stage, swap or unset" ;;
 esac
 
-# --- This Mac ----------------------------------------------------------------------------------
+# --- This machine -------------------------------------------------------------------------------
 
 if ! os=$(uname -s 2>/dev/null) || ! arch=$(uname -m 2>/dev/null); then
     fail "needs uname, which every system ships; it isn't on PATH"
 fi
+platform=
+machine="$os/$arch"
 # A shell under Rosetta reports x86_64 on Apple silicon; hw.optional.arm64 tells the hardware.
-if [[ $os != Darwin ]] ||
-    [[ $arch != arm64 && $(sysctl -n hw.optional.arm64 2>/dev/null || true) != 1 ]]; then
+if [[ $os == Darwin ]] &&
+    [[ $arch == arm64 || $(sysctl -n hw.optional.arm64 2>/dev/null || true) == 1 ]]; then
+    platform=macos
+elif [[ $os == Linux && $arch == x86_64 ]]; then
+    # The build links glibc; musl's ldd says it's musl.
+    if [[ $(ldd --version 2>&1 || true) == *musl* ]]; then
+        machine="$machine (musl)"
+    else
+        platform=linux
+    fi
+fi
+if [[ -z $platform ]]; then
     # An install skips, so a dotfiles run on any machine succeeds; the app's update can't get here
     # on a machine it doesn't run on, so there it's an error.
     if [[ $mode == install ]]; then
-        say "herdr-frontend: macOS on Apple silicon only; skipping install on $os/$arch."
+        say "herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on $machine."
         exit 0
     fi
-    fail "herdr-frontend runs on macOS on Apple silicon only; there's no build for $os/$arch"
+    fail "herdr-frontend runs on macOS on Apple silicon and Linux on x86_64 only; there's no build for $machine"
 fi
-for tool in curl shasum hdiutil ditto codesign plutil; do
-    command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which macOS ships; it isn't on PATH"
-done
+if [[ $platform == macos ]]; then
+    for tool in curl shasum hdiutil ditto codesign plutil; do
+        command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which macOS ships; it isn't on PATH"
+    done
+    apps=${HERDR_FRONTEND_APP_DIR:-/Applications}
+    bundle=herdr-frontend.app
+else
+    for tool in curl sha256sum tar; do
+        command -v "$tool" >/dev/null 2>&1 || fail "needs $tool; it isn't on PATH"
+    done
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    apps=${HERDR_FRONTEND_APP_DIR:-$data}
+    bundle=herdr-frontend
+fi
+
+# The binary inside the app at $1.
+binary_in() {
+    if [[ $platform == macos ]]; then
+        printf '%s\n' "$1/Contents/MacOS/herdr-frontend"
+    else
+        printf '%s\n' "$1/bin/herdr-frontend"
+    fi
+}
+
+# A file's SHA-256.
+sha256() {
+    if [[ $platform == macos ]]; then
+        shasum -a 256 "$1" | awk '{ print $1 }'
+    else
+        sha256sum "$1" | awk '{ print $1 }'
+    fi
+}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/herdr-frontend-install.XXXXXX")
 mount=$tmp/mount
@@ -85,25 +131,45 @@ version=${HERDR_FRONTEND_VERSION:-}
 if [[ -z $version ]]; then
     curl -fsSL -H 'Accept: application/vnd.github+json' "$release_url" -o "$tmp/release.json" ||
         fail "can't read the latest release from $release_url"
-    tag=$(plutil -extract tag_name raw -o - "$tmp/release.json" 2>/dev/null) ||
-        fail "the latest release at $release_url has no tag_name"
+    if [[ $platform == macos ]]; then
+        tag=$(plutil -extract tag_name raw -o - "$tmp/release.json" 2>/dev/null) ||
+            fail "the latest release at $release_url has no tag_name"
+    else
+        # No jq: the tag is a plain string, once in the answer.
+        tag=$(tr -d '\n' <"$tmp/release.json" |
+            sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+        [[ -n $tag ]] || fail "the latest release at $release_url has no tag_name"
+    fi
     version=${tag#v}
 fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "\"$version\" isn't a version"
 
-name=herdr-frontend-$version-macos.dmg
-app=$apps/herdr-frontend.app
-installed=$app/Contents/MacOS/herdr-frontend
+if [[ $platform == macos ]]; then
+    name=herdr-frontend-$version-macos.dmg
+    checked="a validly signed herdr-frontend $version"
+else
+    name=herdr-frontend-$version-linux-x86_64.tar.gz
+    checked="herdr-frontend $version"
+fi
+app=$apps/$bundle
+installed=$(binary_in "$app")
 
-# Whether $1 is a validly signed herdr-frontend.app of $version.
+# Whether $1 is $checked: a validly signed herdr-frontend.app of $version on macOS, a
+# herdr-frontend folder of $version with its desktop entry on Linux.
 is_version() {
-    [[ -x $1/Contents/MacOS/herdr-frontend ]] &&
-        [[ $("$1/Contents/MacOS/herdr-frontend" --version 2>/dev/null || true) == "herdr-frontend $version" ]] &&
+    local binary
+    binary=$(binary_in "$1")
+    [[ -x $binary ]] || return 1
+    [[ $("$binary" --version 2>/dev/null || true) == "herdr-frontend $version" ]] || return 1
+    if [[ $platform == macos ]]; then
         codesign --verify --deep --strict "$1" 2>/dev/null
+    else
+        [[ -f $1/share/applications/dev.herdr.frontend.desktop ]]
+    fi
 }
 
-# Downloads the release's .dmg and .sha256, checks the checksum, and copies the app inside, once
-# its signature and version check out, to $1.
+# Downloads the release's .dmg (tarball on Linux) and .sha256, checks the checksum, and copies the
+# app inside, once its signature (on macOS) and version check out, to $1.
 download() {
     say "Downloading herdr-frontend $version..."
     curl -fsSL "$download_url/v$version/$name" -o "$tmp/$name" ||
@@ -115,10 +181,20 @@ download() {
     local want have
     want=$(awk 'NR == 1 { print $1 }' "$tmp/$name.sha256")
     [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "$name.sha256 holds no SHA-256"
-    have=$(shasum -a 256 "$tmp/$name" | awk '{ print $1 }')
+    have=$(sha256 "$tmp/$name")
     [[ $have == "$want" ]] ||
         fail "$name doesn't match its checksum (got $have, expected $want): the download is damaged; nothing was installed"
 
+    if [[ $platform == linux ]]; then
+        local unpacked=$tmp/unpacked
+        rm -rf "$unpacked"
+        mkdir -p "$unpacked"
+        tar -xzf "$tmp/$name" -C "$unpacked" || fail "can't unpack $name"
+        [[ $(ls -A "$unpacked") == herdr-frontend ]] || fail "$name holds more than a herdr-frontend folder"
+        is_version "$unpacked/herdr-frontend" || fail "herdr-frontend in $name isn't $checked"
+        mv "$unpacked/herdr-frontend" "$1" || fail "can't move herdr-frontend out of $name"
+        return
+    fi
     mkdir -p "$mount"
     hdiutil attach "$tmp/$name" -readonly -nobrowse -noautoopen -mountpoint "$mount" -quiet ||
         fail "can't open $name"
@@ -134,28 +210,56 @@ download() {
 # then two renames, so a running window keeps its open executable until it restarts.
 swap() {
     mkdir -p "$apps" || fail "can't create $apps"
-    [[ -w $apps ]] || fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can (~/Applications, say)"
+    if [[ ! -w $apps ]]; then
+        if [[ $platform == macos ]]; then
+            fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can (~/Applications, say)"
+        fi
+        fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can"
+    fi
     rm -rf "$app.new" "$app.old"
-    mv "$1" "$app.new" || fail "can't move herdr-frontend.app into $apps"
+    mv "$1" "$app.new" || fail "can't move $bundle into $apps"
     if [[ -e $app ]]; then mv "$app" "$app.old"; fi
     mv "$app.new" "$app"
     rm -rf "$app.old"
-    codesign --verify --strict "$app" || fail "$app isn't validly signed after the move"
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" ||
-        true
+    if [[ $platform == macos ]]; then
+        codesign --verify --strict "$app" || fail "$app isn't validly signed after the move"
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" ||
+            true
+    else
+        desktop_entry
+    fi
     say "Installed herdr-frontend $version at $app."
+}
+
+# Linux: the desktop entry and its icon in $XDG_DATA_HOME, so launchers list the app and tie its
+# window (app id dev.herdr.frontend) to the entry. Exec names the installed binary, since a
+# launcher's PATH may lack ~/.local/bin.
+desktop_entry() {
+    local entries=$data/applications icons=$data/icons/hicolor/scalable/apps
+    local entry=$app/share/applications/dev.herdr.frontend.desktop
+    mkdir -p "$entries" "$icons" || fail "can't create $entries and $icons"
+    if ! awk -v exec="$installed" '/^Exec=/ { print "Exec=\"" exec "\""; next } { print }' "$entry" \
+        >"$entries/dev.herdr.frontend.desktop.new" ||
+        ! mv "$entries/dev.herdr.frontend.desktop.new" "$entries/dev.herdr.frontend.desktop"; then
+        fail "can't write $entries/dev.herdr.frontend.desktop"
+    fi
+    cp "$app/share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg" "$icons/" ||
+        fail "can't copy the icon into $icons"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database -q "$entries" 2>/dev/null || true
+    fi
 }
 
 case $mode in
     stage)
         # One folder per version; a stager writes beside it, then renames it into place.
         staged=$stage_dir/$version
-        if is_version "$staged/herdr-frontend.app"; then
+        if is_version "$staged/$bundle"; then
             say "herdr-frontend $version is downloaded already."
         else
             mkdir -p "$stage_dir" || fail "can't create $stage_dir"
             partial=$(mktemp -d "$stage_dir/.partial.XXXXXX")
-            download "$partial/herdr-frontend.app"
+            download "$partial/$bundle"
             rm -rf "$staged"
             mv "$partial" "$staged" || fail "can't move the download into $staged"
             partial=
@@ -168,8 +272,8 @@ case $mode in
         exit 0
         ;;
     swap)
-        staged=$stage_dir/$version/herdr-frontend.app
-        is_version "$staged" || fail "$staged isn't a validly signed herdr-frontend $version; download it again"
+        staged=$stage_dir/$version/$bundle
+        is_version "$staged" || fail "$staged isn't $checked; download it again"
         swap "$staged"
         rm -rf "${staged%/*}"
         exit 0
@@ -179,9 +283,11 @@ esac
 replaced=
 if is_version "$app"; then
     say "herdr-frontend $version is already installed at $app."
+    # A folder unpacked by hand, or an entry deleted since, gets its desktop entry back.
+    if [[ $platform == linux ]]; then desktop_entry; fi
 else
-    download "$tmp/herdr-frontend.app"
-    swap "$tmp/herdr-frontend.app"
+    download "$tmp/$bundle"
+    swap "$tmp/$bundle"
     replaced=1
 fi
 

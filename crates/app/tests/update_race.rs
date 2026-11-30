@@ -129,10 +129,12 @@ fn scratch() -> PathBuf {
 fn the_check_and_the_download_finish_while_another_thread_starts_long_lived_children() {
     let dir = scratch();
     let json = dir.join("latest.json");
-    let dmg = "herdr-frontend-0.1.5-macos.dmg";
+    // This platform's download: the .dmg on macOS, the tarball on Linux.
+    let download = herdr_frontend::update::Layout::HERE
+        .download(&herdr_frontend::update::Version::parse("0.1.5").unwrap());
     let release = serde_json::json!({
         "tag_name": "v0.1.5",
-        "assets": [{ "name": dmg }, { "name": format!("{dmg}.sha256") }],
+        "assets": [{ "name": download }, { "name": format!("{download}.sha256") }],
     });
     std::fs::write(&json, release.to_string()).unwrap();
     // SAFETY: set before this binary's only test starts a thread.

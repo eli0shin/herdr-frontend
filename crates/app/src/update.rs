@@ -123,21 +123,78 @@ impl fmt::Display for Version {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
     pub version: Version,
-    /// Its `.dmg` and `.sha256` are uploaded. A release exists a few minutes before them, while
-    /// its macOS job builds (`docs/release.md` "Artifacts"): until then there's nothing to
-    /// download.
+    /// This platform's download and its `.sha256` are uploaded ([`Layout::download`]). A release
+    /// exists a few minutes before them, while its jobs build (`docs/release.md` "Artifacts"):
+    /// until then there's nothing to download.
     pub ready: bool,
 }
 
-impl Release {
-    /// The download's file name: `herdr-frontend-<version>-macos.dmg`.
-    pub fn dmg(version: &Version) -> String {
-        format!("herdr-frontend-{version}-macos.dmg")
+/// How an installed app is laid out: a `herdr-frontend.app` bundle on macOS, a `herdr-frontend`
+/// folder from the release tarball on Linux (`docs/release.md` "Linux"). `install.sh` installs,
+/// stages and swaps the same layouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Bundle,
+    Folder,
+}
+
+impl Layout {
+    /// This platform's.
+    pub const HERE: Layout = if cfg!(target_os = "macos") {
+        Layout::Bundle
+    } else {
+        Layout::Folder
+    };
+
+    /// The installed app's file name, in the folder that holds it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Layout::Bundle => "herdr-frontend.app",
+            Layout::Folder => "herdr-frontend",
+        }
     }
 
-    /// Reads `releases/latest`'s JSON: the tag's version, and whether the release has both its
-    /// files.
+    /// The binary inside the app at `app`.
+    pub fn binary(self, app: &Path) -> PathBuf {
+        match self {
+            Layout::Bundle => app.join("Contents/MacOS/herdr-frontend"),
+            Layout::Folder => app.join("bin/herdr-frontend"),
+        }
+    }
+
+    /// The app `exe` is the binary of, if it is one: `<x>/herdr-frontend.app/Contents/MacOS/
+    /// herdr-frontend`, or `<x>/herdr-frontend/bin/herdr-frontend`.
+    pub fn app_of(self, exe: &Path) -> Option<PathBuf> {
+        let mut app = exe.to_owned();
+        let depth = match self {
+            Layout::Bundle => 3,
+            Layout::Folder => 2,
+        };
+        for _ in 0..depth {
+            app = app.parent()?.to_owned();
+        }
+        (app.file_name()? == self.name() && self.binary(&app) == exe).then_some(app)
+    }
+
+    /// The release's download for this layout: `herdr-frontend-<version>-macos.dmg`, or
+    /// `herdr-frontend-<version>-linux-x86_64.tar.gz`.
+    pub fn download(self, version: &Version) -> String {
+        match self {
+            Layout::Bundle => format!("herdr-frontend-{version}-macos.dmg"),
+            Layout::Folder => format!("herdr-frontend-{version}-linux-x86_64.tar.gz"),
+        }
+    }
+}
+
+impl Release {
+    /// Reads `releases/latest`'s JSON: the tag's version, and whether the release has both of
+    /// this platform's files.
     pub fn parse(json: &str) -> Result<Release, String> {
+        Release::parse_for(json, Layout::HERE)
+    }
+
+    /// [`Release::parse`] for `layout`'s download.
+    pub fn parse_for(json: &str, layout: Layout) -> Result<Release, String> {
         let value: Value = serde_json::from_str(json)
             .map_err(|e| format!("GitHub's answer isn't a release: {e}"))?;
         let tag = value
@@ -146,8 +203,8 @@ impl Release {
             .ok_or("GitHub's answer has no tag_name")?;
         let version = Version::parse(tag)
             .ok_or_else(|| format!("the release's tag {tag:?} isn't a version"))?;
-        let dmg = Release::dmg(&version);
-        let sha = format!("{dmg}.sha256");
+        let download = layout.download(&version);
+        let sha = format!("{download}.sha256");
         let names: Vec<&str> = value
             .get("assets")
             .and_then(Value::as_array)
@@ -158,7 +215,7 @@ impl Release {
                     .collect()
             })
             .unwrap_or_default();
-        let ready = names.contains(&dmg.as_str()) && names.contains(&sha.as_str());
+        let ready = names.contains(&download.as_str()) && names.contains(&sha.as_str());
         Ok(Release { version, ready })
     }
 
@@ -193,34 +250,28 @@ impl Release {
     }
 }
 
-/// The installed `herdr-frontend.app` this binary runs from: `<folder>/herdr-frontend.app`, with
-/// the binary at `Contents/MacOS/herdr-frontend`. A build run from a checkout isn't one, and
-/// has nothing to update.
+/// The installed app this binary runs from ([`Layout::app_of`]): a `herdr-frontend.app` on
+/// macOS, a `herdr-frontend` folder on Linux. A build run from a checkout isn't one, and has
+/// nothing to update.
 pub fn installed_app() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("can't find this binary: {e}"))?;
     let exe = exe.canonicalize().unwrap_or(exe);
-    app_of(&exe).ok_or_else(|| {
+    Layout::HERE.app_of(&exe).ok_or_else(|| {
+        // `just install` bundles and installs a checkout on macOS; Linux has no such recipe.
+        let checkout = match Layout::HERE {
+            Layout::Bundle => "a checkout updates with `just install`",
+            Layout::Folder => "a checkout updates by building it again",
+        };
         format!(
-            "{} isn't in an installed herdr-frontend.app; a checkout updates with `just install`",
-            exe.display()
+            "{} isn't in an installed {}; {checkout}",
+            exe.display(),
+            Layout::HERE.name()
         )
     })
 }
 
-/// The bundle `exe` is the binary of, if it is one.
-fn app_of(exe: &Path) -> Option<PathBuf> {
-    let macos = exe.parent()?;
-    let contents = macos.parent()?;
-    let app = contents.parent()?;
-    (exe.file_name()? == "herdr-frontend"
-        && macos.file_name()? == "MacOS"
-        && contents.file_name()? == "Contents"
-        && app.file_name()? == "herdr-frontend.app")
-        .then(|| app.to_owned())
-}
-
 /// Where downloaded updates wait to be swapped in: the state folder's `update/`, one
-/// `<version>/herdr-frontend.app` at a time.
+/// `<version>/herdr-frontend.app` (`<version>/herdr-frontend` on Linux) at a time.
 pub fn stage_dir(state: &Path) -> PathBuf {
     state.join("update")
 }
@@ -231,9 +282,8 @@ pub fn staged(dir: &Path) -> Option<Version> {
         .ok()?
         .filter_map(Result::ok)
         .filter(|e| {
-            e.path()
-                .join("herdr-frontend.app/Contents/MacOS/herdr-frontend")
-                .is_file()
+            let app = e.path().join(Layout::HERE.name());
+            Layout::HERE.binary(&app).is_file()
         })
         .filter_map(|e| Version::parse(e.file_name().to_str()?))
         .max()
@@ -298,11 +348,16 @@ fn run_install(scratch: &Path, env: &[(&str, &std::ffi::OsStr)]) -> Result<(), S
 
 /// Starts this binary again once this process has exited, with the same environment (the home,
 /// the core's session): a small shell, in its own process group so a terminal the window was
-/// started from doesn't take it along, waits up to 20 s for this process to go, then runs the
-/// binary at this process's path, the new app's once an update swapped it in.
-pub fn relaunch_after_exit() -> Result<(), String> {
+/// started from doesn't take it along, waits up to 20 s for this process to go, then runs `exe`,
+/// or this process's own path. An installed app passes its binary's path, the new app's once an
+/// update swapped it in: on Linux this process's own path names the swapped-out app, which is
+/// gone.
+pub fn relaunch_after_exit(exe: Option<&Path>) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
-    let exe = std::env::current_exe().map_err(|e| format!("can't find this binary: {e}"))?;
+    let exe = match exe {
+        Some(exe) => exe.to_owned(),
+        None => std::env::current_exe().map_err(|e| format!("can't find this binary: {e}"))?,
+    };
     let mut sh = Command::new("/bin/sh");
     sh.args([
             "-c",
@@ -456,7 +511,7 @@ impl Source for GitHub {
     }
 
     fn relaunch(&self) -> Result<(), String> {
-        relaunch_after_exit()
+        relaunch_after_exit(Some(&Layout::HERE.binary(&self.app)))
     }
 }
 
@@ -673,7 +728,7 @@ impl Updates {
     pub fn relaunch(&self) -> Result<(), String> {
         match &self.source {
             Some(source) => source.relaunch(),
-            None => relaunch_after_exit(),
+            None => relaunch_after_exit(None),
         }
     }
 
@@ -852,20 +907,20 @@ mod tests {
             "herdr-frontend-0.1.5-macos.dmg.sha256",
         ];
         assert_eq!(
-            Release::parse(&release("v0.1.5", &both)),
+            Release::parse_for(&release("v0.1.5", &both), Layout::Bundle),
             Ok(Release {
                 version: v("0.1.5"),
                 ready: true
             })
         );
-        let building = Release::parse(&release("v0.1.5", &[])).unwrap();
+        let building = Release::parse_for(&release("v0.1.5", &[]), Layout::Bundle).unwrap();
         assert_eq!(building.version, v("0.1.5"));
         assert!(
             !building.ready,
             "a release whose build still runs has no files yet"
         );
         assert!(
-            !Release::parse(&release("v0.1.5", &both[..1]))
+            !Release::parse_for(&release("v0.1.5", &both[..1]), Layout::Bundle)
                 .unwrap()
                 .ready
         );
@@ -873,7 +928,37 @@ mod tests {
             "herdr-frontend-0.1.4-macos.dmg",
             "herdr-frontend-0.1.4-macos.dmg.sha256",
         ];
-        assert!(!Release::parse(&release("v0.1.5", &other)).unwrap().ready);
+        assert!(
+            !Release::parse_for(&release("v0.1.5", &other), Layout::Bundle)
+                .unwrap()
+                .ready
+        );
+    }
+
+    #[test]
+    fn a_release_is_ready_on_linux_once_its_tarball_and_checksum_are_up() {
+        let mut all = vec![
+            "herdr-frontend-0.1.5-macos.dmg",
+            "herdr-frontend-0.1.5-macos.dmg.sha256",
+        ];
+        let ready = |names: &[&str]| {
+            Release::parse_for(&release("v0.1.5", names), Layout::Folder)
+                .unwrap()
+                .ready
+        };
+        assert!(!ready(&all), "the macOS download isn't Linux's");
+        all.push("herdr-frontend-0.1.5-linux-x86_64.tar.gz");
+        assert!(!ready(&all), "nor without its checksum");
+        all.push("herdr-frontend-0.1.5-linux-x86_64.tar.gz.sha256");
+        assert!(ready(&all));
+        // This platform's.
+        let here = Layout::HERE.download(&v("0.1.5"));
+        let sha = format!("{here}.sha256");
+        assert!(
+            Release::parse(&release("v0.1.5", &[&here, &sha]))
+                .unwrap()
+                .ready
+        );
     }
 
     #[test]
@@ -893,19 +978,37 @@ mod tests {
 
     #[test]
     fn only_a_bundle_named_herdr_frontend_app_is_installed() {
+        let app_of = |exe: &str| Layout::Bundle.app_of(Path::new(exe));
         assert_eq!(
-            app_of(Path::new(
-                "/Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend"
-            )),
+            app_of("/Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend"),
             Some(PathBuf::from("/Applications/herdr-frontend.app"))
         );
-        assert_eq!(app_of(Path::new("/x/target/debug/herdr-frontend")), None);
+        assert_eq!(app_of("/x/target/debug/herdr-frontend"), None);
         assert_eq!(
-            app_of(Path::new(
-                "/Applications/Other.app/Contents/MacOS/herdr-frontend"
-            )),
+            app_of("/Applications/Other.app/Contents/MacOS/herdr-frontend"),
             None
         );
+    }
+
+    #[test]
+    fn on_linux_only_the_tarballs_folder_is_installed() {
+        let app_of = |exe: &str| Layout::Folder.app_of(Path::new(exe));
+        assert_eq!(
+            app_of("/home/eli/.local/share/herdr-frontend/bin/herdr-frontend"),
+            Some(PathBuf::from("/home/eli/.local/share/herdr-frontend"))
+        );
+        assert_eq!(
+            Layout::Folder.binary(Path::new("/x/herdr-frontend")),
+            PathBuf::from("/x/herdr-frontend/bin/herdr-frontend")
+        );
+        assert_eq!(
+            app_of("/x/target/release/herdr-frontend"),
+            None,
+            "a checkout"
+        );
+        assert_eq!(app_of("/home/eli/.local/bin/herdr-frontend"), None);
+        assert_eq!(app_of("/x/other/bin/herdr-frontend"), None);
+        assert_eq!(app_of("/x/herdr-frontend/bin/other"), None);
     }
 
     #[test]
@@ -920,10 +1023,10 @@ mod tests {
             ("0.2.0", false),
             (".partial.x", true),
         ] {
-            let app = dir.join(name).join("herdr-frontend.app/Contents/MacOS");
-            std::fs::create_dir_all(&app).unwrap();
+            let binary = Layout::HERE.binary(&dir.join(name).join(Layout::HERE.name()));
+            std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
             if with_app {
-                std::fs::write(app.join("herdr-frontend"), "").unwrap();
+                std::fs::write(&binary, "").unwrap();
             }
         }
         assert_eq!(
