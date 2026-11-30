@@ -85,12 +85,14 @@ version PR merges is the only one that tags that version, since a later run tags
 
 ## Artifacts
 
-`.github/workflows/release-artifacts.yml` builds each release's macOS download and uploads it to
+`.github/workflows/release-artifacts.yml` builds each release's downloads and uploads them to
 the release:
 
 - `herdr-frontend-<version>-macos.dmg`: `herdr-frontend.app`, an arm64 binary for Apple silicon
   only (no Intel build), beside an Applications link to drag it onto;
-- `herdr-frontend-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it).
+- `herdr-frontend-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it);
+- `herdr-frontend-<version>-linux-x86_64.tar.gz` and its `.sha256`, from the `linux` job
+  ([Linux](#linux)).
 
 It takes the release's `tag` and runs:
 
@@ -291,6 +293,49 @@ notarization and stapling, and `spctl`'s verdict.
 
 No Actions budget is needed while the repository is public.
 
+### Linux
+
+`scripts/release-linux [<out-dir>]` (default `target/dist`; `just package` runs it on Linux)
+builds the Linux download, for x86_64 only:
+
+- `herdr-frontend-<version>-linux-x86_64.tar.gz`: one folder, `herdr-frontend/`, holding
+  `bin/herdr-frontend`, the desktop entry `share/applications/dev.herdr.frontend.desktop` (named
+  for the app id the window reports), its icon
+  `share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg` (the Icon Composer icon
+  `assets/icon/herdr-frontend.icon` flattened as its `icon.json` says, its fill and then its
+  layers from the bottom up, in a rounded tile, since Linux draws no mask of its own), and in `share/doc/herdr-frontend/`
+  `LICENSE`, `THIRD-PARTY-NOTICES.md` and every local file the notices link to, as the macOS
+  bundle's `Resources` has them;
+- `herdr-frontend-<version>-linux-x86_64.tar.gz.sha256`, its SHA-256 (`sha256sum -c` checks it).
+
+It builds the release profile, as `just bundle` does, then:
+
+1. Checks what the binary needs from the machine (`readelf -d`): glibc and libxkbcommon. Wayland,
+   X11, Vulkan and fontconfig are opened at run time, so a library outside that list fails the
+   build rather than a launch on a machine without it. It reports the newest glibc symbol version
+   the binary uses. Built on Ubuntu 24.04, that's at most glibc 2.39.
+2. Writes the tarball with sorted names, no owner and the release commit's time, so the same tree
+   gives the same bytes.
+3. Unpacks it as a download would, and checks the one folder, the entry, the icon and the
+   licenses, and that the binary's own `--version` reports the version being released.
+4. Writes the SHA-256 file and prints both paths. On Actions it also writes `tarball` and `sha256`
+   to the step's outputs.
+
+There's no signing on Linux. The checksum comes from the same release, which is the trust Eli's
+other Linux tools' installs have (`docs/research/linux.md` "Auto-update and `install.sh`").
+
+`release-artifacts.yml`'s `linux` job runs it on `ubuntu-24.04` after the `check` job, uploads the
+two files with `gh release upload --clobber`, and writes its own **Install on Linux** section into
+the release notes, between `<!-- release-artifacts: install-linux -->` markers, beside the macOS
+one. It needs no secrets and no environment. It shares the `macos` job's concurrency group, so the
+two never edit the notes at once; the second waits for the first. A tag from before the Linux
+build, run again by hand, has no `scripts/release-linux`: the job uploads nothing and its summary
+says so.
+
+A release is the only time that job runs, so `package-linux.yml` runs the same script on every PR
+that changes what goes into the tarball (the script, the justfile, these two workflows, the Cargo
+files, `assets/` and the license files), and uploads nothing.
+
 ## Installing and updating
 
 Releases install and update the way Eli's other tools do (eli0shin/repos and
@@ -306,8 +351,9 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 
 `install.sh`, at the repository root:
 
-1. Skips anything but macOS on Apple silicon: Linux and Windows have no build, and an Intel Mac
-   has no Intel build. It prints one line,
+1. Skips anything but macOS on Apple silicon. Linux has a release tarball ([Linux](#linux)),
+   but `install.sh` doesn't install it yet (`docs/research/linux.md` Phase 3). Windows has no
+   build, and an Intel Mac has no Intel build. It prints one line,
    `herdr-frontend: macOS on Apple silicon only; skipping install on <os>/<arch>.`, and exits 0
    having installed nothing, so a dotfiles run (dot's bash package runs it wherever
    `herdr-frontend` isn't on `PATH`) doesn't fail on another machine. The update's `stage` and

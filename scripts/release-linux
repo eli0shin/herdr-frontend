@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Builds the Linux release download: herdr-frontend-<version>-linux-x86_64.tar.gz and its SHA-256
+# file, in <out-dir> (default target/dist). The release artifacts workflow runs it on a Linux
+# runner; `just package` runs it on a Linux machine. docs/release.md "Artifacts" has the flow.
+#
+# The tarball holds one folder, herdr-frontend/, which install.sh puts in ~/.local/share
+# (docs/research/linux.md "Auto-update and install.sh"):
+#
+#   bin/herdr-frontend                                    the release binary
+#   share/applications/dev.herdr.frontend.desktop         the desktop entry (the window's app id)
+#   share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg
+#   share/doc/herdr-frontend/                             LICENSE, THIRD-PARTY-NOTICES.md and
+#                                                         every local file the notices link to
+#
+# x86_64 only. The binary loads Wayland, X11, Vulkan and fontconfig at run time, so it links only
+# glibc and libxkbcommon: anything else it would need on the machine fails the build here.
+#
+# Prints the tarball's and the SHA-256 file's paths. On GitHub Actions it also writes `tarball`
+# and `sha256` to $GITHUB_OUTPUT.
+set -euo pipefail
+
+[[ $(uname -s) == Linux ]] || { echo 'release-linux needs Linux.' >&2; exit 1; }
+cd "$(dirname "$0")/.."
+
+fail() {
+    echo "release-linux: $*" >&2
+    exit 1
+}
+step() { echo "release-linux: $*" >&2; }
+
+(($# <= 1)) || { echo 'usage: scripts/release-linux [<out-dir>]' >&2; exit 2; }
+out=${1:-target/dist}
+arch=$(uname -m)
+[[ $arch == x86_64 ]] || fail "herdr-frontend's Linux build is x86_64 only, not $arch"
+for tool in cargo tar sha256sum readelf jq; do
+    command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which isn't on PATH"
+done
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+[[ -n $version ]] || fail 'no version in Cargo.toml'
+name=herdr-frontend-$version-linux-$arch
+app_id=dev.herdr.frontend
+
+tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/herdr-frontend-release.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+# --- The binary --------------------------------------------------------------------------------
+
+step "building herdr-frontend $version for $arch"
+cargo build --release --locked -p herdr-frontend --bin herdr-frontend >&2
+binary=target/release/herdr-frontend
+
+# What the binary needs from the machine. Everything else is opened at run time or built in.
+allowed=(libc.so.6 libm.so.6 libgcc_s.so.1 libdl.so.2 libpthread.so.0 librt.so.1
+    ld-linux-x86-64.so.2 libxkbcommon.so.0)
+needed=$(readelf -d "$binary" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+[[ -n $needed ]] || fail 'readelf finds no NEEDED libraries in the binary'
+for lib in $needed; do
+    [[ " ${allowed[*]} " == *" $lib "* ]] ||
+        fail "the binary links $lib, which a machine may lack; only ${allowed[*]} are expected"
+done
+step "links: $(tr '\n' ' ' <<<"$needed")"
+glibc=$(readelf -V "$binary" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+step "needs glibc $glibc or newer"
+
+# --- The folder --------------------------------------------------------------------------------
+
+root=$tmp/herdr-frontend
+docs=$root/share/doc/herdr-frontend
+mkdir -p "$root/bin" "$root/share/applications" "$root/share/icons/hicolor/scalable/apps" "$docs"
+cp "$binary" "$root/bin/herdr-frontend"
+
+# The icon: the Icon Composer icon (assets/icon/herdr-frontend.icon, which macOS masks itself)
+# flattened as its icon.json says, its fill and then its layers from the bottom up, in the
+# rounded 824 px tile of macOS's grid, since Linux draws no mask of its own.
+icon=assets/icon/herdr-frontend.icon
+fill=$(jq -r '.fill.solid' "$icon/icon.json" | awk -F'[:,]' '$1 == "srgb" {
+    printf "#%02x%02x%02x", $2 * 255 + 0.5, $3 * 255 + 0.5, $4 * 255 + 0.5 }')
+[[ $fill =~ ^#[0-9a-f]{6}$ ]] || fail "$icon/icon.json has no solid sRGB fill"
+# icon.json lists the layers front first.
+layers=$(jq -r '.groups | reverse | .[].layers | reverse | .[]."image-name"' "$icon/icon.json")
+[[ -n $layers ]] || fail "$icon/icon.json has no layers"
+tile='x="100" y="100" width="824" height="824"'
+{
+    echo '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
+    echo "  <clipPath id=\"tile\"><rect $tile rx=\"185\" /></clipPath>"
+    echo '  <g clip-path="url(#tile)">'
+    echo "    <rect $tile fill=\"$fill\" />"
+    while IFS= read -r layer; do
+        svg=$icon/Assets/$layer
+        grep -q 'viewBox="100 100 824 824"' "$svg" ||
+            fail "$svg isn't drawn on the 824 px tile (viewBox \"100 100 824 824\")"
+        # The layer's own root, placed on the tile.
+        sed -E "s|<svg [^>]*>|<svg $tile viewBox=\"100 100 824 824\">|" "$svg"
+    done <<<"$layers"
+    echo '  </g>'
+    echo '</svg>'
+} >"$root/share/icons/hicolor/scalable/apps/$app_id.svg"
+
+# Named for the app id, which the window reports (Wayland's app_id), so launchers and Hyprland tie
+# the window to this entry. install.sh sets Exec to the installed binary's path.
+cat >"$root/share/applications/$app_id.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=herdr-frontend
+Comment=Native desktop client of herdr-core
+Exec=herdr-frontend
+Icon=$app_id
+Terminal=false
+Categories=Development;System;TerminalEmulator;
+StartupWMClass=$app_id
+DESKTOP
+if command -v desktop-file-validate >/dev/null 2>&1; then
+    desktop-file-validate "$root/share/applications/$app_id.desktop" >&2
+fi
+
+# The licenses ship with the app, as scripts/bundle-macos ships them: LICENSE,
+# THIRD-PARTY-NOTICES.md, and every local file the notices link to, at the same relative paths,
+# so the notices' links resolve in share/doc/herdr-frontend too.
+cp LICENSE THIRD-PARTY-NOTICES.md "$docs/"
+while IFS= read -r link; do
+    case $link in
+        # Not shipped: web links, and the licenses of files only the tests use.
+        http://* | https://* | mailto:* | '#'* | crates/*/tests/*) continue ;;
+    esac
+    link=${link%%#*}
+    link=${link%/}
+    [[ -e $link ]] || fail "THIRD-PARTY-NOTICES.md links to $link, which is missing"
+    mkdir -p "$docs/$(dirname "$link")"
+    cp -R "$link" "$docs/$(dirname "$link")/"
+done < <(grep -oE '\]\([^)]+\)' THIRD-PARTY-NOTICES.md | sed -E 's/^\]\((.*)\)$/\1/' | sort -u)
+
+# --- The tarball -------------------------------------------------------------------------------
+
+# The same bytes for the same tree: sorted names, no owner, and the release commit's time.
+mtime=$(git log -1 --format=%ct 2>/dev/null || date +%s)
+mkdir -p "$out"
+tarball=$out/$name.tar.gz
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
+    -C "$tmp" -cf - herdr-frontend | gzip -n -9 >"$tarball"
+
+# What a download gets: one folder, the binary reporting the version being released, the entry,
+# the icon and the licenses.
+check=$tmp/check
+mkdir -p "$check"
+tar -xzf "$tarball" -C "$check"
+[[ $(ls -A "$check") == herdr-frontend ]] || fail 'the tarball holds more than herdr-frontend/'
+inside=$check/herdr-frontend
+[[ -x $inside/bin/herdr-frontend ]] || fail 'the tarball has no executable bin/herdr-frontend'
+reported=$("$inside/bin/herdr-frontend" --version)
+[[ $reported == "herdr-frontend $version" ]] || fail "the binary reports \"$reported\", not $version"
+for file in "share/applications/$app_id.desktop" "share/icons/hicolor/scalable/apps/$app_id.svg" \
+    share/doc/herdr-frontend/LICENSE share/doc/herdr-frontend/THIRD-PARTY-NOTICES.md \
+    share/doc/herdr-frontend/licenses; do
+    [[ -e $inside/$file ]] || fail "the tarball has no herdr-frontend/$file"
+done
+
+(cd "$out" && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
+step "$(cat "$out/$name.tar.gz.sha256")"
+
+if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    {
+        echo "tarball=$tarball"
+        echo "sha256=$out/$name.tar.gz.sha256"
+    } >>"$GITHUB_OUTPUT"
+fi
+echo "$tarball"
+echo "$out/$name.tar.gz.sha256"

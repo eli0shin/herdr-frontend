@@ -329,12 +329,12 @@ isn't herdr-core. herdr-core still comes from its own installer.
 
 ### Release artifacts
 
-`release-artifacts.yml` has one `macos` job. Add a `linux` job, a matrix on `ubuntu-24.04`
-(`x86_64`) and `ubuntu-24.04-arm` (`aarch64`). Both are free on a public repository
+Built: `release-artifacts.yml`'s `linux` job, on `ubuntu-24.04` for `x86_64` only (Eli's
+machine, [answer 5](#5-the-download)), runs `scripts/release-linux`, uploads the tarball and its
+`.sha256`, and writes an Install on Linux section of its own into the notes (`docs/release.md`
+"Linux"). An `aarch64` build would be one more job on the free `ubuntu-24.04-arm` runner
 ([GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)).
-It would run `scripts/release-linux`, upload the tarball and its `.sha256`, and add a Linux line
-to the notes' Install section. The build links glibc 2.39 (Ubuntu 24.04), which every current
-Arch has.
+The build links glibc 2.39 (Ubuntu 24.04), which every current Arch has.
 
 **Recommendation: a tarball.**
 
@@ -414,13 +414,11 @@ Then Eli runs it on Omarchy from a checkout ([Testing](#testing)).
 
 ### Phase 2: releases ship a Linux build
 
-5. **`scripts/release-linux` and the `linux` release job.**
-   - The tarball layout above, with a `.desktop` file and an SVG icon.
-   - A `--version` check of the built binary.
-   - `release-artifacts.yml`'s matrix on `ubuntu-24.04` and `ubuntu-24.04-arm`, the uploads, and
-     the notes' Install line.
-   - `just package` builds the tarball on Linux and the `.dmg` on macOS.
-   - `docs/release.md` gains a Linux section.
+5. **`scripts/release-linux` and the `linux` release job.** Done, for x86_64 only (Eli's
+   machine; [answer 5](#5-the-download)): the tarball layout above with the desktop entry and
+   icon, a check of the libraries the binary links and of its `--version`, the `linux` job in
+   `release-artifacts.yml` with its own notes section, `package-linux.yml` building the tarball on
+   PRs that change it, and `just package` on both platforms (`docs/release.md` "Linux").
 
 ### Phase 3: `install.sh` and `herdr-frontend update` on Linux
 
