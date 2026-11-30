@@ -258,3 +258,14 @@ fn ghosttys_shift_is_half_the_cells_slack_less_whole_pixels_left() {
     // Wider by adjust-cell-width: every pixel of it.
     assert_eq!(ghostty_dx(25.0, 20.0), 2.5);
 }
+
+#[test]
+fn freetypes_shift_is_whole_pixels_and_only_into_room() {
+    // Operator Mono 18.7 pt at 1x: a 13.71 px face in a 14 px cell stays put (0.145 rounds to 0).
+    assert_eq!(freetype_dx(14.0, 13.71), 0.0);
+    // At 2x: 27.42 px in 27 is wider than its cell, so nothing moves.
+    assert_eq!(freetype_dx(27.0, 27.42), 0.0);
+    // Room for a pixel or more: whole pixels.
+    assert_eq!(freetype_dx(25.0, 20.0), 3.0);
+    assert_eq!(freetype_dx(22.0, 20.5), 1.0);
+}

@@ -9,6 +9,11 @@
 //! Where Ghostty falls back to CoreText's own numbers:
 //! - with no `head` or `hhea` table, this port reports [`FaceError::MissingTable`];
 //! - with no cap or ex height in `OS/2`, it uses CoreText's estimate (see [`coretext_height`]).
+//!
+//! On Linux, Ghostty's face is FreeType's (`getMetrics` in `ghostty:src/font/face/freetype.zig`,
+//! the same at `v1.3.1` and `v1.4.0`), which reads the same tables but scales them by FreeType's
+//! whole-pixel ppem ([`DesiredSize::freetype_ppem`]) where CoreText scales by the exact size
+//! ([`FREETYPE`]). The advances keep the exact size, as FreeType's horizontal scale does.
 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::tables::os2::SelectionFlags;
@@ -23,6 +28,11 @@ pub const DEFAULT_DPI: f32 = if cfg!(target_vendor = "apple") {
 } else {
     96.0
 };
+
+/// Whether Ghostty's face here is FreeType's, which scales the font's tables by a whole-pixel ppem
+/// ([`DesiredSize::freetype_ppem`]), as on Linux, or CoreText's, which scales them by the exact
+/// size, as on macOS.
+pub const FREETYPE: bool = cfg!(target_os = "linux");
 
 /// The size to load a face at: points and the screen's DPI, as Ghostty's `DesiredSize`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,6 +57,16 @@ impl DesiredSize {
     /// Pixels per em: `points × ydpi / 72`, in `f32` as Ghostty computes it.
     pub fn pixels(self) -> f32 {
         (self.points * f32::from(self.ydpi)) / 72.0
+    }
+
+    /// FreeType's `y_ppem` at this size, as Ghostty's FreeType face sets it: the points in 26.6
+    /// fixed point, rounded (`setSize_`), scaled to the DPI (`FT_REQUEST_HEIGHT`) and rounded to a
+    /// whole pixel (`FT_Request_Metrics`). 27 for 20.4 pt at 96 DPI, where [`DesiredSize::pixels`]
+    /// is 27.2.
+    pub fn freetype_ppem(self) -> f32 {
+        let height = (f64::from(self.points) * 64.0).round() as i64;
+        let scaled = (height * i64::from(self.ydpi) + 36) / 72;
+        ((scaled + 32) >> 6) as f32
     }
 }
 
@@ -85,9 +105,17 @@ impl FaceMetrics {
         let post = font.post().ok();
 
         let units_per_em = f64::from(head.units_per_em());
-        let px_per_em = f64::from(size.pixels());
+        // The tables' scale: the exact size under CoreText, FreeType's whole-pixel ppem under
+        // FreeType. The advances and outlines keep the exact size either way.
+        let exact = f64::from(size.pixels());
+        let px_per_em = if FREETYPE {
+            f64::from(size.freetype_ppem())
+        } else {
+            exact
+        };
         let px_per_unit = px_per_em / units_per_em;
         let px = |units: f64| units * px_per_unit;
+        let px_exact = |units: f64| units * exact / units_per_em;
 
         let (ascent, descent, line_gap) = {
             let hhea_metrics = (
@@ -167,10 +195,12 @@ impl FaceMetrics {
         let (mut ascii_top, mut ascii_bottom): (f64, f64) = (0.0, 0.0);
         for ch in ' '..='~' {
             let gid = charmap.map(ch).unwrap_or(GlyphId::NOTDEF);
-            max_advance = max_advance.max(px(f64::from(glyphs.advance_width(gid).unwrap_or(0.0))));
+            max_advance = max_advance.max(px_exact(f64::from(
+                glyphs.advance_width(gid).unwrap_or(0.0),
+            )));
             if let Some(b) = glyphs.bounds(gid) {
-                ascii_top = ascii_top.max(px(f64::from(b.y_max)));
-                ascii_bottom = ascii_bottom.min(px(f64::from(b.y_min)));
+                ascii_top = ascii_top.max(px_exact(f64::from(b.y_max)));
+                ascii_bottom = ascii_bottom.min(px_exact(f64::from(b.y_min)));
             }
         }
         let ascii_height = Some(ascii_top - ascii_bottom).filter(|h| *h > 0.0);
@@ -180,10 +210,10 @@ impl FaceMetrics {
             .map('水')
             .filter(|gid| *gid != GlyphId::NOTDEF)
             .and_then(|gid| {
-                let advance = px(f64::from(glyphs.advance_width(gid)?));
+                let advance = px_exact(f64::from(glyphs.advance_width(gid)?));
                 let width = glyphs
                     .bounds(gid)
-                    .map_or(0.0, |b| px(f64::from(b.x_max - b.x_min)));
+                    .map_or(0.0, |b| px_exact(f64::from(b.x_max - b.x_min)));
                 (width <= advance).then_some(advance)
             });
 
@@ -239,6 +269,28 @@ mod tests {
         assert_eq!(retina.pixels(), 2.0 * 14.0 * DEFAULT_DPI / 72.0);
         // Eli's 17 pt × zoom 1.1 stays in f32, as Ghostty's points are.
         assert_eq!(DesiredSize::new(17.0 * 1.1, 1.0).points, 18.7_f32);
+    }
+
+    /// FreeType's whole-pixel ppem, as Ghostty's FreeType face gets it.
+    #[test]
+    fn freetype_ppem_rounds_the_26_6_size_to_a_pixel() {
+        // At Linux's 96 DPI (and 192 at 2x), whatever this machine's DEFAULT_DPI.
+        let at = |points: f32, dpi: u16| {
+            DesiredSize {
+                points,
+                xdpi: dpi,
+                ydpi: dpi,
+            }
+            .freetype_ppem()
+        };
+        // Operator Mono at Eli's zoom 1.2: 27.2 px, which FreeType makes 27.
+        assert_eq!(at(20.4, 96), 27.0);
+        assert_eq!(at(20.4, 192), 54.0);
+        // 18.7 pt: 24.93 px is 25, 49.87 is 50; 14 pt: 18.67 is 19, 37.33 is 37.
+        assert_eq!(at(18.7, 96), 25.0);
+        assert_eq!(at(18.7, 192), 50.0);
+        assert_eq!(at(14.0, 96), 19.0);
+        assert_eq!(at(14.0, 192), 37.0);
     }
 
     #[test]

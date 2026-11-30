@@ -37,7 +37,7 @@ fn files(state: &Path) -> Vec<String> {
 
 /// The shift the face wants at its size, in its font units.
 fn units(face: &Face) -> i32 {
-    let dx = font_shift::ghostty_dx(f64::from(face.metrics.cell_width), face.metrics.face_width);
+    let dx = super::shift(f64::from(face.metrics.cell_width), face.metrics.face_width);
     (dx * 1000.0 / face.pixels()).round() as i32
 }
 
