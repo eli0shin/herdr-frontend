@@ -154,7 +154,13 @@ herdr-app's `no Herdr window at` phrase, which `repos` (`/no Herdr window/`) mat
    window), asks it to restart (`{"restart": true}`), waits up to 30 s for that process to end
    and a window to answer again, and reports the version it runs. The window starts again from
    the new app (on macOS the `~/Applications` one, even when the old window ran from
-   `/Applications`). The new window keeps the old one's environment, so the same home and core;
+   `/Applications`). A window of 0.2.1 or older starts itself again from its own binary, which the
+   update reads from the socket's peer process before it swaps anything in. When the update
+   removed that binary (the `/Applications` copy), the update starts the new app itself, with
+   its own environment, once the old window has quit. When the binary was gone before the update
+   looked, the update gives the window 10 s to come back by itself first. When it's an older copy
+   left in place, the window comes back on that version, and the update says to quit it and open
+   the `~/Applications` one. The new window keeps the old one's environment, so the same home and core;
    the terminals keep running in herdr-core.
 
 ```text
@@ -175,6 +181,19 @@ Restarted the herdr-frontend window: it runs 0.1.5.
 
 A window of 0.1.4 or older doesn't serve `restart`. The update still succeeds, and says to quit
 and reopen herdr-frontend to run the new version.
+
+## `restart`
+
+`herdr-frontend restart` restarts the window serving this home on the installed app, as step 5
+of `update` does, whatever version either runs. `install.sh` runs it when it has moved the app
+out of `/Applications` while a window from that copy was open, since that window can't start
+itself again from there.
+
+| Code | When | Output |
+| --- | --- | --- |
+| 0 | The window restarted | `Restarted the herdr-frontend window: it runs <version>.` on stdout |
+| 1 | Not an installed app, no window open, or the window didn't come back | `herdr-frontend: <reason>` on stderr |
+| 2 | Usage error (`restart` takes no arguments) | `herdr-frontend: usage: herdr-frontend restart` on stderr |
 
 ## `ls`
 

@@ -122,6 +122,9 @@ sha256() {
     fi
 }
 
+# Set once remove_old_app has taken an older /Applications copy away, or had to leave it.
+moved_out=
+left_old=
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/herdr-frontend-install.XXXXXX")
 mount=$tmp/mount
 partial=
@@ -264,6 +267,7 @@ remove_old_app() {
     [[ $(cd "$old_apps" && pwd -P) != "$(cd "$apps" && pwd -P)" ]] || return 0
     aside=$old_apps/.$bundle.removing.$$
     if mv "$old" "$aside" 2>/dev/null; then
+        moved_out=1
         if rm -rf "$aside" 2>/dev/null; then
             say "Removed the older copy at $old."
             return
@@ -271,6 +275,7 @@ remove_old_app() {
         say "herdr-frontend: removing the older copy at $old needs sudo for some of it; what's left is at $aside (sudo rm -rf '$aside')" >&2
         return
     fi
+    left_old=1
     say "herdr-frontend: left the older copy at $old in place: removing it needs sudo (sudo rm -rf '$old')" >&2
 }
 
@@ -366,9 +371,18 @@ if [[ -z $have_core ]]; then
     say "herdr-frontend starts it when it opens."
 fi
 
-# A window already open keeps running the version it started with.
-if [[ -n $replaced ]] && "$installed" status >/dev/null 2>&1; then
+# A window already open keeps running the version it started with. One from the /Applications
+# copy just removed can't start itself again from there: it's restarted on the new app now.
+if [[ -n $moved_out || -n $replaced ]] && "$installed" status >/dev/null 2>&1; then
     say ""
-    say "A herdr-frontend window is open on the version it started with: \`herdr-frontend update\`"
-    say "restarts it on $version (or quit and reopen it)."
+    if [[ -n $moved_out ]]; then
+        "$installed" restart || say "Quit and reopen herdr-frontend to run $version from $app."
+    elif [[ -n $left_old ]]; then
+        # An older window would start itself again from the copy left there.
+        say "A herdr-frontend window is open on the version it started with: quit it and open"
+        say "herdr-frontend from $app to run $version."
+    else
+        say "A herdr-frontend window is open on the version it started with: \`herdr-frontend update\`"
+        say "restarts it on $version (or quit and reopen it)."
+    fi
 fi

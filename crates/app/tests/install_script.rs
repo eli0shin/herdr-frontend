@@ -36,7 +36,8 @@ fn text(bytes: &[u8]) -> String {
 }
 
 /// A `herdr-frontend.app` at `dir` whose binary is a script reporting `version`; signed ad hoc
-/// when `sign`.
+/// when `sign`. Run with anything else (`status`, `restart`), it notes its arguments in
+/// `$HOME/calls` and succeeds when `$HOME/window` is there, as when a window is open.
 fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
     let app = dir.join("herdr-frontend.app");
     let macos = app.join("Contents/MacOS");
@@ -44,7 +45,10 @@ fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
     let bin = macos.join("herdr-frontend");
     std::fs::write(
         &bin,
-        format!("#!/bin/sh\necho \"herdr-frontend {version}\"\n"),
+        format!(
+            "#!/bin/sh\ncase $1 in\n--version) echo \"herdr-frontend {version}\" ;;\n\
+             *) echo \"$*\" >>\"$HOME/calls\"; [ -e \"$HOME/window\" ] ;;\nesac\n"
+        ),
     )
     .unwrap();
     ok(Command::new("chmod").arg("+x").arg(&bin));
@@ -290,12 +294,22 @@ fn an_older_copy_in_applications_moves_to_home_applications() {
     )
     .unwrap();
 
+    // A window from that copy is open.
+    std::fs::create_dir_all(root.join("home")).unwrap();
+    std::fs::write(root.join("home/window"), "").unwrap();
+
     let out = install(&root, release(), &[]);
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
     let app = home_apps(&root).join("herdr-frontend.app");
     assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
     assert!(!old.exists(), "the /Applications copy is gone");
+    // It can't start itself again from there: the new app restarts it.
+    assert_eq!(
+        std::fs::read_to_string(root.join("home/calls")).unwrap(),
+        "status\nrestart\n"
+    );
+    assert!(!stdout.contains("`herdr-frontend update`"), "{stdout}");
     assert!(
         stdout.contains(&format!("Removed the older copy at {}.", old.display())),
         "{stdout}"
@@ -331,9 +345,25 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
         old.display()
     );
 
+    // A window is open; it can start itself again from the copy left in place.
+    std::fs::create_dir_all(root.join("home")).unwrap();
+    std::fs::write(root.join("home/window"), "").unwrap();
     let out = install(&root, release(), &[]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stderr), left, "one line says so");
+    assert_eq!(
+        std::fs::read_to_string(root.join("home/calls")).unwrap(),
+        "status\n"
+    );
+    assert!(
+        text(&out.stdout).contains(&format!(
+            "quit it and open\nherdr-frontend from {} to run {VERSION}.",
+            home_apps(&root).join("herdr-frontend.app").display()
+        )),
+        "{}",
+        text(&out.stdout)
+    );
+    std::fs::remove_file(root.join("home/window")).unwrap();
     let app = home_apps(&root).join("herdr-frontend.app");
     assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
     assert_eq!(reports(&old), "herdr-frontend 1.0.0", "left as it was");

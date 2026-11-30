@@ -38,14 +38,15 @@ bottom of the sidebar. **Restart to update** there (or in the palette) swaps it 
 your terminals keep running in herdr-core. From a shell, `herdr-frontend update` does the same
 (`docs/cli.md`). `docs/release.md` "Installing and updating" has the details.
 
-Or by hand: open the `.dmg`, drag herdr-frontend into Applications, and link the command:
+Or by hand: open the `.dmg`, copy herdr-frontend into the Applications folder in your home
+(`~/Applications`, the app's one place on a Mac; make it if it's missing), and link the command:
 
 ```sh
-ln -sfn /Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend ~/.local/bin/herdr-frontend
+ln -sfn ~/Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend ~/.local/bin/herdr-frontend
 ```
 
-Its first update moves it to `~/Applications`, the app's one place on a Mac, and links the command
-there.
+A copy dragged onto the `.dmg`'s Applications link lands in `/Applications` instead; its first
+update moves it to `~/Applications` and links the command there.
 
 From a checkout:
 

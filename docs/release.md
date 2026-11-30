@@ -387,7 +387,11 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
    installer (`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`). It never installs
    herdr-core or anything else itself.
 9. When a window is open, says it still runs the old version until `herdr-frontend update`
-   restarts it (or it's quit and reopened).
+   restarts it (or it's quit and reopened). When step 6 removed the `/Applications` copy, a
+   window of 0.2.1 or older from it couldn't start itself again from there, so the script
+   restarts it on the new app at once (`herdr-frontend restart`, `docs/cli.md`), and says to quit
+   and reopen it if that fails. When step 6 left the copy in place, it says to quit the window and
+   open the `~/Applications` app, since an older window would come back from the old copy.
 
 It's safe to run again: the same version already installed and validly signed is left alone (the
 link and the notes are redone), and an older one is replaced. It writes nothing else.
@@ -472,7 +476,20 @@ connects to it again through `hc connect`, as at any start.
 check, download unless the window already did, swap, and restart the window serving the same
 home over its control socket (`{"restart": true}`). A window of 0.1.4 or older doesn't know that
 request: the update says to quit and reopen it. Any other error the window answers (one too busy
-to answer, say) is a failed restart, not an old window.
+to answer, say) is a failed restart, not an old window. A window of 0.2.1 or older starts itself
+again from its own binary, not from `~/Applications`. Before the swap, the update reads that
+binary from the socket's peer process (`LOCAL_PEERPID`, then `proc_pidpath`, which fails once
+the file is removed). After the swap it decides what to do (`update::start_after`):
+
+- The binary is still there (the swap kept its path): the window starts itself again.
+- The binary is gone (the swap removed the `/Applications` copy): the update starts the new app
+  itself once the old process has ended.
+- The binary was already gone when the update looked (`install.sh` had moved or replaced it):
+  the update waits 10 s for the window to come back by itself, and starts the new app if it
+  doesn't.
+
+Newer windows always start from where updates go, so the update never starts a second one for
+them.
 
 **Waiting on children.** The checks run `curl` and the updates run `install.sh` while other
 threads start children of their own, `hc connect` among them. On macOS a child started on another
