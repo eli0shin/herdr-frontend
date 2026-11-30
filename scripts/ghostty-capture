@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Capture what Ghostty.app draws for a program's output, and the output itself, for the renderer's
-# pixel diff (scripts/ghostty-diff, docs/research/renderer-gates.md).
+# Capture what Ghostty draws for a program's output, and the output itself, for the renderer's
+# pixel diff (scripts/ghostty-diff, docs/research/renderer-gates.md): Ghostty.app on macOS, Ghostty
+# for Linux under Hyprland.
 #
 #   scripts/ghostty-capture OUTDIR [--keep SECONDS] [--config FILE] -- COMMAND [ARGS...]
 #
@@ -11,14 +12,25 @@
 # writes. Writes:
 #
 #   OUTDIR/ghostty.png  the window, captured with `screencapture -l` (the terminal running this
-#                       needs Screen Recording permission) and converted to sRGB
+#                       needs Screen Recording permission) and converted to sRGB; on Linux with
+#                       grim
 #   OUTDIR/screen.bin   what COMMAND wrote
 #   OUTDIR/grid         Ghostty's grid, `ROWS COLS`
+#   OUTDIR/scale        the capture's device scale: 2 on a Mac's display, on Linux the headless
+#                       output's (GHOSTTY_DIFF_SCALE, default 1.333333, Eli's monitor's)
 #
 # The window shows for a few seconds, then the instance is killed. Under AeroSpace the window is
 # made fullscreen in its workspace (`aerospace fullscreen on`) before COMMAND starts, so it doesn't
 # get whatever tile is free; COMMAND runs at whatever grid Ghostty then has. Ghostty windows you
-# already have open aren't touched, and nothing is typed or clicked. macOS only.
+# already have open aren't touched, and nothing is typed or clicked.
+#
+# On Linux it draws on a headless output it adds to the running Hyprland (`hyprctl output create
+# headless`), placed far from every real monitor, so nothing shows on a screen and the pointer can't
+# reach it. Ghostty is its own instance (`gtk-single-instance = false`, a class of its own, no user
+# config), opened full screen on that output's workspace without taking the focus, and captured with
+# `grim -o`. It records the session's monitors, workspaces and windows first, removes the output and
+# the window when done (or on any error), then checks that nothing of the session's moved, and fails
+# with what did. It needs ghostty, hyprctl, grim, jq and util-linux's script.
 set -euo pipefail
 
 out=$(mkdir -p "$1" && cd "$1" && pwd)
@@ -35,10 +47,144 @@ done
 [ "${1:-}" = "--" ] && shift
 [ $# -gt 0 ] || { echo "usage: ghostty-capture OUTDIR [--keep SECONDS] [--config FILE] -- COMMAND [ARGS...]" >&2; exit 2; }
 app=${GHOSTTY_APP:-/Applications/Ghostty.app}
+os=$(uname -s)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-rm -f "$out/ghostty.png" "$out/screen.bin" "$out/grid"
+rm -f "$out/ghostty.png" "$out/screen.bin" "$out/grid" "$out/scale"
+
+# --- Linux: Ghostty on a headless Hyprland output ----------------------------------------------
+
+# The session's windows, workspaces and monitors, as far as an output added and removed must leave
+# them: where each window is and how big, which monitor each workspace is on, what each monitor
+# shows.
+session() {
+    hyprctl -j clients | jq -S '[.[] | {address, class, workspace: .workspace.id, monitor, floating,
+        fullscreen, at, size}] | sort_by(.address)'
+    hyprctl -j workspaces | jq -S '[.[] | {id, name, monitor}] | sort_by(.id)'
+    hyprctl -j monitors | jq -S '[.[] | {name, activeWorkspace: .activeWorkspace.id, focused, x, y,
+        width, height, scale}] | sort_by(.name)'
+}
+
+linux_capture() {
+    for tool in ghostty hyprctl grim jq script; do
+        command -v "$tool" >/dev/null || { echo "ghostty-capture: needs $tool" >&2; exit 1; }
+    done
+    : "${XDG_RUNTIME_DIR:?ghostty-capture: no XDG_RUNTIME_DIR}"
+    # Over SSH the session's variables aren't set: the one Hyprland and the one Wayland socket.
+    if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        local sigs=("$XDG_RUNTIME_DIR"/hypr/*)
+        if [ ${#sigs[@]} -ne 1 ] || [ ! -e "${sigs[0]}" ]; then
+            echo "ghostty-capture: not one Hyprland running (set HYPRLAND_INSTANCE_SIGNATURE)" >&2
+            exit 1
+        fi
+        export HYPRLAND_INSTANCE_SIGNATURE=${sigs[0]##*/}
+    fi
+    if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+        local sockets=() socket
+        for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
+            [ "${socket%.lock}" = "$socket" ] && sockets+=("${socket##*/}")
+        done
+        [ ${#sockets[@]} -eq 1 ] ||
+            { echo "ghostty-capture: not one Wayland socket (set WAYLAND_DISPLAY)" >&2; exit 1; }
+        export WAYLAND_DISPLAY=${sockets[0]}
+    fi
+
+    local scale=${GHOSTTY_DIFF_SCALE:-1.333333}
+    # Whole logical pixels at 1.333: 1600x1400 device pixels are 1200x1050 points.
+    local mode=${GHOSTTY_DIFF_MODE:-1600x1400}
+    name=herdr-diff-$$
+    pid=""
+    added=false
+    session >"$work/before.json"
+    trap 'undo; rm -rf "$work"' EXIT
+
+    hyprctl output create headless "$name" >/dev/null
+    added=true
+    local workspace="" got=""
+    for _ in $(seq 40); do
+        workspace=$(hyprctl -j monitors | jq -r --arg n "$name" '.[] | select(.name == $n) | .activeWorkspace.id')
+        [ -n "$workspace" ] && break
+        sleep 0.1
+    done
+    [ -n "$workspace" ] || { echo "ghostty-capture: the headless output $name has no workspace" >&2; exit 1; }
+    # Its mode, scale and place, far from every real monitor so the pointer never crosses into it.
+    # A rule takes on an output that exists already (one made before it, Hyprland ignores), and
+    # takes a moment.
+    for _ in $(seq 20); do
+        hyprctl eval "hl.monitor({ output = '$name', mode = '$mode@60', position = '30000x30000', scale = $scale })" >/dev/null 2>&1 ||
+            hyprctl keyword monitor "$name,$mode@60,30000x30000,$scale" >/dev/null
+        sleep 0.25
+        got=$(hyprctl -j monitors | jq -r --arg n "$name" '.[] | select(.name == $n) | "\(.width)x\(.height) \(.scale) \(.x)"')
+        if [ "${got%% *}" = "$mode" ] && [ "${got##* }" = 30000 ] &&
+            awk -v a="$(echo "$got" | cut -d' ' -f2)" -v b="$scale" 'BEGIN { exit !(a - b < 0.001 && b - a < 0.001) }'; then
+            break
+        fi
+        got=""
+    done
+    [ -n "$got" ] || { echo "ghostty-capture: $name didn't take $mode at scale $scale" >&2; exit 1; }
+    echo "$got" | cut -d' ' -f2 >"$out/scale"
+
+    # Lua config (Omarchy 4): hl.exec_cmd with rules; else the hyprlang dispatcher.
+    local ghostty="ghostty --config-default-files=false --config-file=$work/config"
+    hyprctl eval "hl.exec_cmd('$ghostty', { workspace = '$workspace silent', fullscreen = true })" >/dev/null 2>&1 ||
+        hyprctl dispatch exec "[workspace $workspace silent; fullscreen] $ghostty" >/dev/null
+    for _ in $(seq 80); do
+        pid=$(hyprctl -j clients | jq -r '.[] | select(.class == "dev.herdr.GhosttyDiff") | .pid' | head -1)
+        [ -n "$pid" ] && break
+        sleep 0.25
+    done
+    [ -n "$pid" ] || { echo "ghostty-capture: no Ghostty window on $name" >&2; exit 1; }
+    # The command starts once the window fills the output, so its grid is the full screen's, not
+    # that of the window Ghostty first opens.
+    local points where=""
+    points=$(hyprctl -j monitors | jq -r --arg n "$name" '.[] | select(.name == $n) |
+        "\((.width / .scale) | round)x\((.height / .scale) | round)"')
+    for _ in $(seq 40); do
+        where=$(hyprctl -j clients | jq -r --arg p "$pid" '.[] | select((.pid | tostring) == $p) |
+            "\(.size[0])x\(.size[1])"')
+        [ "$where" = "$points" ] && break
+        sleep 0.25
+    done
+    [ "$where" = "$points" ] ||
+        { echo "ghostty-capture: Ghostty's window is $where, not the output's $points" >&2; exit 1; }
+    # And Ghostty has resized its terminal to it.
+    sleep 1
+    touch "$work/go"
+
+    for _ in $(seq 20); do
+        [ -e "$work/done" ] && break
+        sleep 0.25
+    done
+    sleep "$keep"
+    grim -o "$name" "$out/ghostty.png"
+    [ -s "$out/grid" ] || { echo "ghostty-capture: the shell in Ghostty didn't run" >&2; exit 1; }
+    # util-linux's log: its header line and its trailing "\nScript done ..." line cut off.
+    local head tail
+    head=$(head -1 "$work/screen.log" | wc -c)
+    tail=$(($(tail -1 "$work/screen.log" | wc -c) + 1))
+    tail -c +$((head + 1)) "$work/screen.log" | head -c -"$tail" >"$out/screen.bin"
+
+    undo
+    session >"$work/after.json"
+    if ! diff -u "$work/before.json" "$work/after.json" >"$work/moved.diff"; then
+        echo "ghostty-capture: the session changed while capturing:" >&2
+        cat "$work/moved.diff" >&2
+        exit 1
+    fi
+    echo "$out: grid $(cat "$out/grid"), scale $(cat "$out/scale"), window $where points"
+}
+
+# Linux: ends the capture's window and removes its output, once.
+undo() {
+    if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
+    if ${added:-false}; then
+        hyprctl output remove "$name" >/dev/null 2>&1 || true
+        sleep 0.5
+    fi
+    pid=""
+    added=false
+}
 
 cat >"$work/config" <<EOF
 font-size = 14
@@ -77,18 +223,40 @@ confirm-close-surface = false
 quit-after-last-window-closed = true
 command = /bin/sh $work/show
 EOF
+if [ "$os" = Linux ]; then
+    # Its own instance, never one of the session's Ghostty windows, under a class of its own.
+    cat >>"$work/config" <<EOF
+gtk-single-instance = false
+linux-cgroup = never
+class = dev.herdr.GhosttyDiff
+gtk-titlebar = false
+EOF
+fi
 [ -z "$extra" ] || cat "$extra" >>"$work/config"
 
 # The command's arguments, quoted for the shell in Ghostty.
 quoted=$(printf '%q ' "$@")
+# BSD script records with -F; util-linux's logs the output with -O, between a header line and a
+# "Script done" line, which linux_capture cuts off.
+if [ "$os" = Linux ]; then
+    record="script -q -O '$work/screen.log' -c $(printf '%q' "$quoted")"
+else
+    record="script -q -F '$out/screen.bin' $quoted"
+fi
 cat >"$work/show" <<EOF
 cd '$work'
 while [ ! -e '$work/go' ]; do sleep 0.05; done
 stty size >'$work/grid.tmp' && mv '$work/grid.tmp' '$out/grid'
-script -q -F '$out/screen.bin' $quoted
+$record
 touch '$work/done'
 exec sleep 60
 EOF
+
+if [ "$os" = Linux ]; then
+    linux_capture
+    exit
+fi
+echo 2 >"$out/scale"
 
 # Not `open -g`: Ghostty makes no window when it starts in the background.
 open -n -a "$app" --args --config-default-files=false --config-file="$work/config"
