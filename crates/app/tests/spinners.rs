@@ -250,6 +250,9 @@ fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
     let [x, y, w, h] = sort.rect;
     rt.pointer_move(x + w / 2.0, y + h / 2.0);
     frames(&mut rt, 90);
+    for (r, t) in rt.help_regions() {
+        eprintln!("help {r:?} {t}");
+    }
     let (_, tip) = rt.help_tooltip().expect("the sort button's tooltip");
     let window = tip.map(|v| v * zoom);
     let shown = layers(&rt);
