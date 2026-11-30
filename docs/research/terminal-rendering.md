@@ -811,10 +811,15 @@ Ghostty.
     (ticket 019)").
   - Right-clicks go to the program only when the terminal is labelled
     `herdr.right-click=program`; otherwise they open the terminal menu (ticket 026).
-  - Only the terminal in use (the focused pane, in the window in front) sends its program
-    pointer DATA: DATA would apply a viewer's last reported size (§4 of the protocol doc). A
-    press takes its pane first, as typing does. The wheel over another pane only moves that
-    pane's scrollback, and hovering over it sends nothing.
+  - Only the terminal in use (the focused pane, in the window in front) hears hovering and
+    drags: DATA would apply a viewer's last reported size (§4 of the protocol doc). A press
+    takes its pane first, as typing does.
+  - The wheel goes to the pane under the pointer, as in Herdr app and every macOS terminal:
+    another pane than the focused one, and with the window in the background too (AppKit sends
+    `scrollWheel:` to the window under the pointer, active or not, and Rune passes it on). It
+    never moves focus. Its scrollback moves, or its program hears wheel buttons or arrows as
+    above. That DATA takes the size like typing: a pane that doesn't hold its size (the window
+    in the background) tells the core its grid first (`docs/interop.md`).
 - **Paste and files.** `terminal.paste`, the root's `on_paste_content` and a middle click all
   paste the same way.
   - Copied files paste like a drop: their paths, quoted for the shell. A remote terminal gets
