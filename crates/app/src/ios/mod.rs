@@ -136,7 +136,7 @@ pub struct Ios {
     /// The person wants the on-screen keyboard for the terminal: they tapped it.
     pub keyboard: bool,
     /// The element that had the focus when the system put the keyboard away (its dismiss key):
-    /// a text field there doesn't bring it back until the next touch or another focus.
+    /// a text field there doesn't bring it back until the next tap or another focus.
     pub dismissed: Option<String>,
     /// The last touch was a finger, not the iPad's pointer: a drag on a terminal scrolls it, as
     /// a trackpad's two fingers do on the desktop, and a tap brings up the keyboard.

@@ -60,6 +60,15 @@ pub struct Host {
     held: Option<(keys::Press, u64)>,
     /// A trackpad or mouse-wheel scroll's last translation, for its deltas.
     scrolled: (f32, f32),
+    /// Where the finger (by its touch) or the pointer (0) went down, to tell a tap from a drag.
+    landed: Option<(u64, f32, f32)>,
+}
+
+/// Whether touch `id` lifting at `x`, `y` is a tap: it lifts near where it `landed`.
+fn is_tap(landed: Option<(u64, f32, f32)>, id: u64, x: f32, y: f32) -> bool {
+    /// UIKit's tap slop, about.
+    const SLOP: f32 = 10.0;
+    landed.is_some_and(|(i, lx, ly)| i == id && (x - lx).abs() < SLOP && (y - ly).abs() < SLOP)
 }
 
 impl Host {
@@ -246,8 +255,16 @@ impl Host {
     /// terminal a scroll (`State::finger_drag`).
     fn touch(&mut self, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
         let rt = self.layer.runtime_mut();
-        if phase == TouchPhase::Started {
-            rt.state.ios_finger(true);
+        match phase {
+            TouchPhase::Started => {
+                rt.state.ios_finger(true);
+                self.landed = Some((id, x, y));
+            }
+            TouchPhase::Ended if is_tap(self.landed, id, x, y) => rt.state.ios_tapped(),
+            _ => {}
+        }
+        if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+            self.landed = None;
         }
         rt.touch(id, phase, x, y, time);
         self.wake();
@@ -260,11 +277,17 @@ impl Host {
         match phase {
             TouchPhase::Started => {
                 rt.state.ios_finger(false);
+                self.landed = Some((0, x, y));
                 rt.pointer_move(x, y);
                 rt.pointer_down(x, y);
             }
             TouchPhase::Moved => rt.pointer_move(x, y),
-            TouchPhase::Ended => rt.pointer_up(x, y),
+            TouchPhase::Ended => {
+                if is_tap(self.landed.take(), 0, x, y) {
+                    rt.state.ios_tapped();
+                }
+                rt.pointer_up(x, y)
+            }
             TouchPhase::Cancelled => rt.cancel_pointer(),
         }
         self.wake();
@@ -791,6 +814,7 @@ impl MetalView {
             keyboard_height: 0.0,
             held: None,
             scrolled: (0.0, 0.0),
+            landed: None,
         });
         super::with_host(Host::layout);
     }

@@ -161,7 +161,14 @@ impl State {
     pub fn ios_finger(&mut self, finger: bool) {
         if let Some(ios) = self.ios.as_mut() {
             ios.finger = finger;
-            // A touch asks for the keyboard again, if what it focuses wants one.
+        }
+    }
+
+    /// A finger or the pointer tapped (it lifted where it landed): what it focuses gets the
+    /// keyboard again if it wants one, after the dismiss key put it away. A drag, a scroll of the
+    /// list behind a field, leaves it away.
+    pub fn ios_tapped(&mut self) {
+        if let Some(ios) = self.ios.as_mut() {
             ios.dismissed = None;
         }
     }
@@ -438,7 +445,7 @@ impl State {
     /// The system put the on-screen keyboard away (its dismiss key, a hardware keyboard): it
     /// stays away until the terminal is tapped again.
     /// `focused` is the element that had the focus then: a text field keeps the keyboard away too,
-    /// until the next touch or until the focus moves.
+    /// until the next tap or until the focus moves.
     pub fn ios_keyboard_dismissed(&mut self, focused: Option<&str>) {
         if let Some(ios) = self.ios.as_mut() {
             ios.keyboard = false;
@@ -535,11 +542,13 @@ mod tests {
         let field = Some(crate::view::overlay::FIELD);
         assert!(s.wants_soft_keyboard(field));
         // Put away by the system while the field had the focus: it stays away for that field,
-        // until the next touch.
+        // through touches that drag (a scroll of the list behind it), until a tap.
         s.ios_keyboard_dismissed(field);
         assert!(!s.wants_soft_keyboard(field));
         assert!(s.wants_soft_keyboard(Some("find-pane-1")));
         s.ios_finger(true);
+        assert!(!s.wants_soft_keyboard(field));
+        s.ios_tapped();
         assert!(s.wants_soft_keyboard(field));
         assert!(!s.wants_soft_keyboard(Some("pane-1")));
         s.ios_keyboard(true);

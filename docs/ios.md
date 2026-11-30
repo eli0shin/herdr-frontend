@@ -57,7 +57,7 @@ the device, so the core's own machine goes by the name it was added under
   gives their rows back to the terminal.
 - **The keyboard's own dismiss key** puts it away for good: the app stops asking for it until a
   terminal is tapped again, and a text field that had the focus keeps it away until the next
-  touch or another focus.
+  tap or another focus (scrolling the list behind it leaves it away).
 
 ## Touch
 
