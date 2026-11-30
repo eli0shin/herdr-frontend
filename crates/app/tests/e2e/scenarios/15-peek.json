@@ -8,19 +8,22 @@
       "do": "terminal.peek",
       "args": {"terminal": "{{t:explore}}"},
       "send": {"terminal": "{{t:explore}}", "text": "echo found the sidebar"},
-      "wait": 0.3
+      "wait": 0.3,
+      "expect": {"shows": ["from t4", "↗ keep"]}
     },
-    {"name": "find bar in the peek", "keys": "cmd-f", "herdr-app": {"do": "terminal.search"}},
+    {"name": "find bar in the peek", "keys": "cmd-f", "herdr-app": {"do": "terminal.search"}, "expect": {"shows": ["Find in terminal"]}},
     {
       "name": "find a word in the peeked terminal",
       "type": "sidebar",
-      "herdr-app": {"skip": "typing goes to herdr-frontend only"}
+      "herdr-app": {"skip": "typing goes to herdr-frontend only"},
+      "expect": {"shows": ["1 matches"]}
     },
     {
       "name": "close the find bar, the peek stays",
       "keys": "escape",
-      "herdr-app": {"skip": "Escape in the find field is typing, which goes to herdr-frontend only"}
+      "herdr-app": {"skip": "Escape in the find field is typing, which goes to herdr-frontend only"},
+      "expect": {"shows": ["from t4"], "hides": ["Find in terminal"]}
     },
-    {"name": "close the peek", "keys": "cmd-w", "herdr-app": {"do": "overlay.close"}}
+    {"name": "close the peek", "keys": "cmd-w", "herdr-app": {"do": "overlay.close"}, "expect": {"hides": ["from t4"]}}
   ]
 }

@@ -55,8 +55,9 @@ jobs:
           test "v$(jq -r .version package.json)" = "$TAG"
           scripts/sync-version --check
 
-  # The one macOS job, and it runs only for a release: standard runners are free for this public
-  # repository, but everything that can run on Linux does (docs/release.md "Where it builds").
+  # The release's macOS build: linking the app needs Apple's SDK, so it builds on a macOS runner,
+  # free for this public repository (docs/release.md "Where it builds"). ci.yml's macOS jobs build
+  # and test PRs; only this one signs, notarizes and uploads the .dmg.
   macos:
     needs: check
     runs-on: macos-26

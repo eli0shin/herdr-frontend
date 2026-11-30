@@ -15,10 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Standard GitHub-hosted runners, macOS included, are free on this public repository; PR CI stays
-  # on Linux by choice, and the release build (release-artifacts.yml) is the only macOS job.
-  # `just ci` (scripts/local-ci) runs the same steps on a Mac, where the macOS-only code and tests
-  # run too.
+  # Everything runs here, on every PR: these jobs are the check, and nothing is run locally as a
+  # gate. Standard GitHub-hosted runners, macOS included, are free on this public repository.
+  # `check` is the Linux build and tests, `macos` the same on Apple silicon, where the macOS-only
+  # code and tests run too (CoreText, the libghostty-vt xcframework link, the spinner layers, the
+  # centered fonts), and `e2e` runs the whole app through the scenarios on both (docs/e2e.md).
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -32,44 +33,63 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libclang-dev
-      - name: toolchain
-        # Installs the channel and components rust-toolchain.toml pins.
-        run: |
-          rustup toolchain install
-          rustup show
-      - uses: Swatinem/rust-cache@v2
-      - name: libghostty-vt cache
-        # The pinned downloads and the Zig build of libghostty-vt that crates/ghostty-vt-sys/build.rs
-        # makes and verifies.
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ghostty-vt-sys
-          key: ghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/ghostty-vt-sys/build.rs') }}
-      - name: herdr-core
-        # The pinned hc that herdr-client's tests start isolated cores with (HERDR_TEST_HC). Taken
-        # straight from the release tarball, checksum-checked, never installed or started here.
-        # Checksums from https://releases.herdr.dev/core/0.1.22/manifest.json.
-        env:
-          HC_VERSION: 0.1.22
-        run: |
-          case "$(uname -m)" in
-            x86_64) target=linux-x86_64 sha=3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df ;;
-            aarch64) target=linux-aarch64 sha=98757985245d45f8d73dd85e68b139b7f167c28488bb89edd9834c3f5a5cf4cf ;;
-            *) echo "no hc build for $(uname -m)" >&2; exit 1 ;;
-          esac
-          dir="$RUNNER_TEMP/herdr-core"
-          mkdir -p "$dir"
-          curl -fsSL "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-$target.tar.gz" -o "$dir/hc.tar.gz"
-          echo "$sha  $dir/hc.tar.gz" | sha256sum -c -
-          tar -xzf "$dir/hc.tar.gz" -C "$dir"
-          "$dir/herdr-core" --version
-          echo "HERDR_TEST_HC=$dir/herdr-core" >> "$GITHUB_ENV"
-      - uses: extractions/setup-just@v4
-        with:
-          just-version: 1.59.0
-      - name: justfile
-        # Parses the justfile, so a broken one fails here rather than mid-run.
-        run: just --list
+      - uses: ./.github/actions/setup
       - name: just test
         # The same entry point used locally: rune pins, fmt, clippy, tests and the bindings check.
         run: just test
+
+  macos:
+    # Apple silicon, the macOS the release builds on (release-artifacts.yml).
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: just test
+        run: just test
+
+  e2e:
+    # The whole app in a real window on isolated cores, through every scenario, herdr-frontend
+    # alone: Herdr app isn't on the runners, and the side-by-side comparison is local only
+    # (docs/e2e.md "On CI"). On Linux the window opens on a headless sway, drawn by lavapipe.
+    name: e2e (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+          - name: macos
+            os: macos-26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: packages
+        if: runner.os == 'Linux'
+        # As `check`, plus sway for a compositor to open the window on, grim for the
+        # screenshots and jq for scripts/headless-wayland.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev sway grim jq
+      - uses: ./.github/actions/setup
+      - name: just e2e
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            scripts/headless-wayland just e2e --app frontend
+          else
+            just e2e --app frontend
+          fi
+      - name: report
+        # The run's report, screenshots, trees and app logs (target/e2e/<run>/).
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.name }}
+          path: target/e2e/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: leave the report out of the cache
+        if: always()
+        run: rm -rf target/e2e

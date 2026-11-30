@@ -2,15 +2,18 @@
 
 Component snapshots (`--snap`, `--tree`, headless tests) check pieces. Before Eli gets a build, the
 harness runs the **whole app**: herdr-frontend in a real window, on a real herdr-core, driven
-through scenarios that cover every area of `docs/research/feature-inventory.md`. It runs Herdr app
-through the same scenarios and puts the two apps' screenshots side by side.
+through scenarios that cover every area of `docs/research/feature-inventory.md`. Every step must
+work in herdr-frontend, and a step can say what its window then shows (`expect`). PR CI runs it
+this way, herdr-frontend alone, on macOS and Linux ([On CI](#on-ci)). Locally, where Herdr app is
+installed, it also runs Herdr app through the same scenarios and puts the two apps' screenshots
+side by side: the comparison is local only.
 
 ## Run it
 
 ```sh
-just e2e                                  # every scenario, both apps
+just e2e                                  # every scenario, both apps (herdr-frontend only without Herdr app)
 just e2e --only 03 --only peek            # scenarios whose file name contains 03 or peek
-just e2e --app frontend                   # herdr-frontend only (or --app herdr-app)
+just e2e --app frontend                   # herdr-frontend only, as CI runs it (or --app herdr-app)
 just e2e --settle 2.5                     # give Herdr app 2.5 s per step (default 1.5)
 just e2e --list                           # list the scenarios
 ```
@@ -25,18 +28,40 @@ It needs:
 - For the Herdr app side, `herdr-app` (`HERDR_E2E_HERDR_APP`, else on `PATH`, else
   `~/.local/bin/herdr-app`) and the config its home copies (`HERDR_E2E_APP_CONFIG`, else
   `~/.dotfiles/home/.config/herdr-app`). Without them it runs herdr-frontend alone and says so.
-- Screen Recording permission for the terminal you run it from: herdr-frontend's screenshots are
-  `screencapture -l <window>`.
+- On macOS, Screen Recording permission for the terminal you run it from: herdr-frontend's
+  screenshots are `screencapture -l <window>`.
+- On Linux, a Wayland session and `grim`: herdr-frontend's screenshots are `grim` of its window,
+  placed by `swaymsg -t get_tree` under sway or `hyprctl clients -j` under Hyprland (elsewhere,
+  the whole screen). The harness hands the app `WAYLAND_DISPLAY` as an absolute path, since the
+  isolated core gives it a scratch `XDG_RUNTIME_DIR`.
 
 A full run takes about ten minutes. Windows open and close on your display while it runs. Leave
 them uncovered: macOS stops drawing a window that is hidden. A tiling window manager (AeroSpace)
 may tile the Herdr app window, so its screenshots can be a different size from herdr-frontend's.
 
+## On CI
+
+`ci.yml`'s `e2e` jobs run `just e2e --app frontend` on every PR, on a macOS runner (Apple silicon)
+and on Linux, with the pinned `hc` (`HERDR_TEST_HC`). Herdr app isn't on the runners, so CI never
+compares: it checks that herdr-frontend opens on each seeded core, does every step, captures
+every step, and shows what each `expect` asks for. Any of those failing fails the job.
+
+- **macOS:** the runner's logged-in desktop; the window opens on its display.
+- **Linux:** `scripts/headless-wayland just e2e --app frontend` starts sway with
+  `WLR_BACKENDS=headless` (no screen, no input devices, software rendering) and one 1200×800
+  output, and runs the harness in it. The app draws with Mesa's lavapipe. Before each scenario the
+  harness waits for the window to map with app id `dev.herdr.frontend` (`swaymsg -t get_tree`).
+  The same script runs it locally on a Linux machine without opening a window on its screen.
+
+Each job uploads its `target/e2e/<run>/` (report, screenshots, trees, the app's logs) as the
+`e2e-macos` or `e2e-linux` artifact, whether it passed or not.
+
 ## What it touches, and what it never does
 
 - **Its own cores only.** Each app run of each scenario gets a fresh herdr-core: `HC_SESSION=test-hfe<pid>-<n>`
   with scratch XDG directories under `/tmp/hfe-<pid>-<n>/`, every inherited `HC_*` variable
-  removed. Both apps start with that environment. When the run ends, the harness stops that core with
+  removed, and the harness's `hc` first on `PATH`, so the apps run the same herdr-core. Both apps
+  start with that environment. When the run ends, the harness stops that core with
   `hc server stop` and removes the scratch folder.
 - **Its own homes only.** herdr-frontend gets `HERDR_FRONTEND_HOME=<scratch>/frontend`, one
   folder for its config and state. Herdr app
@@ -68,11 +93,12 @@ For each scenario, and for each app in turn:
 Then write the report.
 
 A capture first waits for the window to come to rest. herdr-frontend is at rest once the element tree of its
-drawn frames has stayed the same for half a second (up to 6 s). Herdr app gets a fixed `--settle`.
+drawn frames has stayed the same for half a second (up to 6 s), leaving out the working spinners'
+arcs, which Rune draws as elements off macOS and which move as long as an agent works. Herdr app gets a fixed `--settle`.
 Then the harness saves:
 
-- the whole window as a PNG: `screencapture -x -o -l <window id>` for herdr-frontend, and Herdr
-  app's own `herdr-app shot`;
+- the whole window as a PNG: `screencapture -x -o -l <window id>` (macOS) or `grim` (Linux) for
+  herdr-frontend, and Herdr app's own `herdr-app shot`;
 - `status` and `ls` from the app's CLI (`*.state.json`);
 - herdr-frontend's element tree (`*.tree.json`), from the frame it last drew.
 
@@ -88,11 +114,18 @@ target/e2e/<YYYYMMDD-HHMMSS>/
 ```
 
 The harness rewrites the report after each scenario, so a run stopped halfway still has one. A
-red action in the report means the app refused the step (a command it doesn't serve yet). That is
-expected while features are missing, and it is what the parity audit (ticket 033) works through.
-The harness exits 1 only when a run itself failed: an app didn't start, didn't show the seed,
-wasn't on the isolated core, exited during the scenario, or didn't open again after a `restart`.
-The scenario stops there, and the report keeps the steps captured before it.
+red action in the report means the app refused the step (a command it doesn't serve). The harness
+exits 1 when:
+
+- either app's run failed: it didn't start, didn't show the seed, wasn't on the isolated core,
+  exited during the scenario, or didn't open again after a `restart`. The scenario stops there for
+  that app, and the report keeps the steps captured before it;
+- herdr-frontend refused a step (a `do` that exited non-zero, keys or text its socket refused);
+- a capture of herdr-frontend failed: no screenshot, no tree;
+- a step's `expect` isn't met.
+
+Each is listed in red at the top of its scenario and printed as the run goes. A step Herdr app
+refuses is only reported: that's part of the comparison, so it fails nothing.
 
 ## The seed
 
@@ -134,14 +167,15 @@ When a feature ticket adds behavior, it adds steps to its area's file, or a new 
   "steps": [
     {"name": "select space 2", "do": "space.select", "args": {"index": 2}},
     {"name": "space picker", "keys": "ctrl-g s",
-     "herdr-app": {"do": "mod.open", "args": {"name": "space-picker"}}},
+     "herdr-app": {"do": "mod.open", "args": {"name": "space-picker"}},
+     "expect": {"shows": ["Go to space…"]}},
     {"name": "type in it", "type": "api", "herdr-app": {"skip": "typing goes to herdr-frontend only"}},
     {"name": "pi finishes", "status": {"agent": "pi", "to": "state=done:app=pi"}, "wait": 0.8}
   ]
 }
 ```
 
-A step does these in order, then waits `wait` more seconds and captures:
+A step does these in order, then waits `wait` more seconds, captures, and checks `expect`:
 
 1. Changes the core both apps see:
    - `status {agent, to}` moves a fake agent to another OSC 7501 status;
@@ -155,6 +189,10 @@ A step does these in order, then waits `wait` more seconds and captures:
      herdr-frontend;
    - `herdr-app` replaces what Herdr app does: `{"do", "args"}` with the command its key runs in
      Eli's `keys.json`, or `{"skip": "why"}`.
+4. Checks herdr-frontend's window: `expect {shows, hides}` lists texts that must, or must not,
+   be in the text or label of an element of the frame it drew (`*.tree.json`). The match is a
+   substring, so pick text only that state shows (a toast, a space's name), not what other
+   elements carry too. Herdr app isn't checked.
 
 ## herdr-frontend's harness requests
 

@@ -1,0 +1,55 @@
+name: setup
+description: >
+  What every ci.yml job needs before `just`: the pinned Rust toolchain, the Cargo and
+  libghostty-vt caches, the pinned herdr-core for the isolated-core tests (HERDR_TEST_HC), and just.
+  The OS packages are each job's own.
+
+runs:
+  using: composite
+  steps:
+    - name: toolchain
+      # Installs the channel and components rust-toolchain.toml pins.
+      shell: bash
+      run: |
+        rustup toolchain install
+        rustup show
+    - uses: Swatinem/rust-cache@v2
+    - name: libghostty-vt cache
+      # The pinned downloads, and on Linux the Zig build of libghostty-vt, that
+      # crates/ghostty-vt-sys/build.rs makes and verifies (its cache folder: GHOSTTY_VT_CACHE_DIR).
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/ghostty-vt-sys
+        key: ghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/ghostty-vt-sys/build.rs') }}
+    - name: libghostty-vt cache folder
+      shell: bash
+      run: echo "GHOSTTY_VT_CACHE_DIR=$RUNNER_TEMP/ghostty-vt-sys" >> "$GITHUB_ENV"
+    - name: herdr-core
+      # The pinned hc that the isolated-core tests and the e2e harness start their cores with
+      # (HERDR_TEST_HC). Taken straight from the release tarball, checksum-checked, never
+      # installed or started here. Checksums from
+      # https://releases.herdr.dev/core/0.1.22/manifest.json.
+      shell: bash
+      env:
+        HC_VERSION: 0.1.22
+      run: |
+        case "$(uname -s)-$(uname -m)" in
+          Linux-x86_64) target=linux-x86_64 sha=3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df ;;
+          Linux-aarch64) target=linux-aarch64 sha=98757985245d45f8d73dd85e68b139b7f167c28488bb89edd9834c3f5a5cf4cf ;;
+          Darwin-arm64) target=macos-aarch64 sha=90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e ;;
+          *) echo "no hc build for $(uname -s) $(uname -m)" >&2; exit 1 ;;
+        esac
+        dir="$RUNNER_TEMP/herdr-core"
+        mkdir -p "$dir"
+        curl -fsSL "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-$target.tar.gz" -o "$dir/hc.tar.gz"
+        echo "$sha  $dir/hc.tar.gz" | shasum -a 256 -c -
+        tar -xzf "$dir/hc.tar.gz" -C "$dir"
+        "$dir/herdr-core" --version
+        echo "HERDR_TEST_HC=$dir/herdr-core" >> "$GITHUB_ENV"
+    - uses: extractions/setup-just@v4
+      with:
+        just-version: 1.59.0
+    - name: justfile
+      # Parses the justfile, so a broken one fails here rather than mid-run.
+      shell: bash
+      run: just --list

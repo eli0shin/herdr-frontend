@@ -140,23 +140,27 @@ fn run() -> Result<i32, String> {
                     Which::HerdrApp => options.settle,
                 },
             };
+            let mut failed = Vec::new();
             let ran =
                 run_one(&settings, s, which, &programs, &hc, &log).and_then(|(shots, stopped)| {
                     for (step, shot) in record.steps.iter_mut().zip(shots) {
                         match which {
-                            Which::Frontend => step.frontend = Some(shot),
+                            Which::Frontend => {
+                                failed.extend(scenario::failures(&step.name, &shot));
+                                step.frontend = Some(shot);
+                            }
                             Which::HerdrApp => step.herdr_app = Some(shot),
                         }
                     }
                     stopped.map_or(Ok(()), Err)
                 });
-            match ran {
-                Ok(()) => {}
-                Err(e) => {
-                    eprintln!("e2e: {} on {}: {e}", s.id, which.title());
-                    record.problems.push(format!("{}: {e}", which.title()));
-                    problems += 1;
-                }
+            if let Err(e) = ran {
+                failed.push(e);
+            }
+            for e in failed {
+                eprintln!("e2e: {} on {}: {e}", s.id, which.title());
+                record.problems.push(format!("{}: {e}", which.title()));
+                problems += 1;
             }
         }
         report.scenarios.push(record);

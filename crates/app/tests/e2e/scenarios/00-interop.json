@@ -7,7 +7,8 @@
       "name": "adopt a labeled worker",
       "note": "spawn-worker starts an agent labeled herdr.space/herdr.tab for a space nobody knows: it becomes a new space without taking focus.",
       "adopt": {"name": "worker", "space": "worker-space", "tab": "worker-tab", "status": "state=working:app=pi"},
-      "wait": 1.0
+      "wait": 1.0,
+      "expect": {"shows": ["worker-space"]}
     },
     {
       "name": "repos makes a space without focus",
@@ -18,7 +19,8 @@
     {
       "name": "spawn-worker renames the space",
       "do": "space.rename",
-      "args": {"id": "{{sp:worker-space}}", "name": "ENG-42 worker"}
+      "args": {"id": "{{sp:worker-space}}", "name": "ENG-42 worker"},
+      "expect": {"shows": ["ENG-42 worker"], "hides": ["worker-space"]}
     },
     {
       "name": "Pi names its tab",

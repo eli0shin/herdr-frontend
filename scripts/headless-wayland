@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Runs a command under a headless Wayland compositor: sway with no screen or input devices
+# (WLR_BACKENDS=headless), rendering in software, its one 1200x800 output holding nothing but
+# the windows the command opens. CI's Linux e2e job runs `just e2e` in it (docs/e2e.md "On CI").
+#
+#   scripts/headless-wayland just e2e --app frontend
+#
+# Needs sway and grim (for the harness's screenshots), and a Vulkan driver for the app itself
+# (Mesa's lavapipe on CI). WAYLAND_DISPLAY is exported as an absolute path, and SWAYSOCK so
+# `swaymsg` reaches this sway; the compositor stops when the command ends.
+set -euo pipefail
+
+if [[ $# -eq 0 ]]; then
+  echo "usage: scripts/headless-wayland <command> [args...]" >&2
+  exit 2
+fi
+
+runtime=$(mktemp -d /tmp/headless-wayland.XXXXXX)
+chmod 700 "$runtime"
+cat >"$runtime/config" <<'EOF'
+output HEADLESS-1 mode 1200x800 position 0 0
+default_border none
+default_floating_border none
+focus_follows_mouse no
+EOF
+
+log="${HEADLESS_WAYLAND_LOG:-$runtime/sway.log}"
+XDG_RUNTIME_DIR="$runtime" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+  sway --config "$runtime/config" >"$log" 2>&1 &
+sway_pid=$!
+trap 'kill "$sway_pid" 2>/dev/null || true; wait "$sway_pid" 2>/dev/null || true; rm -rf "$runtime"' EXIT
+
+for _ in $(seq 100); do
+  socket=$(find "$runtime" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -print -quit)
+  swaysock=$(find "$runtime" -maxdepth 1 -name 'sway-ipc.*.sock' -print -quit)
+  [[ -n "$socket" && -n "$swaysock" ]] && break
+  if ! kill -0 "$sway_pid" 2>/dev/null; then
+    echo "headless-wayland: sway exited:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
+if [[ -z "${socket:-}" || -z "${swaysock:-}" ]]; then
+  echo "headless-wayland: sway made no socket in 10 s:" >&2
+  cat "$log" >&2
+  exit 1
+fi
+
+export WAYLAND_DISPLAY="$socket" SWAYSOCK="$swaysock"
+unset DISPLAY
+echo "headless-wayland: sway $(swaymsg -t get_version -r | jq -r .human_readable) on $WAYLAND_DISPLAY" >&2
+set +e
+"$@"
+status=$?
+set -e
+exit "$status"

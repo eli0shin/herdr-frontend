@@ -409,7 +409,8 @@ and `fonts::discover` are today.
    compositor (`weston --backend=headless`, or `sway` with `WLR_BACKENDS=headless`, on lavapipe).
    It checks that a window maps with app id `dev.herdr.frontend`, answers `status` on its socket
    and draws its first frame, and stops everything. That's the first test that runs the window
-   on Linux.
+   on Linux. Done as CI's Linux e2e job: the harness waits for exactly that before each scenario
+   (`docs/e2e.md` "On CI").
 
 Then Eli runs it on Omarchy from a checkout ([Testing](#testing)).
 
@@ -455,7 +456,7 @@ Each of these is its own ticket, and the order follows what Eli sees most:
 
 ## Testing
 
-CI runs `just test` on Linux and will run the Wayland smoke test (step 4). It can't show the
+CI runs `just test` on Linux, and the e2e scenarios in a window on a headless sway (`docs/e2e.md` "On CI"). It can't show the
 window on Hyprland, the IME, the clipboard with Omarchy's bindings, or the real GPU. For that,
 Eli runs, on the Omarchy machine, from a checkout of the PR's branch:
 

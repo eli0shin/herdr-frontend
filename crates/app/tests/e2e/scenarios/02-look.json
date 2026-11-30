@@ -5,7 +5,7 @@
   "steps": [
     {"name": "zoom in", "keys": "cmd-=", "herdr-app": {"do": "app.zoom_in"}},
     {"name": "zoom back", "keys": "cmd-0", "herdr-app": {"do": "app.zoom_reset"}},
-    {"name": "settings", "keys": "cmd-,", "herdr-app": {"do": "app.settings"}},
-    {"name": "close settings", "keys": "escape", "herdr-app": {"do": "overlay.close"}}
+    {"name": "settings", "keys": "cmd-,", "herdr-app": {"do": "app.settings"}, "expect": {"shows": ["Settings", "settings.json", "keys.json"]}},
+    {"name": "close settings", "keys": "escape", "herdr-app": {"do": "overlay.close"}, "expect": {"hides": ["settings.json"]}}
   ]
 }

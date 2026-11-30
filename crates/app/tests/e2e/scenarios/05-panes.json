@@ -7,8 +7,8 @@
     {"name": "focus right", "keys": "ctrl-l", "herdr-app": {"do": "navigator-status.right"}},
     {"name": "focus down", "keys": "cmd-alt-down", "herdr-app": {"do": "pane.go", "args": {"direction": "down"}}},
     {"name": "split right", "keys": "cmd-d", "herdr-app": {"do": "pane.split", "args": {"direction": "right"}}},
-    {"name": "zoom", "keys": "cmd-shift-enter", "herdr-app": {"do": "pane.zoom"}},
-    {"name": "unzoom", "keys": "cmd-shift-enter", "herdr-app": {"do": "pane.zoom"}},
+    {"name": "zoom", "keys": "cmd-shift-enter", "herdr-app": {"do": "pane.zoom"}, "expect": {"shows": ["1 Z"]}},
+    {"name": "unzoom", "keys": "cmd-shift-enter", "herdr-app": {"do": "pane.zoom"}, "expect": {"hides": ["1 Z"]}},
     {"name": "resize", "keys": "alt-shift-h", "herdr-app": {"do": "pane.resize", "args": {"direction": "left"}}},
     {"name": "close w2", "do": "pane.close", "args": {"pane": "{{p:w2}}"}}
   ]

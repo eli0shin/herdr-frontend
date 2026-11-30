@@ -8,7 +8,12 @@
 //! - drive the app: `do` (with `args`) runs through each app's CLI; `keys` and `type` go to
 //!   herdr-frontend's window; `herdr-app` replaces what Herdr app does (`{"do", "args"}`, or
 //!   `{"skip": why}`); `restart` quits the app and opens it again on the same home;
-//! - wait `wait` more seconds before the capture.
+//! - wait `wait` more seconds before the capture;
+//! - `expect` what herdr-frontend's window then shows (`shows`, `hides`), checked against the
+//!   element tree of the frame it drew.
+//!
+//! herdr-frontend must do every step: a step it refuses, a capture that fails or an `expect` it
+//! doesn't meet fails the run ([`failures`]). A step Herdr app refuses is only reported.
 
 use std::path::Path;
 use std::time::Duration;
@@ -61,6 +66,19 @@ pub struct Step {
     pub restart: bool,
     #[serde(default)]
     pub wait: f64,
+    #[serde(default)]
+    pub expect: Option<Expect>,
+}
+
+/// What herdr-frontend's window shows after the step: each `shows` is in the text or label of
+/// an element of the frame it drew, and no `hides` is.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Expect {
+    #[serde(default)]
+    pub shows: Vec<String>,
+    #[serde(default)]
+    pub hides: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -123,6 +141,19 @@ impl Step {
         if self.args.is_some() && self.command.is_none() {
             return Err("args without do".into());
         }
+        if let Some(expect) = &self.expect {
+            if expect.shows.is_empty() && expect.hides.is_empty() {
+                return Err("expect: give shows or hides".into());
+            }
+            if expect
+                .shows
+                .iter()
+                .chain(&expect.hides)
+                .any(String::is_empty)
+            {
+                return Err("expect: an empty text matches everything".into());
+            }
+        }
         if let Some(over) = &self.herdr_app {
             let valid = over.get("skip").is_some_and(Value::is_string)
                 || over.get("do").is_some_and(Value::is_string);
@@ -151,7 +182,7 @@ pub fn run(
     world: &mut World,
 ) -> (Vec<Shot>, Option<String>) {
     let start = "opened on the seed".to_owned();
-    let mut shots = vec![capture(run, app, core, 0, "start", start, true)];
+    let mut shots = vec![capture(run, app, core, 0, "start", None, start, true)];
     for (i, step) in scenario.steps.iter().enumerate() {
         let mut done = Vec::new();
         let mut ok = true;
@@ -191,6 +222,7 @@ pub fn run(
             core,
             i + 1,
             &step.name,
+            step.expect.as_ref(),
             done.join("\n"),
             ok,
         ));
@@ -292,13 +324,15 @@ fn drive(
 }
 
 /// Lets the window settle, then saves its screenshot and what it reports: `ls` and `status`
-/// for both, and herdr-frontend's element tree.
+/// for both, and herdr-frontend's element tree, which it checks against `expect`.
+#[allow(clippy::too_many_arguments)]
 fn capture(
     run: &Run,
     app: &App,
     core: &Core,
     i: usize,
     name: &str,
+    expect: Option<&Expect>,
     action: String,
     ok: bool,
 ) -> Shot {
@@ -326,6 +360,9 @@ fn capture(
     if app.which == Which::Frontend {
         match app.tree() {
             Ok(tree) => {
+                if let Some(expect) = expect {
+                    shot.errors.extend(unmet(expect, &tree));
+                }
                 let file = format!("{base}.tree.json");
                 if write_json(&run.dir.join(&file), &tree).is_ok() {
                     shot.tree = Some(file);
@@ -335,6 +372,39 @@ fn capture(
         }
     }
     shot
+}
+
+/// What of `expect` the drawn `tree` doesn't show.
+fn unmet(expect: &Expect, tree: &Value) -> Vec<String> {
+    let texts: Vec<&str> = tree["elements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|e| [e["text"].as_str(), e["label"].as_str()])
+        .flatten()
+        .collect();
+    let shown = |wanted: &str| texts.iter().any(|t| t.contains(wanted));
+    let missing = expect
+        .shows
+        .iter()
+        .filter(|w| !shown(w))
+        .map(|w| format!("expected the window to show {w:?}"));
+    let present = expect
+        .hides
+        .iter()
+        .filter(|w| shown(w))
+        .map(|w| format!("expected the window not to show {w:?}"));
+    missing.chain(present).collect()
+}
+
+/// Why herdr-frontend's capture after step `name` fails the run: it refused the step, or the
+/// capture had errors (no screenshot, no tree, an `expect` not met).
+pub fn failures(name: &str, shot: &Shot) -> Vec<String> {
+    let refused = (!shot.ok).then(|| format!("step {name:?}: not done: {}", shot.action));
+    refused
+        .into_iter()
+        .chain(shot.errors.iter().map(|e| format!("step {name:?}: {e}")))
+        .collect()
 }
 
 fn write_json(path: &Path, value: &Value) -> Result<(), String> {

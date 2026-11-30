@@ -14,27 +14,31 @@
       "send": {"terminal": "{{t:w1}}", "text": "printf '\\033[32mgreen\\033[0m \\033[4munder\\033[0m\\n'"},
       "wait": 0.3
     },
-    {"name": "find bar", "keys": "cmd-f", "herdr-app": {"do": "terminal.search"}},
+    {"name": "find bar", "keys": "cmd-f", "herdr-app": {"do": "terminal.search"}, "expect": {"shows": ["Find in terminal"]}},
     {
       "name": "find a word in the screen and scrollback",
       "type": "red",
-      "herdr-app": {"skip": "typing goes to herdr-frontend only"}
+      "herdr-app": {"skip": "typing goes to herdr-frontend only"},
+      "expect": {"shows": ["2 matches"]}
     },
     {
       "name": "select the newest hit",
       "keys": "enter",
-      "herdr-app": {"skip": "typing goes to herdr-frontend only"}
+      "herdr-app": {"skip": "typing goes to herdr-frontend only"},
+      "expect": {"shows": ["1 / 2"]}
     },
-    {"name": "close the find bar", "keys": "escape", "herdr-app": {"skip": "Esc closes the find bar, and no command does"}},
+    {"name": "close the find bar", "keys": "escape", "herdr-app": {"skip": "Esc closes the find bar, and no command does"}, "expect": {"hides": ["Find in terminal"]}},
     {
       "name": "the palette, for select all",
       "keys": "cmd-shift-p",
-      "herdr-app": {"skip": "the palette's typing goes to herdr-frontend only"}
+      "herdr-app": {"skip": "the palette's typing goes to herdr-frontend only"},
+      "expect": {"shows": ["Type a command…"]}
     },
     {
       "name": "select all",
       "type": "select all\n",
-      "herdr-app": {"do": "terminal.select_all"}
+      "herdr-app": {"do": "terminal.select_all"},
+      "expect": {"hides": ["Type a command…"]}
     }
   ]
 }
