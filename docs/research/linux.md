@@ -37,8 +37,8 @@ and where that differs from the v4.5.0 sources above, the answers say so.
   Rune's changelog carries Hyprland-specific fixes. Nothing blocks a first run.
 - **Ctrl chords were broken on every Linux build:** Rune reports Ctrl as `cmd` off macOS, so the
   keymap read every Ctrl chord (`ctrl-g`, `ctrl-h`) as `cmd-ctrl-…`, and the terminal dropped
-  Ctrl+C. That's fixed (`chord::command`). Which key is `cmd` on Linux (Super, Rune's `logo`, is
-  the proposal) is still open.
+  Ctrl+C. That's fixed (`chord::command`). Which key is `cmd` on Linux isn't built yet. Eli's
+  setup points to Super, Rune's `logo` ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)).
 - **Fonts are the main macOS-only piece.** Off macOS, `config::fonts::discover` finds nothing, so
   the terminals always fall back to JetBrains Mono, and the glyph atlas rasterizes nothing (Rune
   shapes those cells). Ghostty on Linux discovers with fontconfig and rasterizes with FreeType.
@@ -100,9 +100,10 @@ with Ctrl. Now all three ask `chord::command`: ⌘ on macOS; off macOS, `cmd` on
 which no keyboard sends. So on Linux Ctrl is Ctrl, no key is `cmd` yet, and Super chords name
 nothing.
 
-**Proposed counterpart (question 2):** on Linux, the keymap's `cmd` is `m.logo` (Super, the key where ⌘ sits on a Mac
-keyboard and what Omarchy's manual calls "the Windows or Command key"), and `ctrl` is `m.ctrl`.
-Then one `keys.json` means the same physical keys on both machines.
+**Counterpart ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)):** on Linux, the keymap's
+`cmd` is `m.logo` (Super, the key where ⌘ sits on a Mac keyboard and what Omarchy's manual
+calls "the Windows or Command key"), and `ctrl` is `m.ctrl`. Then one `keys.json` means the same
+physical keys on both machines.
 
 What reaches the window on Omarchy:
 
@@ -401,8 +402,8 @@ and `fonts::discover` are today.
 ### Phase 1: it runs on Omarchy
 
 1. **Keys on Linux.** Done for Ctrl: off macOS, Ctrl reads as Ctrl in the keymap, the
-   terminal and mouse reports (`chord::command`). Left for question 2: `cmd` comes from
-   `m.logo`, with Linux tests for `cmd-d` (Super+D), and `no_animations`'s palette test on
+   terminal and mouse reports (`chord::command`). Left, per
+   [answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to): `cmd` comes from `m.logo`, with Linux tests for `cmd-d` (Super+D), and `no_animations`'s palette test on
    Linux with Super.
 2. **The window on Linux.**
    - `rune::set_app_id("dev.herdr.frontend")`.
