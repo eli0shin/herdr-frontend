@@ -1,10 +1,20 @@
 //! Embeds the bundled program icons (`assets/icons/*.svg`, `assets/program-icons/*.svg`) as
 //! `ICONS: &[(&str, &[u8])]`, keyed by the home-relative path `programs.json` names them by
 //! (`icons/pi.svg`), for `src/config/programs.rs`.
+//!
+//! With `HERDR_NO_DRAWN_FRAMES` set (the macOS CI job), it sets `cfg(no_drawn_frames)`, which
+//! leaves out the tests that compare frames dumped frame by frame (`tests/switching.rs`,
+//! `tests/no_animations.rs`): GitHub's macOS runners draw on a virtual machine's GPU, where Rune's
+//! Metal backend loses glyphs a few frames in (`docs/research/rune.md` §7).
 
 use std::path::Path;
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(no_drawn_frames)");
+    println!("cargo:rerun-if-env-changed=HERDR_NO_DRAWN_FRAMES");
+    if std::env::var_os("HERDR_NO_DRAWN_FRAMES").is_some() {
+        println!("cargo:rustc-cfg=no_drawn_frames");
+    }
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
     let assets = Path::new(&manifest).join("../../assets");
     let mut lines = Vec::new();
