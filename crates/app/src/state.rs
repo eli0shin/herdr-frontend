@@ -3269,18 +3269,9 @@ impl State {
 
     /// An action from the window (a click, the popup's field), stepped and carried out.
     pub fn act(&mut self, action: Action, tx: &mut Tx) {
-        let before = self.model.focused_pane();
         self.step(tx.clock(), action);
         self.pump(tx.clock());
         self.apply_ui(tx);
-        self.opened_from(before);
-    }
-
-    /// On the iPhone, a pane focused from the list (a row, a jump key) shows on its page.
-    fn opened_from(&mut self, before: Option<String>) {
-        if self.ios.is_some() && self.model.focused_pane() != before {
-            self.ios_opened_agent();
-        }
     }
 
     /// A key through the one keymap and mode machine. `terminal`: a terminal pane has the
@@ -3289,11 +3280,9 @@ impl State {
         let Some(press) = chord::press(ev, tx.key_base()) else {
             return false;
         };
-        let before = self.model.focused_pane();
         let handled = self.step(tx.clock(), Event::Key { press, terminal });
         self.pump(tx.clock());
         self.apply_ui(tx);
-        self.opened_from(before);
         handled
     }
 

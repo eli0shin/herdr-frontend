@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(base, Some('b'));
         // Ctrl+; and the prefix, Ctrl+G.
         let (ev, base) = event(&raw(0x33, ";", ";", flags::CONTROL));
-        assert_eq!((ev.key, base), (Key::Text(";".into()), Some(';')));
+        assert_eq!((ev.key.clone(), base), (Key::Text(";".into()), Some(';')));
         let (ev, _) = event(&raw(0x0A, "\u{7}", "g", flags::CONTROL));
         assert_eq!(ev.key, Key::Text("g".into()));
     }

@@ -181,15 +181,10 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             Status::Connected if s.model.shown_tab().is_some() => String::new(),
             Status::Connected => "No spaces".to_owned(),
         };
-        let status = text(message).key("status").font(label(s)).color(c.muted);
-        return match s.ios() {
-            // The iOS app says what to do next: add a machine, or make a space.
-            Some(ios) => area
-                .fill(c.canvas)
-                .center()
-                .child(crate::ios::view::empty(s, ios, status)),
-            None => area.fill(c.canvas).center().child(status),
-        };
+        return area
+            .fill(c.canvas)
+            .center()
+            .child(text(message).key("status").font(label(s)).color(c.muted));
     }
     let face = s.face(cx.env().scale);
     let background = s.theme.background.map_or(c.canvas, color);

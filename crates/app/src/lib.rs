@@ -188,8 +188,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(s.zoom());
     let content = if !s.panes.is_empty() {
         fixture_panes(s, cx)
-    } else if let Some(ios_state) = s.ios() {
-        ios::view::view(s, ios_state, view::shell::view, cx)
+    } else if s.ios().is_some() {
+        ios::view::view(s, view::shell::view, cx)
     } else if s.status == state::Status::Offline && s.model.shown_tab().is_none() {
         hello(s, cx)
     } else {

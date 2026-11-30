@@ -9,8 +9,8 @@ decisions from ticket 073 (`docs/research/ios.md`, `prototypes/ios/`).
 | Where | What |
 |---|---|
 | `crates/ios` (`herdr-frontend-ios`) | The UIKit host, in Rust with objc2: the app and scene delegates, a view whose layer is a `CAMetalLayer` that the app's Rune runtime draws into through `rune::embed::LayerHost` (as pinned), the `CADisplayLink`, touches, hardware and on-screen keys, the clipboard, the Files picker. Off iOS the binary only says it runs on iOS, so every target builds. `src/keys.rs` (UIKit keys as Rune's) is plain Rust and tested everywhere. |
-| `crates/app/src/ios/` | What the iOS app adds to the app, as plain Rust and Rune views that every target builds and the headless scenes draw: the layout, the machines (`machines.rs`), the key bar (`keybar.rs`) and the screens (`view.rs`). `State::ios` is `None` on the desktop. |
-| `crates/app/src/state/ios.rs` | What the screens and the host do to the state. |
+| `crates/app/src/ios/` | The iOS app's state and rules, as plain Rust that every target builds and tests: the machines (`machines.rs`), the key bar's modifiers (`keybar.rs`), and what it draws until the screens are specified (`view.rs`). `State::ios` is `None` on the desktop. |
+| `crates/app/src/state/ios.rs` | What the host does to the state: connecting, the settings it writes, touch on terminals, the on-screen keyboard. |
 | `crates/herdr-client/src/ssh.rs` | `Transport::Ssh` (feature `ssh`): `hc connect` on a machine through a pure-Rust SSH client (russh). |
 | `crates/app/src/config/fonts/files.rs` | Font files read by name table: the ones picked in Files, and SF Mono on iOS. |
 | `crates/ghostty-vt-sys/build.rs` | Links the libghostty-vt xcframework's `ios-arm64` slice for a device and `ios-arm64-simulator` for the simulator. |
@@ -22,28 +22,15 @@ the app asked (`ios::Request`): connect to a machine, copy, paste, pick fonts, t
 key bar. The display link runs only while Rune has something to draw; news from the core or a
 timer wakes it.
 
-## Layout
+## Screens
 
-- **iPad**: the desktop's shell, sidebar and all, as close to the desktop app as it fits.
-  ctrl-b shows and hides the sidebar, as on the desktop; "Agents" at the tab strip's start does
-  the same by touch. The tab strip's end names the machine connected to (which opens the
-  machines) and has Settings.
-- **iPhone**: the Agents list is a page of its own, with the machine and Settings in its title
-  row. Opening an agent (a row, a jump key) shows its tab on the terminal page, with "‹ Agents"
-  to go back.
-- Everything sits inside the safe area and above the on-screen keyboard. **The keyboard resizes
-  the terminal**, as in any app: the panes get the rows above it.
-- No toolbar for splits or new tabs: the keys do that, as on the desktop.
-- Every change lands in one frame: no screen slides or fades in (`AGENTS.md`).
-- It never shows "This computer": nothing runs on the device, so the core's own machine goes by
-  the name it was added under (`Model::set_local_name`), and the machines that core relays say
-  so ("devbox, relayed by MacBook").
-- It draws only the desktop's icons (`crates/app/src/view/icons.rs`, `assets/icons`,
-  `assets/program-icons`); a button with no desktop icon is a word.
-
-Scenes: `ios-pad`, `ios-pad-no-machine`, `ios-phone`, `ios-phone-terminal`, `ios-machines`,
-`ios-settings`. Snap them at a device's size: `just snap ios-pad --size 1133x744` (iPad mini,
-landscape), `just snap ios-phone --size 402x874`.
+The screens (navigation, the machines, adding one, the settings, the key bar's look) wait for a
+spec Eli signs off. What's decided: the terminal and the Agents list look as on the desktop, and
+everything else follows Apple's iOS and iPadOS design with standard elements. Until then the app
+draws the desktop's shell inside the safe area and above the on-screen keyboard, and **the
+keyboard resizes the terminal**, as in any app. It never shows "This computer": nothing runs on
+the device, so the core's own machine goes by the name it was added under
+(`Model::set_local_name`).
 
 ## Keys
 
@@ -57,11 +44,11 @@ landscape), `just snap ios-phone --size 402x874`.
 - **The on-screen keyboard** comes up when a terminal is tapped or a text field is focused, and
   types with nothing corrected, capitalized or made smart. Return, Backspace and Tab type their
   keys.
-- **The key bar** sits on top of the on-screen keyboard while it's up for a terminal: esc, ctrl,
-  opt, cmd, the prefix (⌃G), tab, the arrows, and hide. A single tap on a modifier applies it to
-  the next key; a double tap latches it, lit and filled, until it's tapped again (double-tap ctrl,
-  then type `a s t` for ctrl-a ctrl-s ctrl-t). The prefix sends ctrl-g before its key. Esc, Tab
-  and the arrows take the modifiers too.
+- **The key bar's rules** (`ios::keybar`; its look waits for the spec): esc, the modifiers ctrl,
+  opt and cmd, and the prefix (ctrl-g). A single tap on a modifier applies it to the next key; a
+  double tap latches it until it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a
+  ctrl-s ctrl-t). The prefix sends ctrl-g before its key. What the on-screen keyboard types
+  carries them.
 
 ## Touch
 
@@ -76,14 +63,13 @@ landscape), `just snap ios-phone --size 402x874`.
 
 ## Machines and connections
 
-- The app starts with no machines; nothing about Eli's machines is in the source. "Add machine"
-  takes a name (it defaults to the host's first label) and `user@host` or `user@host:port`, and
-  the list is the state folder's `machines.json`.
+- The app starts with no machines; nothing about Eli's machines is in the source. A machine has
+  a name (it defaults to the host's first label) and `user@host` or `user@host:port`
+  (`State::ios_add_machine`), and the list is the state folder's `machines.json`.
 - The app makes its own SSH key (Ed25519, from the system's random source) on first launch and
-  keeps it in its container. The machines screen shows a command to copy and run once on the
-  machine, which adds the app's public key to `~/.ssh/authorized_keys`, as Herdr app does.
-  Settings shows the public key too.
-- Tapping a machine connects to its core: SSH runs `hc connect` there, found where herdr-core's
+  keeps it in its container. `ios::AppKey` has the public key and the command that adds it to a
+  machine's `~/.ssh/authorized_keys`, run there once, as Herdr app does.
+- Connecting to a machine (`Ios::connect`) connects to its core: SSH runs `hc connect` there, found where herdr-core's
   installers put it, else through the login shell (`ssh::HC_CONNECT`), and the protocol runs
   over that channel as it does over the socket (`core:schema/README.md` "Connecting"). A machine
   in `machines.json` may set `"command"` to run something else (an `hc` elsewhere, an isolated
@@ -92,8 +78,8 @@ landscape), `just snap ios-phone --size 402x874`.
   changed key fails the connect with a message saying so.
 - **Relayed or direct.** The core connected to shows the machines it has added (devbox relayed
   by MacBook), as on the desktop. A machine added here is reached directly, so it stays
-  reachable while the machine that relays it sleeps: tap it to connect to its core instead. The
-  app is connected to one core at a time, the last one tapped, and reconnects to it at launch.
+  reachable while the machine that relays it sleeps: connect to its core instead. The app is
+  connected to one core at a time, the last one picked, and reconnects to it at launch.
 - **Durable.** herdr-client's supervisor reconnects with backoff after any drop, and SSH
   keepalives (every 15 s, gone after 3 unanswered) find a connection that went quiet, such as a
   phone that left Wi-Fi.
@@ -108,13 +94,12 @@ landscape), `just snap ios-phone --size 402x874`.
 - The terminals draw in **SF Mono** until a font is picked: the system's own files
   (`/System/Library/Fonts/Core/SFUIMono*.ttf`), which CoreText doesn't list by family, read by
   `config::fonts::files`. Operator Mono is never in the bundle.
-- **Settings › Choose font files…** opens Files (`UIDocumentPickerViewController`); the picked
-  files are copied into the container's `config/fonts/`, and the first one's family becomes the
-  terminal font. Each style takes the face whose bold and italic match, nearest a regular or a
-  bold weight. "Use SF Mono" goes back.
-- **The terminal font size**: − and + in Settings (half points, 8 to 32), or a pinch.
-- These are the container's `config/settings.json`, which the settings screen writes and
-  applies at once. The first launch writes SF Mono, 13 pt on iPad and 12.5 on iPhone, and no
+- **A font from Files** (`Request::ImportFont`) opens `UIDocumentPickerViewController`; the
+  picked files are copied into the container's `config/fonts/`, and the first one's family
+  becomes the terminal font (`State::ios_font`). Each style takes the face whose bold and italic
+  match, nearest a regular or a bold weight. `ios_font(None)` goes back to SF Mono.
+- **The terminal font size** (`State::ios_font_size`, half points, 8 to 32), and a pinch.
+- These are the container's `config/settings.json`, which the app writes and applies at once. The first launch writes SF Mono, 13 pt on iPad and 12.5 on iPhone, and no
   zoom.
 - The glyph atlas (fallback faces, emoji) rasterizes with CoreText on iOS as on macOS, at
   Ghostty's Apple DPI.
@@ -142,7 +127,8 @@ connection on Wi-Fi brings.
 
 - `cargo test` covers the plain parts everywhere: the key mapping (`crates/ios/src/keys.rs`),
   the key bar, the machines and the state hooks (`crates/app/src/ios/`, `state/ios.rs`), the
-  font files, and the SSH transport against an SSH server in the test that bridges to a fake
+  font files, input through Rune's runtime as the host drives it (`crates/app/tests/ios_input.rs`:
+  a finger on a terminal, the keyboard's height, a pinch, the font size), and the SSH transport against an SSH server in the test that bridges to a fake
   core (`crates/herdr-client/src/ssh.rs`): `hc connect` runs, hello comes back, an unknown key
   and a changed host key are refused.
 - By hand in the simulator, against an isolated core, never Eli's: run a private sshd on a

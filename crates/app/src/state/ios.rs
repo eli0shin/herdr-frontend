@@ -1,11 +1,11 @@
-//! What the iOS app's screens and its host do to the state (`crate::ios`, `docs/ios.md`).
+//! What the iOS app's host does to the state (`crate::ios`, `docs/ios.md`).
 
 use rune::{Key, KeyEvent};
 
 use super::State;
 use crate::config::fonts::files::SF_MONO_NAME;
 use crate::config::{Config, SETTINGS};
-use crate::ios::{Device, Ios, Modifier, Page, Press, Request, Screen, machines};
+use crate::ios::{Ios, Machine, Modifier, Press, Request, machines};
 use crate::link::Offline;
 
 impl State {
@@ -16,52 +16,20 @@ impl State {
 
     /// Makes this the iOS app on `device`, with its machines and key; the core's machine is
     /// called by the name of the one connected to, never "This computer".
-    pub fn set_ios(&mut self, mut ios: Ios) {
-        ios.font = match self.config.settings.font.as_str() {
-            SF_MONO_NAME => String::new(),
-            font => font.to_owned(),
-        };
+    pub fn set_ios(&mut self, ios: Ios) {
         self.model.set_local_name(ios.connected.clone());
-        if ios.device == Device::Phone {
-            // The iPhone's terminal page has no room for it.
-            self.sidebar.hidden = true;
-        }
         self.ios = Some(Box::new(ios));
     }
 
-    /// Shows a screen (the machines, the settings) or goes back to the shell.
-    pub fn ios_screen(&mut self, screen: Screen) {
-        if let Some(ios) = self.ios.as_mut() {
-            ios.screen = screen;
-            ios.add_error = None;
-        }
-    }
-
-    /// The iPhone's page.
-    pub fn ios_page(&mut self, page: Page) {
-        if let Some(ios) = self.ios.as_mut() {
-            ios.page = page;
-            if page == Page::List {
-                ios.keyboard = false;
-            }
-        }
-    }
-
-    /// An agent was opened (a row, a jump key): on the iPhone, its terminal's page shows.
-    pub(crate) fn ios_opened_agent(&mut self) {
-        if let Some(ios) = self.ios.as_mut()
-            && ios.device == Device::Phone
-        {
-            ios.page = Page::Terminal;
-        }
-    }
-
-    /// Adds the form's machine and saves the list.
-    pub fn ios_add_machine(&mut self) {
-        let added = self.ios.as_mut().is_some_and(|ios| ios.add_machine());
-        if added {
-            self.ios_save_machines();
-        }
+    /// Adds a machine named `name` (empty: after its host) at `destination` (`user@host[:port]`)
+    /// and saves the list; why not, when it can't be added.
+    pub fn ios_add_machine(&mut self, name: &str, destination: &str) -> Result<Machine, String> {
+        let Some(ios) = self.ios.as_mut() else {
+            return Err("not the iOS app".into());
+        };
+        let added = ios.machines.add(name, destination)?.clone();
+        self.ios_save_machines();
+        Ok(added)
     }
 
     pub fn ios_remove_machine(&mut self, name: &str) {
@@ -92,7 +60,7 @@ impl State {
     /// The terminal font size, kept in its range, written to `settings.json` and applied.
     pub fn ios_font_size(&mut self, size: f32) {
         let size = (size * 2.0).round() / 2.0;
-        let size = size.clamp(crate::ios::view::FONT_MIN, crate::ios::view::FONT_MAX);
+        let size = size.clamp(crate::ios::FONT_MIN, crate::ios::FONT_MAX);
         if size != self.config.settings.font_size {
             self.write_settings(&[("font_size", serde_json::json!(size))]);
         }
@@ -108,13 +76,6 @@ impl State {
     /// The terminal font: a family picked from Files, or SF Mono with `None`.
     pub fn ios_font(&mut self, family: Option<String>) {
         let family = family.unwrap_or_else(|| SF_MONO_NAME.to_owned());
-        if let Some(ios) = self.ios.as_mut() {
-            ios.font = if family == SF_MONO_NAME {
-                String::new()
-            } else {
-                family.clone()
-            };
-        }
         let none = serde_json::Value::Null;
         self.write_settings(&[
             ("font", serde_json::json!(family)),
@@ -240,14 +201,9 @@ impl State {
         let Some(ios) = self.ios.as_ref() else {
             return false;
         };
-        let field = matches!(
-            focused,
-            Some(crate::ios::ADD_NAME | crate::ios::ADD_DESTINATION | crate::view::overlay::FIELD)
-        ) || focused.is_some_and(|f| f.starts_with("find-"));
-        let terminal = ios.keyboard
-            && ios.screen == Screen::Main
-            && (ios.device == Device::Pad || ios.page == Page::Terminal)
-            && self.keyboard_surface().is_some();
+        let field = focused == Some(crate::view::overlay::FIELD)
+            || focused.is_some_and(|f| f.starts_with("find-"));
+        let terminal = ios.keyboard && self.keyboard_surface().is_some();
         field || terminal
     }
 
@@ -277,55 +233,56 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ios::{AppKey, Machines};
+    use crate::ios::{AppKey, Device, Machines};
 
-    fn state(device: Device) -> State {
+    fn state() -> State {
         let mut s = State::default();
         let mut machines = Machines::default();
         machines.add("MacBook", "eli@macbook.local").unwrap();
         machines.last = Some("MacBook".into());
-        s.set_ios(Ios::new(device, machines, AppKey::default()));
+        s.set_ios(Ios::new(Device::Pad, machines, AppKey::default()));
         s
     }
 
     #[test]
-    fn the_iphone_opens_an_agents_terminal_on_its_own_page() {
-        let mut s = state(Device::Phone);
-        assert!(s.sidebar.hidden);
-        assert_eq!(s.ios().unwrap().page, Page::List);
-        s.ios_opened_agent();
-        assert_eq!(s.ios().unwrap().page, Page::Terminal);
-        s.ios_page(Page::List);
-        assert_eq!(s.ios().unwrap().page, Page::List);
-
-        let mut pad = state(Device::Pad);
-        assert!(!pad.sidebar.hidden);
-        pad.ios_opened_agent();
-        assert_eq!(pad.ios().unwrap().page, Page::List);
-    }
-
-    #[test]
     fn the_core_goes_by_the_connected_machines_name() {
-        let s = state(Device::Pad);
-        assert_eq!(s.model.local_name(), "MacBook");
+        assert_eq!(state().model.local_name(), "MacBook");
+        assert_eq!(State::default().model.local_name(), "This computer");
     }
 
     #[test]
     fn a_text_field_takes_the_keyboard_and_a_terminal_only_when_tapped() {
-        let mut s = state(Device::Pad);
-        assert!(s.wants_soft_keyboard(Some(crate::ios::ADD_NAME)));
+        let mut s = state();
+        let field = Some(crate::view::overlay::FIELD);
+        assert!(s.wants_soft_keyboard(field));
         assert!(!s.wants_soft_keyboard(Some("pane-1")));
         s.ios_keyboard(true);
         // No pane has the keyboard without a core.
         assert!(!s.wants_soft_keyboard(Some("pane-1")));
-        assert!(!State::default().wants_soft_keyboard(Some(crate::ios::ADD_NAME)));
+        assert!(!State::default().wants_soft_keyboard(field));
     }
 
     #[test]
-    fn requests_are_taken_once() {
-        let mut s = state(Device::Phone);
+    fn a_machine_is_added_or_refused_with_why() {
+        let mut s = state();
+        assert!(s.ios_add_machine("", "devbox").is_err());
+        assert_eq!(
+            s.ios_add_machine("", "eli@devbox.local").unwrap().name,
+            "devbox"
+        );
+        assert!(s.ios_add_machine("devbox", "eli@other").is_err());
+        assert!(State::default().ios_add_machine("", "eli@x").is_err());
+    }
+
+    #[test]
+    fn connecting_and_the_key_bar_ask_the_host_once() {
+        let mut s = state();
         s.ios_key_bar_key(Key::Escape);
-        assert_eq!(s.take_ios_requests().len(), 1);
+        s.ios.as_mut().unwrap().connect("MacBook");
+        let requests = s.take_ios_requests();
+        assert!(
+            matches!(&requests[..], [Request::Keys(_), Request::Connect(m)] if m.name == "MacBook")
+        );
         assert!(s.take_ios_requests().is_empty());
     }
 }

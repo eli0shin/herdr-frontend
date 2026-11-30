@@ -64,53 +64,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("shell-machine-add", shell_machine_add),
     ("shell-find", shell_find),
     ("shell-copy-mode", shell_copy_mode),
-    // The iOS app (`docs/ios.md`); snap them at a device's size, `--size 1133x744` for an iPad
-    // mini in landscape, `--size 402x874` for an iPhone.
-    ("ios-pad", |s| ios(s, crate::ios::Device::Pad, true)),
-    ("ios-pad-no-machine", |s| {
-        ios(s, crate::ios::Device::Pad, false)
-    }),
-    ("ios-phone", |s| ios(s, crate::ios::Device::Phone, true)),
-    ("ios-phone-terminal", ios_phone_terminal),
-    ("ios-machines", |s| {
-        ios(s, crate::ios::Device::Phone, true);
-        s.ios_screen(crate::ios::Screen::Machines);
-    }),
-    ("ios-settings", |s| {
-        ios(s, crate::ios::Device::Pad, true);
-        s.ios_screen(crate::ios::Screen::Settings);
-    }),
 ];
-
-/// The iOS app on `device`, on the demo core as the machine "MacBook" (or on no machine yet).
-fn ios(s: &mut State, device: crate::ios::Device, connected: bool) {
-    use crate::ios::{AppKey, Ios, Machines};
-    let mut machines = Machines::default();
-    machines.add("MacBook", "eli@macbook.local").unwrap();
-    machines
-        .add("devbox", "eli@devbox.tail0000.ts.net:2222")
-        .unwrap();
-    machines.last = connected.then(|| "MacBook".to_owned());
-    let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample herdr-frontend on iPad";
-    s.set_ios(Ios::new(
-        device,
-        machines,
-        AppKey {
-            public: key.into(),
-            authorize: format!("mkdir -p ~/.ssh && echo '{key}' >> ~/.ssh/authorized_keys"),
-        },
-    ));
-    if connected {
-        s.connect(Box::new(fixtures::demo_core()));
-        s.settle();
-    }
-}
-
-/// The iPhone showing the focused pane on its page.
-fn ios_phone_terminal(s: &mut State) {
-    ios(s, crate::ios::Device::Phone, true);
-    s.ios_page(crate::ios::Page::Terminal);
-}
 
 /// The app on the demo core ([`fixtures::demo_core`]): the sidebar, the tab strip with `work`
 /// selected, and its three live panes, Neovim focused.
