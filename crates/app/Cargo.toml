@@ -53,6 +53,9 @@ objc2-core-text = { version = "0.3.2", default-features = false, features = ["st
 # herdr-client uses.
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2.191"
+# The GPU's name, to draw with wgpu on a virtual machine's paravirtualized GPU (`src/gpu.rs`).
+# The version Rune's Metal backend uses.
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLDevice"] }
 
 # The terminal font's faces on Linux (`src/config/fonts/fontconfig.rs`): fontconfig, opened at run
 # time. The version and `dlopen` Rune's text stack (fontique) already uses.

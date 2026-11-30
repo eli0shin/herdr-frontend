@@ -92,6 +92,9 @@ accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "150
   pull requests; problems go upstream as issues ([`README.md`][rune-readme] "Contributing").
   Expect API churn between bumps, and read [`CHANGELOG.md`][rune-changelog] (it lists changes
   that move output without a code change) plus `changelog/unreleased/` at each bump.
+- At a bump, check whether the native Metal backend still writes textures in place on a
+  virtual machine's GPU (§7, "macOS virtual machines"): `gpu::backend` works around it, and
+  goes once it's fixed upstream.
 - The bump from `4918969f` to `15041b21` (ticket 062, 192 commits) brought macOS damage redraw
   (rune#2597): a frame where only a spinner changed redraws only the spinner's rectangle into the
   frame Rune keeps, and copies that to the drawable, instead of drawing the whole window again.
@@ -507,6 +510,7 @@ $B --list-scenes ; $B --window KEY ...          # pick a window of a multi-windo
 | No platform message dialog ([rune#637](https://github.com/anomalyco/rune/issues/637)) | Confirming before a window exists or while quitting | In-window `Dialog` with `on_close_request` / `on_quit_request` (macOS) |
 | Displays changing at runtime are not reported | Moving a window between monitors | `App::on_window_geometry` reports the scale; `rune::displays()` re-reads on demand |
 | macOS: Rune's launch threads register the app with the Dock before Launch Services has checked it in (`rune-launch-symbols` makes a symbol image while `NSApplication.shared` checks in on the main thread), so the Dock files the app's port under process number `{0, 0}` | Right-clicking the Dock icon shows "Application Not Responding" | `window::check_in` checks the app in on the main thread before `run` |
+| macOS virtual machines: the native Metal backend loses texture writes on the paravirtualized GPU ("Apple Paravirtual device", GitHub's macOS runners). It writes an idle shared texture's rows in place with `replaceRegion` (`rune-gpu` `metal/mod.rs` `write_texture_rect_in_place`, rune#1764) and stages a blit when the texture is busy; there, an in-place write puts back what the CPU last wrote in the texture's other rows, so what a blit wrote since vanishes. Still so on `dev` at `45e23755` | Glyphs whose atlas rows went up through a blit go blank at the next in-place write (the working spinner's, a few frames later), and stay blank. On CI every macOS frame test drew without them from about the scene's seventh frame | `gpu::backend` draws with wgpu on that GPU (`App::gpu_backend`); real Macs keep the native backend, which keeps both. `switching::the_space_picker_scene_draws_the_same_every_frame_at_rest` fails on CI if it comes back. Check on a Rune bump whether it's fixed before dropping the workaround |
 | Very high churn | Bumps can break builds | Pin; bump on purpose with `check_rune_pins.py`; read `CHANGELOG.md` and `changelog/unreleased/` |
 
 ## 8. Recommended app skeleton
@@ -718,7 +722,13 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   both looks again:
   the app draws on a virtual clock, so a frame between the looks that comes back is the app's,
   and one that doesn't came from the renderer or the machine. The looks and both draws stay in
-  `target/tmp/frames-failures/<run>/`, which CI keeps as an artifact.
+  `target/tmp/frames-failures/<run>/`, which CI keeps as an artifact. A redraw whose first
+  frame differs too means the look changed before the dump started, so read the looks
+  themselves: the space picker's "frame between" was the right look, and the run's last frame
+  was missing glyphs (the Metal backend on a virtual machine's GPU, §7). The dumps start
+  just before the input, so a look that breaks on its own earlier breaks both ends of the swap
+  and passes; `switching.rs` also checks the space picker scene at rest from its second frame,
+  when its terminals have taken their panes' size, to the end of a dump.
 - **Input.** Every key goes through the keymap first (ticket 016, `docs/keys.md`). While
   something has focus, the window root's `on_key_preview` reads it. While nothing has focus,
   `AppSpec::on_key` reads it, and never when `tx.focused()` is set, so no key is matched twice.

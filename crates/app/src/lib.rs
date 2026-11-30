@@ -9,6 +9,7 @@ pub mod config;
 pub mod control;
 pub mod e2e;
 pub mod fixtures;
+mod gpu;
 pub mod home;
 pub mod ios;
 pub mod keyfile;
@@ -57,10 +58,14 @@ pub const SMOOTHING: FontSmoothing = if cfg!(target_os = "linux") {
 
 /// The app as Rune runs it, in a window or headless, with no core: [`spec`] with glyphs
 /// rasterized as Ghostty's are by default ([`SMOOTHING`]). Rune sets this per window, so the app's
-/// own text draws the same way.
+/// own text draws the same way. A macOS virtual machine's GPU draws with wgpu ([`gpu`]).
 pub fn app() -> App<State> {
-    App::new(spec())
-        .font_smoothing(SMOOTHING)
+    let app = App::new(spec());
+    let app = match gpu::backend() {
+        Some(backend) => app.gpu_backend(backend),
+        None => app,
+    };
+    app.font_smoothing(SMOOTHING)
         .on_focus(State::on_focus)
         .on_modifiers(State::on_modifiers)
         .on_ime(State::on_ime)

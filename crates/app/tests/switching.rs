@@ -7,7 +7,7 @@
 
 mod frames;
 
-use frames::{AT, FPS, HOLD, Pixels, START, assert_swaps, run};
+use frames::{AT, FPS, HOLD, Pixels, START, assert_swaps, run, run_from};
 
 #[test]
 fn clicking_an_agent_swaps_its_terminal_in_at_once() {
@@ -91,6 +91,31 @@ fn closing_the_space_picker_closes_it_at_once() {
         "window",
     );
     assert_swaps("closing the space picker", &run, AT);
+}
+
+#[test]
+fn the_space_picker_scene_draws_the_same_every_frame_at_rest() {
+    // The scene's terminals take their panes' size in its second frame, and the glyphs that
+    // brings go up to the atlas then. From there nothing moves but the spinners (masked), so
+    // every frame after is that one. The frame tests above start at `START` and compare the
+    // frames they dump with each other; a look that changes on its own before then (glyphs
+    // dropping out of the atlas) would pass them, as both ends of the swap would carry it.
+    let run = run_from(
+        "space-picker-rest",
+        "shell-space-picker",
+        serde_json::json!([]),
+        "window",
+        2.0 / FPS,
+    );
+    let first = &run.frames[0];
+    for (i, frame) in run.frames.iter().enumerate() {
+        assert!(
+            frame == first,
+            "frame {i} (t = {:.3} s) at rest differs from the first, {} pixels",
+            run.t(i),
+            frame.differing(first),
+        );
+    }
 }
 
 #[test]
