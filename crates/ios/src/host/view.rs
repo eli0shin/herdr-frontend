@@ -123,6 +123,8 @@ impl Host {
     /// keeps the screens and the key bar.
     fn switch(&mut self, machine: Option<Machine>) {
         let rt = self.layer.runtime_mut();
+        // The old core goes off the UI thread: its connect may be waiting out a timeout.
+        rt.state.release_link();
         let ios = rt.state.ios.take().map(|ios| *ios);
         let (_, state, connection) = self.boot.state(machine, ios);
         // The old state goes, and its connection with it.
@@ -409,7 +411,9 @@ impl Host {
     fn keyboard_inset(&mut self, points: f32) {
         self.keyboard_height = points;
         if points <= 0.0 && self.view.ivars().soft.get() {
-            self.layer.runtime_mut().state.ios_keyboard_dismissed();
+            let rt = self.layer.runtime_mut();
+            let focused = rt.presented_focus_key().map(str::to_owned);
+            rt.state.ios_keyboard_dismissed(focused.as_deref());
         }
         self.apply_keyboard_inset();
     }
@@ -669,11 +673,12 @@ impl MetalView {
 
     /// Shows or hides the on-screen keyboard, staying first responder. True when that changed.
     fn set_soft_keyboard(&self, on: bool) -> bool {
+        // The input view is decided before the view becomes first responder again (after the
+        // keyboard's dismiss key resigned it), so UIKit brings back only what's wanted.
+        let changed = self.ivars().soft.replace(on) != on;
         if !self.isFirstResponder() {
             self.becomeFirstResponder();
-        }
-        let changed = self.ivars().soft.replace(on) != on;
-        if changed {
+        } else if changed {
             self.reloadInputViews();
         }
         changed

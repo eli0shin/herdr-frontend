@@ -317,15 +317,15 @@ fn connect(
         state.opening = Some(canceller);
         !state.stop
     };
-    let subscribed = Connection::open_cancellable(&options.transport, &connect, &opening).and_then(
-        |connection| {
+    let stopped = || lock(&shared.state).stop;
+    let subscribed = Connection::open_cancellable(&options.transport, &connect, &opening, &stopped)
+        .and_then(|connection| {
             connection
                 .subscribe_with(EventsSubscribe::default(), no_wake())
                 .wait()
                 .map(|subscribed| (connection.clone(), subscribed))
                 .inspect_err(|_| connection.close())
-        },
-    );
+        });
     let mut state = lock(&shared.state);
     state.opening = None;
     let (connection, (snapshot, events)) = subscribed?;

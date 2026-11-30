@@ -149,10 +149,18 @@ impl HcCommand {
 
 impl Transport {
     pub(crate) fn open(&self) -> Result<Opened, Error> {
+        self.open_until(&|| false)
+    }
+
+    /// Opens it, giving up with `Closed` once `stopped` says so (the supervisor is shutting down)
+    /// where opening can take long: an SSH dial waits up to its timeout for a machine that
+    /// doesn't answer.
+    #[cfg_attr(not(all(feature = "ssh", unix)), allow(unused_variables))]
+    pub(crate) fn open_until(&self, stopped: &dyn Fn() -> bool) -> Result<Opened, Error> {
         match self {
             Transport::Hc(hc) => hc.connect(),
             #[cfg(all(feature = "ssh", unix))]
-            Transport::Ssh(target) => target.open(),
+            Transport::Ssh(target) => target.open(stopped),
             #[cfg(unix)]
             Transport::Socket(path) => {
                 let stream = std::os::unix::net::UnixStream::connect(path).map_err(|e| {

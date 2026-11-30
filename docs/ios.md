@@ -56,7 +56,8 @@ the device, so the core's own machine goes by the name it was added under
   Paste pastes the clipboard into the terminal. Hide puts the keyboard and the key bar away and
   gives their rows back to the terminal.
 - **The keyboard's own dismiss key** puts it away for good: the app stops asking for it until a
-  terminal is tapped again.
+  terminal is tapped again, and a text field that had the focus keeps it away until the next
+  touch or another focus.
 
 ## Touch
 
@@ -100,7 +101,11 @@ the device, so the core's own machine goes by the name it was added under
   keepalives (every 15 s, gone after 3 unanswered) find a connection that went quiet, such as a
   phone that left Wi-Fi.
 - **In the background** the app lets the core go (the SSH session ends), so the size goes back
-  to the desktop at once and nothing hangs on a suspended app. Back in the foreground it connects
+  to the desktop at once and nothing hangs on a suspended app. It never waits for that on the UI
+  thread: the old connection closes on a thread of its own (`Link::close_in_background`), and an
+  SSH dial under way gives up within 50 ms of being stopped, rather than waiting out its 15 s
+  timeout on a machine that sleeps (iOS ends an app that takes seconds to go to the
+  background). Back in the foreground it connects
   again and every shown pane reattaches, as after any dropped connection
   (`docs/research/ios.md` §1, §4).
 - No notifications, no sounds: attention shows in the app only.
@@ -145,6 +150,9 @@ later. `NSLocalNetworkUsageDescription` explains the local network prompt the fi
 connection on Wi-Fi brings.
 
 ## Testing
+
+- CI's `ios` job (`just ios-check`, on the macOS runner) runs clippy on the app for an iPhone and
+  the simulator, the host included, and builds the simulator's bundle with its icon.
 
 - `cargo test` covers the plain parts everywhere: the key mapping (`crates/ios/src/keys.rs`),
   the key bar, the machines and the state hooks (`crates/app/src/ios/`, `state/ios.rs`), the

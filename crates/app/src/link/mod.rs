@@ -120,6 +120,13 @@ pub trait Link {
     /// Adds, dials, renames or forgets a machine; the answer is [`News::Machine`], and the
     /// machine list is read again right after.
     fn machine(&mut self, call: MachineCall);
+
+    /// Lets the core go without waiting for it: a connect under way can take its whole timeout
+    /// to give up (an SSH dial to a machine that sleeps), which the UI thread must never wait
+    /// out (iOS ends an app that takes seconds to go to the background).
+    fn close_in_background(self: Box<Self>) {
+        drop(self);
+    }
 }
 
 /// A file for [`Link::put`].

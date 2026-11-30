@@ -220,7 +220,8 @@ fn the_keyboard_put_away_by_the_system_stays_away() {
     let key = focused_pane_key(&rt);
     tap(&mut rt, &key);
     assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
-    rt.state.ios_keyboard_dismissed();
+    rt.state
+        .ios_keyboard_dismissed(rt.presented_focus_key().map(str::to_owned).as_deref());
     assert!(!rt.state.wants_soft_keyboard(rt.presented_focus_key()));
 }
 
@@ -258,4 +259,31 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     );
     assert!(rt.state.ios().unwrap().selection.is_none());
     assert!(rt.find("ios-edit-menu").is_none());
+}
+
+/// Going to the background lets the core go without waiting for a connect under way, which can
+/// take its whole timeout (an SSH dial to a sleeping machine): iOS ends an app that takes seconds.
+#[cfg(unix)]
+#[test]
+fn letting_the_core_go_never_waits_for_a_connect_under_way() {
+    use herdr_client::{HcCommand, Transport};
+    use herdr_frontend::link::{Link, Live};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("close");
+    let hc = dir.join("hc");
+    // An `hc connect` that never answers hello.
+    std::fs::write(&hc, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&hc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut live = Live::new(Transport::Hc(HcCommand::new(&hc)));
+    live.start(std::sync::Arc::new(|| {}));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    let mut s = State::default();
+    s.connect(Box::new(live));
+    s.disconnect("in the background");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "waited {:?}",
+        started.elapsed()
+    );
 }

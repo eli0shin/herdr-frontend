@@ -161,6 +161,8 @@ impl State {
     pub fn ios_finger(&mut self, finger: bool) {
         if let Some(ios) = self.ios.as_mut() {
             ios.finger = finger;
+            // A touch asks for the keyboard again, if what it focuses wants one.
+            ios.dismissed = None;
         }
     }
 
@@ -435,9 +437,12 @@ impl State {
 
     /// The system put the on-screen keyboard away (its dismiss key, a hardware keyboard): it
     /// stays away until the terminal is tapped again.
-    pub fn ios_keyboard_dismissed(&mut self) {
+    /// `focused` is the element that had the focus then: a text field keeps the keyboard away too,
+    /// until the next touch or until the focus moves.
+    pub fn ios_keyboard_dismissed(&mut self, focused: Option<&str>) {
         if let Some(ios) = self.ios.as_mut() {
             ios.keyboard = false;
+            ios.dismissed = Some(focused.unwrap_or_default().to_owned());
         }
     }
 
@@ -447,8 +452,10 @@ impl State {
         let Some(ios) = self.ios.as_ref() else {
             return false;
         };
-        let field = focused == Some(crate::view::overlay::FIELD)
-            || focused.is_some_and(|f| f.starts_with("find-"));
+        let put_away = ios.dismissed.as_deref() == Some(focused.unwrap_or_default());
+        let field = !put_away
+            && (focused == Some(crate::view::overlay::FIELD)
+                || focused.is_some_and(|f| f.starts_with("find-")));
         let terminal = ios.keyboard && self.keyboard_surface().is_some();
         field || terminal
     }
@@ -480,10 +487,16 @@ impl State {
             .unwrap_or_default()
     }
 
+    /// Takes the state's core away, closing it off the UI thread, before the state itself goes
+    /// (the host replaces the state to connect to another machine).
+    pub fn release_link(&mut self) {
+        std::mem::replace(&mut self.link, Box::new(Offline)).close_in_background();
+    }
+
     /// Lets the core go: the app went to the background. Every pane reattaches when
     /// [`State::connect`] puts a core back, as after a dropped connection.
     pub fn disconnect(&mut self, why: &str) {
-        self.link = Box::new(Offline);
+        std::mem::replace(&mut self.link, Box::new(Offline)).close_in_background();
         self.started = false;
         self.lost(why.to_owned());
     }
@@ -520,6 +533,13 @@ mod tests {
     fn a_text_field_takes_the_keyboard_and_a_terminal_only_when_tapped() {
         let mut s = state();
         let field = Some(crate::view::overlay::FIELD);
+        assert!(s.wants_soft_keyboard(field));
+        // Put away by the system while the field had the focus: it stays away for that field,
+        // until the next touch.
+        s.ios_keyboard_dismissed(field);
+        assert!(!s.wants_soft_keyboard(field));
+        assert!(s.wants_soft_keyboard(Some("find-pane-1")));
+        s.ios_finger(true);
         assert!(s.wants_soft_keyboard(field));
         assert!(!s.wants_soft_keyboard(Some("pane-1")));
         s.ios_keyboard(true);

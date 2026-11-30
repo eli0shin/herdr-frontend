@@ -35,6 +35,9 @@ pub const HC_CONNECT: &str = r#"sh -c 'for hc in "$HOME/.local/bin/hc" /opt/home
 /// How long a connect may take, to the channel's start.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// How often a dial under way checks whether it should give up.
+const STOP_CHECK: Duration = Duration::from_millis(50);
+
 /// A keepalive this often, and the session counts as gone after this many go unanswered.
 const KEEPALIVE: Duration = Duration::from_secs(15);
 const KEEPALIVE_MAX: usize = 3;
@@ -130,18 +133,29 @@ impl Target {
             .clone()
     }
 
-    pub(crate) fn open(&self) -> Result<Opened, Error> {
+    /// Dials the machine and starts `hc connect` there, giving up after [`CONNECT_TIMEOUT`], or
+    /// with `Closed` as soon as `stopped` says so (checked every 50 ms): the app letting its core
+    /// go never waits out a dial to a machine that sleeps.
+    pub(crate) fn open(&self, stopped: &dyn Fn() -> bool) -> Result<Opened, Error> {
         let rt = runtime()?;
         let target = self.clone();
         rt.block_on(async move {
-            tokio::time::timeout(CONNECT_TIMEOUT, target.connect())
-                .await
-                .unwrap_or_else(|_| {
-                    Err(Error::from(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "no answer in 15 s",
-                    )))
-                })
+            let stop = async {
+                while !stopped() {
+                    tokio::time::sleep(STOP_CHECK).await;
+                }
+            };
+            tokio::select! {
+                opened = tokio::time::timeout(CONNECT_TIMEOUT, target.connect()) => {
+                    opened.unwrap_or_else(|_| {
+                        Err(Error::from(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "no answer in 15 s",
+                        )))
+                    })
+                }
+                () = stop => Err(Error::Closed),
+            }
         })
         .map_err(|e| self.say(e))
     }
@@ -532,6 +546,26 @@ mod tests {
         .unwrap();
         assert!(error.to_string().contains("authorized_keys"), "{error}");
         assert!(commands.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_dial_that_gets_no_answer_gives_up_as_soon_as_it_is_stopped() {
+        // A machine that takes the connection and never says a word, as a sleeping one's
+        // network stack can.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let held = std::thread::spawn(move || listener.accept().map(|(s, _)| s));
+        let target = Target::new("127.0.0.1", port, "eli", Identity::generate("app").unwrap());
+        let started = std::time::Instant::now();
+        let stop_at = Duration::from_millis(300);
+        let result = target.open(&|| started.elapsed() > stop_at);
+        assert!(matches!(result, Err(Error::Closed)), "{:?}", result.err());
+        assert!(
+            started.elapsed() < stop_at + Duration::from_secs(1),
+            "waited {:?}",
+            started.elapsed()
+        );
+        drop(held);
     }
 
     #[test]
