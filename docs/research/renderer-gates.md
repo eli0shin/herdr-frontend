@@ -142,9 +142,10 @@ Limits:
 - On macOS it's 2x only, with JetBrains Mono at 14 pt but for `styles`, which needs Operator
   Mono installed (`~/Library/Fonts`), as Eli has it.
 - On Linux, under Hyprland, Ghostty draws on a headless output the capture adds to the session
-  and removes after, at scale 2, or 1 with `GHOSTTY_DIFF_SCALE=1`, captured with `grim`
-  (`docs/research/linux.md` "Ghostty diff on Linux"). The scale is a whole number because GTK draws only
-  at whole scales: at a fractional one, the compositor resamples Ghostty's picture.
+  and removes after, at scale 2, or 1 with `GHOSTTY_DIFF_SCALE=1`, and `grim` captures its window,
+  clear of the session's bars (`docs/research/linux.md` "Ghostty diff on Linux"). The scale is a
+  whole number, with Ghostty drawing at it (`GDK_SCALE`), so neither side is resampled: on Eli's
+  fractional monitors Ghostty draws at his `GDK_SCALE=1` and Hyprland stretches it.
 - Converting the capture from Display P3 back to sRGB can move a color by a level. Neovim's
   statusline grey `#4f5258` (79, 82, 88) comes back as (80, 82, 87), so 77% of the statusline's
   pixels "differ", nearly all by a level.

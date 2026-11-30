@@ -462,62 +462,82 @@ for Linux as the reference:
 - **Where Ghostty draws.** The capture adds a headless output to the running Hyprland
   (`hyprctl output create headless`), gives it its mode and scale once it exists (`hl.monitor`
   through `hyprctl eval`; a rule made before the output is ignored), and places it at
-  30000,30000, away from every real monitor. Ghostty opens there full screen without taking the
-  focus (`hl.exec_cmd` with `workspace = '<id> silent'`, since `dispatch exec` fails under the
-  Lua config). It runs as its own instance (`gtk-single-instance = false`, class
-  `dev.herdr.GhosttyDiff`, no user config). The command starts once the window fills the
-  output, so its grid is the full screen's. `grim -o` captures the output, and a trap removes
-  the output and the window. The session must be unlocked: the lock screen covers every output,
-  headless ones too.
+  30000,30000, away from every real monitor. Ghostty opens there without taking the focus
+  (`hl.exec_cmd` with `workspace = '<id> silent'`, since `dispatch exec` fails under the Lua
+  config). It runs as its own instance (`gtk-single-instance = false`, class
+  `dev.herdr.GhosttyDiff`, no user config). The session must be unlocked: the lock screen covers
+  every output, headless ones too.
+- **Bars stay out of it.** The session's layers open on the new output too: Omarchy's bar takes
+  the top 26 points (`reserved` 0, 26, 0, 0), and it opens again whenever the output's mode
+  changes. The capture waits until the reserved band holds still, grows the output by it, and lets
+  Ghostty tile in the rest. `grim -g` captures Ghostty's window alone. Before the command starts
+  and again after the capture, it checks that no top or overlay layer covers the window and that
+  the window hasn't moved, and it fails if either happened. The command starts once the window has
+  settled, so its grid is the tile's. A trap removes the output and the window.
 - **The scale is a whole number**, 2 by default (`GHOSTTY_DIFF_SCALE=1` for 1x), and Ghostty draws
-  at it (`GDK_SCALE`). The 2x screens use the macOS fixtures, and the cells are Ghostty's at 96
-  DPI: JetBrains Mono 14 pt is 22 × 49 px at 2x and 11 × 25 at 1x.
+  at it (`GDK_SCALE`), so neither side is resampled. The cells are Ghostty's at 96 DPI: JetBrains
+  Mono 14 pt is 22 × 49 px at 2x and 11 × 25 at 1x.
 - **Ours** draws the recorded bytes at the capture's scale over the same pixels, and `pixel-diff
-  --scale` measures the cells at that scale.
+  --scale` measures the cells at that scale. A headless snap draws one frame, and Rune's text
+  takes only faces registered before it, so the app makes the face at the snap's scale, with its
+  centered faces, in `State::setup` (`state::headless_scale`). Before that, a snap at any scale but
+  the default 2 drew an installed font's line from the JetBrains Mono behind it.
 
-**What Eli sees in Ghostty on his monitor.** GTK draws only at whole scales, and Omarchy sets
-`GDK_SCALE=1` for the apps Hyprland starts. So on his 1.333 monitor, Ghostty 1.3.1 draws at 1x
-(11 × 25 px cells for JetBrains Mono 14 pt), and Hyprland stretches the picture by 1.333. Measured
-on a capture at that scale, 48 cells span 704 device pixels: 14.67 px a cell, which is 11 logical
-pixels scaled. herdr-frontend draws natively at 1.333 (15 × 33 px cells), so its text is sharper
-than Ghostty's on that monitor, and a pixel diff at a fractional scale compares a resampled picture.
-That's why the diff runs at whole scales.
+**What Eli sees in Ghostty on his monitors.** His main monitor is DP-2 at scale 1.5, beside
+HDMI-A-1 at 1.333. His `~/.config/hypr/monitors.lua` sets `GDK_SCALE=1` (Omarchy's
+`omarchy_gdk_scale`) for the apps Hyprland starts. So Ghostty 1.3.1 draws at 1x (11 × 25 px cells
+for JetBrains Mono 14 pt), and Hyprland stretches the picture to the monitor's scale. GTK 4.22
+itself draws at fractional scales (since 4.14), but Ghostty's support for them is shaky
+(ghostty#1938). On a capture at 1.333, 48 cells span 704 device pixels: 14.67 px a cell, 11
+logical pixels stretched. herdr-frontend draws natively at the monitor's scale (15 × 33 px cells
+at 1.333), so its text is sharper than Ghostty's there, which is what Eli chose: Ghostty's 1x
+picture is a limit of its GTK setup, not something to copy. A pixel diff at a fractional scale
+would compare against a resampled picture, so the diff runs at whole scales, where both draw
+natively.
 
-**First results** (2026-11-29, Eli's machine: Ghostty 1.3.1 against `main` at `85434b5`, which
-draws with `FontSmoothing::Off`, the macOS look). Every screen at 2x, and all but `long-20.4` and
-`images` at 1x (Ghostty fits 32 rows of Operator Mono 20.4 pt in 1050 px at 1x, a cell at most 32
-px tall, where ours is 33, and the run stops there):
+**Results** (2026-11-29, Eli's machine: Ghostty 1.3.1 against this branch, whose renderer is
+`main`'s, drawing with `FontSmoothing::Off`, the macOS look). Every screen at 2x, and all but `long-20.4` and
+`images` at 1x:
 
-| Screen | Scale | Cell | Pixels differing (all cells) | Text cells identical | Text: ink dx, dy (px) | Text: ink, ours ÷ Ghostty's |
+| Screen | Scale | Cell (px) | Pixels differing (all cells) | Text cells identical | Text: ink dx, dy (px) | Text: ink, ours ÷ Ghostty's |
 | --- | --- | --- | --- | --- | --- | --- |
-| colors | 2 | 22 × 49 | 1.66% | 12 of 440 | −0.01, +0.12 | 1.11 |
-| boxes | 2 | 22 × 49 | 0.69% | 0 of 191 | +0.09, +0.42 | 1.66 |
-| nvim | 2 | 22 × 49 | 6.51% | 0 of 1707 | −0.01, +0.11 | 1.05 |
-| nvim-checklist | 2 | 22 × 49 | 8.20% | 0 of 189 | +0.15, +0.16 | 1.42 |
-| styles | 2 | 27 × 60 | 3.01% | 0 of 806 | −0.20, +0.10 | 1.23 |
-| long | 2 | 27 × 60 | 2.18% | 0 of 484 | −0.20, +0.29 | 3.12 |
-| long-20.4 | 2 | 30 × 65 | 2.19% | 0 of 444 | +0.07, −0.93 | 4.59 |
-| images | 2 | 22 × 49 | 1.08% | 0 of 213 | 0.00, +0.16 | 1.45 |
-| colors | 1 | 11 × 25 | 3.15% | 12 of 440 | −0.01, +0.28 | 1.09 |
-| boxes | 1 | 11 × 25 | 1.12% | 0 of 191 | +0.05, +0.40 | 1.67 |
-| nvim | 1 | 11 × 25 | 10.46% | 0 of 1707 | 0.00, +0.25 | 1.03 |
-| nvim-checklist | 1 | 11 × 25 | 5.11% | 0 of 433 | +0.04, +0.30 | 1.13 |
-| styles | 1 | 14 × 30 | 11.34% | 1 of 806 | +0.28, −0.81 | 1.27 |
-| long | 1 | 14 × 30 | 6.16% | 1 of 470 | +0.23, −0.65 | 1.54 |
+| colors | 2 | 22 × 49 | 1.52% | 12 of 440 | 0.00, +0.07 | 1.01 |
+| boxes | 2 | 22 × 49 | 0.49% | 0 of 191 | 0.00, +0.12 | 1.02 |
+| nvim | 2 | 22 × 49 | 4.17% | 0 of 1706 | 0.00, +0.08 | 1.02 |
+| nvim-checklist | 2 | 22 × 49 | 3.61% | 0 of 431 | +0.07, +0.05 | 1.29 |
+| styles | 2 | 27 × 60 | 2.86% | 0 of 806 | −0.18, −0.23 | 1.00 |
+| long | 2 | 27 × 60 | 1.94% | 0 of 484 | −0.18, −0.25 | 1.00 |
+| long-20.4 | 2 | 30 × 65 | 1.82% | 0 of 438 | +0.05, −0.19 | 1.01 |
+| images | 2 | 22 × 49 | 0.83% | 0 of 213 | 0.00, +0.07 | 1.01 |
+| colors | 1 | 11 × 25 | 3.10% | 12 of 440 | −0.01, +0.26 | 0.98 |
+| boxes | 1 | 11 × 25 | 1.01% | 0 of 191 | +0.01, +0.27 | 0.99 |
+| nvim | 1 | 11 × 25 | 9.00% | 0 of 1636 | +0.01, +0.25 | 1.00 |
+| nvim-checklist | 1 | 11 × 25 | 8.83% | 0 of 188 | +0.02, +0.22 | 1.06 |
+| styles | 1 | 14 × 30 | 5.32% | 0 of 806 | +0.16, +0.08 | 1.04 |
+| long | 1 | 14 × 30 | 3.41% | 0 of 470 | +0.17, +0.01 | 1.06 |
 
 What it says, for steps 9 and 10:
 
-- **No text cell matches, and the ink weight differs.** On macOS the same diff finds no text
-  pixel off by more than 64 and the same ink weight (`renderer-gates.md` "Results"). On Linux,
-  Ghostty draws with FreeType's light hinting and ours draws CoreGraphics' outlines
-  (`FontSmoothing::Off`): ours carries 3% to 27% more ink in plain text, and sits 0.1 to 0.4 px
-  lower at 2x.
-- **Operator Mono at 1x is the furthest off:** a mean difference near 40 of 255 in text, the ink
-  0.65 to 0.8 px higher, and at 20.4 pt a cell 1 px taller than Ghostty's. Ghostty's cell on Linux
-  comes from FreeType's metrics (`freetype.zig` `getMetrics`: the widest hinted ASCII advance, and
-  FreeType's ascender and descender), where ours ports CoreText's.
-- **The big ink ratios** (`long`, `long-20.4`, `boxes`) are the screens with Nerd Font icons,
-  emoji and box glyphs, which our glyph atlas leaves to Rune on Linux (step 10).
+- **Almost no text cell matches** (12 of 440 on `colors` at both scales, none elsewhere), but
+  the ink weight is close: ours is within 0% to 6% of Ghostty's on every screen but
+  `nvim-checklist`. JetBrains Mono sits 0.05 to 0.12 px lower than Ghostty's at 2x and 0.22 to
+  0.27 px lower at 1x. Operator Mono sits 0.2 px higher and 0.18 px left at 2x. The pixels differ
+  in shape, not weight: Ghostty draws with FreeType's light hinting, ours with CoreGraphics'
+  outlines (`FontSmoothing::Off`).
+- **The cell is Ghostty's but in one case.** At 1x, Ghostty fits 32 rows of Operator Mono 20.4
+  pt in its 1048 px window, a cell at most 32 px tall, and ours is 33, so the 1x run stops at
+  `long-20.4`. Ghostty's Linux cell height is the font's own hhea or OS/2 metrics, as ours, but
+  scaled by FreeType's whole-pixel `y_ppem` (`freetype.zig` `getMetrics`, `size_metrics.y_ppem`)
+  where ours scales by the exact pixel size, as CoreText does. FreeType's ppem is the 26.6 size
+  rounded to a whole pixel: 27 for 20.4 pt at 96 DPI against 27.2, so the line height is 32.40 px
+  (32) against 32.64 (33).
+- **`nvim-checklist`'s first row** isn't on Ghostty's pixels: Ghostty draws Neovim's first line
+  highlighted (background 44, 46, 51), and our replay of the same bytes doesn't. That's a
+  difference in terminal state on that screen, not in drawing, and it's open.
+- **Withdrawn.** The first results, measured before the capture kept Omarchy's bar out of the
+  window and before the snap's fix, had the bar drawn over row 0 of every capture, and the 1x
+  Operator Mono screens drawn in JetBrains Mono. Their ink-weight ratios (up to 4.6) and Operator
+  Mono offsets were those faults, not rendering.
 
 ## Testing
 
