@@ -1,10 +1,10 @@
-//! Input-to-frame latency on this machine, macOS or Linux (`docs/latency.md`): herdr-frontend
-//! in a real window on an isolated, seeded herdr-core, with its latency trace on
-//! (`terminal::latency`), keys typed into a shell through its control socket, and a report of
-//! where each key's time went on its way to the screen. Then programs flood the terminal ([`FLOODS`]: `yes`, `cat` of a big file, a
-//! full-screen program repainting as fast as it can) and the report follows each flood's frames
-//! stage by stage. The run fails if a flood showed a new frame on fewer than [`MIN_SHOWN`] of the
-//! display's refreshes: the regression check for painting every refresh.
+//! Input-to-frame latency on this machine, macOS or Linux (`docs/latency.md`): herdr-frontend in a
+//! real window on an isolated, seeded herdr-core, with its latency trace on (`terminal::latency`),
+//! keys typed into a shell through its control socket, and a report of where each key's time went
+//! on its way to the screen. Then programs flood the terminal ([`FLOODS`]: `yes`, `cat` of a big
+//! file, a full-screen program repainting as fast as it can) and the report follows each flood's
+//! frames stage by stage. The run fails if a flood showed a new frame on fewer than [`MIN_SHOWN`]
+//! of the display's refreshes: the regression check for painting every refresh.
 //!
 //! `--idle <seconds>` measures the window at rest instead ([`idle`]): no keys and no floods, the
 //! GPU time it and the compositor take with no agent working and then with two working. Each
