@@ -56,11 +56,13 @@ jobs:
           scripts/sync-version --check
 
   # The release's macOS build: linking the app needs Apple's SDK, so it builds on a macOS runner,
-  # free for this public repository (docs/release.md "Where it builds"). ci.yml's macOS jobs build
-  # and test PRs; only this one signs, notarizes and uploads the .dmg.
+  # free for this public repository (docs/release.md "Where it builds"). ci.yml's macos job builds
+  # and tests PRs on the same runner and Xcode; only this one signs, notarizes and uploads the .dmg.
   macos:
     needs: check
-    runs-on: macos-26
+    # GitHub's macOS 27 image on Apple silicon (there is no macos-27 label), with Xcode 27 as its
+    # default: its codesign, notarytool and stapler. ci.yml's macos job runs on it too.
+    runs-on: xcode-27
     # The signing secrets are this environment's. Its deployment branch policy allows only main,
     # so a run from any other branch fails here instead of reaching them (docs/release.md "Signing").
     environment: signed-release

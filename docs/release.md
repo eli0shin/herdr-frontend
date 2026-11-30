@@ -107,8 +107,9 @@ It takes the release's `tag` and runs:
 
 Its `check` job, on Linux, checks that the release exists and that the tag's `package.json`,
 `Cargo.toml` and `Cargo.lock` carry the tag's version. Its `macos` job then runs
-`scripts/release-macos` on a `macos-26` runner (Apple silicon), uploads the two files with
-`gh release upload --clobber`, and writes an **Install** section into the release notes, between
+`scripts/release-macos` on an `xcode-27` runner (GitHub's macOS 27 image on Apple silicon, with
+Xcode 27; there is no `macos-27` label), uploads the two files with `gh release upload --clobber`,
+and writes an **Install** section into the release notes, between
 `<!-- release-artifacts: install -->` markers that each run replaces. The section says whether the
 download is notarized, and the job summary says the same. The `macos` job needs `contents: write`
 for the upload and the notes edit, which `version.yml` grants the `artifacts` job.
