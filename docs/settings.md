@@ -136,9 +136,14 @@ views of the result:
 ## Fonts
 
 The terminal font is found among the fonts installed on the Mac (`~/Library/Fonts`,
-`/Library/Fonts`, the system's), the way Ghostty finds its `font-family`
-(`crates/app/src/config/fonts.rs`, a port of `ghostty:src/font/SharedGridSet.zig` `Key.init` and
-`collection` and `src/font/discovery.zig` at `v1.4.0`, `83fb9562`). To use a font, install it;
+`/Library/Fonts`, the system's), or those fontconfig knows on Linux (`~/.local/share/fonts`,
+`/usr/share/fonts`), the way Ghostty finds its `font-family` (`crates/app/src/config/fonts.rs`, a
+port of `ghostty:src/font/SharedGridSet.zig` `Key.init` and `collection` and
+`src/font/discovery.zig` at `v1.4.0`, `83fb9562`). On Linux the lookup is Ghostty's fontconfig
+one (`config/fonts/fontconfig.rs`): fontconfig sorts the installed faces and the first one of the
+family draws the style, with fontconfig's order standing in for CoreText's `Score`. It takes a
+face only of the asked family, where Ghostty takes whatever fontconfig sorts first, so a family
+that isn't installed falls back to JetBrains Mono on both. To use a font, install it;
 herdr-frontend reads no font folder of its own and never reads Herdr app's home or its fonts.
 Fonts are looked up again whenever the config folder's files change, so a font installed while the window
 runs is found at the next edit to `settings.json`.

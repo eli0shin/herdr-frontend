@@ -2,9 +2,10 @@
 //! `font-family` (`ghostty:src/font/SharedGridSet.zig` `Key.init` and `collection`, at `v1.4.0`,
 //! `83fb9562`):
 //!
-//! - Each of the four styles asks CoreText for the family (`glyph::discovery`): the regular style
-//!   with its `font_style` name if one is set; bold, italic and bold italic with theirs, or, with
-//!   none, the bold and italic traits. The best face by Ghostty's `Score` draws the style.
+//! - Each of the four styles asks CoreText for the family (`glyph::discovery`), or fontconfig on
+//!   Linux ([`fontconfig`]): the regular style with its `font_style` name if one is set; bold,
+//!   italic and bold italic with theirs, or, with none, the bold and italic traits. The best face
+//!   by Ghostty's `Score` (by fontconfig's sort on Linux) draws the style.
 //! - A family name is what CoreText matches: a typographic family ("Operator Mono") or a legacy
 //!   one, which can name one weight ("Operator Mono Book").
 //! - A regular style found nowhere means the family isn't installed: the terminals fall back to
@@ -15,6 +16,8 @@
 //! regular face, italic as Rune's oblique of it. Ghostty synthesizes those
 //! (`Collection.completeStyles`, `font-synthetic-style`); herdr-frontend doesn't yet.
 
+#[cfg(target_os = "linux")]
+pub mod fontconfig;
 pub mod sfnt;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -182,7 +185,25 @@ fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
     Some((path, data, index))
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The face Ghostty's fontconfig discovery takes for one style ([`fontconfig`]), read from its
+/// file.
+#[cfg(target_os = "linux")]
+fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
+    let query = fontconfig::Query {
+        family,
+        style,
+        bold: style.is_none() && slot.bold(),
+        italic: style.is_none() && slot.italic(),
+    };
+    let (path, index) = fontconfig::Fontconfig::system()?
+        .lock()
+        .ok()?
+        .discover(&query)?;
+    let data: Arc<[u8]> = Arc::from(std::fs::read(&path).ok()?);
+    Some((path, data, index))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn discover(_: &str, _: Option<&str>, _: Slot) -> Option<Source> {
     None
 }
@@ -261,9 +282,10 @@ mod tests {
         assert!(styled.family.unwrap().face(Slot::Bold).is_none());
     }
 
-    /// Eli's default, when Operator Mono is installed (`~/Library/Fonts`): Book and its own
-    /// Bold, found by style name, nothing synthesized.
-    #[cfg(target_os = "macos")]
+    /// Eli's default, when Operator Mono is installed (`~/Library/Fonts` on macOS,
+    /// `~/.local/share/fonts` on Linux): Book and its own Bold, found by style name, nothing
+    /// synthesized. On Linux a bare "Operator Mono" sorts Bold first, so the style names matter.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn operator_mono_is_book_and_bold_by_style_name() {
         let settings = super::super::settings::Settings::default();
