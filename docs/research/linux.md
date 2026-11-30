@@ -490,8 +490,8 @@ for JetBrains Mono 14 pt), and Hyprland stretches the picture to the monitor's s
 itself draws at fractional scales (since 4.14), but Ghostty's support for them is shaky
 (ghostty#1938). On a capture at 1.333, 48 cells span 704 device pixels: 14.67 px a cell, 11
 logical pixels stretched. herdr-frontend draws natively at the monitor's scale (15 × 33 px cells
-at 1.333), so its text is sharper than Ghostty's there, which is what Eli chose: Ghostty's 1x
-picture is a limit of its GTK setup, not something to copy. A pixel diff at a fractional scale
+at 1.333), so its text is sharper than Ghostty's there. That was decided for the port: Ghostty's
+1x picture is a limit of its GTK setup, not something to copy. A pixel diff at a fractional scale
 would compare against a resampled picture, so the diff runs at whole scales, where both draw
 natively.
 
@@ -504,24 +504,24 @@ natively.
 | colors | 2 | 22 × 49 | 1.52% | 12 of 440 | 0.00, +0.07 | 1.01 |
 | boxes | 2 | 22 × 49 | 0.49% | 0 of 191 | 0.00, +0.12 | 1.02 |
 | nvim | 2 | 22 × 49 | 4.17% | 0 of 1706 | 0.00, +0.08 | 1.02 |
-| nvim-checklist | 2 | 22 × 49 | 3.61% | 0 of 431 | +0.07, +0.05 | 1.29 |
+| nvim-checklist | 2 | 22 × 49 | 1.37% | 0 of 416 | 0.00, +0.04 | 1.01 |
 | styles | 2 | 27 × 60 | 2.86% | 0 of 806 | −0.18, −0.23 | 1.00 |
 | long | 2 | 27 × 60 | 1.94% | 0 of 484 | −0.18, −0.25 | 1.00 |
 | long-20.4 | 2 | 30 × 65 | 1.82% | 0 of 438 | +0.05, −0.19 | 1.01 |
 | images | 2 | 22 × 49 | 0.83% | 0 of 213 | 0.00, +0.07 | 1.01 |
 | colors | 1 | 11 × 25 | 3.10% | 12 of 440 | −0.01, +0.26 | 0.98 |
 | boxes | 1 | 11 × 25 | 1.01% | 0 of 191 | +0.01, +0.27 | 0.99 |
-| nvim | 1 | 11 × 25 | 9.00% | 0 of 1636 | +0.01, +0.25 | 1.00 |
-| nvim-checklist | 1 | 11 × 25 | 8.83% | 0 of 188 | +0.02, +0.22 | 1.06 |
+| nvim | 1 | 11 × 25 | 8.21% | 0 of 1636 | +0.01, +0.25 | 1.00 |
+| nvim-checklist | 1 | 11 × 25 | 2.62% | 0 of 414 | 0.00, +0.27 | 0.96 |
 | styles | 1 | 14 × 30 | 5.32% | 0 of 806 | +0.16, +0.08 | 1.04 |
 | long | 1 | 14 × 30 | 3.41% | 0 of 470 | +0.17, +0.01 | 1.06 |
 
 What it says, for steps 9 and 10:
 
 - **Almost no text cell matches** (12 of 440 on `colors` at both scales, none elsewhere), but
-  the ink weight is close: ours is within 0% to 6% of Ghostty's on every screen but
-  `nvim-checklist`. JetBrains Mono sits 0.05 to 0.12 px lower than Ghostty's at 2x and 0.22 to
-  0.27 px lower at 1x. Operator Mono sits 0.2 px higher and 0.18 px left at 2x. The pixels differ
+  the ink weight is close: ours is within 6% of Ghostty's on every screen (0.96 to 1.06 times).
+  JetBrains Mono sits 0.04 to 0.12 px lower than Ghostty's at 2x and 0.22 to 0.27 px lower at
+  1x. Operator Mono sits 0.2 px higher and 0.18 px left at 2x. The pixels differ
   in shape, not weight: Ghostty draws with FreeType's light hinting, ours with CoreGraphics'
   outlines (`FontSmoothing::Off`).
 - **The cell is Ghostty's but in one case.** At 1x, Ghostty fits 32 rows of Operator Mono 20.4
@@ -531,13 +531,12 @@ What it says, for steps 9 and 10:
   where ours scales by the exact pixel size, as CoreText does. FreeType's ppem is the 26.6 size
   rounded to a whole pixel: 27 for 20.4 pt at 96 DPI against 27.2, so the line height is 32.40 px
   (32) against 32.64 (33).
-- **`nvim-checklist`'s first row** isn't on Ghostty's pixels: Ghostty draws Neovim's first line
-  highlighted (background 44, 46, 51), and our replay of the same bytes doesn't. That's a
-  difference in terminal state on that screen, not in drawing, and it's open.
 - **Withdrawn.** The first results, measured before the capture kept Omarchy's bar out of the
   window and before the snap's fix, had the bar drawn over row 0 of every capture, and the 1x
   Operator Mono screens drawn in JetBrains Mono. Their ink-weight ratios (up to 4.6) and Operator
-  Mono offsets were those faults, not rendering.
+  Mono offsets were those faults, not rendering. And until the capture ran util-linux's `script`
+  with `-f`, it lost the last bytes of a command still running at the capture (Neovim's screens),
+  so `nvim-checklist`'s first row was replayed from an unfinished screen.
 
 ## Testing
 

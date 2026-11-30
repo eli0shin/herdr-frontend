@@ -196,10 +196,13 @@ linux_capture() {
         { echo "ghostty-capture: Ghostty's window moved from $rect to $after while capturing" >&2; exit 1; }
     uncovered
     [ -s "$out/grid" ] || { echo "ghostty-capture: the shell in Ghostty didn't run" >&2; exit 1; }
-    # util-linux's log: its header line and its trailing "\nScript done ..." line cut off.
-    local head tail
+    # util-linux's log: its header line cut off, and its "\nScript done ..." line, which it
+    # writes only when the command has ended (Neovim's screens still run at the capture).
+    local head tail=0
     head=$(head -1 "$work/screen.log" | wc -c)
-    tail=$(($(tail -1 "$work/screen.log" | wc -c) + 1))
+    if tail -1 "$work/screen.log" | grep -q '^Script done on '; then
+        tail=$(($(tail -1 "$work/screen.log" | wc -c) + 1))
+    fi
     tail -c +$((head + 1)) "$work/screen.log" | head -c -"$tail" >"$out/screen.bin"
 
     undo
@@ -283,10 +286,12 @@ fi
 
 # The command's arguments, quoted for the shell in Ghostty.
 quoted=$(printf '%q ' "$@")
-# BSD script records with -F; util-linux's logs the output with -O, between a header line and a
-# "Script done" line, which linux_capture cuts off.
+# BSD script records with -F; util-linux's logs the output with -O, after a header line and, once
+# the command ends, before a "Script done" line, which linux_capture cuts off. -f writes each
+# output as it comes: without it the log is buffered, and a command still running at the capture
+# (Neovim) would lose its last bytes.
 if [ "$os" = Linux ]; then
-    record="script -q -O '$work/screen.log' -c $(printf '%q' "$quoted")"
+    record="script -q -f -O '$work/screen.log' -c $(printf '%q' "$quoted")"
 else
     record="script -q -F '$out/screen.bin' $quoted"
 fi
