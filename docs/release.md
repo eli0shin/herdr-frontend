@@ -135,9 +135,9 @@ allowed:
 So the release build runs on GitHub's macOS runner, which is Apple hardware, from this workflow
 only. Standard runners, macOS included, are free and unlimited in public repositories
 ([GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)),
-so a release costs nothing, and neither do `ci.yml`'s macOS jobs, which build and test every PR
-on the same runners (but never sign or package). If the repository goes private, the macOS
-minutes draw on the account's included Actions usage.
+so a release costs nothing, and neither does `ci.yml`'s `macos` job, which builds and tests
+every PR on the same kind of runner (but never signs or packages). If the repository goes
+private, the macOS minutes draw on the account's included Actions usage.
 
 ### What it builds
 

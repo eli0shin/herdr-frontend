@@ -97,7 +97,7 @@ bindings *args:
     cargo run --locked -p ghostty-vt-sys --features bindgen --bin ghostty-vt-bindgen -- {{args}}
 
 # docs/ios.md: clippy for an iPhone and the simulator, then the simulator's bundle with its icon.
-# Check that the iOS app builds, as CI's ios job does.
+# Check that the iOS app builds, as CI's macos job does.
 ios-check:
     rustup target add aarch64-apple-ios aarch64-apple-ios-sim
     cargo clippy --locked -p herdr-frontend-ios --target aarch64-apple-ios -- -D warnings

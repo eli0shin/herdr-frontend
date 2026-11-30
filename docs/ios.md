@@ -153,7 +153,7 @@ connection on Wi-Fi brings.
 
 ## Testing
 
-- CI's `ios` job (`just ios-check`, on the macOS runner) runs clippy on the app for an iPhone and
+- CI's `macos` job, in its `ios (just ios-check)` step, runs clippy on the app for an iPhone and
   the simulator, the host included, and builds the simulator's bundle with its icon.
 
 - `cargo test` covers the plain parts everywhere: the key mapping (`crates/ios/src/keys.rs`),
