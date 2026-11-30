@@ -2824,7 +2824,11 @@ impl State {
 
     /// `AppSpec::poll`.
     pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-        let changed = s.pump(now);
+        let mut changed = s.pump(now);
+        if s.ios.as_ref().is_some_and(|ios| ios.coast.is_some()) {
+            s.ios_coast(tx);
+            changed = true;
+        }
         s.apply_ui(tx);
         changed
     }
@@ -3719,6 +3723,10 @@ impl State {
     /// right-clicks there (`herdr.right-click=program`) and it tracks the mouse, unless Shift is
     /// held; otherwise the terminal's menu (ticket 026), without the pane items in the peek.
     pub fn pane_right_click(&mut self, pane: &str, p: PointerEvent, tx: &mut Tx) {
+        if self.ios_long_press(pane, p) {
+            self.after_input(tx);
+            return;
+        }
         let Some(address) = self.surface_address(pane) else {
             return;
         };

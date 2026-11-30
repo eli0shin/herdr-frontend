@@ -105,10 +105,19 @@ fn a_finger_drag_on_a_terminal_scrolls_rather_than_asking_for_the_keyboard() {
         frames(&mut rt, 1);
     }
     rt.touch(1, TouchPhase::Ended, x, y + 100.0, 0.2);
-    frames(&mut rt, 2);
+    frames(&mut rt, 1);
     let ios = rt.state.ios().unwrap();
     assert!(ios.moved, "the finger moved past a tap");
     assert!(!ios.keyboard);
+    assert!(ios.coast.is_some(), "the flick coasts on");
+    // And stops on its own.
+    for _ in 0..600 {
+        frames(&mut rt, 1);
+        if rt.state.ios().unwrap().coast.is_none() {
+            break;
+        }
+    }
+    assert!(rt.state.ios().unwrap().coast.is_none());
 }
 
 #[test]
@@ -138,4 +147,115 @@ fn the_font_size_is_written_to_settings_and_a_pinch_stays_in_range() {
     assert_eq!(rt.state.config.settings.font, "JetBrains Mono");
     rt.state.ios_font(None);
     assert_eq!(rt.state.config.settings.font, "SF Mono");
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+    rt.touch(9, TouchPhase::Started, x, y, 0.0);
+    rt.touch(9, TouchPhase::Ended, x, y, 0.05);
+    frames(rt, 2);
+}
+
+#[test]
+fn the_key_bar_comes_with_the_keyboard_lights_its_modifiers_and_hide_takes_both() {
+    use herdr_frontend::ios::{Hold, Modifier, Request};
+    let (mut rt, _) = runtime("keybar");
+    let key = focused_pane_key(&rt);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    assert!(
+        rt.find("keybar").is_none(),
+        "not before the terminal asks for the keyboard"
+    );
+    tap(&mut rt, &key);
+    assert!(rt.find("keybar").is_some());
+
+    // Once: lit until the next key goes; twice: latched.
+    tap(&mut rt, "keybar-ctrl");
+    assert!(matches!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Ctrl),
+        Hold::Once(_)
+    ));
+    tap(&mut rt, "keybar-opt");
+    tap(&mut rt, "keybar-opt");
+    assert_eq!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Option),
+        Hold::Latched
+    );
+    rt.state.take_ios_requests();
+    tap(&mut rt, "keybar-esc");
+    let requests = rt.state.take_ios_requests();
+    let [Request::Keys(presses)] = &requests[..] else {
+        panic!("{requests:?}")
+    };
+    assert!(presses[0].event.mods.ctrl && presses[0].event.mods.alt);
+    assert_eq!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Ctrl),
+        Hold::Off
+    );
+    assert_eq!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Option),
+        Hold::Latched
+    );
+
+    tap(&mut rt, "keybar-paste");
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [Request::Paste(_)]
+    ));
+
+    let before = rt.presented(&key).unwrap().0;
+    tap(&mut rt, "keybar-hide");
+    assert!(!rt.state.ios().unwrap().keyboard);
+    assert!(rt.find("keybar").is_none(), "Hide takes the key bar away");
+    // The host gives the keyboard's rows back once the app stops asking for it.
+    rt.set_keyboard_inset(0.0);
+    frames(&mut rt, 3);
+    assert!(rt.presented(&key).unwrap().0[3] > before[3]);
+}
+
+#[test]
+fn the_keyboard_put_away_by_the_system_stays_away() {
+    let (mut rt, _) = runtime("dismiss");
+    let key = focused_pane_key(&rt);
+    tap(&mut rt, &key);
+    assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
+    rt.state.ios_keyboard_dismissed();
+    assert!(!rt.state.wants_soft_keyboard(rt.presented_focus_key()));
+}
+
+#[test]
+fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
+    use herdr_frontend::ios::Request;
+    let (mut rt, _) = runtime("select");
+    let key = focused_pane_key(&rt);
+    let (x, y) = rt.find(&key).unwrap();
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for _ in 0..50 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y, 0.9);
+    rt.state.settle();
+    frames(&mut rt, 3);
+    let ios = rt.state.ios().unwrap();
+    assert!(ios.selection.is_some(), "the long press selected");
+    assert!(!ios.keyboard, "a long press isn't a tap");
+    assert!(rt.find("ios-edit-menu").is_some());
+    assert!(rt.find("ios-handle-start").is_some() && rt.find("ios-handle-end").is_some());
+    assert!(rt.find("menu").is_none(), "no desktop right-click menu");
+
+    rt.state.take_ios_requests();
+    tap(&mut rt, "ios-edit-copy");
+    rt.state.settle();
+    frames(&mut rt, 2);
+    let requests = rt.state.take_ios_requests();
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::Copy(t) if !t.is_empty())),
+        "{requests:?}"
+    );
+    assert!(rt.state.ios().unwrap().selection.is_none());
+    assert!(rt.find("ios-edit-menu").is_none());
 }

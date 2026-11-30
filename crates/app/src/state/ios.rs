@@ -5,8 +5,15 @@ use rune::{Key, KeyEvent};
 use super::State;
 use crate::config::fonts::files::SF_MONO_NAME;
 use crate::config::{Config, SETTINGS};
-use crate::ios::{Ios, Machine, Modifier, Press, Request, machines};
+use crate::ios::{Edit, Ends, Handle, Ios, Machine, Modifier, Press, Request, machines};
+use terminal::{SelectAction, SelectEvent};
+
+use super::TerminalCommand;
 use crate::link::Offline;
+
+/// What the core's own machine is called on iOS before any machine is connected: there's no core
+/// then, but a list that names it never says "This computer".
+pub const NO_MACHINE: &str = "No machine";
 
 impl State {
     /// The iOS app's state, if this is it.
@@ -17,7 +24,11 @@ impl State {
     /// Makes this the iOS app on `device`, with its machines and key; the core's machine is
     /// called by the name of the one connected to, never "This computer".
     pub fn set_ios(&mut self, ios: Ios) {
-        self.model.set_local_name(ios.connected.clone());
+        let name = ios
+            .connected
+            .clone()
+            .unwrap_or_else(|| NO_MACHINE.to_owned());
+        self.model.set_local_name(Some(name));
         self.ios = Some(Box::new(ios));
     }
 
@@ -154,11 +165,14 @@ impl State {
     }
 
     /// A finger dragging on a terminal: it scrolls the terminal as the desktop's trackpad does
-    /// (into history, or to a program that takes the wheel), and a tap that didn't move brings
-    /// up the keyboard. False when the drag is the pointer's, for the desktop's selection.
+    /// (into history, or to a program that takes the wheel), and a flick coasts on with iOS's
+    /// momentum, faster with each flick that catches it ([`crate::ios::Coast`]). A tap that didn't
+    /// move brings up the keyboard. False when the drag is the pointer's, for the desktop's
+    /// selection.
     pub(crate) fn finger_drag(&mut self, pane: &str, d: &rune::Drag, tx: &mut rune::Tx) -> bool {
         /// A finger moving less than this is a tap.
         const SLOP: f32 = 8.0;
+        let now = tx.clock();
         let Some(ios) = self.ios.as_mut().filter(|ios| ios.finger) else {
             return false;
         };
@@ -170,6 +184,10 @@ impl State {
             rune::Phase::Down => {
                 ios.dragged = 0.0;
                 ios.moved = false;
+                ios.velocity = 0.0;
+                ios.moved_at = now;
+                // A finger on a coasting terminal stops it; a flick now goes faster.
+                ios.caught = ios.coast.take().map(|c| c.velocity);
                 return true;
             }
             rune::Phase::Move => {
@@ -179,20 +197,247 @@ impl State {
                 ios.moved = true;
                 wheel.dy = d.dy - ios.dragged;
                 ios.dragged = d.dy;
+                ios.track(wheel.dy, now);
                 wheel.phase = rune::GesturePhase::Moved;
+            }
+            _ if d.cancelled() => {
+                // The system took the touch (a pinch), or the hold became a long press: neither a
+                // tap nor a flick.
+                ios.moved = false;
+                ios.caught = None;
+                return true;
             }
             _ => {
                 if !ios.moved {
-                    // A tap: the pane is focused (the press did that), and the keyboard comes up.
-                    ios.keyboard = true;
+                    ios.caught = None;
+                    if ios.selection.is_some() {
+                        // A tap puts a touch selection away, as on iOS.
+                        self.ios_clear_selection();
+                    } else {
+                        // A tap: the pane is focused (the press did that), and the keyboard
+                        // comes up.
+                        ios.keyboard = true;
+                    }
                     self.after_input(tx);
                     return true;
                 }
                 wheel.phase = rune::GesturePhase::Ended;
+                if let Some(coast) = ios.flick(pane, now) {
+                    ios.coast = Some(coast);
+                    self.wake_at(now);
+                }
             }
         }
         self.pane_wheel(pane, &wheel, tx);
         true
+    }
+
+    /// One frame of a coasting flick: the terminal scrolls on as the momentum dies down.
+    pub(crate) fn ios_coast(&mut self, tx: &mut rune::Tx) {
+        let now = tx.clock();
+        let Some(ios) = self.ios.as_mut() else {
+            return;
+        };
+        let Some((pane, dy)) = ios.coast.as_mut().and_then(|c| c.step(now)) else {
+            ios.coast = None;
+            return;
+        };
+        let mut wheel = rune::WheelEvent::default();
+        wheel.dy = dy;
+        wheel.precise = true;
+        wheel.momentum = true;
+        self.pane_wheel(&pane, &wheel, tx);
+        self.wake_at(now + 1.0 / 120.0);
+    }
+
+    /// A finger held on a terminal: selects the word under it and opens the edit menu, as text
+    /// anywhere on iOS does, in place of the desktop's right-click menu (the menu's More… opens
+    /// that). False for the pointer's right-click, which is the desktop's.
+    pub(crate) fn ios_long_press(&mut self, pane: &str, p: rune::PointerEvent) -> bool {
+        if !self.ios.as_ref().is_some_and(|ios| ios.finger) {
+            return false;
+        }
+        let Some(address) = self.surface_address(pane) else {
+            return false;
+        };
+        let (x, y) = self.grid_px(&address, p.x, p.y);
+        if let Some(viewer) = self.viewers.get(&address) {
+            for action in [SelectAction::Press, SelectAction::Release] {
+                viewer.terminal.select(SelectEvent {
+                    clicks: 2,
+                    ..SelectEvent::new(action, x, y)
+                });
+            }
+        }
+        if let Some(ios) = self.ios.as_mut() {
+            ios.selection = Some(pane.to_owned());
+            ios.keyboard = false;
+        }
+        true
+    }
+
+    /// Where the touch selection in `pane` begins and ends, from the snapshot the pane shows.
+    pub fn ios_selection_ends(&self, pane: &str) -> Option<Ends> {
+        let address = self.surface_address(pane)?;
+        let viewer = self.viewers.get(&address)?;
+        let shown = viewer.pane.as_ref()?;
+        let snap = &shown.snapshot;
+        let face = self.face(self.scale);
+        let rows: Vec<(usize, (u16, u16))> = snap
+            .screen
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| r.selection.map(|cols| (i, cols)))
+            .collect();
+        let (first, (start_col, _)) = *rows.first()?;
+        let (last, (_, end_col)) = *rows.last()?;
+        let scale = self.scale;
+        let left = shown.padding.left as f32;
+        let top = shown.padding.top as f32 + shown.nudge_px(&face);
+        let (cw, ch) = (snap.cell_width as f32, snap.cell_height as f32);
+        Some(Ends {
+            start: (
+                (left + f32::from(start_col) * cw) / scale,
+                (top + first as f32 * ch) / scale,
+            ),
+            end: (
+                (left + (f32::from(end_col) + 1.0) * cw) / scale,
+                (top + last as f32 * ch) / scale,
+            ),
+            height: ch / scale,
+        })
+    }
+
+    /// A selection handle dragged by the finger: the other end stays, this one follows the
+    /// finger.
+    pub fn ios_handle_drag(
+        &mut self,
+        pane: &str,
+        which: Handle,
+        d: &rune::Drag,
+        tx: &mut rune::Tx,
+    ) {
+        let Some(address) = self.surface_address(pane) else {
+            return;
+        };
+        let Some(ends) = self.ios_selection_ends(pane) else {
+            return;
+        };
+        let mid = ends.height / 2.0;
+        let (tip, anchor) = match which {
+            Handle::Start => (
+                (ends.start.0, ends.start.1 + mid),
+                (ends.end.0 - 0.5, ends.end.1 + mid),
+            ),
+            Handle::End => (
+                (ends.end.0, ends.end.1 + mid),
+                (ends.start.0 + 0.5, ends.start.1 + mid),
+            ),
+        };
+        let Some(ios) = self.ios.as_mut() else {
+            return;
+        };
+        let from = match d.phase {
+            rune::Phase::Down => {
+                ios.handle = Some((which, tip));
+                tip
+            }
+            _ => match ios.handle {
+                Some((_, from)) => from,
+                None => return,
+            },
+        };
+        let finger = (from.0 + d.dx, from.1 + d.dy);
+        let (fx, fy) = self.grid_px(&address, finger.0, finger.1);
+        let Some(viewer) = self.viewers.get(&address) else {
+            return;
+        };
+        match d.phase {
+            rune::Phase::Down => {
+                let (ax, ay) = self.grid_px(&address, anchor.0, anchor.1);
+                viewer
+                    .terminal
+                    .select(SelectEvent::new(SelectAction::Press, ax, ay));
+                viewer
+                    .terminal
+                    .select(SelectEvent::new(SelectAction::Drag, fx, fy));
+            }
+            rune::Phase::Move => {
+                viewer
+                    .terminal
+                    .select(SelectEvent::new(SelectAction::Drag, fx, fy))
+            }
+            _ => {
+                viewer
+                    .terminal
+                    .select(SelectEvent::new(SelectAction::Release, fx, fy));
+                if let Some(ios) = self.ios.as_mut() {
+                    ios.handle = None;
+                }
+            }
+        }
+        self.after_input(tx);
+    }
+
+    /// An item of the edit menu over the touch selection.
+    pub fn ios_edit(&mut self, edit: Edit, tx: &mut rune::Tx) {
+        let Some(pane) = self.ios.as_ref().and_then(|ios| ios.selection.clone()) else {
+            return;
+        };
+        let address = self.surface_address(&pane);
+        match edit {
+            Edit::Copy => {
+                if let Some(viewer) = address.as_deref().and_then(|a| self.viewers.get(a)) {
+                    viewer.terminal.copy(None);
+                    viewer.terminal.clear_selection();
+                }
+                self.ios_end_selection();
+            }
+            Edit::Paste => {
+                self.ios_clear_selection();
+                self.ios_paste();
+            }
+            Edit::SelectAll => {
+                if let Some(address) = address {
+                    self.terminal_command(
+                        &address,
+                        TerminalCommand::Action(model::TerminalAction::SelectAll),
+                    );
+                }
+            }
+            Edit::More => {
+                self.ios_clear_selection();
+                self.step(tx.clock(), model::Action::TerminalMenu(pane));
+            }
+        }
+        self.after_input(tx);
+    }
+
+    /// The touch selection goes, and its edit menu with it.
+    pub(crate) fn ios_clear_selection(&mut self) {
+        let pane = self.ios.as_ref().and_then(|ios| ios.selection.clone());
+        if let Some(viewer) = pane
+            .and_then(|p| self.surface_address(&p))
+            .and_then(|a| self.viewers.get(&a))
+        {
+            viewer.terminal.clear_selection();
+        }
+        self.ios_end_selection();
+    }
+
+    fn ios_end_selection(&mut self) {
+        if let Some(ios) = self.ios.as_mut() {
+            ios.selection = None;
+            ios.handle = None;
+        }
+    }
+
+    /// The system put the on-screen keyboard away (its dismiss key, a hardware keyboard): it
+    /// stays away until the terminal is tapped again.
+    pub fn ios_keyboard_dismissed(&mut self) {
+        if let Some(ios) = self.ios.as_mut() {
+            ios.keyboard = false;
+        }
     }
 
     /// Whether the on-screen keyboard should be up, with `focused` the focused element: for a
@@ -205,6 +450,19 @@ impl State {
             || focused.is_some_and(|f| f.starts_with("find-"));
         let terminal = ios.keyboard && self.keyboard_surface().is_some();
         field || terminal
+    }
+
+    /// The key bar's paste, and the edit menu's: the clipboard into the focused terminal.
+    pub fn ios_paste(&mut self) {
+        let Some(address) = self
+            .keyboard_surface()
+            .and_then(|pane| self.surface_address(&pane))
+        else {
+            return;
+        };
+        if let Some(ios) = self.ios.as_mut() {
+            ios.requests.push(Request::Paste(address));
+        }
     }
 
     /// The clipboard's text, read by the host for a paste into `address`'s terminal.
@@ -248,6 +506,13 @@ mod tests {
     fn the_core_goes_by_the_connected_machines_name() {
         assert_eq!(state().model.local_name(), "MacBook");
         assert_eq!(State::default().model.local_name(), "This computer");
+        let mut s = State::default();
+        s.set_ios(Ios::new(
+            Device::Pad,
+            Machines::default(),
+            AppKey::default(),
+        ));
+        assert_eq!(s.model.local_name(), NO_MACHINE);
     }
 
     #[test]

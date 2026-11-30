@@ -12,18 +12,18 @@ use objc2::{
 };
 use objc2_core_foundation::{CGRect, CGSize};
 use objc2_foundation::{
-    NSDefaultRunLoopMode, NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol,
-    NSRunLoop, NSSet, NSString, NSValue,
+    NSArray, NSDefaultRunLoopMode, NSNotification, NSNotificationCenter, NSObject,
+    NSObjectProtocol, NSRunLoop, NSSet, NSString, NSValue,
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CAMetalLayer};
 use objc2_ui_kit::{
     UICoordinateSpace, UIDevice, UIEvent, UIGestureRecognizerState, UIKeyInput,
     UIKeyboardAppearance, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification,
-    UIPinchGestureRecognizer, UIPress, UIPressesEvent, UIResponder, UITextAutocapitalizationType,
-    UITextAutocorrectionType, UITextInputTraits, UITextSmartDashesType,
-    UITextSmartInsertDeleteType, UITextSmartQuotesType, UITextSpellCheckingType, UITouch,
-    UITouchType, UITraitEnvironment, UIUserInterfaceIdiom, UIUserInterfaceStyle, UIView,
-    UIViewController,
+    UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress, UIPressesEvent, UIResponder,
+    UIScrollTypeMask, UITextAutocapitalizationType, UITextAutocorrectionType, UITextInputTraits,
+    UITextSmartDashesType, UITextSmartInsertDeleteType, UITextSmartQuotesType,
+    UITextSpellCheckingType, UITouch, UITouchType, UITraitEnvironment, UIUserInterfaceIdiom,
+    UIUserInterfaceStyle, UIView, UIViewController,
 };
 use rune::embed::LayerHost;
 use rune::{PhysicalInput, TouchPhase};
@@ -33,6 +33,11 @@ use herdr_frontend::ios::{Device, Machine, Press, Request};
 
 use crate::app::{Boot, Connection};
 use crate::keys;
+
+/// How long a hardware key is held before it repeats, and how often it repeats then (macOS's
+/// defaults: `InitialKeyRepeat` 25 and `KeyRepeat` 6, in 15 ms ticks).
+const REPEAT_DELAY: f64 = 0.375;
+const REPEAT_EVERY: f64 = 0.09;
 
 /// The app as the host runs it: the runtime on the view's layer, the display link, and the
 /// connection it made.
@@ -48,6 +53,13 @@ pub struct Host {
     timer: Option<f64>,
     /// The font size a pinch started from.
     pinch_from: Option<f32>,
+    /// How much of the view UIKit's keyboard covers (points).
+    keyboard_height: f32,
+    /// The hardware key held down, repeating, and the repeat's turn (a newer press or a release
+    /// ends the turn).
+    held: Option<(keys::Press, u64)>,
+    /// A trackpad or mouse-wheel scroll's last translation, for its deltas.
+    scrolled: (f32, f32),
 }
 
 impl Host {
@@ -142,7 +154,22 @@ impl Host {
     fn keyboard(&mut self) {
         let rt = self.layer.runtime();
         let want = rt.state.wants_soft_keyboard(rt.presented_focus_key());
-        self.view.set_soft_keyboard(want);
+        if self.view.set_soft_keyboard(want) {
+            self.apply_keyboard_inset();
+        }
+    }
+
+    /// The keyboard's height as the app lays out under it: none while the app doesn't want the
+    /// keyboard, whatever UIKit still shows (the empty input view's bar), so hiding it gives the
+    /// terminal its rows back at once.
+    fn apply_keyboard_inset(&mut self) {
+        let inset = if self.view.ivars().soft.get() {
+            self.keyboard_height
+        } else {
+            0.0
+        };
+        self.layer.runtime_mut().set_keyboard_inset(inset);
+        self.wake();
     }
 
     /// Wakes the runtime `secs` from now, for its timers (a toast's end, a spinner's next turn).
@@ -193,6 +220,7 @@ impl Host {
         self.background = background;
         let rt = self.layer.runtime_mut();
         if background {
+            self.held = None;
             self.link.setPaused(true);
             rt.state.disconnect("in the background");
         } else {
@@ -240,6 +268,29 @@ impl Host {
         self.wake();
     }
 
+    /// A trackpad's two fingers or a mouse wheel on the iPad: scrolls, as on the desktop.
+    fn scroll(&mut self, state: UIGestureRecognizerState, at: (f32, f32), moved: (f32, f32)) {
+        let rt = self.layer.runtime_mut();
+        match state {
+            UIGestureRecognizerState::Began => {
+                self.scrolled = moved;
+                rt.state.ios_finger(false);
+                rt.wheel_began();
+                rt.wheel_xy(at.0, at.1, moved.0, moved.1);
+            }
+            UIGestureRecognizerState::Changed => {
+                let (dx, dy) = (moved.0 - self.scrolled.0, moved.1 - self.scrolled.1);
+                self.scrolled = moved;
+                rt.wheel_xy(at.0, at.1, dx, dy);
+            }
+            _ => {
+                self.scrolled = (0.0, 0.0);
+                rt.wheel_ended();
+            }
+        }
+        self.wake();
+    }
+
     /// A pinch on the screen: the terminal font size follows it, from where it started.
     fn pinch(&mut self, state: UIGestureRecognizerState, scale: f32) {
         let s = &mut self.layer.runtime_mut().state;
@@ -255,7 +306,24 @@ impl Host {
         self.wake();
     }
 
+    /// A hardware key went down or up. UIKit doesn't repeat a held key, so a key held down
+    /// repeats here, after macOS's delay and at its rate, as on the desktop.
     fn key(&mut self, press: keys::Press, down: bool) {
+        if let keys::Press::Key { physical, .. } = &press {
+            if down {
+                let turn = self.held.as_ref().map_or(0, |(_, t)| t + 1);
+                self.held = Some((press.clone(), turn));
+                self.repeat_after(turn, REPEAT_DELAY);
+            } else if self.held.as_ref().is_some_and(
+                |(p, _)| matches!(p, keys::Press::Key { physical: h, .. } if h == physical),
+            ) {
+                self.held = None;
+            }
+        }
+        self.deliver(press, down, false);
+    }
+
+    fn deliver(&mut self, press: keys::Press, down: bool, repeat: bool) {
         let rt = self.layer.runtime_mut();
         match press {
             keys::Press::Key {
@@ -267,7 +335,7 @@ impl Host {
                     key: physical,
                     mods: event.mods,
                     pressed: down,
-                    repeat: false,
+                    repeat,
                     text: None,
                     consumed_mods: Default::default(),
                 };
@@ -276,6 +344,25 @@ impl Host {
             keys::Press::Modifiers(mods) => rt.update(|s, tx| State::on_modifiers(s, mods, tx)),
         }
         self.wake();
+    }
+
+    /// The held key's next repeat, `secs` from now, if it's still the same press then.
+    fn repeat_after(&self, turn: u64, secs: f64) {
+        let Ok(when) = dispatch2::DispatchTime::try_from(Duration::from_secs_f64(secs)) else {
+            return;
+        };
+        let _ = dispatch2::DispatchQueue::main().after(when, move || {
+            super::with_host(|host| {
+                let Some((press, t)) = host.held.clone() else {
+                    return;
+                };
+                if t != turn || host.background {
+                    return;
+                }
+                host.deliver(press, true, true);
+                host.repeat_after(turn, REPEAT_EVERY);
+            });
+        });
     }
 
     /// A key the key bar or the on-screen keyboard typed.
@@ -310,9 +397,15 @@ impl Host {
         self.wake();
     }
 
+    /// UIKit moved the keyboard: `points` of it cover the view now. Going away while the app
+    /// wanted it means the person put it away (its dismiss key), so the app stops asking for it
+    /// instead of bringing it straight back.
     fn keyboard_inset(&mut self, points: f32) {
-        self.layer.runtime_mut().set_keyboard_inset(points);
-        self.wake();
+        self.keyboard_height = points;
+        if points <= 0.0 && self.view.ivars().soft.get() {
+            self.layer.runtime_mut().state.ios_keyboard_dismissed();
+        }
+        self.apply_keyboard_inset();
     }
 }
 
@@ -420,6 +513,20 @@ define_class!(
             let state = recognizer.state();
             let scale = recognizer.scale() as f32;
             super::with_host(|host| host.pinch(state, scale));
+        }
+
+        #[unsafe(method(scroll:))]
+        fn scroll(&self, recognizer: &UIPanGestureRecognizer) {
+            let state = recognizer.state();
+            let at = recognizer.locationInView(Some(self));
+            let moved = recognizer.translationInView(Some(self));
+            super::with_host(|host| {
+                host.scroll(
+                    state,
+                    (at.x as f32, at.y as f32),
+                    (moved.x as f32, moved.y as f32),
+                )
+            });
         }
 
         #[unsafe(method(keyboardWillChange:))]
@@ -554,14 +661,16 @@ impl MetalView {
         view
     }
 
-    /// Shows or hides the on-screen keyboard, staying first responder.
-    fn set_soft_keyboard(&self, on: bool) {
+    /// Shows or hides the on-screen keyboard, staying first responder. True when that changed.
+    fn set_soft_keyboard(&self, on: bool) -> bool {
         if !self.isFirstResponder() {
             self.becomeFirstResponder();
         }
-        if self.ivars().soft.replace(on) != on {
+        let changed = self.ivars().soft.replace(on) != on;
+        if changed {
             self.reloadInputViews();
         }
+        changed
     }
 
     /// Mounts the runtime on the layer and starts the display link, once the view has its size.
@@ -646,6 +755,19 @@ impl MetalView {
             )
         };
         self.addGestureRecognizer(&pinch);
+        // A trackpad's or a mouse wheel's scrolls, which come as no touches: only a pan with
+        // scroll types gets them. It takes no touches, so a finger keeps Rune's touch path.
+        // SAFETY: `scroll:` is this class's method taking the recognizer.
+        let scroll = unsafe {
+            UIPanGestureRecognizer::initWithTarget_action(
+                UIPanGestureRecognizer::alloc(mtm),
+                Some(self.as_ref()),
+                Some(sel!(scroll:)),
+            )
+        };
+        scroll.setAllowedScrollTypesMask(UIScrollTypeMask::All);
+        scroll.setAllowedTouchTypes(&NSArray::new());
+        self.addGestureRecognizer(&scroll);
         super::install(Host {
             layer: layer_host,
             view: self.retain(),
@@ -655,6 +777,9 @@ impl MetalView {
             background: false,
             timer: None,
             pinch_from: None,
+            keyboard_height: 0.0,
+            held: None,
+            scrolled: (0.0, 0.0),
         });
         super::with_host(Host::layout);
     }

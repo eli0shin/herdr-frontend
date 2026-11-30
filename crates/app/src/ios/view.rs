@@ -1,15 +1,21 @@
 //! What the iOS app draws until its screens are specified (`docs/ios.md` "Screens"): the
 //! desktop's shell, inside the safe area and above the on-screen keyboard, so the keyboard
-//! resizes the terminal as in any app.
+//! resizes the terminal as in any app; and the key bar over the keyboard.
 
 use rune::{Cx, El, col, el};
 
 use crate::State;
+use crate::ios::Ios;
 
 /// `shell` inside the safe area, above the keyboard.
 pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
     let keyboard = cx.keyboard_inset();
+    // The key bar comes and goes with the keyboard the person asked for, and Hide takes both.
+    let bar = s
+        .ios()
+        .filter(|ios| keyboard > 0.0 && ios.keyboard && s.keyboard_surface().is_some())
+        .map(|ios| keybar(s, ios));
     col()
         .key("ios-root")
         .w_full()
@@ -26,4 +32,180 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
                 .min_h(0.0)
                 .child(shell(s, cx)),
         )
+        .children(bar)
+}
+
+/// The key bar's height.
+pub const KEYBAR: f32 = 44.0;
+
+/// iOS's dark keyboard: its tray, its keys, and the system blue a pending or latched modifier
+/// lights in (`UIColor.systemBlue`, dark).
+fn tray() -> rune::Color {
+    crate::view::sidebar::hex("#262628")
+}
+fn key_fill() -> rune::Color {
+    crate::view::sidebar::hex("#505052")
+}
+fn blue() -> rune::Color {
+    crate::view::sidebar::hex("#0A84FF")
+}
+
+/// The key bar over the on-screen keyboard while it's up for a terminal: esc, the modifiers, the
+/// prefix, tab, the arrows, paste and hide, in the keyboard's own look. A modifier tapped once is
+/// lit until the key it goes with is sent; a latched one is filled until it's tapped again.
+pub fn keybar(s: &State, ios: &Ios) -> El {
+    use rune::{Key, row, text};
+
+    use super::{Hold, Modifier};
+    let key = |k: &str, label: &str, hold: Hold| {
+        let (fill, border) = match hold {
+            Hold::Off => (key_fill(), key_fill()),
+            Hold::Once(_) => (blue().alpha(0.35), blue()),
+            Hold::Latched => (blue(), blue()),
+        };
+        el().key(k.to_owned())
+            .h(KEYBAR - 8.0)
+            .min_w(40.0)
+            .px(9.0)
+            .center()
+            .radius(6.0)
+            .fill(fill)
+            .border(1.5, border)
+            .label(label.to_owned())
+            .child(
+                text(label.to_owned())
+                    .font(s.ui_font(14.0, 500.0))
+                    .color(rune::Color::WHITE),
+            )
+    };
+    let named = |k: &str, label: &str, which: Key| {
+        key(k, label, Hold::Off).on_press(move |s: &mut State| s.ios_key_bar_key(which.clone()))
+    };
+    let modifiers = Modifier::ALL.map(|m| {
+        key(m.key(), m.label(), ios.keybar.hold(m))
+            .on_press_tx(move |s: &mut State, tx| s.ios_tap_modifier(m, tx.clock()))
+    });
+    row()
+        .key("keybar")
+        .w_full()
+        .h(KEYBAR)
+        .px(6.0)
+        .gap(6.0)
+        .items_center()
+        .fill(tray())
+        .child(named("keybar-esc", "esc", Key::Escape))
+        .children(modifiers)
+        .child(named("keybar-tab", "tab", Key::Tab))
+        .child(named("keybar-left", "←", Key::Left))
+        .child(named("keybar-down", "↓", Key::Down))
+        .child(named("keybar-up", "↑", Key::Up))
+        .child(named("keybar-right", "→", Key::Right))
+        .child(el().grow(1.0))
+        .child(key("keybar-paste", "paste", Hold::Off).on_press(|s: &mut State| s.ios_paste()))
+        .child(
+            key("keybar-hide", "hide", Hold::Off).on_press(|s: &mut State| s.ios_keyboard(false)),
+        )
+}
+
+/// The touch selection's handles and edit menu over pane `pane` (`w` points wide), while a long
+/// press's selection is there, drawn as iOS draws them: a system-blue bar at each end with a
+/// knob above the start and below the end, and the dark edit menu above the selection (below
+/// it when there's no room). A handle follows the finger from where it lands.
+pub fn selection(s: &State, pane: &str, w: f32) -> Option<El> {
+    use rune::{row, text};
+
+    use super::{Edit, Handle};
+    let ios = s.ios()?;
+    if ios.selection.as_deref() != Some(pane) {
+        return None;
+    }
+    let ends = s.ios_selection_ends(pane);
+    const KNOB: f32 = 10.0;
+    const HIT: f32 = 36.0;
+    let handle = |which: Handle, (x, y): (f32, f32), h: f32| {
+        let pane = pane.to_owned();
+        let knob = el().size(KNOB, KNOB).radius(KNOB / 2.0).fill(blue());
+        let bar = el().size(2.0, h).fill(blue());
+        let (top, column) = match which {
+            Handle::Start => (y - KNOB, rune::col().items_center().child(knob).child(bar)),
+            Handle::End => (y, rune::col().items_center().child(bar).child(knob)),
+        };
+        el().key(format!(
+            "ios-handle-{}",
+            if which == Handle::Start {
+                "start"
+            } else {
+                "end"
+            }
+        ))
+        .absolute(x - HIT / 2.0, top)
+        .size(HIT, h + KNOB)
+        .items_center()
+        .touch_drags_at_once()
+        .on_drag(move |s: &mut State, d, tx| s.ios_handle_drag(&pane, which, d, tx))
+        .child(column)
+    };
+    let menu_fill = crate::view::sidebar::hex("#3A3A3C");
+    let line = crate::view::sidebar::hex("#545458");
+    let item = |key: &str, label: &str, edit: Edit| {
+        el().key(key.to_owned())
+            .h(38.0)
+            .px(14.0)
+            .center()
+            .label(label.to_owned())
+            .on_press_tx(move |s: &mut State, tx| s.ios_edit(edit, tx))
+            .child(
+                text(label.to_owned())
+                    .font(s.ui_font(15.0, 400.0))
+                    .color(rune::Color::WHITE),
+            )
+    };
+    let sep = || el().size(1.0, 22.0).fill(line);
+    const MENU_W: f32 = 300.0;
+    let (menu_x, menu_y) = match ends {
+        Some(e) => {
+            let mid = (e.start.0 + e.end.0) / 2.0;
+            let above = e.start.1 - KNOB - 46.0;
+            let y = if above >= 0.0 {
+                above
+            } else {
+                e.end.1 + e.height + KNOB + 8.0
+            };
+            (mid - MENU_W / 2.0, y)
+        }
+        None => ((w - MENU_W) / 2.0, 8.0),
+    };
+    let menu = row()
+        .key("ios-edit-menu")
+        .absolute(
+            menu_x.clamp(4.0, (w - MENU_W - 4.0).max(4.0)),
+            menu_y.max(4.0),
+        )
+        .w(MENU_W)
+        .h(38.0)
+        .justify_center()
+        .items_center()
+        .radius(9.0)
+        .fill(menu_fill)
+        .shadow(4.0, 16.0, rune::Color::BLACK.alpha(0.4))
+        // A press on the menu stays on it.
+        .on_press(|_: &mut State| {})
+        .child(item("ios-edit-copy", "Copy", Edit::Copy))
+        .child(sep())
+        .child(item("ios-edit-paste", "Paste", Edit::Paste))
+        .child(sep())
+        .child(item("ios-edit-all", "Select All", Edit::SelectAll))
+        .child(sep())
+        .child(item("ios-edit-more", "More…", Edit::More));
+    let mut layer = el()
+        .key("ios-selection")
+        .w_full()
+        .h_full()
+        .absolute(0.0, 0.0);
+    if let Some(e) = ends {
+        layer = layer
+            .child(handle(Handle::Start, e.start, e.height))
+            .child(handle(Handle::End, e.end, e.height));
+    }
+    Some(layer.child(menu))
 }

@@ -110,6 +110,20 @@ cat > "$app/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+# The desktop's icon, the Icon Composer file, compiled for iPhone and iPad: Assets.car and the
+# flattened sizes beside it, and the keys that name them (CFBundleIconName, CFBundleIcons)
+# merged into the plist.
+icon=target/ios/icon-$kind
+rm -rf "$icon"
+mkdir -p "$icon/out"
+xcrun actool "$PWD/assets/icon/herdr-frontend.icon" --compile "$PWD/$icon/out" \
+    --platform "$platform" --minimum-deployment-target "$IPHONEOS_DEPLOYMENT_TARGET" \
+    --target-device iphone --target-device ipad --app-icon herdr-frontend \
+    --output-partial-info-plist "$PWD/$icon/partial.plist" >"$icon/actool.log" 2>&1 ||
+    { cat "$icon/actool.log" >&2; echo 'bundle-ios: actool could not compile the icon' >&2; exit 1; }
+cp -R "$icon/out/." "$app/"
+/usr/libexec/PlistBuddy -c "Merge $icon/partial.plist" "$app/Info.plist" >/dev/null
 plutil -lint "$app/Info.plist" >&2
 
 if [[ $kind == sim ]]; then

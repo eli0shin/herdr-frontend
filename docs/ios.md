@@ -45,22 +45,37 @@ the device, so the core's own machine goes by the name it was added under
 - **The on-screen keyboard** comes up when a terminal is tapped or a text field is focused, and
   types with nothing corrected, capitalized or made smart. Return, Backspace and Tab type their
   keys.
-- **The key bar's rules** (`ios::keybar`; its look waits for the spec): esc, the modifiers ctrl,
-  opt and cmd, and the prefix (ctrl-g). A single tap on a modifier applies it to the next key; a
-  double tap latches it until it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a
-  ctrl-s ctrl-t). The prefix sends ctrl-g before its key. What the on-screen keyboard types
-  carries them.
+- **A held hardware key repeats** after macOS's delay and at its rate (UIKit sends one press and
+  no repeats), as on the desktop.
+- **The key bar** (`ios::keybar`, `ios::view::keybar`) sits on the on-screen keyboard while it's
+  up for a terminal, in the keyboard's own dark look: esc, ctrl, opt, cmd, the prefix (⌃G), tab,
+  the arrows, paste and hide. A single tap on a modifier applies it to the next key, and the key
+  stays lit in system blue until that key is sent; a double tap latches it, filled blue, until
+  it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a ctrl-s ctrl-t). The prefix
+  sends ctrl-g before its key. Esc, tab, the arrows and what the keyboard types carry them.
+  Paste pastes the clipboard into the terminal. Hide puts the keyboard and the key bar away and
+  gives their rows back to the terminal.
+- **The keyboard's own dismiss key** puts it away for good: the app stops asking for it until a
+  terminal is tapped again.
 
 ## Touch
 
-- A tap presses (a row, a button, a pane, which it focuses); a long press is a right click.
+- A tap presses (a row, a button, a pane, which it focuses). A tap on a terminal that doesn't
+  move brings up the keyboard.
 - **Scrolling is the desktop's**: a finger dragging on a terminal scrolls it as the trackpad does,
-  pixel by pixel into its history, or the program's when it takes the wheel. Two fingers do the
-  same. Lists scroll under the finger. A tap on a terminal that doesn't move brings up the
-  keyboard.
+  pixel by pixel into its history, or the program's when it takes the wheel, and a flick coasts
+  on with iOS's momentum (UIScrollView's normal deceleration, 0.998 a millisecond); a flick that
+  catches a coasting one goes faster, so long scrollback is quick to cross. Two fingers do the
+  same. Lists scroll under the finger.
+- **A long press on a terminal selects** the word under the finger, with iOS's blue handles at
+  its ends to drag, and the edit menu over it: Copy (to the clipboard), Paste, Select All, and
+  More…, which opens the terminal's own menu (rename, split, zoom). A tap puts it away.
 - The iPad's pointer (trackpad or mouse) is a mouse, as on the desktop: a drag on a terminal
-  selects.
+  selects, a right-click opens the terminal's menu, and the trackpad's two fingers and a mouse
+  wheel scroll (a pan recognizer with scroll types, as those come with no touches).
 - A pinch changes the terminal font size.
+- On iOS the Agents list's machine filter and sort buttons are 44 points wide, a finger's
+  target.
 
 ## Machines and connections
 
@@ -100,7 +115,10 @@ the device, so the core's own machine goes by the name it was added under
   becomes the terminal font (`State::ios_font`). Each style takes the face whose bold and italic
   match, nearest a regular or a bold weight. `ios_font(None)` goes back to SF Mono.
 - **The terminal font size** (`State::ios_font_size`, half points, 8 to 32), and a pinch.
-- These are the container's `config/settings.json`, which the app writes and applies at once. The first launch writes SF Mono, 13 pt on iPad and 12.5 on iPhone, and no
+- These are the container's `config/settings.json`, which the app writes and applies at once.
+- The default `keys.json` is the Mac's. The first iOS builds wrote the Linux one; at launch the
+  app replaces a key file that is exactly that with the Mac's (`ios::fix_default_keys`), and
+  leaves an edited one alone. The first launch writes SF Mono, 13 pt on iPad and 12.5 on iPhone, and no
   zoom.
 - The glyph atlas (fallback faces, emoji) rasterizes with CoreText on iOS as on macOS, at
   Ghostty's Apple DPI.
@@ -120,6 +138,8 @@ Both recipes need macOS with Xcode and its iOS SDK, and the Rust targets `aarch6
   Xcode's Settings › Accounts) from a stub project in `target/ios/provision/`. A device that isn't
   in the profile yet gets in once it's connected and the recipe runs again. No TestFlight yet.
 
+The app's icon is the desktop's (`assets/icon/herdr-frontend.icon`), compiled by `actool` for
+iPhone and iPad into the bundle's `Assets.car`, with `CFBundleIconName` and `CFBundleIcons`.
 The app is `dev.herdr.frontend`, one window scene, full screen, every orientation, iOS 18 and
 later. `NSLocalNetworkUsageDescription` explains the local network prompt the first SSH
 connection on Wi-Fi brings.

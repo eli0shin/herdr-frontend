@@ -56,7 +56,12 @@ pub fn label(s: &State) -> TextStyle {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let work = work(s, cx);
+    let work = col()
+        .key("work")
+        .grow(1.0)
+        .h_full()
+        .child(super::tabs::view(s, cx))
+        .child(main(s, cx));
     // No fill: the sidebar and the tab area cover it whole, so one would be drawn and hidden in
     // every frame, a layer of the window's pixels for the GPU each time.
     row()
@@ -69,16 +74,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .map(|w| crate::view::sidebar::view(s, w, cx)),
         )
         .child(work)
-}
-
-/// The work column: the tab strip over the shown tab's panes.
-pub fn work(s: &State, cx: &mut Cx<State>) -> El {
-    col()
-        .key("work")
-        .grow(1.0)
-        .h_full()
-        .child(super::tabs::view(s, cx))
-        .child(main(s, cx))
 }
 
 /// A program's icon at `size` points: a one-color glyph in the program's color (else `ink`), or
@@ -211,6 +206,7 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             .child(pane_input(body, &pane))
             .children(scrollbar)
             .children(find)
+            .children(crate::ios::view::selection(s, &pane, rect.w))
     });
     let rects = &laid.panes;
     let grips = rects

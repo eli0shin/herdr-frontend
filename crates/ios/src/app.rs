@@ -117,6 +117,7 @@ impl Boot {
     pub fn new(device: Device, device_name: &str) -> Boot {
         let home = home();
         seed_settings(&home, device);
+        herdr_frontend::ios::fix_default_keys(home.config());
         files::add_folder(fonts(&home));
         let identity = identity(&home, device_name);
         Boot {
