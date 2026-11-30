@@ -93,7 +93,7 @@ which is herdr-frontend's own. Every key is optional; a missing one takes the de
 | `appearance` | `"dark"` | `"dark"`, `"light"` or `"system"`: picks Rune's token set for shadows. |
 | `theme` | `"arctic"` | `arctic`, or the name of a file in `themes/`. |
 | `colors` | `{}` | Theme colors by name over the theme's own (`{"accent": "#ff8800"}`), `#rrggbb` or `#rrggbbaa`. Terminal colors too (`background`, `terminal_foreground`, `cursor`, `selection`, `ansi0`…`ansi15`). |
-| `update_check_minutes` | `60` | How often an installed app checks GitHub for a newer release, in minutes, after its check at startup; at least 5, which keeps it well inside GitHub's unauthenticated limit. An edit counts from the last check, within 30 s, without a restart. The app also checks right after the machine wakes or the network comes back (`docs/release.md` "Installing and updating"). herdr-frontend's own key. |
+| `update_check_minutes` | `60` | How often an installed app checks GitHub for a newer release, in minutes, after its check at startup; at least 5, which keeps it inside GitHub's limit of 60 requests an hour without a token (5000 with the GitHub CLI's token, which the check uses when `gh` is logged in). An edit counts from the last check, within 30 s, without a restart. The app also checks right after the machine wakes or the network comes back (`docs/release.md` "Installing and updating"). herdr-frontend's own key. |
 
 A value out of range takes its default (or is clamped, where noted; an `update_check_minutes`
 under 5 takes 5) and is reported; a `colors`

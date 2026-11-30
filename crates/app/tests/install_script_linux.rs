@@ -378,3 +378,118 @@ fn a_musl_linux_says_so_and_succeeds_installing_nothing() {
     assert!(!root.join("bin").exists(), "nothing linked");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// GitHub's API, which only gets the GitHub CLI's token.
+const GITHUB_API: &str = "https://api.github.com/repos/eli0shin/herdr-frontend/releases/latest";
+
+/// A glibc Linux `PATH` ([`linux`]) with a `gh` running `gh` ahead of it, and a `curl` that
+/// answers [`GITHUB_API`] from `release` (failing as GitHub refusing a token does, for a request
+/// with a header on stdin, when `refuse`), noting each request's arguments in `root/api-args` and
+/// its stdin in `root/api-stdin`; anything else goes to the system's curl.
+fn with_gh(root: &Path, release: &Path, gh: &str, refuse: bool) -> String {
+    let fake = root.join("fake-bin-gh");
+    std::fs::create_dir_all(&fake).unwrap();
+    let refused = if refuse {
+        "[ -s \"$notes/api-stdin\" ] && { echo 'curl: (22) The requested URL returned error: 401' >&2; exit 22; }"
+    } else {
+        ""
+    };
+    let curl = format!(
+        r#"notes='{root}'
+case " $* " in
+*" {GITHUB_API} "*) ;;
+*) exec /usr/bin/curl "$@" ;;
+esac
+printf '%s\n' "$@" >>"$notes/api-args"; echo -- >>"$notes/api-args"; cat >"$notes/api-stdin"
+{refused}
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+cp '{latest}' "$out""#,
+        root = root.display(),
+        latest = release.join("api/latest.json").display(),
+    );
+    for (name, body) in [("gh", gh), ("curl", curl.as_str())] {
+        let path = fake.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        ok(Command::new("chmod").arg("+x").arg(&path));
+    }
+    format!("{}:{}", fake.display(), linux(root, "glibc"))
+}
+
+/// A `gh` logged in to github.com, whose token is `gho_secret123`.
+const LOGGED_IN: &str = r#"[ "$*" = "auth token --hostname github.com" ] && echo gho_secret123"#;
+
+#[test]
+fn the_release_is_read_with_the_github_clis_token_on_stdin_never_in_arguments() {
+    let root = scratch("token");
+    let path = with_gh(&root, release(), LOGGED_IN, false);
+    let out = install(
+        &root,
+        release(),
+        &[("PATH", &path), ("HERDR_FRONTEND_RELEASE_URL", GITHUB_API)],
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(
+        std::fs::read_to_string(root.join("api-stdin")).unwrap(),
+        "Authorization: Bearer gho_secret123\n"
+    );
+    let args = std::fs::read_to_string(root.join("api-args")).unwrap();
+    assert_eq!(args.matches("\n--\n").count(), 1, "one request: {args}");
+    assert!(args.contains("-H\n@-\n"), "{args}");
+    assert!(
+        !args.contains("gho_secret123"),
+        "the token is in curl's arguments: {args}"
+    );
+    assert!(!text(&out.stdout).contains("gho_secret123"));
+    assert!(!text(&out.stderr).contains("gho_secret123"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_gh_that_isnt_logged_in_reads_the_release_unauthenticated_and_quietly() {
+    let root = scratch("logged-out");
+    let gh = "echo 'You are not logged into any GitHub hosts. To log in, run: gh auth login' >&2; exit 1";
+    let path = with_gh(&root, release(), gh, false);
+    let out = install(
+        &root,
+        release(),
+        &[("PATH", &path), ("HERDR_FRONTEND_RELEASE_URL", GITHUB_API)],
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stderr), "", "nothing from gh");
+    assert_eq!(std::fs::read_to_string(root.join("api-stdin")).unwrap(), "");
+    let args = std::fs::read_to_string(root.join("api-args")).unwrap();
+    assert!(!args.contains("@-"), "{args}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_token_github_refuses_reads_the_release_again_without_it() {
+    let root = scratch("refused");
+    let path = with_gh(&root, release(), LOGGED_IN, true);
+    let out = install(
+        &root,
+        release(),
+        &[("PATH", &path), ("HERDR_FRONTEND_RELEASE_URL", GITHUB_API)],
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let args = std::fs::read_to_string(root.join("api-args")).unwrap();
+    assert_eq!(args.matches("\n--\n").count(), 2, "two requests: {args}");
+    assert_eq!(std::fs::read_to_string(root.join("api-stdin")).unwrap(), "");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_release_url_off_github_never_gets_the_token() {
+    let root = scratch("off-github");
+    let gh = format!("touch '{}/gh-ran'; echo gho_secret123", root.display());
+    let path = with_gh(&root, release(), &gh, false);
+    // `install` points it at the release on disk.
+    let out = install(&root, release(), &[("PATH", &path)]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(!root.join("api-args").exists(), "GitHub's API wasn't asked");
+    assert!(
+        !root.join("gh-ran").exists(),
+        "gh wasn't asked for the token"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

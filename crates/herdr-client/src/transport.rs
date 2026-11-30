@@ -329,8 +329,9 @@ fn names(dir: &Path) -> [PathBuf; 2] {
     [dir.join("herdr-core"), dir.join("hc")]
 }
 
+/// Where programs are usually installed, past `PATH`, which an app opened from the Dock lacks:
 /// herdr-core's own installer (`~/.local/bin`), Homebrew, mise, Nix, cargo, and the macOS bundle.
-fn usual_dirs(home: &Path) -> Vec<PathBuf> {
+pub fn usual_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![
         home.join(".local/bin"),
         PathBuf::from("/opt/homebrew/bin"),
