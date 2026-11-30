@@ -124,26 +124,28 @@ pub fn selection(s: &State, pane: &str, w: f32) -> Option<El> {
     const HIT: f32 = 36.0;
     let handle = |which: Handle, (x, y): (f32, f32), h: f32| {
         let pane = pane.to_owned();
+        let name = if which == Handle::Start {
+            "start"
+        } else {
+            "end"
+        };
         let knob = el().size(KNOB, KNOB).radius(KNOB / 2.0).fill(blue());
-        let bar = el().size(2.0, h).fill(blue());
+        let bar = el()
+            .key(format!("ios-handle-{name}-bar"))
+            .size(2.0, h)
+            .fill(blue());
         let (top, column) = match which {
             Handle::Start => (y - KNOB, rune::col().items_center().child(knob).child(bar)),
             Handle::End => (y, rune::col().items_center().child(bar).child(knob)),
         };
-        el().key(format!(
-            "ios-handle-{}",
-            if which == Handle::Start {
-                "start"
-            } else {
-                "end"
-            }
-        ))
-        .absolute(x - HIT / 2.0, top)
-        .size(HIT, h + KNOB)
-        .items_center()
-        .touch_drags_at_once()
-        .on_drag(move |s: &mut State, d, tx| s.ios_handle_drag(&pane, which, d, tx))
-        .child(column)
+        el().key(format!("ios-handle-{name}"))
+            .absolute(x - HIT / 2.0, top)
+            .size(HIT, h + KNOB)
+            // Centered across: the bar stands on the edge `x`, in the middle of the touch target.
+            .center()
+            .touch_drags_at_once()
+            .on_drag(move |s: &mut State, d, tx| s.ios_handle_drag(&pane, which, d, tx))
+            .child(column)
     };
     let menu_fill = crate::view::sidebar::hex("#3A3A3C");
     let line = crate::view::sidebar::hex("#545458");
