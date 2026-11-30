@@ -22,6 +22,8 @@ pub struct Core {
     pub down: Vec<Option<String>>,
     /// How a read on a machine in `down` fails.
     pub down_kind: ErrorKind,
+    /// The `doc.get` calls answered.
+    pub reads: usize,
     /// The app clock, in seconds, passed with every step.
     pub now: f64,
     /// What every `machine.exec` answers, but those in `exec_by`.
@@ -84,6 +86,7 @@ impl Core {
             next: 100,
             down: Vec::new(),
             down_kind: ErrorKind::Other("unreachable".into()),
+            reads: 0,
             now: 0.0,
             exec: exited(0),
             exec_by: BTreeMap::new(),
@@ -306,11 +309,16 @@ pub fn drive(m: &mut Model, core: &mut Core, input: impl Into<Input>) -> Vec<Eff
 /// Answers the rounds and calls among `effects` (from a step made elsewhere), and every one
 /// those answers ask for, until none is left. Returns every other effect, in order.
 pub fn run_effects(m: &mut Model, core: &mut Core, effects: Vec<Effect>) -> Vec<Effect> {
+    // More steps than any test takes: rounds that never settle fail instead of hanging.
+    const STEPS: usize = 10_000;
+    let mut steps = 0;
     let mut queue: VecDeque<Input> = VecDeque::new();
     let mut out = Vec::new();
     let mut next = Some(effects);
     while let Some(effects) = next.take().or_else(|| {
         let input = queue.pop_front()?;
+        steps += 1;
+        assert!(steps <= STEPS, "the model never settled: {input:?}");
         Some(m.step(core.now, input).list)
     }) {
         for effect in effects {
@@ -319,6 +327,7 @@ pub fn run_effects(m: &mut Model, core: &mut Core, effects: Vec<Effect>) -> Vec<
                     let down = core.down.contains(&machine);
                     match round {
                         Round::Read(_) => {
+                            core.reads += 1;
                             let result = if down {
                                 Err(error(core.down_kind.clone(), "machine down"))
                             } else {
