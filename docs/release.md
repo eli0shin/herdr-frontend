@@ -301,7 +301,9 @@ builds the Linux download, for x86_64 only:
 - `herdr-frontend-<version>-linux-x86_64.tar.gz`: one folder, `herdr-frontend/`, holding
   `bin/herdr-frontend`, the desktop entry `share/applications/dev.herdr.frontend.desktop` (named
   for the app id the window reports), its icon
-  `share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg`, and in `share/doc/herdr-frontend/`
+  `share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg` (the Icon Composer icon
+  `assets/icon/herdr-frontend.icon` flattened as its `icon.json` says, its fill and then its
+  layers from the bottom up, in a rounded tile, since Linux draws no mask of its own), and in `share/doc/herdr-frontend/`
   `LICENSE`, `THIRD-PARTY-NOTICES.md` and every local file the notices link to, as the macOS
   bundle's `Resources` has them;
 - `herdr-frontend-<version>-linux-x86_64.tar.gz.sha256`, its SHA-256 (`sha256sum -c` checks it).

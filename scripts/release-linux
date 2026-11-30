@@ -32,7 +32,7 @@ step() { echo "release-linux: $*" >&2; }
 out=${1:-target/dist}
 arch=$(uname -m)
 [[ $arch == x86_64 ]] || fail "herdr-frontend's Linux build is x86_64 only, not $arch"
-for tool in cargo tar sha256sum readelf; do
+for tool in cargo tar sha256sum readelf jq; do
     command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which isn't on PATH"
 done
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -68,7 +68,33 @@ root=$tmp/herdr-frontend
 docs=$root/share/doc/herdr-frontend
 mkdir -p "$root/bin" "$root/share/applications" "$root/share/icons/hicolor/scalable/apps" "$docs"
 cp "$binary" "$root/bin/herdr-frontend"
-cp assets/icon/herdr-frontend.svg "$root/share/icons/hicolor/scalable/apps/$app_id.svg"
+
+# The icon: the Icon Composer icon (assets/icon/herdr-frontend.icon, which macOS masks itself)
+# flattened as its icon.json says, its fill and then its layers from the bottom up, in the
+# rounded 824 px tile of macOS's grid, since Linux draws no mask of its own.
+icon=assets/icon/herdr-frontend.icon
+fill=$(jq -r '.fill.solid' "$icon/icon.json" | awk -F'[:,]' '$1 == "srgb" {
+    printf "#%02x%02x%02x", $2 * 255 + 0.5, $3 * 255 + 0.5, $4 * 255 + 0.5 }')
+[[ $fill =~ ^#[0-9a-f]{6}$ ]] || fail "$icon/icon.json has no solid sRGB fill"
+# icon.json lists the layers front first.
+layers=$(jq -r '.groups | reverse | .[].layers | reverse | .[]."image-name"' "$icon/icon.json")
+[[ -n $layers ]] || fail "$icon/icon.json has no layers"
+tile='x="100" y="100" width="824" height="824"'
+{
+    echo '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
+    echo "  <clipPath id=\"tile\"><rect $tile rx=\"185\" /></clipPath>"
+    echo '  <g clip-path="url(#tile)">'
+    echo "    <rect $tile fill=\"$fill\" />"
+    while IFS= read -r layer; do
+        svg=$icon/Assets/$layer
+        grep -q 'viewBox="100 100 824 824"' "$svg" ||
+            fail "$svg isn't drawn on the 824 px tile (viewBox \"100 100 824 824\")"
+        # The layer's own root, placed on the tile.
+        sed -E "s|<svg [^>]*>|<svg $tile viewBox=\"100 100 824 824\">|" "$svg"
+    done <<<"$layers"
+    echo '  </g>'
+    echo '</svg>'
+} >"$root/share/icons/hicolor/scalable/apps/$app_id.svg"
 
 # Named for the app id, which the window reports (Wayland's app_id), so launchers and Hyprland tie
 # the window to this entry. install.sh sets Exec to the installed binary's path.
