@@ -235,28 +235,37 @@ fn turning_rings_in_layers_ask_rune_for_no_frames() {
 }
 
 /// Rune's `.help` tooltip over a ring is cut out of its layer, at Eli's zoom of 1.1: Rune
-/// reports it in the zoomed view's points, and the layers are in window points. Linux only,
-/// where Rune draws tooltips in the window.
+/// reports it in the zoomed view's points, and the layers are in window points. The Agents list,
+/// short enough to scroll, is scrolled until a working row sits under the sort button, whose
+/// tooltip then covers its ring. Linux only, where Rune draws tooltips in the window.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
     let zoom = 1.1;
-    let mut rt = busy(SIZE, zoom, true);
-    let all = rt.elements();
-    let sort = all
-        .iter()
-        .find(|e| e.key.as_deref() == Some("ag-sort"))
-        .expect("the sort button");
-    let [x, y, w, h] = sort.rect;
+    let mut rt = busy((900.0, 240.0), zoom, true);
+    let find = |rt: &Runtime<State>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no {key}"))
+            .rect
+    };
+    let [lx, ly, lw, lh] = find(&rt, "ag-list");
+    for _ in 0..NOTCHES {
+        rt.wheel_xy(lx + lw / 2.0, ly + lh / 2.0, 0.0, -40.0);
+        frames(&mut rt, 1);
+    }
+    // The scroll holds the rings in Rune for a moment (`spinners::SCROLL_HOLD`).
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rt.state.settle();
+    frames(&mut rt, 3);
+    let [x, y, w, h] = find(&rt, "ag-sort");
     rt.pointer_move(x + w / 2.0, y + h / 2.0);
     frames(&mut rt, 90);
-    for (r, t) in rt.help_regions() {
-        eprintln!("help {r:?} {t}");
-    }
     let (_, tip) = rt.help_tooltip().expect("the sort button's tooltip");
     let window = tip.map(|v| v * zoom);
     let shown = layers(&rt);
-    eprintln!("tip {tip:?} window {window:?}");
+    eprintln!("list {:?} tip {tip:?} window {window:?}", [lx, ly, lw, lh]);
     for p in &shown {
         eprintln!("{p:?}");
     }
@@ -272,3 +281,6 @@ fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
         "the tooltip is over a ring"
     );
 }
+
+#[cfg(target_os = "linux")]
+const NOTCHES: usize = 3;
