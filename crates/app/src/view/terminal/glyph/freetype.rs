@@ -299,15 +299,16 @@ impl Faces {
             let fc = Fontconfig::system()?.lock().ok()?;
             fc.fallbacks(c, f64::from(face.points), DISCOVERED)
         };
-        for (path, index) in found {
-            let name = format!("{}#{index}", path.display());
-            if self.fallbacks.iter().any(|f| f.name == name) {
+        // A face in the other presentation isn't opened (`DeferredFace.hasCodepoint`).
+        for f in found.into_iter().filter(|f| f.emoji == emoji) {
+            let name = format!("{}#{}", f.file.display(), f.index);
+            if self.fallbacks.iter().any(|loaded| loaded.name == name) {
                 continue;
             }
-            let Some(font) = Font::open(&path, index, face.pixels()) else {
+            let Some(font) = Font::open(&f.file, f.index, face.pixels()) else {
                 continue;
             };
-            if font.color != emoji || font.glyph(c).is_none() {
+            if font.glyph(c).is_none() {
                 continue;
             }
             let font = if font.color {
