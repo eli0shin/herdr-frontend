@@ -210,7 +210,12 @@ download() {
 # then two renames, so a running window keeps its open executable until it restarts.
 swap() {
     mkdir -p "$apps" || fail "can't create $apps"
-    [[ -w $apps ]] || fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can (~/Applications, say)"
+    if [[ ! -w $apps ]]; then
+        if [[ $platform == macos ]]; then
+            fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can (~/Applications, say)"
+        fi
+        fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can"
+    fi
     rm -rf "$app.new" "$app.old"
     mv "$1" "$app.new" || fail "can't move $bundle into $apps"
     if [[ -e $app ]]; then mv "$app" "$app.old"; fi
