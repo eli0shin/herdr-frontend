@@ -28,6 +28,8 @@ app=$out/herdr-frontend.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$out/herdr-frontend" "$app/Contents/MacOS/herdr-frontend"
+# The icon (scripts/make-icon): Assets.car for CFBundleIconName, the .icns for CFBundleIconFile.
+cp assets/icon/Assets.car "$app/Contents/Resources/Assets.car"
 cp assets/icon/herdr-frontend.icns "$app/Contents/Resources/herdr-frontend.icns"
 
 # The licenses ship with the app: LICENSE, THIRD-PARTY-NOTICES.md, and every local file the notices
@@ -58,6 +60,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>herdr-frontend</string>
     <key>CFBundleDisplayName</key><string>herdr-frontend</string>
     <key>CFBundleIconFile</key><string>herdr-frontend</string>
+    <key>CFBundleIconName</key><string>herdr-frontend</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleShortVersionString</key><string>$version</string>

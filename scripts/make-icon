@@ -1,31 +1,35 @@
 #!/usr/bin/env bash
-# Regenerates assets/icon/herdr-frontend.icns from assets/icon/herdr-frontend.svg. Run it after
-# editing the SVG and commit both. Needs ImageMagick (`magick`) and Xcode's `iconutil`; the bundle
-# itself only copies the committed .icns.
+# Regenerates assets/icon/Assets.car and assets/icon/herdr-frontend.icns from the Icon Composer
+# icon assets/icon/herdr-frontend.icon. Run it after editing the icon and commit all three. Needs
+# Xcode's `actool`; the bundle itself only copies the committed files.
+#
+# macOS 26 and later draw an app's icon from Assets.car, which Info.plist's CFBundleIconName
+# names. The icon's layers fill the whole square and the system masks them to its own shape. An
+# app with only an .icns gets the legacy look there instead: the .icns shrunk onto a gray tile.
+# Assets.car also holds the icon flattened and masked, at 16 to 1024 px, which macOS 11 to 15
+# draw; the .icns (CFBundleIconFile) is for whatever reads only that.
 set -euo pipefail
 
-[[ $(uname -s) == Darwin ]] || { echo 'make-icon needs macOS (iconutil).' >&2; exit 1; }
-command -v magick >/dev/null || { echo 'make-icon needs ImageMagick: brew install imagemagick' >&2; exit 1; }
+[[ $(uname -s) == Darwin ]] || { echo 'make-icon needs macOS (actool).' >&2; exit 1; }
+xcrun --find actool >/dev/null 2>&1 ||
+    { echo 'make-icon needs Xcode for actool (xcode-select -s /Applications/Xcode.app).' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
-svg=assets/icon/herdr-frontend.svg
-icns=assets/icon/herdr-frontend.icns
+# Absolute: actool hands the icon to a helper that runs in another folder.
+icon=$PWD/assets/icon/herdr-frontend.icon
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-set="$work/herdr-frontend.iconset"
-mkdir "$set"
 
-# The sizes iconutil wants: each base size at 1x and 2x.
-for size in 16 32 128 256 512; do
-    for scale in 1 2; do
-        px=$((size * scale))
-        name="icon_${size}x${size}"
-        [[ $scale == 2 ]] && name="${name}@2x"
-        # Render at the SVG's own 1024 px, then scale down, so small sizes stay sharp.
-        magick -background none "$svg" -resize "${px}x${px}" -define png:color-type=6 \
-            "$set/$name.png"
-    done
-done
+# --app-icon names the icon in Assets.car, and so CFBundleIconName (scripts/bundle-macos). The
+# deployment target is the binary's minos, which bundle-macos makes LSMinimumSystemVersion: it
+# puts the flattened sizes for macOS 11 to 15 in Assets.car.
+xcrun actool "$icon" --compile "$work" --platform macosx --minimum-deployment-target 11.0 \
+    --app-icon herdr-frontend --output-partial-info-plist "$work/partial.plist" \
+    --output-format human-readable-text >&2
+[[ $(plutil -extract CFBundleIconName raw "$work/partial.plist") == herdr-frontend ]] ||
+    { echo 'make-icon: actool named the icon something other than herdr-frontend' >&2; exit 1; }
 
-iconutil --convert icns --output "$icns" "$set"
-echo "$icns"
+cp "$work/Assets.car" assets/icon/Assets.car
+cp "$work/herdr-frontend.icns" assets/icon/herdr-frontend.icns
+echo assets/icon/Assets.car
+echo assets/icon/herdr-frontend.icns

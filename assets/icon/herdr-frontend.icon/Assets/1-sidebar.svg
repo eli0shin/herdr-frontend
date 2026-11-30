@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+  <!-- The agents sidebar and its divider, to the icon's left, top and bottom edges: the system's
+       mask rounds the corners. The viewBox is the old 824 px tile, so it fills the canvas. -->
+  <rect x="100" y="100" width="250" height="824" fill="#2A2D2E" />
+  <rect x="350" y="100" width="6" height="824" fill="#3a3a3a" />
+</svg>
