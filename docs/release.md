@@ -371,23 +371,36 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 4. Mounts the `.dmg` read-only, checks that the app inside is validly signed
    (`codesign --verify --deep --strict`) and that its own `--version` is the release's, and
    copies it out.
-5. Swaps it in for `/Applications/herdr-frontend.app` as `just install` does: beside the old
-   bundle, then two renames, so a running window keeps running until it restarts. Then
-   `lsregister`, so Launchpad and Spotlight know it.
-6. Links `~/.local/bin/herdr-frontend` to the app's binary, as `just install` does, and says
+5. Swaps it in for `~/Applications/herdr-frontend.app`, the app's one place on a Mac and the one
+   `just install` uses, making `~/Applications` if it's missing: beside the old bundle, then two
+   renames, so a running window keeps running until it restarts. Then it checks the signature
+   again and runs `lsregister`, so Launchpad and Spotlight know it. No step needs sudo or admin
+   rights, so it works on a managed Mac where `/Applications` isn't writable.
+6. Removes `/Applications/herdr-frontend.app`, where older installs put it, if there is one and
+   that needs no sudo: it's renamed aside, then deleted, so a removal stopped partway leaves no
+   broken app named `herdr-frontend.app`. When it can't, it leaves it in place and says so in one
+   line on stderr (with the `sudo rm -rf` that would remove it), and carries on.
+7. Links `~/.local/bin/herdr-frontend` to the app's binary, as `just install` does, and says
    how to add `~/.local/bin` to `PATH` when it isn't there.
-7. Looks for herdr-core where the app does (`find_hc`: `PATH`, `~/.local/bin`, Homebrew, mise,
+8. Looks for herdr-core where the app does (`find_hc`: `PATH`, `~/.local/bin`, Homebrew, mise,
    Nix, cargo and herdr-core's own app). Without one it says so and prints herdr-core's
    installer (`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`). It never installs
    herdr-core or anything else itself.
-8. When a window is open, says it still runs the old version until `herdr-frontend update`
-   restarts it (or it's quit and reopened).
+9. When a window is open, says it still runs the old version until `herdr-frontend update`
+   restarts it (or it's quit and reopened). When step 6 removed the `/Applications` copy, a
+   window of 0.2.1 or older from it couldn't start itself again from there, so the script
+   restarts it on the new app at once (`herdr-frontend restart`, `docs/cli.md`), and says to quit
+   and reopen it if that fails. A release of 0.2.1 or older has no `restart` (it would take the
+   word for a window's arguments and open a second window), so installing one only says to quit
+   and reopen. When step 6 left the copy in place, it says to quit the window and
+   open the `~/Applications` app, since an older window would come back from the old copy.
 
 It's safe to run again: the same version already installed and validly signed is left alone (the
 link and the notes are redone), and an older one is replaced. It writes nothing else.
 `HERDR_FRONTEND_APP_DIR` and `HERDR_FRONTEND_BIN_DIR` move the app and the link, as for
-`just install`. `/Applications` must be writable, which it is for an admin account; for another,
-`HERDR_FRONTEND_APP_DIR=~/Applications`. `HERDR_FRONTEND_VERSION` installs a given version.
+`just install`. `HERDR_FRONTEND_VERSION` installs a given version. `HERDR_FRONTEND_OLD_APP_DIR`
+names the folder older installs used (`/Applications`), so the tests can make a stand-in that
+isn't writable.
 `HERDR_FRONTEND_RELEASE_URL` (the latest release's JSON) and `HERDR_FRONTEND_DOWNLOAD_URL`
 (each release's files, under `v<version>/`) point it at another server: the tests serve a
 release from disk with `file://` URLs (`crates/app/tests/install_script.rs`, and
@@ -414,19 +427,24 @@ The same steps, with the tarball ([Linux](#linux)) and Linux's tools (`curl`, `s
 ### Updates
 
 The app's updates use the same script: `install.sh` is built into the binary (`include_str!`),
-and run with `HERDR_FRONTEND_UPDATE` set to one of two modes, which neither link the command nor
-print the notes:
+and run with `HERDR_FRONTEND_UPDATE` set to one of two modes, which don't print the notes:
 
 - `stage` downloads a version and checks it exactly as an install does (checksum, signature,
   version), into the state folder's `update/<version>/herdr-frontend.app` (`herdr-frontend` on
   Linux), and leaves the
   installed app alone. It writes into a hidden partial folder first and renames it into place,
   and removes older downloads.
-- `swap` checks the downloaded app's signature and version again and swaps it in for the
-  installed app, as an install does.
+- `swap` checks the downloaded app's signature and version again and swaps it in, as an install
+  does. On macOS that's into `~/Applications` (`update::destination`, which passes it as
+  `HERDR_FRONTEND_APP_DIR`), wherever the running copy is, and like an install it then removes
+  an `/Applications` copy where it may and links `~/.local/bin/herdr-frontend` to the new app.
+  The line about a copy it had to leave is passed on: `herdr-frontend update` prints it, and the
+  window logs it to stderr. On Linux it swaps the running folder and links nothing.
 
 The installed app is the bundle the running binary is in, or on Linux the `herdr-frontend` folder
-whose `bin/herdr-frontend` it is (`update::Layout`). A binary outside one (`just run`,
+whose `bin/herdr-frontend` it is (`update::Layout`). On macOS an update moves one that isn't in
+`~/Applications` there: a window started from `/Applications` updates into `~/Applications`, and
+`herdr-frontend update` run from such a copy moves it even when it's up to date. A binary outside one (`just run`,
 `cargo test`, `target/debug`) has nothing to update: it never checks, and asking it to update says
 so. The window looks for its platform's download: the `.dmg` on macOS, the tarball on Linux.
 
@@ -449,7 +467,8 @@ hand. A background check that can't reach GitHub says nothing (it only logs to s
 again at the next interval. Nothing shows outside the window: no notification and no sound.
 
 **The restart.** The window starts a small shell in its own process group, which waits for the
-window's process to end and then runs the installed app's binary, now the new app's, with the
+window's process to end and then runs the binary of the app the update swapped in (on macOS the
+one in `~/Applications`, also for a window that ran from `/Applications`), with the
 same environment (by its path in the app: on Linux the running process's own path names the
 swapped-out folder, which is gone) and so the same home and core session. The window then quits as it does on
 ⌘Q, saving its place. herdr-core keeps every terminal running meanwhile, and the new window
@@ -459,7 +478,20 @@ connects to it again through `hc connect`, as at any start.
 check, download unless the window already did, swap, and restart the window serving the same
 home over its control socket (`{"restart": true}`). A window of 0.1.4 or older doesn't know that
 request: the update says to quit and reopen it. Any other error the window answers (one too busy
-to answer, say) is a failed restart, not an old window.
+to answer, say) is a failed restart, not an old window. A window of 0.2.1 or older starts itself
+again from its own binary, not from `~/Applications`. Before the swap, the update reads that
+binary from the socket's peer process (`LOCAL_PEERPID`, then `proc_pidpath`, which fails once
+the file is removed). After the swap it decides what to do (`update::start_after`):
+
+- The binary is still there (the swap kept its path): the window starts itself again.
+- The binary is gone (the swap removed the `/Applications` copy): the update starts the new app
+  itself once the old process has ended.
+- The binary was already gone when the update looked (`install.sh` had moved or replaced it):
+  the update waits 10 s for the window to come back by itself, and starts the new app if it
+  doesn't.
+
+Newer windows always start from where updates go, so the update never starts a second one for
+them.
 
 **Waiting on children.** The checks run `curl` and the updates run `install.sh` while other
 threads start children of their own, `hc connect` among them. On macOS a child started on another
@@ -481,7 +513,7 @@ Nothing here installs or touches herdr-core. The app reaches it through `hc conn
 starts the core when none runs (`crates/herdr-client/src/transport.rs`), at every start: the
 first after an install, and each restart into an update. A window opened from the Dock finds
 `hc` on `PATH`, in the usual install places, or on the login shell's `PATH` (`find_hc`), so an
-app in `/Applications` finds the `hc` herdr-core's installer put in `~/.local/bin`. A restart
+app in `~/Applications` finds the `hc` herdr-core's installer put in `~/.local/bin`. A restart
 keeps the old window's environment, `PATH` and `HC_SESSION` included.
 
 ## Repository settings

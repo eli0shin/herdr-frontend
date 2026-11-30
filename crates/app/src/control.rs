@@ -396,11 +396,66 @@ pub enum Restart {
 /// its process id), waits for that process to end and for a window to answer `status` again, up
 /// to `timeout`, and returns the version that window reports (`None` from one that reports
 /// none).
-pub fn restart_running(timeout: Duration) -> Result<Option<String>, Restart> {
-    restart_running_at(&socket_paths(), timeout)
+///
+/// The window starts itself again. One that can't (`crate::update::start_after`) gets
+/// `start`: a binary started here, with this command's environment, when no window has answered
+/// that long after the old process ended.
+pub fn restart_running(
+    timeout: Duration,
+    start: Option<(&Path, Duration)>,
+) -> Result<Option<String>, Restart> {
+    restart_running_at(&socket_paths(), timeout, start)
 }
 
-fn restart_running_at(sockets: &[PathBuf], timeout: Duration) -> Result<Option<String>, Restart> {
+/// The binary of the process serving [`socket_paths`], from the connection's peer
+/// (`LOCAL_PEERPID`, then `proc_pidpath`): `None` with no window or where it can't be told (on
+/// Linux), `Some(None)` when its file is gone already.
+pub fn window_binary() -> Option<Option<PathBuf>> {
+    peer_binary(&connect(&socket_paths()).ok()?)
+}
+
+/// The binary of the process at the other end of `stream`: `None` when the process can't be
+/// told, `Some(None)` when it's known but its binary isn't there any more.
+#[cfg(target_os = "macos")]
+fn peer_binary(stream: &UnixStream) -> Option<Option<PathBuf>> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStringExt;
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `pid` and `len` outlive the call, and `len` is `pid`'s size.
+    let got = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            (&raw mut pid).cast(),
+            &mut len,
+        )
+    };
+    if got != 0 || pid <= 0 {
+        return None;
+    }
+    let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `path` is a buffer of the size passed.
+    let n = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+    if n <= 0 {
+        return Some(None);
+    }
+    path.truncate(n as usize);
+    Some(Some(PathBuf::from(std::ffi::OsString::from_vec(path))))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn peer_binary(_stream: &UnixStream) -> Option<Option<PathBuf>> {
+    None
+}
+
+/// [`restart_running`] against `sockets`.
+fn restart_running_at(
+    sockets: &[PathBuf],
+    timeout: Duration,
+    start: Option<(&Path, Duration)>,
+) -> Result<Option<String>, Restart> {
     let reply = request(sockets, &json!({ "restart": true })).map_err(Restart::Failed)?;
     if let Some(error) = reply.get("error") {
         let error = error
@@ -417,8 +472,19 @@ fn restart_running_at(sockets: &[PathBuf], timeout: Duration) -> Result<Option<S
     let pid = reply.get("pid").and_then(Value::as_u64);
     let deadline = std::time::Instant::now() + timeout;
     let mut gone = pid.is_none();
+    let mut gone_at = None;
+    let mut start = start;
     loop {
         gone = gone || pid.is_some_and(|pid| !alive(pid));
+        if gone {
+            let since = *gone_at.get_or_insert_with(std::time::Instant::now);
+            if let Some((binary, after)) = start
+                && since.elapsed() >= after
+            {
+                start = None;
+                start_window(binary).map_err(Restart::Failed)?;
+            }
+        }
         if gone && let Ok(status) = request(sockets, &json!({ "status": true })) {
             return Ok(status
                 .get("version")
@@ -434,6 +500,21 @@ fn restart_running_at(sockets: &[PathBuf], timeout: Duration) -> Result<Option<S
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Starts the window `binary` is, on its own: in a process group of its own, so this command's
+/// terminal doesn't take it along, with nothing on its standard streams.
+fn start_window(binary: &Path) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let mut window = std::process::Command::new(binary);
+    window
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0);
+    herdr_client::process::spawn(&mut window)
+        .map(drop)
+        .map_err(|e| format!("can't start {}: {e}", binary.display()))
 }
 
 /// Whether process `pid` still runs: `kill -0`, which signals nothing.
@@ -612,7 +693,8 @@ mod tests {
         assert_eq!(status["errors"], json!(["keys: bad chord"]));
     }
 
-    /// A window on `path` that answers each request with `answer`'s reply, until dropped.
+    /// A window on `path` that answers each request with `answer`'s reply (none for `null`),
+    /// until dropped.
     fn fake_window(
         path: &Path,
         answer: impl Fn(&Value) -> Value + Send + 'static,
@@ -631,7 +713,10 @@ mod tests {
                     return;
                 };
                 let reply = answer(&cmd);
-                let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
+                // `null` hangs up without an answer, as a window that's still starting.
+                if !reply.is_null() {
+                    let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
+                }
             }
         })
     }
@@ -673,7 +758,7 @@ mod tests {
         });
         let sockets = vec![path.clone()];
         assert_eq!(
-            restart_running_at(&sockets, Duration::from_secs(10)),
+            restart_running_at(&sockets, Duration::from_secs(10), None),
             Ok(Some("9.9.9".into()))
         );
         assert!(
@@ -684,21 +769,129 @@ mod tests {
         // A window too old to know `restart` refuses it.
         let _old = fake_window(&path, |_| json!({ "error": "expected { do }, ..." }));
         assert_eq!(
-            restart_running_at(&sockets, Duration::from_secs(1)),
+            restart_running_at(&sockets, Duration::from_secs(1), None),
             Err(Restart::Refused)
         );
         // A window that's slow to answer isn't too old.
         let _slow = fake_window(&path, |_| json!({ "error": "the window did not answer" }));
         assert_eq!(
-            restart_running_at(&sockets, Duration::from_secs(1)),
+            restart_running_at(&sockets, Duration::from_secs(1), None),
             Err(Restart::Failed("the window did not answer".into()))
         );
         let _ = std::fs::remove_file(&path);
         let none = [PathBuf::from("/tmp/herdr-frontend-no-such.sock")];
         assert!(matches!(
-            restart_running_at(&none, Duration::from_secs(1)),
+            restart_running_at(&none, Duration::from_secs(1), None),
             Err(Restart::Failed(why)) if why.starts_with("no Herdr window at")
         ));
+    }
+
+    #[test]
+    fn a_window_that_cant_start_itself_again_is_started_once_it_has_gone() {
+        let dir = std::env::temp_dir().join(format!("hf-stranded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("herdr-frontend.sock");
+        // The old window's process, gone after a moment; its own restart starts nothing.
+        let mut old =
+            herdr_client::process::spawn(std::process::Command::new("sleep").arg("0.3")).unwrap();
+        let pid = old.id();
+        std::thread::spawn(move || old.wait());
+        // The installed app's binary: it notes when it started, after the old process ended.
+        let started = dir.join("started");
+        let binary = dir.join("herdr-frontend");
+        std::fs::write(
+            &binary,
+            format!(
+                "#!/bin/sh\nkill -0 {pid} 2>/dev/null && exit 1\ntouch '{}'\n",
+                started.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        // A window answers again only once that one has started.
+        let up = started.clone();
+        let _window = fake_window(&path, move |cmd| {
+            if cmd.get("restart").is_some() {
+                json!({ "ok": true, "pid": pid })
+            } else if up.exists() {
+                json!({ "space": null, "version": "9.9.9" })
+            } else {
+                Value::Null
+            }
+        });
+        let sockets = vec![path.clone()];
+        assert_eq!(
+            restart_running_at(
+                &sockets,
+                Duration::from_secs(10),
+                Some((&binary, Duration::ZERO))
+            ),
+            Ok(Some("9.9.9".into()))
+        );
+        assert!(started.exists(), "the installed app was started");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_window_that_starts_itself_again_within_the_wait_gets_no_second_start() {
+        let dir = std::env::temp_dir().join(format!("hf-relaunches-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("herdr-frontend.sock");
+        let mut old =
+            herdr_client::process::spawn(std::process::Command::new("sleep").arg("0.2")).unwrap();
+        let pid = old.id();
+        std::thread::spawn(move || old.wait());
+        let started = dir.join("started");
+        let binary = dir.join("herdr-frontend");
+        std::fs::write(
+            &binary,
+            format!("#!/bin/sh\ntouch '{}'\n", started.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        // The window's own restart: it answers once the old process has gone.
+        let _window = fake_window(&path, move |cmd| {
+            if cmd.get("restart").is_some() {
+                json!({ "ok": true, "pid": pid })
+            } else if alive(pid.into()) {
+                Value::Null
+            } else {
+                json!({ "space": null, "version": "9.9.9" })
+            }
+        });
+        let sockets = vec![path.clone()];
+        assert_eq!(
+            restart_running_at(
+                &sockets,
+                Duration::from_secs(10),
+                Some((&binary, Duration::from_secs(5)))
+            ),
+            Ok(Some("9.9.9".into()))
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!started.exists(), "no second window");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_socket_tells_the_binary_of_the_process_serving_it() {
+        let path = std::env::temp_dir().join(format!("hf-peer-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let _listener = UnixListener::bind(&path).unwrap();
+        let stream = UnixStream::connect(&path).unwrap();
+        let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
+        assert_eq!(
+            peer_binary(&stream)
+                .flatten()
+                .map(|b| b.canonicalize().unwrap()),
+            Some(exe)
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

@@ -4,8 +4,10 @@
 #   curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash
 #
 # On an Apple silicon Mac it downloads herdr-frontend-<version>-macos.dmg and its .sha256, checks
-# the checksum, copies herdr-frontend.app out of the .dmg into /Applications and links the
-# herdr-frontend command into ~/.local/bin (docs/release.md "Installing and updating"). On Linux
+# the checksum, copies herdr-frontend.app out of the .dmg into ~/Applications (no sudo, the place
+# `just install` uses), removes an older install's /Applications/herdr-frontend.app where it may,
+# and links the herdr-frontend command into ~/.local/bin (docs/release.md "Installing and
+# updating"). On Linux
 # (x86_64, glibc) it downloads herdr-frontend-<version>-linux-x86_64.tar.gz and its .sha256, checks
 # the checksum, puts its herdr-frontend folder in ~/.local/share ($XDG_DATA_HOME), adds the desktop
 # entry and icon there, and links the command the same way. Anywhere else (an Intel Mac, another
@@ -16,7 +18,9 @@
 #
 # HERDR_FRONTEND_APP_DIR (the folder that holds herdr-frontend.app, or the herdr-frontend folder on
 # Linux) and HERDR_FRONTEND_BIN_DIR move the app and the command, as for `just install`.
-# HERDR_FRONTEND_VERSION installs that version instead of the latest.
+# HERDR_FRONTEND_VERSION installs that version instead of the latest. HERDR_FRONTEND_OLD_APP_DIR
+# is where older installs put herdr-frontend.app on macOS: /Applications, a scratch folder in
+# tests.
 # HERDR_FRONTEND_RELEASE_URL (the latest release's JSON) and HERDR_FRONTEND_DOWNLOAD_URL (where
 # each release's files are, under v<version>/) point it at another server, a local one in tests.
 #
@@ -27,9 +31,11 @@
 # - `stage` downloads and checks the version as an install does, into
 #   <stage dir>/<version>/herdr-frontend.app (herdr-frontend on Linux), and leaves the installed
 #   app alone;
-# - `swap` checks that staged app again and swaps it in for the installed one.
+# - `swap` checks that staged app again and swaps it in for the installed one. On macOS that's
+#   the one in ~/Applications, as for an install: it also removes an older /Applications copy
+#   and links the command.
 #
-# Neither links the command or prints the notes; the update restarts the window itself.
+# Neither prints the notes; the update restarts the window itself.
 set -euo pipefail
 
 repo=eli0shin/herdr-frontend
@@ -86,7 +92,8 @@ if [[ $platform == macos ]]; then
     for tool in curl shasum hdiutil ditto codesign plutil; do
         command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which macOS ships; it isn't on PATH"
     done
-    apps=${HERDR_FRONTEND_APP_DIR:-/Applications}
+    apps=${HERDR_FRONTEND_APP_DIR:-$HOME/Applications}
+    old_apps=${HERDR_FRONTEND_OLD_APP_DIR:-/Applications}
     bundle=herdr-frontend.app
 else
     for tool in curl sha256sum tar; do
@@ -115,6 +122,9 @@ sha256() {
     fi
 }
 
+# Set once remove_old_app has taken an older /Applications copy away, or had to leave it.
+moved_out=
+left_old=
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/herdr-frontend-install.XXXXXX")
 mount=$tmp/mount
 partial=
@@ -210,12 +220,7 @@ download() {
 # then two renames, so a running window keeps its open executable until it restarts.
 swap() {
     mkdir -p "$apps" || fail "can't create $apps"
-    if [[ ! -w $apps ]]; then
-        if [[ $platform == macos ]]; then
-            fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can (~/Applications, say)"
-        fi
-        fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can"
-    fi
+    [[ -w $apps ]] || fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can"
     rm -rf "$app.new" "$app.old"
     mv "$1" "$app.new" || fail "can't move $bundle into $apps"
     if [[ -e $app ]]; then mv "$app" "$app.old"; fi
@@ -250,6 +255,47 @@ desktop_entry() {
     fi
 }
 
+# macOS: removes an older install's /Applications/herdr-frontend.app, now that the app is in
+# ~/Applications, where that needs no sudo. It's renamed aside first, so a removal that stops
+# partway leaves no broken herdr-frontend.app behind. Where it can't go, it stays, and one line on
+# stderr says so (the updates pass that line on).
+remove_old_app() {
+    [[ $platform == macos ]] || return 0
+    local old=$old_apps/$bundle aside
+    [[ -e $old ]] || return 0
+    # HERDR_FRONTEND_APP_DIR=/Applications installs there: that copy is the new one.
+    [[ $(cd "$old_apps" && pwd -P) != "$(cd "$apps" && pwd -P)" ]] || return 0
+    aside=$old_apps/.$bundle.removing.$$
+    if mv "$old" "$aside" 2>/dev/null; then
+        moved_out=1
+        if rm -rf "$aside" 2>/dev/null; then
+            say "Removed the older copy at $old."
+            return
+        fi
+        say "herdr-frontend: removing the older copy at $old needs sudo for some of it; what's left is at $aside (sudo rm -rf '$aside')" >&2
+        return
+    fi
+    left_old=1
+    say "herdr-frontend: left the older copy at $old in place: removing it needs sudo (sudo rm -rf '$old')" >&2
+}
+
+# Whether $version has the `herdr-frontend restart` command: 0.2.2 and later.
+has_restart() {
+    local major minor patch
+    IFS=. read -r major minor patch <<<"${version%%-*}"
+    ((major > 0 || minor > 2 || (minor == 2 && patch > 1)))
+}
+
+# Links $bin/herdr-frontend to the installed binary.
+link_command() {
+    mkdir -p "$bin" || fail "can't create $bin"
+    if [[ -d $bin/herdr-frontend && ! -L $bin/herdr-frontend ]]; then
+        fail "can't link $bin/herdr-frontend: it's a folder"
+    fi
+    ln -sfn "$installed" "$bin/herdr-frontend"
+    say "Linked $bin/herdr-frontend."
+}
+
 case $mode in
     stage)
         # One folder per version; a stager writes beside it, then renames it into place.
@@ -276,6 +322,11 @@ case $mode in
         is_version "$staged" || fail "$staged isn't $checked; download it again"
         swap "$staged"
         rm -rf "${staged%/*}"
+        # The app's one place on macOS is ~/Applications, whichever copy ran the update.
+        if [[ $platform == macos ]]; then
+            remove_old_app
+            link_command
+        fi
         exit 0
         ;;
 esac
@@ -290,15 +341,11 @@ else
     swap "$tmp/$bundle"
     replaced=1
 fi
+remove_old_app
 
 # --- The command -------------------------------------------------------------------------------
 
-mkdir -p "$bin" || fail "can't create $bin"
-if [[ -d $bin/herdr-frontend && ! -L $bin/herdr-frontend ]]; then
-    fail "can't link $bin/herdr-frontend: it's a folder"
-fi
-ln -sfn "$installed" "$bin/herdr-frontend"
-say "Linked $bin/herdr-frontend."
+link_command
 case ":$PATH:" in
     *":$bin:"*) ;;
     *)
@@ -331,9 +378,21 @@ if [[ -z $have_core ]]; then
     say "herdr-frontend starts it when it opens."
 fi
 
-# A window already open keeps running the version it started with.
-if [[ -n $replaced ]] && "$installed" status >/dev/null 2>&1; then
+# A window already open keeps running the version it started with. One from the /Applications
+# copy just removed can't start itself again from there: it's restarted on the new app now.
+if [[ -n $moved_out || -n $replaced ]] && "$installed" status >/dev/null 2>&1; then
     say ""
-    say "A herdr-frontend window is open on the version it started with: \`herdr-frontend update\`"
-    say "restarts it on $version (or quit and reopen it)."
+    if [[ -n $moved_out ]]; then
+        # 0.2.1 and older have no `restart`: they'd take it for a window's arguments and open one.
+        if ! has_restart || ! "$installed" restart; then
+            say "Quit and reopen herdr-frontend to run $version from $app."
+        fi
+    elif [[ -n $left_old ]]; then
+        # An older window would start itself again from the copy left there.
+        say "A herdr-frontend window is open on the version it started with: quit it and open"
+        say "herdr-frontend from $app to run $version."
+    else
+        say "A herdr-frontend window is open on the version it started with: \`herdr-frontend update\`"
+        say "restarts it on $version (or quit and reopen it)."
+    fi
 fi

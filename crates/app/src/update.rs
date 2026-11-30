@@ -270,6 +270,39 @@ pub fn installed_app() -> Result<PathBuf, String> {
     })
 }
 
+/// Where updates install the app running at `running` ([`installed_app`]): on macOS the app's one
+/// place, `~/Applications/herdr-frontend.app` (`HERDR_FRONTEND_APP_DIR` moves it, as for
+/// `install.sh`), wherever the running copy is, so an update moves one in `/Applications` there;
+/// on Linux the running folder itself.
+pub fn destination(running: &Path) -> Result<PathBuf, String> {
+    destination_for(
+        Layout::HERE,
+        running,
+        std::env::var_os("HERDR_FRONTEND_APP_DIR"),
+        std::env::var_os("HOME"),
+    )
+}
+
+/// [`destination`] for `layout`, with `HERDR_FRONTEND_APP_DIR` and `HOME` as given.
+pub fn destination_for(
+    layout: Layout,
+    running: &Path,
+    app_dir: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Result<PathBuf, String> {
+    if layout == Layout::Folder {
+        return Ok(running.to_owned());
+    }
+    let apps = match (app_dir.filter(|d| !d.is_empty()), home) {
+        (Some(dir), _) => PathBuf::from(dir),
+        (None, Some(home)) if !home.is_empty() => Path::new(&home).join("Applications"),
+        (None, _) => {
+            return Err("HOME isn't set, so there's no ~/Applications to update into".into());
+        }
+    };
+    Ok(apps.join(layout.name()))
+}
+
 /// Where downloaded updates wait to be swapped in: the state folder's `update/`, one
 /// `<version>/herdr-frontend.app` (`<version>/herdr-frontend` on Linux) at a time.
 pub fn stage_dir(state: &Path) -> PathBuf {
@@ -301,12 +334,15 @@ pub fn stage(dir: &Path, version: &Version) -> Result<(), String> {
             ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
         ],
     )
+    .map(drop)
 }
 
-/// Swaps the `version` downloaded into `dir` in for `app`: `install.sh` with
+/// Swaps the `version` downloaded into `dir` in for `app` ([`destination`]): `install.sh` with
 /// `HERDR_FRONTEND_UPDATE=swap`, which checks it again and swaps the bundles. A window running
-/// from `app` keeps its open executable until it restarts.
-pub fn swap(app: &Path, dir: &Path, version: &Version) -> Result<(), String> {
+/// from `app` keeps its open executable until it restarts. On macOS it also removes an older
+/// `/Applications` copy and links the command; the lines it has to say about that (an older copy
+/// it couldn't remove) come back.
+pub fn swap(app: &Path, dir: &Path, version: &Version) -> Result<Vec<String>, String> {
     let apps = app
         .parent()
         .ok_or_else(|| format!("{} has no folder", app.display()))?;
@@ -322,10 +358,10 @@ pub fn swap(app: &Path, dir: &Path, version: &Version) -> Result<(), String> {
 }
 
 /// Runs the built-in `install.sh` with `env`, its output in scratch files in `scratch`
-/// ([`herdr_client::process::output`]); its last line on stderr when it fails. In a process
-/// group of its own, so one still running at [`INSTALL_TIMEOUT`] ends with its downloads, and
-/// its exit trap clears what it left.
-fn run_install(scratch: &Path, env: &[(&str, &std::ffi::OsStr)]) -> Result<(), String> {
+/// ([`herdr_client::process::output`]): its lines on stderr when it succeeds, its last one when
+/// it fails. In a process group of its own, so one still running at [`INSTALL_TIMEOUT`] ends
+/// with its downloads, and its exit trap clears what it left.
+fn run_install(scratch: &Path, env: &[(&str, &std::ffi::OsStr)]) -> Result<Vec<String>, String> {
     use std::os::unix::process::CommandExt;
     let mut bash = Command::new("/bin/bash");
     bash.args(["-c", INSTALL_SH, "install.sh"])
@@ -333,17 +369,18 @@ fn run_install(scratch: &Path, env: &[(&str, &std::ffi::OsStr)]) -> Result<(), S
         .process_group(0);
     let out = process::output(&mut bash, scratch, INSTALL_TIMEOUT)
         .map_err(|e| format!("can't run the installer: {e}"))?;
-    if out.status.success() {
-        return Ok(());
-    }
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let why = stderr
+    let mut lines = stderr
         .lines()
-        .rev()
         .map(str::trim)
-        .find(|l| !l.is_empty())
+        .filter(|l| !l.is_empty())
         .map(|l| l.strip_prefix("herdr-frontend: ").unwrap_or(l).to_owned());
-    Err(why.unwrap_or_else(|| format!("the installer failed ({})", out.status)))
+    if out.status.success() {
+        return Ok(lines.collect());
+    }
+    Err(lines
+        .next_back()
+        .unwrap_or_else(|| format!("the installer failed ({})", out.status)))
 }
 
 /// Starts this binary again once this process has exited, with the same environment (the home,
@@ -394,63 +431,217 @@ pub fn cli(args: &[String]) -> i32 {
     }
 }
 
+/// What `herdr-frontend update` does ([`plan`]).
+#[derive(Debug, PartialEq)]
+pub enum Plan {
+    /// Nothing to install.
+    UpToDate,
+    /// Installs `version`, saying `why` first when there's something to say.
+    Install {
+        version: Version,
+        why: Option<String>,
+    },
+}
+
+/// What `herdr-frontend update` installs, running `current`, given the latest release (or why it
+/// couldn't be read), the version the window downloaded already, and `moving` when the running
+/// app isn't where updates go ([`destination`]), `to`: an older install's, in `/Applications`.
+/// Up to date there, it installs `current` again in its place.
+pub fn plan(
+    current: &Version,
+    latest: Result<Release, String>,
+    staged: Option<Version>,
+    moving: bool,
+    to: &Path,
+) -> Result<Plan, String> {
+    match latest {
+        Ok(latest) if latest.version <= *current && !moving => Ok(Plan::UpToDate),
+        Ok(latest) if latest.version <= *current => Ok(Plan::Install {
+            version: current.clone(),
+            why: Some(format!(
+                "herdr-frontend {current} is up to date; moving it to {}.",
+                to.display()
+            )),
+        }),
+        Ok(latest) if !latest.ready => Err(format!(
+            "herdr-frontend {} is out, but its download isn't up yet (its build takes a few \
+             minutes); try again then",
+            latest.version
+        )),
+        Ok(latest) => Ok(Plan::Install {
+            version: latest.version,
+            why: None,
+        }),
+        // What the window downloaded still installs without GitHub.
+        Err(why) => match staged.filter(|v| v > current) {
+            Some(v) => Ok(Plan::Install {
+                why: Some(format!(
+                    "Can't check ({why}); installing the {v} downloaded already."
+                )),
+                version: v,
+            }),
+            None => Err(why),
+        },
+    }
+}
+
 fn update() -> Result<(), String> {
     let current = Version::current();
-    let app = installed_app()?;
+    let running = installed_app()?;
+    let app = destination(&running)?;
+    // `running` is resolved; so is the place, when it's there (a linked ~/Applications or HOME).
+    let moving = app.canonicalize().unwrap_or_else(|_| app.clone()) != running;
     let dir = stage_dir(&crate::control::state_home());
-    println!("herdr-frontend {current} at {}", app.display());
+    println!("herdr-frontend {current} at {}", running.display());
     println!("Checking for updates...");
-    let new = match Release::latest(&dir) {
-        Ok(latest) if latest.version <= current => {
+    let new = match plan(&current, Release::latest(&dir), staged(&dir), moving, &app)? {
+        Plan::UpToDate => {
             println!("herdr-frontend {current} is up to date.");
-            return restart_older_window(&current);
+            return restart_older_window(&current, &app);
         }
-        Ok(latest) if !latest.ready => {
-            return Err(format!(
-                "herdr-frontend {} is out, but its download isn't up yet (its build takes a few \
-                 minutes); try again then",
-                latest.version
-            ));
-        }
-        Ok(latest) => latest.version,
-        // What the window downloaded still installs without GitHub.
-        Err(why) => match staged(&dir).filter(|v| *v > current) {
-            Some(v) => {
-                println!("Can't check ({why}); installing the {v} downloaded already.");
-                v
+        Plan::Install { version, why } => {
+            if let Some(why) = why {
+                println!("{why}");
             }
-            None => return Err(why),
-        },
+            version
+        }
     };
     if staged(&dir).as_ref() != Some(&new) {
         println!("Downloading herdr-frontend {new}...");
         stage(&dir, &new)?;
     }
-    let window = crate::control::window_version();
-    swap(&app, &dir, &new)?;
-    println!("Updated herdr-frontend {current} to {new}.");
+    // Before the swap takes the window's binary away.
+    let window = Open::now();
+    for note in swap(&app, &dir, &new)? {
+        eprintln!("herdr-frontend: {note}");
+    }
+    if new == current {
+        println!("Installed herdr-frontend {new} at {}.", app.display());
+    } else {
+        println!(
+            "Updated herdr-frontend {current} to {new} at {}.",
+            app.display()
+        );
+    }
     match window {
-        Some(_) => restart_window(&new),
+        Some(open) => restart_window(&new, &app, &open),
         None => Ok(()),
     }
 }
 
+/// The last version whose window starts itself again from its own binary; later ones start
+/// from where updates go ([`GitHub::relaunch`]).
+const RESTARTS_AS_ITSELF_THROUGH: Version = Version {
+    major: 0,
+    minor: 2,
+    patch: 1,
+    pre: None,
+};
+
+/// How long such a window, whose binary was gone before the update could tell where it was, has
+/// to start itself again once it has quit before the update starts one.
+const SELF_RESTART_WAIT: Duration = Duration::from_secs(10);
+
+/// The window serving this home, as the update found it before it swapped anything in.
+#[derive(Debug)]
+pub struct Open {
+    /// The version its `status` reports (none from 0.1.4 and older).
+    pub version: Option<String>,
+    /// The binary its process runs ([`crate::control::window_binary`]).
+    pub binary: Option<Option<PathBuf>>,
+}
+
+impl Open {
+    /// The open window, if one answers.
+    fn now() -> Option<Open> {
+        let version = crate::control::window_version()?;
+        Some(Open {
+            version,
+            binary: crate::control::window_binary(),
+        })
+    }
+}
+
+/// Whether the update must start the installed app for the window `open` describes once that
+/// window has quit for its restart, and after how long, looked at after the swap. A window of
+/// 0.2.1 or older on macOS starts itself again from the binary it ran: the update starts the app
+/// at once when that's gone (it ran from the `/Applications` copy the update removed), and after
+/// [`SELF_RESTART_WAIT`] with no window back when its binary was gone before the update looked
+/// (`install.sh` moved it, or replaced it in place). Newer windows, and Linux, where the swap
+/// keeps the folder's path, start themselves.
+pub fn start_after(layout: Layout, open: &Open) -> Option<Duration> {
+    if layout != Layout::Bundle {
+        return None;
+    }
+    let version = Version::parse(open.version.as_deref()?)?;
+    if version > RESTARTS_AS_ITSELF_THROUGH {
+        return None;
+    }
+    match &open.binary {
+        Some(Some(binary)) if binary.exists() => None,
+        Some(Some(_)) => Some(Duration::ZERO),
+        _ => Some(SELF_RESTART_WAIT),
+    }
+}
+
+/// `herdr-frontend restart`: restarts the window serving this home on the installed app, which
+/// `install.sh` runs when it moved the app out of `/Applications` under an open window. 0 when it
+/// restarted, 1 with the reason on stderr when it didn't (no window, say), 2 for a usage error
+/// (`docs/cli.md` "restart").
+pub fn restart_cli(args: &[String]) -> i32 {
+    if args != ["restart"] {
+        eprintln!("herdr-frontend: usage: herdr-frontend restart");
+        return 2;
+    }
+    let restarted = installed_app()
+        .and_then(|running| destination(&running))
+        .and_then(|app| match Open::now() {
+            Some(open) => restart_window(&Version::current(), &app, &open),
+            None => Err("no herdr-frontend window is open".into()),
+        });
+    match restarted {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("herdr-frontend: {why}");
+            1
+        }
+    }
+}
+
 /// Up to date, a window started before the app was replaced (by `install.sh`, say) still runs
-/// the old version: restart it on this one.
-fn restart_older_window(current: &Version) -> Result<(), String> {
-    match crate::control::window_version() {
-        Some(Some(running)) if Version::parse(&running).is_some_and(|v| v < *current) => {
-            restart_window(current)
+/// the old version: restart it on this one, the app at `app`.
+fn restart_older_window(current: &Version, app: &Path) -> Result<(), String> {
+    match Open::now() {
+        Some(open)
+            if open
+                .version
+                .as_deref()
+                .and_then(Version::parse)
+                .is_some_and(|v| v < *current) =>
+        {
+            restart_window(current, app, &open)
         }
         _ => Ok(()),
     }
 }
 
-/// Restarts the window serving this home on `new` and says so.
-fn restart_window(new: &Version) -> Result<(), String> {
-    match crate::control::restart_running(RESTART_TIMEOUT) {
+/// Restarts the window serving this home, `open`, on `new`, installed at `app`, and says so. A
+/// window that can't start itself again there gets `app` started for it ([`start_after`]).
+fn restart_window(new: &Version, app: &Path, open: &Open) -> Result<(), String> {
+    let binary = Layout::HERE.binary(app);
+    let start = start_after(Layout::HERE, open).map(|after| (binary.as_path(), after));
+    match crate::control::restart_running(RESTART_TIMEOUT, start) {
         Ok(Some(running)) => {
             println!("Restarted the herdr-frontend window: it runs {running}.");
+            // A window of 0.2.1 or older starts itself again from its own copy, which may be an
+            // older one an update left in `/Applications`.
+            if Version::parse(&running).is_some_and(|v| v < *new) {
+                println!(
+                    "It started again from an older copy: quit it and open herdr-frontend from {} \
+                     to run {new}.",
+                    app.display()
+                );
+            }
             Ok(())
         }
         Ok(None) => {
@@ -487,7 +678,8 @@ pub trait Source: Send + Sync {
     fn relaunch(&self) -> Result<(), String>;
 }
 
-/// The installed app's updates, downloaded into `stage` ([`stage_dir`]).
+/// The installed app's updates, downloaded into `stage` ([`stage_dir`]) and swapped in at `app`
+/// ([`destination`]), which the window restarts from.
 pub struct GitHub {
     pub app: PathBuf,
     pub stage: PathBuf,
@@ -507,11 +699,16 @@ impl Source for GitHub {
     }
 
     fn swap(&self, version: &Version) -> Result<(), String> {
-        swap(&self.app, &self.stage, version)
+        for note in swap(&self.app, &self.stage, version)? {
+            eprintln!("herdr-frontend: {note}");
+        }
+        Ok(())
     }
 
+    /// From `app`, where the update went; a window not yet moved there restarts as itself.
     fn relaunch(&self) -> Result<(), String> {
-        relaunch_after_exit(Some(&Layout::HERE.binary(&self.app)))
+        let exe = Layout::HERE.binary(&self.app);
+        relaunch_after_exit(exe.is_file().then_some(exe.as_path()))
     }
 }
 
@@ -604,7 +801,7 @@ impl Updates {
     /// The window's own: GitHub's when this binary is an installed app and the window has a
     /// state folder to download into, else none.
     pub fn installed(state: Option<&Path>) -> Updates {
-        match (installed_app(), state) {
+        match (installed_app().and_then(|app| destination(&app)), state) {
             (Ok(app), Some(state)) => Updates::new(
                 Some(Arc::new(GitHub {
                     app,
@@ -986,6 +1183,145 @@ mod tests {
         assert_eq!(app_of("/x/target/debug/herdr-frontend"), None);
         assert_eq!(
             app_of("/Applications/Other.app/Contents/MacOS/herdr-frontend"),
+            None
+        );
+    }
+
+    #[test]
+    fn on_macos_an_update_installs_into_home_applications_wherever_it_runs_from() {
+        let to = |running: &str, app_dir: Option<&str>, home: Option<&str>| {
+            destination_for(
+                Layout::Bundle,
+                Path::new(running),
+                app_dir.map(Into::into),
+                home.map(Into::into),
+            )
+        };
+        let home_app = Ok(PathBuf::from("/Users/eli/Applications/herdr-frontend.app"));
+        assert_eq!(
+            to("/Applications/herdr-frontend.app", None, Some("/Users/eli")),
+            home_app,
+            "one in /Applications moves"
+        );
+        assert_eq!(
+            to(
+                "/Users/eli/Applications/herdr-frontend.app",
+                Some(""),
+                Some("/Users/eli")
+            ),
+            home_app
+        );
+        assert_eq!(
+            to(
+                "/Applications/herdr-frontend.app",
+                Some("/x"),
+                Some("/Users/eli")
+            ),
+            Ok(PathBuf::from("/x/herdr-frontend.app")),
+            "HERDR_FRONTEND_APP_DIR, as for install.sh"
+        );
+        assert!(to("/Applications/herdr-frontend.app", None, None).is_err());
+        // Linux updates the folder that runs.
+        assert_eq!(
+            destination_for(
+                Layout::Folder,
+                Path::new("/home/eli/.local/share/herdr-frontend"),
+                Some("/x".into()),
+                Some("/home/eli".into()),
+            ),
+            Ok(PathBuf::from("/home/eli/.local/share/herdr-frontend"))
+        );
+    }
+
+    #[test]
+    fn an_update_installs_what_is_newer_and_moves_an_up_to_date_copy() {
+        let to = Path::new("/Users/eli/Applications/herdr-frontend.app");
+        let current = v("0.2.2");
+        let latest = |tag: &str, ready: bool| {
+            Ok(Release {
+                version: v(tag),
+                ready,
+            })
+        };
+        let install = |tag: &str| Plan::Install {
+            version: v(tag),
+            why: None,
+        };
+        // In its place.
+        assert_eq!(
+            plan(&current, latest("0.2.2", true), None, false, to),
+            Ok(Plan::UpToDate)
+        );
+        assert_eq!(
+            plan(&current, latest("0.2.3", true), None, false, to),
+            Ok(install("0.2.3"))
+        );
+        assert!(
+            plan(&current, latest("0.2.3", false), None, false, to)
+                .unwrap_err()
+                .contains("isn't up yet")
+        );
+        // An older install's, in /Applications: up to date, it's installed again in its place.
+        assert_eq!(
+            plan(&current, latest("0.2.2", true), None, true, to),
+            Ok(Plan::Install {
+                version: v("0.2.2"),
+                why: Some(
+                    "herdr-frontend 0.2.2 is up to date; moving it to \
+                     /Users/eli/Applications/herdr-frontend.app."
+                        .into()
+                ),
+            })
+        );
+        assert_eq!(
+            plan(&current, latest("0.2.3", true), None, true, to),
+            Ok(install("0.2.3")),
+            "a newer one moves it too"
+        );
+        // GitHub out of reach: what the window downloaded, if it's newer.
+        assert_eq!(
+            plan(&current, Err("offline".into()), Some(v("0.2.2")), false, to),
+            Err("offline".into())
+        );
+        assert!(matches!(
+            plan(&current, Err("offline".into()), Some(v("0.2.3")), true, to),
+            Ok(Plan::Install { version, why: Some(_) }) if version == v("0.2.3")
+        ));
+    }
+
+    #[test]
+    fn only_an_old_window_whose_binary_is_gone_gets_the_app_started_for_it() {
+        let here = std::env::current_exe().unwrap();
+        let gone = PathBuf::from("/nonexistent/herdr-frontend.app/Contents/MacOS/herdr-frontend");
+        let open = |version: Option<&str>, binary: Option<Option<&Path>>| Open {
+            version: version.map(Into::into),
+            binary: binary.map(|b| b.map(Path::to_owned)),
+        };
+        let after = |o: &Open| start_after(Layout::Bundle, o);
+        // 0.2.1 and older start again from the binary they ran.
+        assert_eq!(
+            after(&open(Some("0.2.1"), Some(Some(&here)))),
+            None,
+            "it's there"
+        );
+        assert_eq!(
+            after(&open(Some("0.2.1"), Some(Some(&gone)))),
+            Some(Duration::ZERO),
+            "the update removed it"
+        );
+        assert_eq!(
+            after(&open(Some("0.2.0"), Some(None))),
+            Some(SELF_RESTART_WAIT),
+            "gone before the update looked: it may be back in place"
+        );
+        assert_eq!(after(&open(Some("0.2.1"), None)), Some(SELF_RESTART_WAIT));
+        // Newer ones start from where updates go, themselves; 0.1.4 and older don't restart.
+        assert_eq!(after(&open(Some("0.2.2"), Some(Some(&gone)))), None);
+        assert_eq!(after(&open(Some("0.3.0"), Some(None))), None);
+        assert_eq!(after(&open(None, Some(Some(&gone)))), None);
+        // Linux swaps the folder in place.
+        assert_eq!(
+            start_after(Layout::Folder, &open(Some("0.2.1"), Some(Some(&gone)))),
             None
         );
     }

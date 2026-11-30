@@ -20,8 +20,10 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 On a Mac it downloads the latest
 [GitHub Release](https://github.com/eli0shin/herdr-frontend/releases)'s
 `herdr-frontend-<version>-macos.dmg` (notarized by Apple) and checks its SHA-256, installs
-`herdr-frontend.app` into `/Applications`, and links the `herdr-frontend` command into
-`~/.local/bin`. On Linux it downloads `herdr-frontend-<version>-linux-x86_64.tar.gz` and checks
+`herdr-frontend.app` into `~/Applications` (made if it's missing; no sudo, so it works without
+admin rights), and links the `herdr-frontend` command into `~/.local/bin`. A copy an older install
+put in `/Applications` is removed where that needs no sudo; otherwise it's left in place and one
+line says so. On Linux it downloads `herdr-frontend-<version>-linux-x86_64.tar.gz` and checks
 its SHA-256, puts its `herdr-frontend` folder in `~/.local/share`, adds its desktop entry and icon
 there so launchers list it, and links the command the same way. It's safe to run again. Anywhere
 else (an Intel Mac, another architecture, a musl Linux) it prints
@@ -36,11 +38,15 @@ bottom of the sidebar. **Restart to update** there (or in the palette) swaps it 
 your terminals keep running in herdr-core. From a shell, `herdr-frontend update` does the same
 (`docs/cli.md`). `docs/release.md` "Installing and updating" has the details.
 
-Or by hand: open the `.dmg`, drag herdr-frontend into Applications, and link the command:
+Or by hand: open the `.dmg`, copy herdr-frontend into the Applications folder in your home
+(`~/Applications`, the app's one place on a Mac; make it if it's missing), and link the command:
 
 ```sh
-ln -sfn /Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend ~/.local/bin/herdr-frontend
+ln -sfn ~/Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend ~/.local/bin/herdr-frontend
 ```
+
+A copy dragged onto the `.dmg`'s Applications link lands in `/Applications` instead; its first
+update moves it to `~/Applications` and links the command there.
 
 From a checkout:
 

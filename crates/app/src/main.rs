@@ -14,6 +14,10 @@ fn main() {
     if args.first().is_some_and(|a| a == "update") {
         std::process::exit(herdr_frontend::update::cli(&args));
     }
+    // Restarts the window on the installed app, for `install.sh` (`docs/cli.md`).
+    if args.first().is_some_and(|a| a == "restart") {
+        std::process::exit(herdr_frontend::update::restart_cli(&args));
+    }
     if herdr_frontend::control::is_subcommand(&args) {
         std::process::exit(herdr_frontend::control::client(&args));
     }

@@ -48,6 +48,12 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CALayer", "CAShapeLayer", "CATransaction"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontCollection", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
 
+# Whether the window `herdr-frontend update` restarts can start itself again: the binary of the
+# process serving the control socket (`src/control.rs` `window_binary_gone`). The version
+# herdr-client uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.191"
+
 # The terminal font's faces on Linux (`src/config/fonts/fontconfig.rs`): fontconfig, opened at run
 # time. The version and `dlopen` Rune's text stack (fontique) already uses.
 [target.'cfg(target_os = "linux")'.dependencies]

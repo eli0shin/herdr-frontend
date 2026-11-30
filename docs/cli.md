@@ -139,22 +139,37 @@ herdr-app's `no Herdr window at` phrase, which `repos` (`/no Herdr window/`) mat
 2. Reads `releases/latest` and compares its version with its own, by number (`0.1.10` is newer
    than `0.1.9`; a `-pre` version is older than its release).
 3. Up to date: says so and exits 0. A window started before `install.sh` replaced the app still
-   runs the version before; when it reports an older version, it's restarted on this one.
+   runs the version before; when it reports an older version, it's restarted on this one. On
+   macOS an app that isn't in `~/Applications` (an older install's, in `/Applications`) is
+   installed there again at this version, as in 4.
 4. Newer: downloads it into the state folder's `update/` and checks it, unless the window has
-   downloaded it already, then swaps it in for the installed app. Both are `install.sh`'s steps,
-   built into the binary. When GitHub can't be reached but the window has downloaded a newer
-   version, it installs that one.
+   downloaded it already, then swaps it in. On macOS that's always
+   `~/Applications/herdr-frontend.app` (`HERDR_FRONTEND_APP_DIR` moves it, as for `install.sh`),
+   wherever the running copy is: it also removes a copy in `/Applications` where that needs no
+   sudo (else it leaves it, and says so in one line on stderr) and links
+   `~/.local/bin/herdr-frontend` to the new one. On Linux it's the installed folder. Both are
+   `install.sh`'s steps, built into the binary. When GitHub can't be reached but the window has
+   downloaded a newer version, it installs that one.
 5. With a window serving this home (the socket rules above, so `$HERDR_FRONTEND_HOME` picks the
    window), asks it to restart (`{"restart": true}`), waits up to 30 s for that process to end
-   and a window to answer again, and reports the version it runs. The new window keeps the old
-   one's environment, so the same home and core; the terminals keep running in herdr-core.
+   and a window to answer again, and reports the version it runs. The window starts again from
+   the new app (on macOS the `~/Applications` one, even when the old window ran from
+   `/Applications`). A window of 0.2.1 or older starts itself again from its own binary, which the
+   update reads from the socket's peer process before it swaps anything in. When the update
+   removed that binary (the `/Applications` copy), the update starts the new app itself, with
+   its own environment, once the old window has quit. When the binary was gone before the update
+   looked, the update gives the window 10 s to come back by itself first. When it's an older copy
+   left in place, the window comes back on that version, and the update says to quit it and open
+   the `~/Applications` one. The new window keeps the old one's environment, so the same home and core;
+   the terminals keep running in herdr-core.
 
 ```text
 $ herdr-frontend update
 herdr-frontend 0.1.4 at /Applications/herdr-frontend.app
 Checking for updates...
 Downloading herdr-frontend 0.1.5...
-Updated herdr-frontend 0.1.4 to 0.1.5.
+herdr-frontend: left the older copy at /Applications/herdr-frontend.app in place: removing it needs sudo (sudo rm -rf '/Applications/herdr-frontend.app')
+Updated herdr-frontend 0.1.4 to 0.1.5 at /Users/eli/Applications/herdr-frontend.app.
 Restarted the herdr-frontend window: it runs 0.1.5.
 ```
 
@@ -166,6 +181,19 @@ Restarted the herdr-frontend window: it runs 0.1.5.
 
 A window of 0.1.4 or older doesn't serve `restart`. The update still succeeds, and says to quit
 and reopen herdr-frontend to run the new version.
+
+## `restart`
+
+`herdr-frontend restart` restarts the window serving this home on the installed app, as step 5
+of `update` does, whatever version either runs. `install.sh` runs it when it has moved the app
+out of `/Applications` while a window from that copy was open, since that window can't start
+itself again from there.
+
+| Code | When | Output |
+| --- | --- | --- |
+| 0 | The window restarted | `Restarted the herdr-frontend window: it runs <version>.` on stdout |
+| 1 | Not an installed app, no window open, or the window didn't come back | `herdr-frontend: <reason>` on stderr |
+| 2 | Usage error (`restart` takes no arguments) | `herdr-frontend: usage: herdr-frontend restart` on stderr |
 
 ## `ls`
 
