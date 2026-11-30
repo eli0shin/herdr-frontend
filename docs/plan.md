@@ -120,10 +120,6 @@ The tracker holds the dependency graph. These are the stages:
   input. The end-to-end harness (`just e2e`, `docs/e2e.md`) runs the full app and Herdr app;
   feature tickets add their steps to `crates/app/tests/e2e/scenarios/`. The latency harness
   (`just latency`, `docs/latency.md`) runs the release app and times its keys to the screen.
-- Two checks are required before a merge. GitHub's `ci` job runs `just --list` and `just test`
-  (pin check, fmt, clippy, tests and the bindings check) on a free `ubuntu-latest` runner, by Eli's
-  choice (macOS runners run only the release build). It runs that recipe rather than repeating its commands, with the
-  pinned hc so herdr-client's isolated-core tests run, and Mesa's software Vulkan for the headless
-  Rune tests. `just ci` (`scripts/local-ci`) runs the same steps on a Mac, where the macOS-only
-  code and tests (CoreText, the xcframework link) run too, plus `just e2e` when a change adds or
-  changes scenarios. The orchestrator reruns `just ci` on the PR's head before merging.
+- PR CI is the check before a merge (Eli, 2026-11-30): GitHub Actions runs the full test suite
+  and the e2e scenarios on macOS and Linux runners, and every job must be green. Nobody runs
+  `just ci` locally as a merge gate.

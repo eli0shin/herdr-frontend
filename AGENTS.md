@@ -43,17 +43,13 @@ and runs `tickets lint`. Only the orchestrator runs `tickets done`.
 - Commit messages: lowercase conventional commits, single line, no AI co-author lines.
 - Work on a branch via `repos`, open a PR to the landing branch, the required checks must pass,
   squash merges.
-- Two checks are required. GitHub's `ci` job runs `just --list` and `just test` on a free Linux
-  runner (Eli's choice: PR CI stays on Linux; macOS runners are used only for release builds),
-  and must be green on the PR. `just ci` (scripts/local-ci)
-  runs the same steps on this Mac, where the macOS-only code and tests run too, and prints
-  `local-ci: PASS <sha>`. Run it on your pushed head, plus `just e2e` when your change adds or
-  changes scenarios, then tell the orchestrator with `ask_orchestrator`, including that line and
-  the green GitHub run. The orchestrator reruns `just ci` on the same commit before merging.
-- Run checks through the `justfile`, the way Eli does: `just test` before every push, plus the
-  recipes your change touches (`just run`, `just snap`, `just e2e`, `just bundle`, …). Never report
-  a recipe as passing unless you ran that recipe and it passed; if a tool is missing, say so and
-  stop instead of substituting other commands. A recipe you add or change must be run in the PR.
+- CI on the PR is the check. GitHub Actions runs the full test suite and the e2e scenarios on
+  macOS and Linux runners, and every job must be green on the PR. Don't run the whole suite or
+  `just ci` locally before pushing: push, and let PR CI run it. Run only what you need while
+  developing. When the PR is ready, tell the orchestrator with `ask_orchestrator`, including the
+  head SHA and the green GitHub runs.
+- Run commands through the `justfile` recipes. Never report a recipe as passing unless you ran it
+  and it passed; if a tool is missing, say so and stop instead of substituting other commands.
 - Never leave a failing build. If a check fails or hangs and you think your change didn't cause it,
   tell the orchestrator straight away with `ask_orchestrator`: the failing check, its output, and
   why you think it isn't yours, so the orchestrator can get it fixed. "It fails, but not because
