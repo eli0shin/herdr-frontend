@@ -351,15 +351,17 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 
 `install.sh`, at the repository root:
 
-1. Skips anything but macOS on Apple silicon. Linux has a release tarball ([Linux](#linux)),
-   but `install.sh` doesn't install it yet (`docs/research/linux.md` Phase 3). Windows has no
-   build, and an Intel Mac has no Intel build. It prints one line,
-   `herdr-frontend: macOS on Apple silicon only; skipping install on <os>/<arch>.`, and exits 0
+1. Skips anything but macOS on Apple silicon and Linux on x86_64 with glibc: Windows and other
+   architectures have no build, an Intel Mac has no Intel build, and the Linux build links glibc
+   (a musl `ldd` says musl). It prints one line,
+   `herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on <os>/<arch>.`
+   (`Linux/x86_64 (musl)` for musl), and exits 0
    having installed nothing, so a dotfiles run (dot's bash package runs it wherever
    `herdr-frontend` isn't on `PATH`) doesn't fail on another machine. The update's `stage` and
    `swap` still fail there. A shell under Rosetta still installs, since `hw.optional.arm64`
-   reports the hardware. On a supported Mac every real error (a download, the checksum, the
-   signature) still exits non-zero.
+   reports the hardware. On a supported machine every real error (a download, the checksum, the
+   signature) still exits non-zero. Linux takes the steps below with its own tools; they're
+   [On Linux](#on-linux).
 2. Reads the latest release's tag from `releases/latest` (`plutil` parses the JSON, so it needs
    no `jq`).
 3. Downloads `herdr-frontend-<version>-macos.dmg` and its `.sha256` and checks the SHA-256. A
@@ -387,7 +389,26 @@ link and the notes are redone), and an older one is replaced. It writes nothing 
 `HERDR_FRONTEND_APP_DIR=~/Applications`. `HERDR_FRONTEND_VERSION` installs a given version.
 `HERDR_FRONTEND_RELEASE_URL` (the latest release's JSON) and `HERDR_FRONTEND_DOWNLOAD_URL`
 (each release's files, under `v<version>/`) point it at another server: the tests serve a
-release from disk with `file://` URLs (`crates/app/tests/install_script.rs`).
+release from disk with `file://` URLs (`crates/app/tests/install_script.rs`, and
+`install_script_linux.rs` for Linux).
+
+#### On Linux
+
+The same steps, with the tarball ([Linux](#linux)) and Linux's tools (`curl`, `sha256sum`,
+`tar`):
+
+- The latest release's tag is read with `sed`, since there's no `plutil` and `jq` isn't certain.
+- It downloads `herdr-frontend-<version>-linux-x86_64.tar.gz` and its `.sha256`, checks the
+  SHA-256 with `sha256sum`, unpacks it, and checks that it holds one `herdr-frontend` folder with
+  the desktop entry, whose binary's own `--version` is the release's. Nothing is signed.
+- It swaps that folder in for `~/.local/share/herdr-frontend` (`$XDG_DATA_HOME`, or
+  `HERDR_FRONTEND_APP_DIR`) with the same two renames, so a running window keeps its open
+  binary.
+- It writes the desktop entry to `~/.local/share/applications/dev.herdr.frontend.desktop`, its
+  `Exec` naming the installed binary (a launcher's `PATH` may lack `~/.local/bin`), copies the icon
+  into `~/.local/share/icons/hicolor/scalable/apps/`, and runs `update-desktop-database` where
+  there is one. An update's swap does the same, so the entry follows the app.
+- It links `~/.local/bin/herdr-frontend` to `~/.local/share/herdr-frontend/bin/herdr-frontend`.
 
 ### Updates
 
@@ -396,15 +417,17 @@ and run with `HERDR_FRONTEND_UPDATE` set to one of two modes, which neither link
 print the notes:
 
 - `stage` downloads a version and checks it exactly as an install does (checksum, signature,
-  version), into the state folder's `update/<version>/herdr-frontend.app`, and leaves the
+  version), into the state folder's `update/<version>/herdr-frontend.app` (`herdr-frontend` on
+  Linux), and leaves the
   installed app alone. It writes into a hidden partial folder first and renames it into place,
   and removes older downloads.
 - `swap` checks the downloaded app's signature and version again and swaps it in for the
   installed app, as an install does.
 
-The installed app is the bundle the running binary is in. A binary outside a
-`herdr-frontend.app` (`just run`, `cargo test`, `target/debug`) has nothing to update: it never
-checks, and asking it to update says so.
+The installed app is the bundle the running binary is in, or on Linux the `herdr-frontend` folder
+whose `bin/herdr-frontend` it is (`update::Layout`). A binary outside one (`just run`,
+`cargo test`, `target/debug`) has nothing to update: it never checks, and asking it to update says
+so. The window looks for its platform's download: the `.dmg` on macOS, the tarball on Linux.
 
 **In the window.** An installed app checks `releases/latest` when it starts and every 6 hours
 after (`update::CHECK_EVERY`), on its own thread: at most a few requests a day against GitHub's
@@ -425,8 +448,9 @@ hand. A background check that can't reach GitHub says nothing (it only logs to s
 again at the next interval. Nothing shows outside the window: no notification and no sound.
 
 **The restart.** The window starts a small shell in its own process group, which waits for the
-window's process to end and then runs the binary at the same path, now the new app's, with the
-same environment and so the same home and core session. The window then quits as it does on
+window's process to end and then runs the installed app's binary, now the new app's, with the
+same environment (by its path in the app: on Linux the running process's own path names the
+swapped-out folder, which is gone) and so the same home and core session. The window then quits as it does on
 ⌘Q, saving its place. herdr-core keeps every terminal running meanwhile, and the new window
 connects to it again through `hc connect`, as at any start.
 

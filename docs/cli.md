@@ -131,7 +131,8 @@ herdr-app's `no Herdr window at` phrase, which `repos` (`/no Herdr window/`) mat
 `herdr-frontend update` updates the installed app from GitHub releases, as the window's own
 "Restart to update" does (`docs/release.md` "Installing and updating"):
 
-1. Finds the installed app: the `herdr-frontend.app` its own binary is in (the
+1. Finds the installed app: the `herdr-frontend.app` its own binary is in, or on Linux the
+   `herdr-frontend` folder in `~/.local/share` (the
    `~/.local/bin/herdr-frontend` link resolves to it). A binary outside one (`just run`, a
    checkout's `target/`) fails: a checkout updates with `just install`.
 2. Reads `releases/latest` and compares its version with its own, by number (`0.1.10` is newer

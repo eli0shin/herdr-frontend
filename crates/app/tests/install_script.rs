@@ -349,10 +349,11 @@ fn machine(root: &Path, os: &str, arch: &str, arm64: &str) -> String {
 
 #[test]
 fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
+    // Linux on x86_64 installs (`install_script_linux.rs`).
     for (os, arch, arm64) in [
-        ("Linux", "x86_64", ""),
         ("Linux", "aarch64", ""),
         ("Darwin", "x86_64", "0"),
+        ("FreeBSD", "amd64", ""),
     ] {
         let root = scratch(&format!("skip-{os}-{arch}"));
         let path = machine(&root, os, arch, arm64);
@@ -361,7 +362,7 @@ fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
         assert_eq!(
             text(&out.stdout),
             format!(
-                "herdr-frontend: macOS on Apple silicon only; skipping install on {os}/{arch}.\n"
+                "herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on {os}/{arch}.\n"
             )
         );
         assert_eq!(text(&out.stderr), "");

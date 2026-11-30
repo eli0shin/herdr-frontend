@@ -299,30 +299,31 @@ isn't herdr-core. herdr-core still comes from its own installer.
 
 ### Auto-update and `install.sh`
 
-`install.sh` skips Linux with exit 0 (#87). The update path is built for a bundle:
+Built (Phase 3, `docs/release.md` "On Linux"). Before it, `install.sh` skipped Linux with exit 0
+(#87), and the update path knew only the bundle: `update::installed_app` looked for
+`herdr-frontend.app/Contents/MacOS/herdr-frontend`, and `install.sh` used `hdiutil`, `ditto`,
+`codesign`, `plutil` and `shasum` (which Arch's coreutils lacks; `sha256sum` is there). Now
+`update::Layout` names the installed app, the staged one and the download per platform.
 
-- `update::installed_app` looks for `herdr-frontend.app/Contents/MacOS/herdr-frontend`.
-- `install.sh` uses `hdiutil`, `ditto`, `codesign`, `plutil` (to read the release JSON) and
-  `shasum` (which Arch's coreutils lacks; `sha256sum` is there).
-- `Release::dmg` names the asset.
+**The counterpart, as built:** a tarball install with the same shape as the bundle's:
 
-**Counterpart:** a tarball install with the same shape as the bundle's:
-
-- `herdr-frontend-<version>-linux-<arch>.tar.gz` holds one folder, `herdr-frontend/`:
+- `herdr-frontend-<version>-linux-x86_64.tar.gz` holds one folder, `herdr-frontend/`:
   `bin/herdr-frontend`, `share/applications/dev.herdr.frontend.desktop`,
   `share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg` and the license files.
 - `install.sh` checks the SHA-256 with `sha256sum`, checks that `bin/herdr-frontend --version`
   is the release's, and swaps the folder in at `~/.local/share/herdr-frontend/` with the same
   two renames as the bundle (`HERDR_FRONTEND_APP_DIR` moves it). A running binary keeps its open
   file across the rename, as on macOS.
-- It links `~/.local/bin/herdr-frontend`, links or copies the `.desktop` file and icon into
-  `~/.local/share/applications` and `~/.local/share/icons/hicolor`, and runs
-  `update-desktop-database` when it exists, so Omarchy's launcher lists the app.
+- It links `~/.local/bin/herdr-frontend`, writes the `.desktop` file into
+  `~/.local/share/applications` with `Exec` set to the installed binary, copies the icon into
+  `~/.local/share/icons/hicolor`, and runs `update-desktop-database` when it exists, so Omarchy's
+  launcher lists the app. A run on the version already installed writes the entry again.
 - It reads `tag_name` with `sed`, as herdr-core's installer reads its manifest, since `jq`
   isn't guaranteed.
 - It skips glibc-less (musl) systems in one line, as `code-review-tui`'s installer does.
-- `stage` and `swap` work as on macOS, and `installed_app` becomes a per-OS seam: on Linux, the
-  `herdr-frontend/` folder holding `bin/herdr-frontend`.
+- `stage` and `swap` work as on macOS, and `installed_app` is a per-OS seam: on Linux, the
+  `herdr-frontend/` folder holding `bin/herdr-frontend`. The restart runs that binary by its path
+  in the app, since the running process's own path names the swapped-out folder.
 - There's no signature on Linux. The SHA-256 comes from the same GitHub release, which is the
   trust Eli's other Linux installs (`review`, `repos`) have. GitHub's artifact attestations could
   add provenance later, but checking them needs `gh`.
@@ -422,17 +423,15 @@ Then Eli runs it on Omarchy from a checkout ([Testing](#testing)).
 
 ### Phase 3: `install.sh` and `herdr-frontend update` on Linux
 
-6. **`install.sh` on Linux.** OS and arch detection (skip musl, and anything but Linux and macOS
-   on Apple silicon). `sha256sum`, a `sed` JSON read, the folder swap into
-   `~/.local/share/herdr-frontend`, the `~/.local/bin` link, and the desktop entry and icon.
-   `tests/install_script.rs` runs on Linux too, with a fake release served from disk, as it does
-   on macOS.
-7. **Updates on Linux.**
-   - `update::installed_app` becomes a per-OS seam.
-   - `Release` names the Linux asset for this arch.
-   - `stage` and `swap` on Linux; the window's "Restart to update" and `herdr-frontend update`.
-   - `tests/updates.rs` and `tests/update_race.rs` on Linux.
-   - README and `docs/release.md`.
+6. **`install.sh` on Linux.** Done: x86_64 with glibc (a musl Linux skips), `sha256sum`, a
+   `sed` read of the tag, the folder swap into `~/.local/share/herdr-frontend`, the
+   `~/.local/bin` link, and the desktop entry (its `Exec` the installed binary) and icon in
+   `~/.local/share` (`docs/release.md` "On Linux"). `tests/install_script_linux.rs` fakes the
+   machine, so it runs on macOS and Linux both.
+7. **Updates on Linux.** Done: `update::Layout` (a bundle on macOS, the tarball's folder on
+   Linux) finds the installed app, the staged one and the platform's download, and the restart
+   runs the installed app's binary by its path, since on Linux the running process's own path
+   names the swapped-out folder.
 
 ### Phase 4: parity
 
