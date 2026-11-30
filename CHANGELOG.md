@@ -1,5 +1,27 @@
 # herdr-frontend
 
+## 0.3.2
+
+### Patch Changes
+
+- [#132](https://github.com/eli0shin/herdr-frontend/pull/132) [`a5a664d`](https://github.com/eli0shin/herdr-frontend/commit/a5a664d06f1669d0bf5f0ad5e375e946d96f35f5) Thanks [@eli0shin](https://github.com/eli0shin)! - A machine whose core refuses its layout ("needs update" or "needs login") right after announcing a change is no longer read again and again in a tight loop. It's read again on the next change, a reconnect or a resync.
+
+- [#122](https://github.com/eli0shin/herdr-frontend/pull/122) [`4745a4c`](https://github.com/eli0shin/herdr-frontend/commit/4745a4c017fe3f23636191799ade911046bad004) Thanks [@eli0shin](https://github.com/eli0shin)! - On macOS, right-clicking herdr-frontend's Dock icon shows its menu, with its window and Quit, instead of "Application Not Responding".
+
+- [#127](https://github.com/eli0shin/herdr-frontend/pull/127) [`c4ade1c`](https://github.com/eli0shin/herdr-frontend/commit/c4ade1cc21617148ffdfa625569f5e5871b81e28) Thanks [@eli0shin](https://github.com/eli0shin)! - The frontend selection file, which tells Eli's tools whether to drive herdr-frontend or Herdr app, moved to herdr-frontend's own config folder: `~/.config/herdr-frontend/frontend` (or `$XDG_CONFIG_HOME/herdr-frontend/frontend`). The herdr TUI's `~/.config/herdr/frontend` is no longer read.
+
+- [#128](https://github.com/eli0shin/herdr-frontend/pull/128) [`5834d41`](https://github.com/eli0shin/herdr-frontend/commit/5834d418650fbb0f544e78575698c79b819ef0fa) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux, Nerd Font icons, emoji, wide characters and characters the terminal font lacks are drawn as Ghostty draws them there. The prompt's icons showed as empty boxes before.
+
+- [#120](https://github.com/eli0shin/herdr-frontend/pull/120) [`86cf491`](https://github.com/eli0shin/herdr-frontend/commit/86cf49143cca039d6c2ccc83f005553068010321) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux under Wayland, the working spinners turn in small surfaces of their own, so a spinner's step no longer redraws the window: with two agents working, the GPU is about 6% busy instead of 15%.
+
+- [#131](https://github.com/eli0shin/herdr-frontend/pull/131) [`32785ef`](https://github.com/eli0shin/herdr-frontend/commit/32785ef9523ace23a429126c15f790c29223487b) Thanks [@eli0shin](https://github.com/eli0shin)! - The "Layout changed elsewhere" and "Layout kept changing elsewhere; edits were not saved" toasts are gone: when another screen's change to the layout overtakes an edit made here, the window just shows that layout. "Layout unavailable" now shows only when an edit, new tab, new space or split can't be made, never on its own from a background layout read.
+
+- [#123](https://github.com/eli0shin/herdr-frontend/pull/123) [`18bd3e9`](https://github.com/eli0shin/herdr-frontend/commit/18bd3e925ad2403fd4b0c8baf343027aeb1a3c93) Thanks [@eli0shin](https://github.com/eli0shin)! - J and K move the selection in every popup without a text field: the settings dialog, the Machines dialog and a machine's menu, the machine filter, the sort menu, and the tab and terminal menus. H and L do what that popup's ← and → do. Popups with a field still type the letters.
+
+- [#130](https://github.com/eli0shin/herdr-frontend/pull/130) [`a5cc25b`](https://github.com/eli0shin/herdr-frontend/commit/a5cc25ba3683a3d5f053f6447827c50e3ed37da6) Thanks [@eli0shin](https://github.com/eli0shin)! - Closing a tab that review opened (a Diff or Review tab) goes back to the Review Queue however it closes: its program quitting, or closing its tab or pane from herdr-frontend. Closing it from herdr-frontend used to show the tab to its left instead. Any tab a program opens from the shown tab goes back there when you close it.
+
+- [#133](https://github.com/eli0shin/herdr-frontend/pull/133) [`fbeca53`](https://github.com/eli0shin/herdr-frontend/commit/fbeca53ca57cc302bf0f910b8358f3d1cef95101) Thanks [@eli0shin](https://github.com/eli0shin)! - Scrolling goes to the pane under the pointer, as in Herdr app, without focusing it. That includes a pane beside the focused one, and the window while another app is in front. Before, the wheel did nothing over a pane whose program takes the mouse or is on the alternate screen, such as an agent's chat, unless that pane was focused and the window was in front.
+
 ## 0.3.1
 
 ### Patch Changes
