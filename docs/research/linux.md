@@ -75,7 +75,7 @@ Wayland for every toolkit in `default/hypr/envs.lua`.
 | Clipboard | arboard with `wayland-data-control`, on a worker thread. Primary selection over `zwp_primary_selection_v1` where the compositor has it, Hyprland included (`clipboard/primary.rs`). | Eli's Ghostty never pastes the primary selection (`shift+insert=ignore`). Our terminal panes handle their own mouse, so check that a middle click pastes nothing. |
 | Scale | `wp_fractional_scale_v1` with `wp_viewporter` in winit. Omarchy's monitor scale is `auto` (`config/hypr/monitors.lua`), so 1.6 or 1.75 is likely. | Cell metrics are whole device pixels at any scale already. Text size, see [Fonts](#fonts). |
 | Presenting | wgpu on Vulkan. Frames are paced on `wl_surface.frame` callbacks, with `Mailbox` where offered so Mesa's WSI doesn't stack a FIFO barrier on top (`window/surface.rs` `present_mode_with`). `wp_presentation` feedback gives presented timestamps (`platform/wayland/presentation.rs`). Rune picks the GPU the compositor uses (`zwp_linux_dmabuf_v1` feedback), which fixed black windows under Hyprland on NVIDIA (CHANGELOG). | `presentsWithTransaction` has no counterpart, and needs none ([§2](#presentswithtransaction)). |
-| Activation | `WindowHandle::activate(token)` focuses a mapped window with a forwarded `XDG_ACTIVATION_TOKEN` (`platform/activation.rs`). `focus()` alone only asks for attention on Wayland. | Omarchy sets `misc.focus_on_activate = true`. A bare `herdr-frontend` launch has to forward its token over the socket ([§2](#the-control-socket-and-cli)). |
+| Activation | `WindowHandle::activate(token)` focuses a mapped window with a forwarded `XDG_ACTIVATION_TOKEN` (`platform/activation.rs`). `focus()` alone only asks for attention on Wayland. | Omarchy sets `misc.focus_on_activate = true`, but Eli's config sets it false, so a bare `herdr-frontend` launch keeps asking for attention and forwards no token ([§2](#the-control-socket-and-cli), [Also found](#also-found)). |
 | File drops | `wl_data_device` drops (`platform/wayland/drop.rs`). | `docs/research/rune.md` §7 says Linux has no drag and drop. That's stale at this pin. |
 | Menus | No native pop-up menus on Linux. | Our menus are our own views (`view/menu.rs`). Nothing to do. |
 | Theme | The desktop's dark or light setting through the Settings portal, with Rune's default `dbus` feature. | We build Rune with its defaults, so it's there. |
@@ -282,11 +282,10 @@ the same thing.
 - `$XDG_RUNTIME_DIR` is the usual Linux place for a socket. Keep the state folder anyway, so the
   window, the CLI and the tools agree on one rule on every OS (`docs/cli.md` "Transport").
 - **`raise`.** A bare `herdr-frontend` brings the window forward with `handle.focus()`, which on
-  Wayland only asks for attention. The CLI should send its own `XDG_ACTIVATION_TOKEN` (a launcher
-  or terminal sets one) in the request, `{"raise": true, "token": "…"}`, and the window should call
-  `handle.activate(token)`. With no token, it stays a request for attention.
-- `lib.rs` `reveal` runs `open <dir>` for Finder. On Linux that's `xdg-open`, or Rune's
-  `open_path`, which links already use.
+  Wayland only asks for attention. Forwarding the launch's `XDG_ACTIVATION_TOKEN` would let a
+  compositor move the focus, but Eli sets `focus_on_activate = false` so that apps don't take the
+  focus ([Also found](#also-found)), so it doesn't.
+- `lib.rs` `reveal` runs `open <dir>` for Finder on macOS and `xdg-open <dir>` elsewhere.
 - `process.rs`'s spawn lock exists for macOS's non-atomic close-on-exec. Rust on Linux makes
   pipes with `pipe2(O_CLOEXEC)`, so the lock is unneeded there but harmless. Keep it.
 - `/bin/sh`, `/bin/bash` and `/bin/kill` exist on Arch (`/bin` links to `/usr/bin`).
@@ -401,13 +400,10 @@ and `fonts::discover` are today.
    terminal and mouse reports (`chord::command`). Left, per
    [answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to): `cmd` comes from `m.logo`, with Linux tests for `cmd-d` (Super+D), and `no_animations`'s palette test on
    Linux with Super.
-2. **The window on Linux.**
-   - `rune::set_app_id("dev.herdr.frontend")`.
-   - Skip `window.json`'s position and size on Wayland.
-   - `reveal` through `xdg-open`.
-   - `raise` forwards `XDG_ACTIVATION_TOKEN` and the window calls `activate(token)`.
-   - `app.hide` does nothing on Linux.
-   - README "With Hyprland", with the rules above.
+2. **The window on Linux.** Done: the app id `dev.herdr.frontend` (`lib.rs` `APP_ID`), no
+   `window.json` place off macOS (`window::KEEPS_PLACE`), `reveal` through `xdg-open`, and
+   README "With Hyprland". Dropped: forwarding the activation token on a raise, since Eli turns
+   `focus_on_activate` off. `app.hide` stays as on macOS, where it isn't built yet either.
 3. **Font discovery with fontconfig.** A `discovery` module behind the same seam as CoreText's: a
    port of Ghostty's `Fontconfig.discover`, with `libfontconfig` opened at run time. Operator
    Mono is then found by style name, and the centered faces and the private family work

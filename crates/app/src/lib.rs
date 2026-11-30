@@ -34,6 +34,10 @@ use view::terminal::TerminalPane;
 /// The window title.
 pub const TITLE: &str = "herdr-frontend";
 
+/// The app's id: the macOS bundle identifier, and on Linux the Wayland `app_id` and X11
+/// `WM_CLASS` that Hyprland's window rules and the desktop entry match.
+pub const APP_ID: &str = "dev.herdr.frontend";
+
 /// The window's first size, in points.
 pub const SIZE: (f32, f32) = (1200.0, 800.0);
 
@@ -59,6 +63,7 @@ pub fn live(link: Live, home: Option<Home>) -> App<State> {
 /// app, the last drawn frame's tree and the window number.
 pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
     let tap = harness.then(e2e::Tap::default);
+    rune::set_app_id(APP_ID);
     window::no_zoom();
     let keeper = window::Keeper::new(home.clone());
     let state = home.as_ref().map(|h| h.state().to_owned());
@@ -132,10 +137,17 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
     app
 }
 
-/// Shows a folder in Finder, without waiting for it.
+/// What shows a folder in the file manager: `open` (Finder) on macOS, `xdg-open` elsewhere.
+const REVEAL: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "xdg-open"
+};
+
+/// Shows a folder in the file manager, without waiting for it.
 fn reveal(dir: &std::path::Path) {
-    if let Err(e) = herdr_client::process::spawn(std::process::Command::new("open").arg(dir)) {
-        eprintln!("herdr-frontend: open {}: {e}", dir.display());
+    if let Err(e) = herdr_client::process::spawn(std::process::Command::new(REVEAL).arg(dir)) {
+        eprintln!("herdr-frontend: {REVEAL} {}: {e}", dir.display());
     }
 }
 

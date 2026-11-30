@@ -84,6 +84,26 @@ reopens zoomed or full screen, and a double click on its tab strip or the sideba
 nothing (unless System Settings › Desktop & Dock says what that double click does), so it doesn't
 fight the layout (`crates/app/src/window.rs`).
 
+### With Hyprland
+
+On Linux the window's app id is `dev.herdr.frontend` (Wayland's `app_id`, X11's `WM_CLASS`), for
+Hyprland's window rules. Hyprland tiles it as it tiles any window, with no rule, and places and
+sizes it: on Linux herdr-frontend saves no place of its own.
+
+On Omarchy, tag it a terminal in `~/.config/hypr/hyprland.lua`, after Omarchy's defaults:
+
+```lua
+-- Super+C sends a terminal's copy chord, not Ctrl+C.
+o.window("dev\\.herdr\\.frontend", { tag = "+terminal" })
+-- Optional: opaque, without the terminal tag's transparency.
+o.window("dev\\.herdr\\.frontend", { opacity = "1.0 override 1.0 override" })
+```
+
+Untagged, Omarchy's universal copy (Super+C) sends Ctrl+C, which interrupts the terminal's
+program. Tagged, it sends a terminal's copy chord (Ctrl+Insert on Omarchy 4.0, Ctrl+Shift+C on
+4.5). Omarchy also suppresses every window's maximize request, so a double click on the tab
+strip does nothing there, as on macOS. `docs/research/linux.md` has the rest of the Linux plan.
+
 ## Develop
 
 macOS on Apple silicon only. Needs [rustup](https://rustup.rs) (the toolchain comes from
