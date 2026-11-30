@@ -408,8 +408,10 @@ seconds:
 For each phase the report gives:
 
 - frames drawn and shown per second, and how many carried terminal output;
-- herdr-frontend's GPU time and WindowServer's, in ms per second;
+- herdr-frontend's GPU time and the compositor's (WindowServer on macOS), in ms per second;
 - how busy the GPU was.
+
+The counters are the system's own (`tests/latency/gpu.rs`). On Linux, see [On Linux](#on-linux).
 
 GPU time is each process's `accumulatedGPUTime` from its Metal clients in the I/O Registry
 (`ioreg -r -c AGXDeviceUserClient`), summed per process. Within each client's entry, the
@@ -578,6 +580,51 @@ on Eli's Mac: `real.txt` (Eli's setup, from `real.sh` and `gpu.py`), `idle-main.
 `idle-pr.txt` with their traces `20261129-000730.jsonl` and `20261129-000842.jsonl`,
 `mst-before.trace` and `mst-after.trace` with `mst-summary.txt` (from `mst.py`), and
 `latency.txt` with `20261129-001241.jsonl`.
+
+### On Linux
+
+`just latency --idle` runs on Linux too. `--display`, `--fill` and `--ghostty` are macOS-only;
+the window manager places the window, as it places any app.
+
+- **GPU time** is each process's DRM clients' time on the engine that draws, from
+  `/proc/<pid>/fdinfo` (the kernel's `drm-usage-stats`: `drm-engine-render` on Intel's i915,
+  `drm-engine-gfx` on amdgpu). A client open on several descriptors counts once. Intel's newer
+  xe driver publishes GPU cycles instead (`drm-cycles-*`), which isn't read yet: with no client
+  publishing time, the run stops and says so rather than report a GPU that cost nothing.
+- **The compositor** is the process serving `$WAYLAND_DISPLAY`, the peer of a connection to its
+  socket (`SO_PEERCRED`).
+- **The busy share** is every client's time on that engine over the phase. Linux has no instant
+  counter like macOS's `Device Utilization %`. Only the person's own processes can be read,
+  which on a desktop is every process that draws.
+
+On Eli's Omarchy machine (Intel Iris Xe, Hyprland), release build, the window tiled alone on
+the 4K HDMI monitor at 1.333 (4093 × 2123 px), 15 s a phase:
+
+| Linux, full screen | frames drawn per s | herdr-frontend GPU, ms/s (per frame) | Hyprland GPU, ms/s (per frame) | GPU busy |
+| --- | --- | --- | --- | --- |
+| before the window opens | – | – | 1 | 0% |
+| no agent working | 0.5 | 1 | 4 | 0% |
+| two agents working | 13.8 | 21 (1.5) | 130 (9.4) | 15% |
+
+Each spinner step is a frame Rune draws whole, and Hyprland then recomposites for 9.4 ms of its
+GPU, six times what the frame cost us. Eli's Hyprland config makes every window opaque, with no
+blur, shadow or rounding, so it's the composite itself.
+
+The same spinner (a braille spinner at 13.8 steps a second) in other terminals on the same
+monitor, measured from the same counters:
+
+| spinner, 15 s | client GPU, ms/s | Hyprland GPU, ms/s | GPU busy |
+| --- | --- | --- | --- |
+| Ghostty 1.3.1, full screen | 265 | 125 | 39% |
+| foot, full screen | (draws on the CPU) | 124 | 12% |
+| foot, 400 × 200 floating | (draws on the CPU) | 46 | 5% |
+
+- Ghostty redraws its whole window each step: its spinner costs two and a half times ours.
+- foot posts exact damage, a cell, and Hyprland's cost is still that of a full-screen window. So
+  on this setup Hyprland's cost per frame follows the area of the surface that commits, not the
+  damage: a finer damage region from us would save nothing.
+- A small surface committing costs Hyprland 3.3 ms a step instead of 9: what rings in
+  subsurfaces of their own, as the macOS layers are, would cost it.
 
 ## While streaming
 

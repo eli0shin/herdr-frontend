@@ -7,7 +7,7 @@
 //! display's refreshes: the regression check for painting every refresh.
 //!
 //! `--idle <seconds>` measures the window at rest instead ([`idle`]): no keys and no floods, the
-//! GPU time it and WindowServer take with no agent working and then with two working. Each
+//! GPU time it and the compositor take with no agent working and then with two working. Each
 //! `--stream <name>` adds a phase with a program streaming output into the shell
 //! ([`streams`]), and `--ghostty` measures Ghostty.app running the same streams in a window of
 //! the same size ([`ghostty`]) instead of the app.
@@ -37,6 +37,7 @@ mod isolated;
 mod seed;
 
 mod ghostty;
+mod gpu;
 mod idle;
 mod publish;
 mod report;
@@ -187,6 +188,16 @@ fn run(options: &Options) -> Result<(), String> {
     };
     if !programs.frontend.is_file() {
         return Err(format!("no app at {}", programs.frontend.display()));
+    }
+    if cfg!(target_os = "linux") {
+        // Both drive macOS: `place_on` asks AppKit for the displays, and `ghostty` opens
+        // Ghostty.app. On Linux the window manager places the window, as for any app.
+        if options.display.is_some() || options.fill {
+            return Err("--display and --fill place the window on macOS only".into());
+        }
+        if options.ghostty {
+            return Err("--ghostty measures Ghostty.app, on macOS only".into());
+        }
     }
     let stamp = output("date", &["+%Y%m%d-%H%M%S"])?;
     let out = target_dir()?.join("latency");
