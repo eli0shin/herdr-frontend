@@ -6,6 +6,7 @@ This is the plan the implementation tickets come from. The research it rests on:
 - `docs/research/terminal-rendering.md`: libghostty-vt and our own renderer.
 - `docs/research/rune.md`: building the app on Rune.
 - `docs/research/feature-inventory.md`: Eli's parity checklist (the spec).
+- `docs/research/linux.md`: running on Linux, Omarchy first, and its phased plan.
 
 Scope rules are in `AGENTS.md`.
 
