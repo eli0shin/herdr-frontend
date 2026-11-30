@@ -189,4 +189,10 @@ fn the_busy_share_is_the_samples_or_every_clients_time() {
         |ns: u64| gpu::Times::from([(7, ("app".to_owned(), ns)), (9, ("hypr".to_owned(), ns))]);
     let busy = gpu::busy(&[20.0, 40.0], &at(0), &at(1_500_000_000), 10.0);
     assert!((busy - 30.0).abs() < 1e-9, "{busy}");
+    // A client that quits doesn't take its time so far with it.
+    if cfg!(target_os = "linux") {
+        let quit = gpu::Times::from([(7, ("app".to_owned(), 9_000_000_000))]);
+        let left = gpu::Times::from([(8, ("new".to_owned(), 500_000_000))]);
+        assert!((gpu::busy(&[], &quit, &left, 10.0) - 5.0).abs() < 1e-9);
+    }
 }

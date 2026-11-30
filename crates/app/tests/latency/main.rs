@@ -7,7 +7,7 @@
 //! display's refreshes: the regression check for painting every refresh.
 //!
 //! `--idle <seconds>` measures the window at rest instead ([`idle`]): no keys and no floods, the
-//! GPU time it and WindowServer take with no agent working and then with two working. Each
+//! GPU time it and the compositor take with no agent working and then with two working. Each
 //! `--stream <name>` adds a phase with a program streaming output into the shell
 //! ([`streams`]), and `--ghostty` measures Ghostty.app running the same streams in a window of
 //! the same size ([`ghostty`]) instead of the app.
