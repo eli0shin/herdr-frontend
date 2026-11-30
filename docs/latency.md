@@ -385,6 +385,39 @@ Mac, each a `.jsonl` trace with the report `just latency` printed for it:
 
 `just latency --summarize <trace>` reports any of them again.
 
+## Keys and floods on Linux
+
+`just latency` runs on Linux as it does on macOS, with the same report. "On screen" is the
+compositor's own presented time: Rune asks for `wp_presentation` feedback on each frame's commit
+(`rune:crates/rune/src/platform/wayland/presentation.rs`), and the app records it as on macOS
+(`App::on_frame_presented`).
+
+On Eli's Omarchy machine (Intel Iris Xe, Hyprland), release build, the window tiled alone on the
+4K HDMI monitor at 1.333 and 60 Hz, three runs (with the rings in subsurfaces,
+[Rings in subsurfaces](#rings-in-subsurfaces)):
+
+| keys, ms (p50 / p90) | run 1 | run 2 | run 3 | macOS (M1 Pro, the Samsung at 60 Hz) |
+| --- | --- | --- | --- | --- |
+| DATA to the echo arriving | 0.1 / 0.3 | 0.1 / 0.3 | 0.1 / 0.2 | 0.3 / 1.2 to 0.5 / 8.2 |
+| built to the frame encoded | 0.9 / 3.9 | 0.9 / 4.0 | 0.9 / 3.9 | |
+| frame encoded to on screen | 22.8 / 29.4 | 24.9 / 29.8 | 23.5 / 28.1 | 27.8 / 35.3 to 28.7 / 41.2 |
+| **handler to on screen** | **24.8 / 37.3** | **27.3 / 45.2** | **25.4 / 44.2** | **31.2 / 40.8 to 34.4 / 58.3** |
+
+A key reaches the screen a few milliseconds sooner than on the Mac, most of it in the frame's way
+from encoded to on screen: about a refresh and a half on both. Between frames shown in a run,
+p50 and p90 were one refresh (16.7 ms), and 2 to 5 of about 690 gaps missed a refresh.
+
+| flood | parsed | refreshes shown |
+| --- | --- | --- |
+| `yes` | 29.6 to 31.0 MB/s | 99%, 99%, 99% |
+| `cat` | 36.2 to 37.5 MB/s | 100% |
+| `tui` | 65.4 to 67.6 MB/s | 100% |
+
+Every run passed the regression check (90% of refreshes). With the rings Rune draws (#117's
+build), `yes` showed 95 to 97%. With the rings' steps committed on their own between Rune's
+frames, it showed 89 to 93% and one run failed the check; they now ride Rune's frames while it
+draws ([Rings in subsurfaces](#rings-in-subsurfaces)).
+
 ## At rest
 
 With nothing typed, the window should cost about what Ghostty costs: nearly nothing. And while
