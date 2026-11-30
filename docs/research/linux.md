@@ -398,11 +398,12 @@ and `fonts::discover` are today.
    `window.json` place off macOS (`window::KEEPS_PLACE`), `reveal` through `xdg-open`, and
    README "With Hyprland". Dropped: forwarding the activation token on a raise, since Eli turns
    `focus_on_activate` off. `app.hide` stays as on macOS, where it isn't built yet either.
-3. **Font discovery with fontconfig.** A `discovery` module behind the same seam as CoreText's: a
-   port of Ghostty's `Fontconfig.discover`, with `libfontconfig` opened at run time. Operator
-   Mono is then found by style name, and the centered faces and the private family work
-   unchanged. Tests run on CI with fonts Ubuntu ships (DejaVu Sans Mono by traits, a style name
-   it lacks).
+3. **Font discovery with fontconfig.** Done: a port of Ghostty's `Fontconfig.discover` behind
+   the same seam as CoreText's, with `libfontconfig` opened at run time
+   (`config/fonts/fontconfig.rs`, `docs/settings.md` "Fonts"). It takes the first sorted face of
+   the asked family, with the style name when one is set, so Operator Mono is Book and Bold by
+   style name. The centered faces and the private family work unchanged. Its tests run on a
+   fontconfig of their own over the repository's fonts, not the machine's.
 4. **A Wayland smoke test in CI.** It starts the real app on an isolated core under a headless
    compositor (`weston --backend=headless`, or `sway` with `WLR_BACKENDS=headless`, on lavapipe).
    It checks that a window maps with app id `dev.herdr.frontend`, answers `status` on its socket

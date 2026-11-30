@@ -1348,6 +1348,7 @@ dependencies = [
  "serde_json",
  "skrifa",
  "terminal",
+ "yeslogic-fontconfig-sys",
 ]
 
 [[package]]
