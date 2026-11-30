@@ -1427,6 +1427,38 @@ fn a_machine_whose_reads_fail_waits_before_reading_again() {
 }
 
 #[test]
+fn a_newer_layout_the_core_refuses_to_read_is_not_read_again_until_news() {
+    let mut core = three_tabs();
+    let mut m = connected(&mut core);
+    // Another client writes, and the core announces it, but refuses doc.get from here on.
+    core.down.push(None);
+    core.down_kind = ErrorKind::NeedsUpdate;
+    let value = core.docs[&None].0.clone();
+    let event = core.write_elsewhere(None, value);
+    let reads = core.reads;
+    drive(&mut m, &mut core, event);
+    assert_eq!(core.reads, reads + 1, "read once, not again at once");
+    assert!(matches!(
+        m.world().machine(None).unwrap().mirror.layout(),
+        Layout::Blocked(_)
+    ));
+    assert_eq!(shown(&m).as_deref(), Some("tb1"), "the last copy stays");
+    core.now = model::RETRY * 3.0;
+    drive(&mut m, &mut core, Event::Tick);
+    assert_eq!(core.reads, reads + 1, "not on a timer either");
+    // News reads again: here the update is done.
+    core.down.clear();
+    let value = core.docs[&None].0.clone();
+    let event = core.write_elsewhere(None, value);
+    drive(&mut m, &mut core, event);
+    assert_eq!(core.reads, reads + 2);
+    assert_eq!(
+        *m.world().machine(None).unwrap().mirror.layout(),
+        Layout::Ready
+    );
+}
+
+#[test]
 fn a_pane_whose_stream_ends_goes() {
     let mut core = Core::new(
         doc(vec![space("sp1", vec![tab_two()])]),
