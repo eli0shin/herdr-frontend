@@ -178,31 +178,37 @@ impl App {
                     self.log.display()
                 ));
             }
-            if let Ok((0, listed)) = self.cli(core, &["ls"]) {
-                let ids: Vec<&str> = listed["spaces"]
-                    .as_array()
-                    .map(|s| s.iter().filter_map(|s| s["id"].as_str()).collect())
-                    .unwrap_or_default();
-                let listed_all = match spaces {
-                    Some(spaces) => {
-                        if ids.iter().any(|id| !spaces.iter().any(|s| s == id)) {
-                            self.kill();
-                            return Err(format!(
-                                "{title} lists spaces the seed didn't make ({ids:?}): \
-                                 not the isolated core; stopped"
-                            ));
+            let waiting = match self.cli(core, &["ls"]) {
+                Ok((0, listed)) => {
+                    let ids: Vec<&str> = listed["spaces"]
+                        .as_array()
+                        .map(|s| s.iter().filter_map(|s| s["id"].as_str()).collect())
+                        .unwrap_or_default();
+                    let listed_all = match spaces {
+                        Some(spaces) => {
+                            if ids.iter().any(|id| !spaces.iter().any(|s| s == id)) {
+                                self.kill();
+                                return Err(format!(
+                                    "{title} lists spaces the seed didn't make ({ids:?}): \
+                                     not the isolated core; stopped"
+                                ));
+                            }
+                            ids.len() == spaces.len()
                         }
-                        ids.len() == spaces.len()
+                        None => true,
+                    };
+                    match self.window_ready(core) {
+                        Ok(()) if listed_all => return Ok(()),
+                        Ok(()) => format!("ls lists {ids:?}"),
+                        Err(e) => e,
                     }
-                    None => true,
-                };
-                if listed_all && self.window_ready() {
-                    return Ok(());
                 }
-            }
+                Ok((code, reply)) => format!("ls exited {code}: {reply}"),
+                Err(e) => format!("ls: {e}"),
+            };
             if Instant::now() > deadline {
                 return Err(format!(
-                    "{title} never showed the seeded spaces; see {}",
+                    "{title} never showed the seeded spaces (last: {waiting}); see {}",
                     self.log.display()
                 ));
             }
@@ -210,29 +216,36 @@ impl App {
         }
     }
 
-    /// herdr-frontend: its window has drawn a frame and, on macOS, has a window number for
-    /// `screencapture`. Herdr app answering `ls` is enough.
-    fn window_ready(&self) -> bool {
+    /// herdr-frontend: `status` answers on its socket, its window has drawn a frame and, on
+    /// macOS, has a window number for `screencapture`; under sway it is mapped with
+    /// herdr-frontend's app id. Herdr app answering `ls` is enough. Else what it still waits for.
+    fn window_ready(&self, core: &Core) -> Result<(), String> {
         if self.which == Which::HerdrApp {
-            return true;
+            return Ok(());
+        }
+        match self.cli(core, &["status"])? {
+            (0, _) => {}
+            (code, reply) => return Err(format!("status exited {code}: {reply}")),
         }
         if cfg!(target_os = "macos") {
-            let window = self.probe(&json!({"window": true}));
-            if !window.is_ok_and(|w| w["window"].as_u64().is_some()) {
-                return false;
+            let window = self.probe(&json!({"window": true}))?;
+            if window["window"].as_u64().is_none() {
+                return Err(format!("no window number: {window}"));
             }
         } else if std::env::var_os("SWAYSOCK").is_some() {
-            // Under sway (CI's headless one), the window is mapped with herdr-frontend's app id.
-            let mapped = self.child.as_ref().is_some_and(|child| {
-                sway_tree()
-                    .and_then(|tree| sway_window(&tree, child.id()))
-                    .is_some_and(|w| w["app_id"] == herdr_frontend::APP_ID)
-            });
-            if !mapped {
-                return false;
+            let pid = self.child.as_ref().map(Child::id).ok_or("not running")?;
+            let window = sway_tree()
+                .and_then(|tree| sway_window(&tree, pid))
+                .ok_or("sway has no window of the app's process")?;
+            if window["app_id"] != herdr_frontend::APP_ID {
+                return Err(format!(
+                    "its sway window's app id is {}, not {}",
+                    window["app_id"],
+                    herdr_frontend::APP_ID
+                ));
             }
         }
-        self.tree().is_ok()
+        self.tree().map(drop).map_err(|e| format!("tree: {e}"))
     }
 
     /// One harness request on herdr-frontend's control socket (`herdr_frontend::e2e`).
