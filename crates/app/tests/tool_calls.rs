@@ -587,6 +587,109 @@ fn code_review_tui_calls() {
     );
 }
 
+/// A tab review opened, closed from the window (`do pane.close`; the close-tab and close-pane keys
+/// do the same) while its program still runs: closing ends the whole program, so review's
+/// cleanup never focuses the Review Queue. The window goes back to the queue itself, though the
+/// queue's tab is hidden (the `cmd-r` review) and another tab is to its left.
+#[test]
+fn a_review_tab_closed_from_the_window_goes_back_to_the_review_queue() {
+    let Some(core) = IsolatedCore::new() else {
+        return;
+    };
+    let conn = connect(&core);
+    let (notes, build) = (run(&conn, &core), run(&conn, &core));
+    let folder = core.folder().display().to_string();
+    let queue = hc_run(
+        &core,
+        &[
+            "--bg",
+            "--keep",
+            "--no-parent",
+            "--json",
+            "--cwd",
+            &folder,
+            "--label",
+            "dotfiles.review=1",
+            "--",
+            "/bin/sh",
+            "-c",
+            "exec cat",
+        ],
+    );
+    set_layout(
+        &conn,
+        json!({"spaces": [
+            {"id": "sp-1", "name": "work", "folder": folder, "tabs": [
+                tab("tb-0", "notes", split("tb-0", "row", vec![pane("pn-n", &notes)])),
+                tab("tb-1", "review", split("tb-1", "row", vec![pane("pn-q", &queue)])),
+                tab("tb-2", "build", split("tb-2", "row", vec![pane("pn-b", &build)])),
+            ]},
+        ]}),
+    );
+    let scratch = Scratch::new("review-close");
+    let home = scratch.0.as_path();
+    let mut rt = open(&core, home);
+    ls_until(&mut rt, home, "the Review Queue's terminal", |l| {
+        local_spaces(l)
+            .iter()
+            .any(|s| terminals_of(s).contains(&queue.as_str()))
+            .then_some(())
+    });
+    // On the Review Queue, `d`.
+    ok(
+        &mut rt,
+        home,
+        &["do", "agent.focus", &json!({"terminal": queue}).to_string()],
+    );
+    let tab_id = fresh("tb", 0xd1);
+    let diff = hc_run(
+        &core,
+        &[
+            "--bg",
+            "--keep",
+            "--no-parent",
+            "--json",
+            "--cwd",
+            &folder,
+            "--label",
+            "herdr.space=sp-1",
+            "--label",
+            &format!("herdr.tab={tab_id}"),
+            "--",
+            "/bin/sh",
+            "-c",
+            "exec cat",
+        ],
+    );
+    ls_until(&mut rt, home, "the Diff tab", |l| {
+        local_spaces(l)
+            .iter()
+            .flat_map(|s| s["tabs"].as_array().into_iter().flatten())
+            .any(|t| t["id"] == tab_id.as_str())
+            .then_some(())
+    });
+    ok(
+        &mut rt,
+        home,
+        &["do", "agent.focus", &json!({"terminal": diff}).to_string()],
+    );
+    assert_eq!(status(&mut rt, home)["tab"], tab_id.as_str());
+
+    ok(&mut rt, home, &["do", "pane.close", "{}"]);
+    until(&mut rt, "the Diff tab to leave", |rt| {
+        !rt.state.model.ls().to_string().contains(tab_id.as_str())
+    });
+    until(&mut rt, "the Diff terminal to end", |_| {
+        !is_live(&conn, &diff)
+    });
+    let shown = status(&mut rt, home);
+    assert_eq!(
+        (&shown["tab"], &shown["focused_pane"]),
+        (&json!("tb-1"), &json!("pn-q")),
+        "back on the Review Queue, not tb-0 to its left"
+    );
+}
+
 /// Pi's `auto-session-name`: `ls`, the tab whose terminals hold `HC_TERMINAL_ID`, its first
 /// terminal with `app == "pi"` as the lead, and `do tab.rename <JSON.stringify({id, name})>`.
 #[test]

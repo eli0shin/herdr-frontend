@@ -278,6 +278,182 @@ fn closing_an_agents_tab_focuses_the_next_agent_across_spaces() {
     assert_eq!(m.focused_terminal(), Some("a3"));
 }
 
+/// sp1: tb1 (t1), tb2 (t2), tbq (the Review Queue, r1: hidden), tb4 (t4); sp2: tb9 (t9).
+fn review_queue() -> Core {
+    let mut queue = shell("r1", "/");
+    queue.labels.insert(model::REVIEW_LABEL.into(), "1".into());
+    Core::new(
+        doc(vec![
+            space(
+                "sp1",
+                vec![
+                    tab("tb1", vec![pane("p1", "t1")]),
+                    tab("tb2", vec![pane("p2", "t2")]),
+                    tab("tbq", vec![pane("pq", "r1")]),
+                    tab("tb4", vec![pane("p4", "t4")]),
+                ],
+            ),
+            space("sp2", vec![tab("tb9", vec![pane("p9", "t9")])]),
+        ]),
+        vec![
+            shell("t1", "/"),
+            shell("t2", "/"),
+            queue,
+            shell("t4", "/"),
+            shell("t9", "/"),
+        ],
+    )
+}
+
+/// A program starts `terminal` labeled for a new tab `tab` of `space` (`hc run --label
+/// herdr.space=… --label herdr.tab=…`, as review's `openFrontendTab` does), and this screen
+/// places it.
+fn opened_by_a_program(
+    m: &mut model::Model,
+    core: &mut Core,
+    mut terminal: herdr_proto::Terminal,
+    space: &str,
+    tab: &str,
+) {
+    terminal.labels.insert("herdr.space".into(), space.into());
+    terminal.labels.insert("herdr.tab".into(), tab.into());
+    core.terminals
+        .insert(terminal.address.clone(), terminal.clone());
+    drive(
+        m,
+        core,
+        Event::Terminals(model::TerminalUpdate {
+            terminals: vec![terminal],
+            ..Default::default()
+        }),
+    );
+    assert!(core.doc(None).tab(tab).is_some(), "{tab} placed");
+}
+
+/// The Review Queue shown, then `d` on it: the Diff tab (tbD, d1) goes after it, and review
+/// focuses it.
+fn diff_opened_from_the_queue() -> (model::Model, Core) {
+    let mut core = review_queue();
+    let mut m = connected(&mut core);
+    drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+    opened_by_a_program(&mut m, &mut core, shell("d1", "/"), "sp1", "tbD");
+    assert_eq!(
+        tab_ids(&core.doc(None), "sp1"),
+        ["tb1", "tb2", "tbq", "tbD", "tb4"]
+    );
+    assert_eq!(
+        shown(&m).as_deref(),
+        Some("tbq"),
+        "placing it takes no focus"
+    );
+    assert_eq!(m.view().tabs["tbD"].opener.as_deref(), Some("tbq"));
+    drive(&mut m, &mut core, Action::FocusAgent("d1".into()));
+    assert_eq!(shown(&m).as_deref(), Some("tbD"));
+    (m, core)
+}
+
+#[test]
+fn a_tab_review_opened_goes_back_to_the_review_queue_however_it_closes() {
+    // The close-tab key: the review's tab is hidden, so the left rule alone would show tb2.
+    let (mut m, mut core) = diff_opened_from_the_queue();
+    key(&mut m, &mut core, "cmd-w", false);
+    assert_eq!(core.kills(), ["d1"]);
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+    assert_eq!(m.focused_terminal(), Some("r1"));
+
+    // Closing its pane (`pane.close`, the close-pane key).
+    let (mut m, mut core) = diff_opened_from_the_queue();
+    drive(&mut m, &mut core, Action::PaneClose);
+    assert_eq!(core.kills(), ["d1"]);
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+
+    // The program inside exits on its own.
+    let (mut m, mut core) = diff_opened_from_the_queue();
+    core.terminals.get_mut("d1").unwrap().state = herdr_proto::TerminalState::Finished;
+    drive(
+        &mut m,
+        &mut core,
+        Event::StreamClosed {
+            address: "d1".into(),
+            reason: CloseReason {
+                reason: Some(Reason::Exited),
+                ..Default::default()
+            },
+        },
+    );
+    assert!(core.doc(None).tab("tbD").is_none(), "its tab goes");
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+
+    // The review command is an agent (Pi): its tab goes back to the queue too, not to the next
+    // agent.
+    opened_by_a_program(
+        &mut m,
+        &mut core,
+        agent("a1", StatusState::Working),
+        "sp1",
+        "tbR",
+    );
+    drive(&mut m, &mut core, Action::FocusAgent("a1".into()));
+    assert_eq!(shown(&m).as_deref(), Some("tbR"));
+    drive(&mut m, &mut core, Action::TabClose);
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+}
+
+#[test]
+fn a_program_opened_tab_falls_back_to_the_left_rule_without_its_opener() {
+    let mut core = review_queue();
+    let mut m = connected(&mut core);
+    // Opened in a space not shown: nothing was opened from there.
+    opened_by_a_program(&mut m, &mut core, shell("b1", "/"), "sp2", "tbB");
+    assert!(!m.view().tabs.contains_key("tbB"), "no opener");
+
+    // Opened from the queue, which closes first.
+    drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
+    opened_by_a_program(&mut m, &mut core, shell("d1", "/"), "sp1", "tbD");
+    drive(&mut m, &mut core, Action::TabClose);
+    assert!(core.doc(None).tab("tbq").is_none());
+    drive(&mut m, &mut core, Action::FocusAgent("d1".into()));
+    drive(&mut m, &mut core, Action::TabClose);
+    assert_eq!(
+        shown(&m).as_deref(),
+        Some("tb2"),
+        "the nearest shown tab to its left"
+    );
+
+    // Opened from tb1, which is settled since: the left rule, which skips it, too.
+    drive(&mut m, &mut core, Action::ShowTab("tb1".into()));
+    opened_by_a_program(&mut m, &mut core, shell("e1", "/"), "sp1", "tbE");
+    assert_eq!(
+        tab_ids(&core.doc(None), "sp1"),
+        ["tb1", "tbE", "tb2", "tb4"]
+    );
+    let mut view = m.view().clone();
+    view.settle("tb1", 1);
+    view.spaces.insert("sp1".into(), "tbE".into());
+    let view = model::View::from_json(&view.to_json()).unwrap();
+    let mut m = model::Model::with_view(HOME, view);
+    let mut core = Core::new(
+        core.docs[&None].0.clone(),
+        core.terminals.values().cloned().collect(),
+    );
+    drive(&mut m, &mut core, Event::Connected);
+    let snapshot = core.snapshot();
+    drive(&mut m, &mut core, snapshot);
+    assert_eq!(shown(&m).as_deref(), Some("tbE"));
+    assert_eq!(
+        m.view().tabs["tbE"].opener.as_deref(),
+        Some("tb1"),
+        "saved with the view"
+    );
+    drive(&mut m, &mut core, Action::TabClose);
+    assert_eq!(
+        shown(&m).as_deref(),
+        Some("tb2"),
+        "tb1 settled: to the right"
+    );
+}
+
 #[test]
 fn closing_a_spaces_last_tab_asks_and_confirming_closes_the_space() {
     let mut core = Core::new(

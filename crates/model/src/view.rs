@@ -45,6 +45,10 @@ pub struct TabView {
     /// Put away (ms since the epoch): out of the tab keys, still running.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settled: Option<u64>,
+    /// For a tab a program opened (a labeled terminal this screen placed in a new tab of the
+    /// shown space), the tab shown then: closing it while shown goes back there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opener: Option<String>,
 }
 
 impl TabView {
@@ -176,6 +180,8 @@ pub struct Before {
     pub selected: BTreeMap<String, String>,
     /// The placed agents in the Agents list order, as `(address, tab)`.
     pub agents: Vec<(String, String)>,
+    /// Each tab a program opened, and the tab it was opened from ([`TabView::opener`]).
+    pub openers: BTreeMap<String, String>,
 }
 
 impl Before {
@@ -191,6 +197,11 @@ impl Before {
                 .filter_map(|s| Some((s.id.clone(), view.selected_tab(world, s)?.id.clone())))
                 .collect(),
             agents: Vec::new(),
+            openers: view
+                .tabs
+                .iter()
+                .filter_map(|(tab, v)| Some((tab.clone(), v.opener.clone()?)))
+                .collect(),
         }
     }
 }
@@ -357,6 +368,11 @@ impl View {
         self.tabs.entry(tab.to_owned()).or_default().settled = Some(now_ms);
     }
 
+    /// Remembers that a program opened `tab` from `opener` ([`TabView::opener`]).
+    pub fn opened_from(&mut self, tab: &str, opener: &str) {
+        self.tabs.entry(tab.to_owned()).or_default().opener = Some(opener.to_owned());
+    }
+
     pub fn unsettle(&mut self, tab: &str) -> bool {
         self.tabs
             .get_mut(tab)
@@ -401,6 +417,12 @@ impl View {
             }
             if v.zoomed.as_deref().is_some_and(|z| !here(z)) || tab.root.panes().len() < 2 {
                 v.zoomed = None;
+            }
+            if v.opener
+                .as_deref()
+                .is_some_and(|o| gone(o, world.tab(o).is_some()))
+            {
+                v.opener = None;
             }
         }
         self.tabs.retain(|_, v| !v.is_empty());

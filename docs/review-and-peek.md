@@ -27,6 +27,30 @@ review TUI (`review`) as a view of the window.
   (`Model::is_hidden_tab`). A review started by hand has no label, so its tab stays an ordinary
   one.
 
+### The tabs review opens
+
+Review opens its Diff and Review tabs with `hc run` labeled `herdr.space` and a new `herdr.tab`
+(`docs/cli.md`, "What each tool calls"). The window places the terminal in a new tab after the
+selected one. Closing one of these tabs while it is shown goes back to the Review Queue, however
+it closes:
+
+- **Its program quits** (`:qa` in Neovim, the review command ending). Review's own cleanup runs
+  `herdr-frontend do agent.focus` on the queue first, and the tab then leaves in the background.
+- **It's closed from the window** (`cmd-w`, the close-pane key, `do pane.close`). Ending the
+  terminal sends SIGHUP to the whole tab program, review's cleanup included, so the cleanup never
+  runs. The window goes back to the queue itself.
+
+The window doesn't know these tabs are review's. Any tab a program opens works this way:
+
+- When this screen places a labeled terminal in a new tab of the shown space, it remembers the
+  tab shown then as the new tab's opener (`TabView::opener`, saved with the view, so it
+  survives a restart).
+- Closing the new tab while it is shown goes back to its opener, ahead of the other close rules
+  (the nearest tab to the left, the next agent). The opener can be hidden: the review's tab is.
+  The review command is often an agent (Pi), and its tab still goes back to the queue.
+- With the opener closed or settled, the usual rules apply. So do they for a tab placed in a
+  space that wasn't shown, or one another screen placed.
+
 ## The peek
 
 The peek is Herdr app's `terminal.peek` plus its shipped `peek` mod (`app/src/window.rs`

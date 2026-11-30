@@ -1213,7 +1213,27 @@ impl Model {
                 }
                 let folder = adoption::folder(Some(&record), None, &self.home);
                 let after = self.view.spaces.get(&orphan.space).cloned();
-                self.edit(orphan.intent(folder, after), fx);
+                // A program that opens a tab in the shown space (review's Diff and Review tabs)
+                // opens it from the tab shown: closing it goes back there.
+                let opener = after.clone().filter(|_| {
+                    self.active_space().map(|s| s.id.as_str()) == Some(orphan.space.as_str())
+                });
+                let new_tab = orphan
+                    .tab
+                    .as_ref()
+                    .is_none_or(|t| self.world.tab(t).is_none());
+                if self.edit(orphan.intent(folder, after), fx)
+                    && new_tab
+                    && let Some(opener) = opener
+                    && let Some(tab) = self
+                        .world
+                        .pane_of(&orphan.terminal)
+                        .and_then(|p| self.world.tab_of(&p))
+                        .map(|t| t.id.clone())
+                        .filter(|t| *t != opener)
+                {
+                    self.view.opened_from(&tab, &opener);
+                }
             }
             Pending::Park {
                 pane,
@@ -1934,7 +1954,10 @@ impl Model {
     /// Closing the shown tab shows the nearest shown, unsettled tab to its left, else to its
     /// right; closing an agent's tab focuses the next agent in the Agents order (wrapping, across
     /// spaces), else a shown tab. Only for the shown space; a background close keeps the slot rule
-    /// (`cfg/mods/navigator-status/tab-close-focus.js`).
+    /// (`cfg/mods/navigator-status/tab-close-focus.js`). Ahead of both, a tab a program opened
+    /// goes back to the tab it was opened from, hidden or not, while that is open and unsettled
+    /// ([`crate::view::TabView::opener`]): review's tabs return to the Review Queue however they
+    /// close.
     fn close_focus(&mut self, before: &Before) {
         let Some(space_id) = before.active.as_deref() else {
             return;
@@ -1949,6 +1972,14 @@ impl Model {
             return;
         };
         if space.tab(closed).is_some() {
+            return;
+        }
+        if let Some(opener) = before.openers.get(closed)
+            && space.tab(opener).is_some()
+            && !self.view.settled(opener)
+        {
+            let opener = opener.clone();
+            self.view.select_tab(&self.world, &opener);
             return;
         }
         if before.agents.iter().any(|(_, tab)| tab == closed) {
