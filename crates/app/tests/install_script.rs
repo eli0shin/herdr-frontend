@@ -118,8 +118,10 @@ fn damaged_release() -> PathBuf {
     dir
 }
 
-/// `install.sh` from `release` into `root`'s `Applications` and `bin`, with a scratch home and
-/// a `PATH` of the system's folders only (no herdr-core there), and `env` on top.
+/// `install.sh` from `release` into the scratch home's `Applications` ([`home_apps`]) and
+/// `root`'s `bin`, with `root`'s `Applications` standing in for `/Applications`, where older
+/// installs put the app ([`old_apps`]), a `PATH` of the system's folders only (no herdr-core
+/// there), and `env` on top.
 fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -137,8 +139,9 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
             "HERDR_FRONTEND_DOWNLOAD_URL",
             format!("file://{}", release.join("download").display()),
         )
-        .env("HERDR_FRONTEND_APP_DIR", root.join("Applications"))
+        .env("HERDR_FRONTEND_OLD_APP_DIR", old_apps(root))
         .env("HERDR_FRONTEND_BIN_DIR", root.join("bin"))
+        .env_remove("HERDR_FRONTEND_APP_DIR")
         .env_remove("HERDR_FRONTEND_VERSION")
         .env_remove("HERDR_FRONTEND_UPDATE")
         .env_remove("HERDR_FRONTEND_STAGE_DIR");
@@ -146,6 +149,21 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
         command.env(key, value);
     }
     command.output().unwrap()
+}
+
+/// `~/Applications` in [`install`]'s scratch home: where the app goes.
+fn home_apps(root: &Path) -> PathBuf {
+    root.join("home/Applications")
+}
+
+/// What stands in for `/Applications` in [`install`].
+fn old_apps(root: &Path) -> PathBuf {
+    root.join("Applications")
+}
+
+/// Where `bin/herdr-frontend` points.
+fn linked(root: &Path) -> PathBuf {
+    std::fs::read_link(root.join("bin/herdr-frontend")).unwrap()
 }
 
 /// The version the installed app's binary reports.
@@ -159,9 +177,9 @@ fn reports(app: &Path) -> String {
 
 #[test]
 fn it_installs_the_latest_release_over_an_older_app_and_links_the_command() {
-    let root = scratch("fresh");
-    fake_app(&root.join("Applications"), "1.0.0", true);
-    let app = root.join("Applications/herdr-frontend.app");
+    let root = scratch("over-older");
+    fake_app(&home_apps(&root), "1.0.0", true);
+    let app = home_apps(&root).join("herdr-frontend.app");
     assert_eq!(reports(&app), "herdr-frontend 1.0.0");
 
     let out = install(&root, release(), &[]);
@@ -175,13 +193,10 @@ fn it_installs_the_latest_release_over_an_older_app_and_links_the_command() {
         "{stdout}"
     );
     assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
-    assert!(!root.join("Applications/herdr-frontend.app.new").exists());
-    assert!(!root.join("Applications/herdr-frontend.app.old").exists());
-    let link = root.join("bin/herdr-frontend");
-    assert_eq!(
-        std::fs::read_link(&link).unwrap(),
-        app.join("Contents/MacOS/herdr-frontend")
-    );
+    assert!(!home_apps(&root).join("herdr-frontend.app.new").exists());
+    assert!(!home_apps(&root).join("herdr-frontend.app.old").exists());
+    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    assert!(!old_apps(&root).exists(), "nothing goes in /Applications");
     assert!(stdout.contains("is not on PATH"), "{stdout}");
     // No herdr-core on PATH or in the scratch home's usual places: it says how to get one, and
     // installs nothing else. (Skipped where Homebrew's folders hold one.)
@@ -210,7 +225,7 @@ fn it_installs_the_latest_release_over_an_older_app_and_links_the_command() {
 #[test]
 fn a_download_that_fails_its_checksum_installs_nothing() {
     let root = scratch("damaged-install");
-    fake_app(&root.join("Applications"), "1.0.0", true);
+    fake_app(&home_apps(&root), "1.0.0", true);
     let damaged = damaged_release();
     let out = install(&root, &damaged, &[]);
     let stderr = text(&out.stderr);
@@ -221,7 +236,7 @@ fn a_download_that_fails_its_checksum_installs_nothing() {
     );
     assert!(stderr.contains("nothing was installed"), "{stderr}");
     assert_eq!(
-        reports(&root.join("Applications/herdr-frontend.app")),
+        reports(&home_apps(&root).join("herdr-frontend.app")),
         "herdr-frontend 1.0.0",
         "the installed app is untouched"
     );
@@ -250,10 +265,111 @@ fn a_download_that_fails_its_checksum_installs_nothing() {
 }
 
 #[test]
+fn a_fresh_install_goes_into_home_applications_making_it() {
+    let root = scratch("fresh");
+    assert!(!home_apps(&root).exists());
+    let out = install(&root, release(), &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let app = home_apps(&root).join("herdr-frontend.app");
+    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
+    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    assert!(!old_apps(&root).exists(), "nothing goes in /Applications");
+    assert_eq!(text(&out.stderr), "");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_older_copy_in_applications_moves_to_home_applications() {
+    let root = scratch("move");
+    let old = fake_app(&old_apps(&root), "1.0.0", true);
+    // An older install linked the command to its copy.
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::os::unix::fs::symlink(
+        old.join("Contents/MacOS/herdr-frontend"),
+        root.join("bin/herdr-frontend"),
+    )
+    .unwrap();
+
+    let out = install(&root, release(), &[]);
+    let stdout = text(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
+    let app = home_apps(&root).join("herdr-frontend.app");
+    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
+    assert!(!old.exists(), "the /Applications copy is gone");
+    assert!(
+        stdout.contains(&format!("Removed the older copy at {}.", old.display())),
+        "{stdout}"
+    );
+    assert_eq!(
+        std::fs::read_dir(old_apps(&root)).unwrap().count(),
+        0,
+        "nothing left aside"
+    );
+    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    assert_eq!(text(&out.stderr), "");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fails() {
+    let root = scratch("unwritable");
+    let old = fake_app(&old_apps(&root), "1.0.0", true);
+    // /Applications without admin rights: no sudo, so it can't change. Writable again at the
+    // end, failed or not, so the scratch folder can go.
+    struct Writable(PathBuf);
+    impl Drop for Writable {
+        fn drop(&mut self) {
+            let _ = Command::new("chmod").arg("755").arg(&self.0).status();
+            let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+    let _writable = Writable(old_apps(&root));
+    ok(Command::new("chmod").arg("555").arg(old_apps(&root)));
+    let left = format!(
+        "herdr-frontend: left the older copy at {} in place: removing it needs sudo (sudo rm -rf '{}')\n",
+        old.display(),
+        old.display()
+    );
+
+    let out = install(&root, release(), &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stderr), left, "one line says so");
+    let app = home_apps(&root).join("herdr-frontend.app");
+    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
+    assert_eq!(reports(&old), "herdr-frontend 1.0.0", "left as it was");
+    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+
+    // The update run from that copy installs into ~/Applications the same way, and links the
+    // command there again.
+    std::fs::remove_dir_all(&app).unwrap();
+    std::fs::remove_file(root.join("bin/herdr-frontend")).unwrap();
+    let stage = root.join("state/update");
+    for mode in ["stage", "swap"] {
+        let out = install(
+            &root,
+            release(),
+            &[
+                ("HERDR_FRONTEND_UPDATE", mode),
+                ("HERDR_FRONTEND_VERSION", VERSION),
+                ("HERDR_FRONTEND_STAGE_DIR", stage.to_str().unwrap()),
+            ],
+        );
+        assert!(out.status.success(), "{mode}: {}", text(&out.stderr));
+        if mode == "swap" {
+            assert_eq!(text(&out.stderr), left);
+        }
+    }
+    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
+    assert_eq!(reports(&old), "herdr-frontend 1.0.0");
+    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+}
+
+#[test]
 fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     let root = scratch("update");
-    fake_app(&root.join("Applications"), "1.0.0", true);
-    let app = root.join("Applications/herdr-frontend.app");
+    // The running copy is an older install's, in /Applications: the update moves it.
+    let old = fake_app(&old_apps(&root), "1.0.0", true);
+    let app = home_apps(&root).join("herdr-frontend.app");
     let stage = root.join("state/update");
     std::fs::create_dir_all(stage.join("1.0.0")).unwrap();
     let update = |mode: &str| {
@@ -273,12 +389,13 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     let staged = stage.join(VERSION).join("herdr-frontend.app");
     assert_eq!(reports(&staged), format!("herdr-frontend {VERSION}"));
     assert_eq!(
-        reports(&app),
+        reports(&old),
         "herdr-frontend 1.0.0",
         "staging leaves the app alone"
     );
+    assert!(!app.exists());
     assert!(!stage.join("1.0.0").exists(), "an older download goes");
-    assert!(!root.join("bin").exists(), "an update links nothing");
+    assert!(!root.join("bin").exists(), "staging links nothing");
     let out = update("stage");
     assert!(
         text(&out.stdout).contains("downloaded already"),
@@ -288,11 +405,14 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
 
     let out = update("swap");
     assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stderr), "");
     assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
     assert!(
         !stage.join(VERSION).exists(),
         "the download moved into place"
     );
+    assert!(!old.exists(), "the /Applications copy is gone");
+    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
 
     // A download changed after its checks isn't swapped in.
     fake_app(&stage.join(VERSION), VERSION, true);
@@ -324,7 +444,7 @@ fn an_unknown_mode_or_a_missing_version_is_refused() {
     );
     let out = install(&root, release(), &[("HERDR_FRONTEND_VERSION", "latest")]);
     assert!(text(&out.stderr).contains("\"latest\" isn't a version"));
-    assert!(!root.join("Applications").exists());
+    assert!(!home_apps(&root).exists());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -366,7 +486,7 @@ fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
             )
         );
         assert_eq!(text(&out.stderr), "");
-        assert!(!root.join("Applications").exists(), "nothing installed");
+        assert!(!home_apps(&root).exists(), "nothing installed");
         assert!(!root.join("bin").exists(), "nothing linked");
 
         // The app's update stays strict.

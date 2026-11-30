@@ -139,22 +139,31 @@ herdr-app's `no Herdr window at` phrase, which `repos` (`/no Herdr window/`) mat
 2. Reads `releases/latest` and compares its version with its own, by number (`0.1.10` is newer
    than `0.1.9`; a `-pre` version is older than its release).
 3. Up to date: says so and exits 0. A window started before `install.sh` replaced the app still
-   runs the version before; when it reports an older version, it's restarted on this one.
+   runs the version before; when it reports an older version, it's restarted on this one. On
+   macOS an app that isn't in `~/Applications` (an older install's, in `/Applications`) is
+   installed there again at this version, as in 4.
 4. Newer: downloads it into the state folder's `update/` and checks it, unless the window has
-   downloaded it already, then swaps it in for the installed app. Both are `install.sh`'s steps,
-   built into the binary. When GitHub can't be reached but the window has downloaded a newer
-   version, it installs that one.
+   downloaded it already, then swaps it in. On macOS that's always
+   `~/Applications/herdr-frontend.app` (`HERDR_FRONTEND_APP_DIR` moves it, as for `install.sh`),
+   wherever the running copy is: it also removes a copy in `/Applications` where that needs no
+   sudo (else it leaves it, and says so in one line on stderr) and links
+   `~/.local/bin/herdr-frontend` to the new one. On Linux it's the installed folder. Both are
+   `install.sh`'s steps, built into the binary. When GitHub can't be reached but the window has
+   downloaded a newer version, it installs that one.
 5. With a window serving this home (the socket rules above, so `$HERDR_FRONTEND_HOME` picks the
    window), asks it to restart (`{"restart": true}`), waits up to 30 s for that process to end
-   and a window to answer again, and reports the version it runs. The new window keeps the old
-   one's environment, so the same home and core; the terminals keep running in herdr-core.
+   and a window to answer again, and reports the version it runs. The window starts again from
+   the new app (on macOS the `~/Applications` one, even when the old window ran from
+   `/Applications`). The new window keeps the old one's environment, so the same home and core;
+   the terminals keep running in herdr-core.
 
 ```text
 $ herdr-frontend update
 herdr-frontend 0.1.4 at /Applications/herdr-frontend.app
 Checking for updates...
 Downloading herdr-frontend 0.1.5...
-Updated herdr-frontend 0.1.4 to 0.1.5.
+herdr-frontend: left the older copy at /Applications/herdr-frontend.app in place: removing it needs sudo (sudo rm -rf '/Applications/herdr-frontend.app')
+Updated herdr-frontend 0.1.4 to 0.1.5 at /Users/eli/Applications/herdr-frontend.app.
 Restarted the herdr-frontend window: it runs 0.1.5.
 ```
 
