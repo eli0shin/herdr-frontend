@@ -1,5 +1,37 @@
 # herdr-frontend
 
+## 0.3.0
+
+### Minor Changes
+
+- [#107](https://github.com/eli0shin/herdr-frontend/pull/107) [`75636dd`](https://github.com/eli0shin/herdr-frontend/commit/75636dd84007ef44131d87771ef14155bf251ca8) Thanks [@eli0shin](https://github.com/eli0shin)! - herdr-frontend builds for iPhone and iPad (`docs/ios.md`): a UIKit host draws the app through Rune, connected to herdr-core on a machine over SSH with the app's own key, with the desktop's keymap on a hardware keyboard (held keys repeat), a key bar with Escape, latching modifiers and paste over the on-screen keyboard, which resizes the terminal, touch scrolling with iOS momentum, iOS-style touch selection with Copy and Paste, trackpad scrolling on iPad, the desktop's icon, and SF Mono or a font picked in Files. `just ios-sim` opens it in the simulator and `just ios-install` installs it on paired devices. Its screens come next.
+
+### Patch Changes
+
+- [#103](https://github.com/eli0shin/herdr-frontend/pull/103) [`778bb8c`](https://github.com/eli0shin/herdr-frontend/commit/778bb8c3b487dd5350db3fd05f89ab326c9c5653) Thanks [@eli0shin](https://github.com/eli0shin)! - The app icon fills its whole shape in the Dock and Finder on macOS 26 and later, with no gray tile around it. It's now an Icon Composer icon in an asset catalog; older macOS shows the same design.
+
+- [#99](https://github.com/eli0shin/herdr-frontend/pull/99) [`0a99a56`](https://github.com/eli0shin/herdr-frontend/commit/0a99a56487cd4525fd80535075a2ad442998bdc5) Thanks [@eli0shin](https://github.com/eli0shin)! - On macOS, a window that quit unexpectedly no longer looks like it's still running. A program the window started just as it opened its control socket could keep that socket answering after the window was gone. The next launch then opened no window.
+
+- [#114](https://github.com/eli0shin/herdr-frontend/pull/114) [`b31013f`](https://github.com/eli0shin/herdr-frontend/commit/b31013fe638ab8003dd7fac3d031fe493f6e5c4a) Thanks [@eli0shin](https://github.com/eli0shin)! - On macOS, `install.sh`, `herdr-frontend update` and the window's own update always install herdr-frontend into `~/Applications` and link the `herdr-frontend` command to it, so installing never needs sudo or admin rights. An older install's copy in `/Applications` moves there: it's removed where that needs no sudo, and otherwise left in place with one line saying so. A window restarts from the new copy.
+
+- [#110](https://github.com/eli0shin/herdr-frontend/pull/110) [`eceeafe`](https://github.com/eli0shin/herdr-frontend/commit/eceeafe1138aa67f75bbd38d9b125250b7ec6d9a) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad, a touch selection's handles stand on the highlight's edges instead of about a character and a half to their left.
+
+- [#111](https://github.com/eli0shin/herdr-frontend/pull/111) [`a26c75b`](https://github.com/eli0shin/herdr-frontend/commit/a26c75b4ff40aeef71d185961bdef73d7ce4d736) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad, a short tap on a terminal reaches a program that takes the mouse as a click at that cell, so taps open Pi's message groups; it still brings up the keyboard.
+
+- [#94](https://github.com/eli0shin/herdr-frontend/pull/94) [`c3be2e7`](https://github.com/eli0shin/herdr-frontend/commit/c3be2e76072d3a7338bf05eeb0fe099bde57bf21) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux, Ctrl chords work: the keymap reads `ctrl-g` sequences and `ctrl-h/j/k/l` as Ctrl, and Ctrl+C, Ctrl+D and the rest reach the terminal. Before, Rune's report of Ctrl as its primary key made every one a Cmd chord.
+
+- [#101](https://github.com/eli0shin/herdr-frontend/pull/101) [`4eba2e6`](https://github.com/eli0shin/herdr-frontend/commit/4eba2e66896f69d570c85771eb8e68df1d632f3b) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux, the terminal font is found among the installed fonts through fontconfig, as Ghostty finds it, so Operator Mono draws Book and its own Bold by style name instead of the bundled JetBrains Mono.
+
+- [#105](https://github.com/eli0shin/herdr-frontend/pull/105) [`f651a66`](https://github.com/eli0shin/herdr-frontend/commit/f651a66df6928ece68ca8a753c0ec9d193449df3) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux (x86_64), `install.sh` installs herdr-frontend into `~/.local/share` with its desktop entry and icon and links the `herdr-frontend` command, and the app updates itself from releases there as on macOS: "Restart to update" in the window, or `herdr-frontend update`.
+
+- [#100](https://github.com/eli0shin/herdr-frontend/pull/100) [`5776aea`](https://github.com/eli0shin/herdr-frontend/commit/5776aea0c218265ca438d712fa22051399f0992f) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux, `cmd` in `keys.json` is Super, and the default keys add Ghostty's Linux keys for what Omarchy's Super chords keep from the window: Ctrl+Shift+T/W for tabs, Ctrl+Shift+O/E to split, Ctrl+Alt+arrows to move between panes, Ctrl+Shift+Enter to zoom a pane, Ctrl+Shift+P for the palette, Ctrl+, for settings, Ctrl+= / Ctrl+- / Ctrl+0 to zoom, Ctrl+Shift+F to search, and Ctrl+Insert or Ctrl+Shift+C to copy.
+
+- [#104](https://github.com/eli0shin/herdr-frontend/pull/104) [`9961067`](https://github.com/eli0shin/herdr-frontend/commit/9961067e56f7aa4107b25aff8a910871802e7c8e) Thanks [@eli0shin](https://github.com/eli0shin)! - Releases can build a Linux download: `herdr-frontend-<version>-linux-x86_64.tar.gz`, with the binary, its desktop entry and icon, and the license files.
+
+- [#112](https://github.com/eli0shin/herdr-frontend/pull/112) [`889d0f8`](https://github.com/eli0shin/herdr-frontend/commit/889d0f84daf9265a8fd468eeaa8ac084521cfe29) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux, terminal text is closer to Ghostty's there: hinted like FreeType's light hinting, glyphs centered by whole pixels, and the cell sized from FreeType's whole-pixel font size, so Operator Mono at 20.4 pt gets Ghostty's cell. JetBrains Mono matches Ghostty's pixels; Operator Mono's hinting doesn't yet.
+
+- [#98](https://github.com/eli0shin/herdr-frontend/pull/98) [`7c7c562`](https://github.com/eli0shin/herdr-frontend/commit/7c7c562861e9c9105275454fb0587b5ffe94a8cd) Thanks [@eli0shin](https://github.com/eli0shin)! - On Linux, the window has the app id `dev.herdr.frontend` for Hyprland's window rules, leaves its place and size to the compositor, and shows folders with `xdg-open`. The README's "With Hyprland" has Omarchy's rules.
+
 ## 0.2.1
 
 ### Patch Changes
