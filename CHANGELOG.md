@@ -1,5 +1,11 @@
 # herdr-frontend
 
+## 0.3.1
+
+### Patch Changes
+
+- [#118](https://github.com/eli0shin/herdr-frontend/pull/118) [`f28b675`](https://github.com/eli0shin/herdr-frontend/commit/f28b675af5d6df8e6ae299c90cbb91deb9c3d187) Thanks [@eli0shin](https://github.com/eli0shin)! - Releases build their Linux download. 0.3.0 has none: libghostty-vt's build took the release's tag for a Ghostty release of its own and stopped.
+
 ## 0.3.0
 
 ### Minor Changes
