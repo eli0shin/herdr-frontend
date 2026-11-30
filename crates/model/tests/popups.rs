@@ -616,6 +616,92 @@ fn the_peeks_terminal_menu_leaves_the_pane_items_out() {
     assert_eq!(m.peeked(), Some("k2"));
 }
 
+fn menu_cursor(m: &model::Model) -> usize {
+    match m.mode() {
+        Mode::Popup(PopupState::Menu(menu)) => menu.cursor,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The settings (`cmd-,`), the Machines dialog, the machine filter and the sort menu have no text
+/// field, so J and K move the cursor as ↓ and ↑ do, wrapping; H and L do what ← and → do
+/// there: nothing. The key is held (no letter reaches a field or a terminal).
+#[test]
+fn lists_without_a_field_move_with_j_and_k() {
+    let mut core = world();
+    let mut m = connected(&mut core);
+    let open: [(&str, Action); 4] = [
+        ("settings", Action::Open(Popup::Settings)),
+        ("machines", Action::Open(Popup::Machines)),
+        ("machine filter", Action::Open(Popup::AgentMachines)),
+        ("sort menu", Action::Open(Popup::SortMenu)),
+    ];
+    for (name, action) in open {
+        if name == "settings" {
+            press(&mut m, "cmd-,");
+            assert_eq!(list(&m).popup, Popup::Settings);
+        } else {
+            drive(&mut m, &mut core, action);
+        }
+        m.step(m.now(), Event::PopupRows(3));
+        assert_eq!(list(&m).cursor, 0, "{name}");
+        press(&mut m, "j");
+        assert_eq!(list(&m).cursor, 1, "{name}: j goes down");
+        press(&mut m, "j j");
+        assert_eq!(list(&m).cursor, 0, "{name}: j wraps as ↓ does");
+        press(&mut m, "k");
+        assert_eq!(list(&m).cursor, 2, "{name}: k goes up, wrapping");
+        press(&mut m, "k");
+        assert_eq!(list(&m).cursor, 1, "{name}");
+        for k in ["h", "l"] {
+            press(&mut m, k);
+            assert_eq!(list(&m).cursor, 1, "{name}: {k} does what ←/→ do");
+            assert!(matches!(m.mode(), Mode::Popup(_)), "{name}: still open");
+        }
+        assert!(list(&m).query.is_empty(), "{name}: nothing typed");
+        press(&mut m, "escape");
+        assert_eq!(*m.mode(), Mode::Normal);
+    }
+}
+
+/// The tab, terminal and machine menus have no field either: J and K move as ↓ and ↑ do.
+#[test]
+fn menus_move_with_j_and_k() {
+    let mut core = world();
+    let mut m = connected(&mut core);
+    let mut devbox = MachineView::default();
+    devbox.machine.name = "devbox".into();
+    drive(&mut m, &mut core, Event::Machines(vec![devbox]));
+    for (name, open) in [
+        ("tab menu", Action::TabMenu("tb1".into())),
+        ("terminal menu", Action::TerminalMenu("p1".into())),
+        (
+            "machine menu",
+            Action::Machine(model::machines::MachineAction::Menu("devbox".into())),
+        ),
+    ] {
+        drive(&mut m, &mut core, open);
+        let items = match m.mode() {
+            Mode::Popup(PopupState::Menu(menu)) => menu.items.len(),
+            other => panic!("{name}: {other:?}"),
+        };
+        assert!(items >= 3, "{name}");
+        assert_eq!(menu_cursor(&m), 0, "{name}");
+        press(&mut m, "j j");
+        assert_eq!(menu_cursor(&m), 2, "{name}: j goes down");
+        press(&mut m, "k");
+        assert_eq!(menu_cursor(&m), 1, "{name}: k goes up");
+        press(&mut m, "k k");
+        assert_eq!(menu_cursor(&m), items - 1, "{name}: k wraps as ↑ does");
+        for k in ["h", "l"] {
+            press(&mut m, k);
+            assert_eq!(menu_cursor(&m), items - 1, "{name}: {k} does what ←/→ do");
+        }
+        press(&mut m, "escape");
+        assert_eq!(*m.mode(), Mode::Normal);
+    }
+}
+
 #[test]
 fn settings_files_open_in_a_new_tab_running_the_editor() {
     let mut core = world();

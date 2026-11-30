@@ -58,6 +58,20 @@ impl PopupState {
             PopupState::Prompt(_) | PopupState::Confirm(_) | PopupState::Menu(_) => None,
         }
     }
+
+    /// Whether it types into a text field (a filter or a name): every list but the settings,
+    /// the sort menu and the machine popups without one, and the prompt. One without a field
+    /// reads H/J/K/L as the arrows ([`popup_key`]); the jump bar reads letters as labels.
+    pub fn has_field(&self) -> bool {
+        match self {
+            PopupState::List(list) => !matches!(
+                list.popup,
+                Popup::Settings | Popup::SortMenu | Popup::AgentMachines | Popup::Machines
+            ),
+            PopupState::Prompt(_) => true,
+            PopupState::Jump(_) | PopupState::Confirm(_) | PopupState::Menu(_) => false,
+        }
+    }
 }
 
 /// A list popup's query and cursor. The popup's feature filters the rows and reports how many
@@ -337,12 +351,19 @@ const CTRL: Mods = mods(false, true, false, false);
 const CMD: Mods = mods(true, false, false, false);
 
 /// What a key does in an open popup. `None`: the popup's text field (if it has one) takes it.
+/// A popup without a field reads plain H, J, K and L as ←, ↓, ↑ and →, doing whatever its
+/// arrows do (`docs/keys.md` "Modes").
 pub fn popup_key(state: &PopupState, chord: Chord) -> Option<Action> {
     use PopupAction as P;
-    let Chord { key, mods } = chord;
     if let PopupState::Jump(_) = state {
         return jump_key(chord);
     }
+    let chord = if state.has_field() {
+        chord
+    } else {
+        vim_arrow(chord)
+    };
+    let Chord { key, mods } = chord;
     let list = |a: P| Some(Action::Popup(a));
     match (key, mods) {
         (Key::Escape, Mods::NONE) => return list(P::Close),
@@ -368,13 +389,26 @@ pub fn popup_key(state: &PopupState, chord: Chord) -> Option<Action> {
         (Key::PageDown, Mods::NONE) => list(P::PageDown),
         (Key::Char('d'), CTRL) if popup.popup == Popup::Picker => list(P::CloseItem),
         _ if popup.popup == Popup::AgentMachines => match (key, mods) {
-            (Key::Char('k'), Mods::NONE) => list(P::Up),
-            (Key::Char('j'), Mods::NONE) => list(P::Down),
             (Key::Space, Mods::NONE) => list(P::Toggle),
             (Key::Char('q'), Mods::NONE) => list(P::Close),
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Plain H, J, K or L as the arrow it stands for in Vim; any other chord as it is.
+fn vim_arrow(chord: Chord) -> Chord {
+    let key = match (chord.key, chord.mods) {
+        (Key::Char('h'), Mods::NONE) => Key::Left,
+        (Key::Char('j'), Mods::NONE) => Key::Down,
+        (Key::Char('k'), Mods::NONE) => Key::Up,
+        (Key::Char('l'), Mods::NONE) => Key::Right,
+        _ => return chord,
+    };
+    Chord {
+        key,
+        mods: Mods::NONE,
     }
 }
 
@@ -575,6 +609,80 @@ mod tests {
     }
 
     #[test]
+    fn popups_without_a_field_read_h_j_k_l_as_the_arrows() {
+        let lists = [
+            Popup::Settings,
+            Popup::SortMenu,
+            Popup::AgentMachines,
+            Popup::Machines,
+        ]
+        .map(list);
+        let menu = PopupState::Menu(Menu::tab("tb1", "sp1"));
+        for s in lists.iter().chain([&menu]) {
+            assert!(!s.has_field(), "{s:?}");
+            for (vim, arrow) in [("j", "down"), ("k", "up"), ("h", "left"), ("l", "right")] {
+                assert_eq!(
+                    popup_key(s, chord(vim)),
+                    popup_key(s, chord(arrow)),
+                    "{vim} in {s:?}"
+                );
+            }
+            assert_eq!(
+                popup_key(s, chord("j")),
+                Some(Action::Popup(PopupAction::Down))
+            );
+            assert_eq!(
+                popup_key(s, chord("k")),
+                Some(Action::Popup(PopupAction::Up))
+            );
+            // Only the plain letters.
+            for k in ["shift-j", "ctrl-k", "cmd-j", "alt-l"] {
+                assert_eq!(popup_key(s, chord(k)), None, "{k} in {s:?}");
+            }
+        }
+        // A confirm dialog's arrows do nothing, and so do its letters.
+        let confirm = PopupState::Confirm(Confirm {
+            title: String::new(),
+            detail: String::new(),
+            then: Confirmed::CloseSpace("s".into()),
+        });
+        assert!(!confirm.has_field());
+        for k in ["h", "j", "k", "l"] {
+            assert_eq!(popup_key(&confirm, chord(k)), None, "{k}");
+        }
+        // The jump bar reads them as labels.
+        let jump = PopupState::Jump(JumpPopup::default());
+        assert_eq!(
+            popup_key(&jump, chord("j")),
+            Some(Action::AgentJumpKey('j'))
+        );
+    }
+
+    #[test]
+    fn popups_with_a_field_type_h_j_k_l() {
+        let prompt = PopupState::Prompt(Prompt {
+            rename: Rename::Tab("t".into()),
+            value: String::new(),
+        });
+        let lists = [
+            Popup::Help,
+            Popup::Palette,
+            Popup::Picker,
+            Popup::SpacePicker,
+            Popup::NewSpace,
+            Popup::PrFinder,
+            Popup::MachineAdd,
+        ]
+        .map(list);
+        for s in lists.iter().chain([&prompt]) {
+            assert!(s.has_field(), "{s:?}");
+            for k in ["h", "j", "k", "l"] {
+                assert_eq!(popup_key(s, chord(k)), None, "{k} in {s:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_machine_filter_also_reads_j_k_space_and_q() {
         let s = list(Popup::AgentMachines);
         for (k, a) in [
@@ -625,7 +733,7 @@ mod tests {
         ] {
             assert_eq!(popup_key(&s, chord(k)), Some(Action::Popup(a)), "{k}");
         }
-        for k in ["ctrl-n", "ctrl-p", "j", "x"] {
+        for k in ["ctrl-n", "ctrl-p", "x"] {
             assert_eq!(popup_key(&s, chord(k)), None, "{k}");
         }
         assert_eq!(s.popup(), None);
@@ -663,7 +771,10 @@ mod tests {
             popup_key(&s, chord("escape")),
             Some(Action::Popup(PopupAction::Close))
         );
-        assert_eq!(popup_key(&s, chord("j")), None);
+        assert_eq!(
+            popup_key(&s, chord("j")),
+            Some(Action::Popup(PopupAction::Down))
+        );
         menu.step(-1);
         assert_eq!(menu.cursor, 2);
         menu.step(1);

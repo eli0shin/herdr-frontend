@@ -103,8 +103,17 @@ on the `ctrl-g` sequences.
   Eli's popups"), then one-key global bindings. `tab.close` and `pane.close` close the popup
   instead. Lists read ↑/↓, Ctrl+P/N, Page Up/Down (ten rows, `popup.page_up` and
   `popup.page_down`), Enter and Esc; the picker also Ctrl+D. A context menu (the tab menu, the
-  terminal menu) reads ↑ and ↓ (wrapping), Enter and Esc, and holds every other key; prompts and
-  confirm dialogs read Enter and Esc. What each popup lists is `docs/popups.md`.
+  terminal menu, a machine's menu) reads ↑ and ↓ (wrapping), Enter and Esc, and holds every other
+  key; prompts and confirm dialogs read Enter and Esc. What each popup lists is `docs/popups.md`.
+- **H/J/K/L in a popup without a text field.** The settings dialog, the Machines dialog, the
+  machine filter, the sort menu, the context menus and the confirm dialog have no field, so plain
+  H, J, K and L stand for ←, ↓, ↑ and → there and do what that popup's arrow does
+  (`model::mode::popup_key`, one place for all of them): J and K move the cursor, wrapping as ↓
+  and ↑ do. No popup reads ← or → yet, so H and L do nothing, and the confirm dialog reads no
+  arrow, so none of the four does anything there. A popup with a field (the palette, the pickers,
+  the keys help, the add-a-machine dialog, the prompt) types the letters into it. The agent-jump
+  bar takes them as labels. With Shift, Ctrl, Cmd or Alt they are other keys. The key file's
+  `popup` section still comes first.
 - **Copy** (`ctrl-g [`). The file's `copy` keys come first, then Cmd+C (copy and leave), then
   copy mode's Vim grammar (`crates/copy-mode`, `model::mode::vim_key`), then one-key global
   bindings for keys the grammar doesn't read (Cmd and Alt chords, Ctrl-H/J/K/L). `tab.close` and

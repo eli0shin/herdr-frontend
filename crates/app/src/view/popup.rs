@@ -131,22 +131,11 @@ pub fn listing(s: &State, list: &ListPopup) -> Option<Listing> {
     })
 }
 
-/// Whether the popup types into [`overlay::FIELD`].
-pub fn has_field(state: &PopupState) -> bool {
-    match state {
-        PopupState::List(list) => !matches!(
-            list.popup,
-            Popup::Settings | Popup::SortMenu | Popup::AgentMachines | Popup::Machines
-        ),
-        PopupState::Prompt(_) => true,
-        PopupState::Jump(_) | PopupState::Confirm(_) | PopupState::Menu(_) => false,
-    }
-}
-
-/// The element the open popup's keyboard goes to: its field, else its box.
+/// The element the open popup's keyboard goes to: its field ([`overlay::FIELD`], when
+/// [`PopupState::has_field`]), else its box.
 pub fn focus_key(mode: &Mode) -> &'static str {
     match mode {
-        Mode::Popup(state) if has_field(state) => overlay::FIELD,
+        Mode::Popup(state) if state.has_field() => overlay::FIELD,
         Mode::Popup(state) => box_key(state),
         Mode::Copy(_) => crate::view::copy::KEY,
         _ => overlay::FIELD,

@@ -68,6 +68,8 @@ the settings dialog's Machines row.
   - on a server that ends programs at logout (`keeps_running_after_logout: false`):
     `sudo loginctl enable-linger -- <user>`, run there once.
 - "Add a machine" opens the add dialog.
+- ↑/↓ or J/K move (wrapping); the dialog and the machine's menu have no text field
+  (`docs/keys.md` "Modes").
 - Enter or a click on a machine opens its menu: "Connect now" while it isn't connected
   (`machine.connect`), "Copy <command>" for each command it needs, Rename (the prompt;
   `machine.rename`; addresses with the old name stop working) and Remove (asks first;
