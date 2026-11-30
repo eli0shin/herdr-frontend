@@ -143,9 +143,9 @@ pane and closes the SSH channel itself, inside a
 which gives it a short while to finish. It reconnects when it comes back, as after any dropped
 connection (`herdr-core-protocol.md` §1 "Reconnect"): a fresh snapshot, documents read again, and
 every shown pane reattached with `resumed: true`. If the network vanishes before the app can
-close (a tunnel, flight mode), the core keeps the phone's viewers until the SSH session times out
-(the client's `ServerAliveInterval` or sshd's `ClientAliveInterval` keepalives), or until the
-desktop's next real use takes the size back.
+close (a tunnel, flight mode), the core keeps the phone's viewers until the Mac's end of the SSH
+session ends: sshd's `ClientAliveInterval` (off by default; setting it on the Mac shortens the
+wait) or TCP's own timeouts. The desktop's next real use takes the size back sooner.
 
 ### Shared state, config and the rule about Herdr app's files
 
@@ -369,7 +369,7 @@ are in `crates/app/src/state.rs` and carry over unchanged:
    to the desktop, the next most recently active viewer (`viewers.rs` `detach`). The desktop's
    terminal resizes on the `size` event, and that resize sends Neovim the report at the desktop's
    grid. Nothing has to be clicked. If the network died first, the size stays with the phone
-   until SSH's keepalive ends the session or the desktop pane is used.
+   until sshd ends the session on the Mac or the desktop pane is used.
 4. **Real use takes it back, on either side.** The desktop takes it back on focus, a click,
    typing or coming to the front, and the phone takes it back on showing or focusing a pane, each
    with RESIZE then FOCUS(1) and, under mode 2048, its in-band report again.
