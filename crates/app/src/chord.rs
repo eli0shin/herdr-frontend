@@ -11,15 +11,16 @@
 use model::{Chord, Key as Named, Mods, Press};
 use rune::{Key, KeyEvent};
 
-/// Whether the keymap's `cmd` is held: ⌘ on macOS, Super elsewhere (`docs/research/linux.md`
-/// "Keys"), the key in ⌘'s place, so one `keys.json` means the same keys on both.
+/// Whether the keymap's `cmd` is held: ⌘ on macOS and iOS, Super elsewhere
+/// (`docs/research/linux.md` "Keys"), the key in ⌘'s place, so one `keys.json` means the same
+/// keys on both.
 ///
-/// On macOS Rune reports ⌘ as `cmd`. Elsewhere Rune sets `cmd` with Ctrl, its primary shortcut
+/// On macOS Rune reports ⌘ as `cmd`, and so does the iOS host (`docs/ios.md` "Keys"). Elsewhere Rune sets `cmd` with Ctrl, its primary shortcut
 /// key there, so a key's `cmd` says only that Ctrl is down: Super is `logo`. A `cmd` without
 /// Ctrl, which neither a keyboard nor a Rune script sends there (a script's `"cmd"` holds Ctrl
 /// too), still counts, for hand-built events (tests, `e2e::key_event`).
 pub fn command(m: rune::Mods) -> bool {
-    if cfg!(target_os = "macos") {
+    if cfg!(target_vendor = "apple") {
         m.cmd
     } else {
         m.logo || (m.cmd && !m.ctrl)

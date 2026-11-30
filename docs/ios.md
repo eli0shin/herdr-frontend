@@ -38,8 +38,9 @@ the device, so the core's own machine goes by the name it was added under
   the Rune key event macOS would give: ⌘ as `cmd` (with `logo`), Control as `ctrl`, Option as
   `alt`, the character the key types unmodified as the key's base (`Tx::key_base`), and where the
   key sits for the kitty protocol. So ctrl-b, ctrl-; and the jump keys, the ctrl-g prefix and its
-  keys (t, v, h, q, …) and the ⌘ keys work as on the Mac. The view stays first responder, so keys
-  reach it with or without the on-screen keyboard.
+  keys (t, v, h, q, …) and the ⌘ keys work as on the Mac, and the default `keys.json` is the
+  Mac's (`model::ELI_KEYS`). The view stays first responder, so keys reach it with or without the
+  on-screen keyboard.
 - **Escape is the key bar's**, and a hardware keyboard's Esc key. Nothing else stands in for it.
 - **The on-screen keyboard** comes up when a terminal is tapped or a text field is focused, and
   types with nothing corrected, capitalized or made smart. Return, Backspace and Tab type their
