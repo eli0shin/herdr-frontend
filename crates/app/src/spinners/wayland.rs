@@ -25,8 +25,9 @@
 //!   device pixel ([`Grid`]), and the ring is drawn into its buffer at the offset left over, so
 //!   it lands on the device pixels Rune laid its box out on.
 //!
-//! The window's rings are in these surfaces only once they exist ([`ready`]); until then, and
-//! anywhere they can't be made (X11, a compositor missing a global), Rune draws them.
+//! The window's rings are in these surfaces only once they exist ([`became_ready`] sets
+//! `State::native_spinners`); until then, and anywhere they can't be made (X11, a compositor
+//! missing a global, tried once), Rune draws them.
 
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,11 +59,12 @@ use crate::view::spinner::{PERIOD, RADIUS, RING_OPACITY, STEPS, STROKE, VIEW, st
 /// for the compositor to have applied it, which waits on the frame before it (a refresh or two).
 const SETTLE: Duration = Duration::from_millis(50);
 
-/// The rings are in subsurfaces: the view lays out empty boxes for them.
-static READY: AtomicBool = AtomicBool::new(false);
-
-/// They came, and the view hasn't been told ([`became_ready`]).
+/// The subsurfaces came, and the window hasn't been told ([`became_ready`]).
 static BECAME: AtomicBool = AtomicBool::new(false);
+
+/// They can't be made for this window (not Wayland, or a global is missing): it isn't tried
+/// again, and Rune draws the rings.
+static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 /// The window's rings. The UI thread places them after its frames, and the step thread
 /// ([`Ticker`]) turns them.
@@ -71,11 +73,6 @@ static LAYERS: Mutex<Option<Layers>> = Mutex::new(None);
 thread_local! {
     static SCRATCH: std::cell::RefCell<Vec<MotionElement>> =
         const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Whether the rings are in subsurfaces ([`super::ready`]).
-pub(super) fn ready() -> bool {
-    READY.load(Ordering::Acquire)
 }
 
 /// Whether they came since this was last asked ([`super::became_ready`]).
@@ -104,11 +101,14 @@ pub(super) fn frame_drawn(rt: &Runtime<State>) {
     };
     let mut guard = layers();
     if guard.is_none() {
+        if UNAVAILABLE.load(Ordering::Acquire) {
+            return;
+        }
         let Some(made) = Layers::on(&handle) else {
+            UNAVAILABLE.store(true, Ordering::Release);
             return;
         };
         *guard = Some(made);
-        READY.store(true, Ordering::Release);
         BECAME.store(true, Ordering::Release);
         drop(guard);
         if let Some(wake) = &rt.state.urgent_waker {
@@ -125,7 +125,6 @@ pub(super) fn frame_drawn(rt: &Runtime<State>) {
 
 /// The display is closing: the surfaces go first, while it's still open.
 pub(super) fn display_closing() {
-    READY.store(false, Ordering::Release);
     if let Some(mut l) = layers().take() {
         l.stop();
     }
@@ -170,8 +169,8 @@ struct Look {
     ring: [f64; 3],
     /// The part of the buffer that shows the ring, its box's visible part: `[x0, y0, x1, y1]`.
     clip: [f64; 4],
-    /// The toasts' column over it, left out: `[x0, y0, x1, y1]`.
-    covered: Option<[f64; 4]>,
+    /// The toasts' column and Rune's tooltip over it, left out: `[x0, y0, x1, y1]` each.
+    covered: Vec<[f64; 4]>,
     /// The ring's color, gamma-encoded sRGB, with the box's opacity in its alpha.
     color: [f64; 4],
 }
@@ -208,7 +207,11 @@ impl Look {
             buffer: ((nx * grid.device) as u32, (ny * grid.device) as u32),
             ring: [x - origin.0, y - origin.1, w.min(h)],
             clip: local([vx, vy, vw, vh]),
-            covered: p.covered.map(|c| local(c.map(d))),
+            covered: [p.covered, p.tooltip]
+                .into_iter()
+                .flatten()
+                .map(|c| local(c.map(d)))
+                .collect(),
             color: srgb(color, p.opacity),
         })
     }
@@ -231,7 +234,7 @@ impl Look {
                 let (x, y) = (px as f64 + 0.5, py as f64 + 0.5);
                 let at = (py * w + px) * 4;
                 let inside = |b: [f64; 4]| x >= b[0] && x < b[2] && y >= b[1] && y < b[3];
-                let a = if !inside(self.clip) || self.covered.is_some_and(inside) {
+                let a = if !inside(self.clip) || self.covered.iter().any(|c| inside(*c)) {
                     0.0
                 } else {
                     let (dx, dy) = (x - centre.0, y - centre.1);
@@ -654,6 +657,7 @@ mod tests {
             visible: rect,
             opacity: 1.0,
             covered: None,
+            tooltip: None,
         }
     }
 
@@ -758,10 +762,13 @@ mod tests {
         let mut p = placement([0.0, 0.0, 24.0, 24.0]);
         p.visible = [0.0, 0.0, 24.0, 12.0];
         p.covered = Some([0.0, 0.0, 6.0, 24.0]);
+        p.tooltip = Some([20.0, 0.0, 4.0, 4.0]);
         let look = Look::new(&p, Grid::new(1.0), Color::WHITE).unwrap();
         assert_eq!(look.buffer, (24, 12));
         // Twelve o'clock's arc is in the visible half; the toasts take the left quarter.
         assert_eq!(pixel(&look, 0, 18, 5)[3], 255);
         assert_eq!(pixel(&look, 0, 3, 8), [0; 4]);
+        // The tooltip takes the top right corner, over the arc's end.
+        assert_eq!(pixel(&look, 0, 21, 2), [0; 4]);
     }
 }

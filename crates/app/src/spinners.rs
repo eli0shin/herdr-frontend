@@ -72,6 +72,10 @@ pub struct Placement {
     pub opacity: f32,
     /// The toasts' column, where it overlaps the visible part: the layer leaves it out.
     pub covered: Option<[f32; 4]>,
+    /// The `.help` tooltip Rune draws, where it overlaps the visible part: the layer leaves it
+    /// out too. Only on Linux, where Rune draws tooltips in the window; macOS shows them in a
+    /// window of their own.
+    pub tooltip: Option<[f32; 4]>,
 }
 
 /// The rings' layers for the frame `rt` last drew, in tree order: none for a box that's
@@ -86,6 +90,11 @@ pub fn placements(rt: &Runtime<State>, scratch: &mut Vec<MotionElement>) -> Vec<
         .iter()
         .find(|e| key(e) == Some(TOASTS))
         .map(|e| window(e.visible));
+    // Window points, x y w h, as the toasts' are.
+    let tooltip = rt
+        .help_tooltip()
+        .map(|(_, r)| r)
+        .filter(|_| cfg!(target_os = "linux"));
     scratch
         .iter()
         .filter(|e| key(e) == Some(NATIVE))
@@ -96,6 +105,7 @@ pub fn placements(rt: &Runtime<State>, scratch: &mut Vec<MotionElement>) -> Vec<
             visible: window(e.visible),
             opacity: e.opacity,
             covered: toasts.filter(|t| overlap(*t, window(e.visible))),
+            tooltip: tooltip.filter(|t| overlap(*t, window(e.visible))),
         })
         .collect()
 }
@@ -124,19 +134,9 @@ pub fn window_opened() {
     std::sync::LazyLock::force(&ORIGIN);
 }
 
-/// Whether the window's rings can be layers of their own now: on macOS always, on Linux once
-/// their Wayland subsurfaces exist (`wayland`), elsewhere never.
-pub fn ready() -> bool {
-    #[cfg(target_os = "macos")]
-    return true;
-    #[cfg(target_os = "linux")]
-    return wayland::ready();
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    return false;
-}
-
-/// Whether the rings' layers came since the last time this was asked: the view lays out boxes
-/// for them (`State::pump`). Only Linux's come after the window opens.
+/// Whether the rings' layers came since the last time this was asked: the window draws its rings
+/// in them from then on (`State::pump` sets `native_spinners`). Only Linux's come after the
+/// window opens, once its Wayland subsurfaces exist (`wayland`).
 pub fn became_ready() -> bool {
     #[cfg(target_os = "linux")]
     return wayland::became_ready();
@@ -172,10 +172,9 @@ pub fn frame_drawn(rt: &Runtime<State>) {
     if rt.state.native_spinners {
         mac::frame_drawn(rt);
     }
+    // Every live window: its first frame makes the subsurfaces, if it's on Wayland.
     #[cfg(target_os = "linux")]
-    if rt.state.native_spinners {
-        wayland::frame_drawn(rt);
-    }
+    wayland::frame_drawn(rt);
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = rt;
     // A scroll that held the rings in Rune has stopped: a frame whose poll sees it
@@ -656,6 +655,7 @@ mod mac {
                 visible: r,
                 opacity: 1.0,
                 covered: None,
+                tooltip: None,
             }
         }
 

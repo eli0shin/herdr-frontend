@@ -504,7 +504,7 @@ pub struct State {
     pub window: Keeper,
     /// The window draws the working rings in layers of their own (`crate::spinners`): a live
     /// window on macOS, and on Linux once their Wayland subsurfaces exist
-    /// (`spinners::ready`). Headless runs, scenes and tests draw them in Rune.
+    /// (`spinners::became_ready`). Headless runs, scenes and tests draw them in Rune.
     pub native_spinners: bool,
     /// The last view drew the rings in Rune because a list was scrolling
     /// ([`State::spinners_native`]), for the frame after it stops to hand them back.
@@ -779,7 +779,6 @@ impl State {
             crate::spinners::SCROLL_HANDOVER && self.wheel.moving(crate::spinners::SCROLL_HOLD);
         self.rings_held.set(self.native_spinners && scrolling);
         self.native_spinners
-            && crate::spinners::ready()
             && !scrolling
             && !matches!(
                 self.model.mode(),
@@ -1961,7 +1960,11 @@ impl State {
         changed |= self.refresh_agents(now);
         // The rings' layers came, or a scroll that held the rings in Rune stopped: the view lays
         // out their boxes again.
-        changed |= crate::spinners::became_ready() | self.take_rings_due_back();
+        if crate::spinners::became_ready() {
+            self.native_spinners = true;
+            changed = true;
+        }
+        changed |= self.take_rings_due_back();
         changed | std::mem::take(&mut self.redraw)
     }
 

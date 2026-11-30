@@ -111,7 +111,8 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
                 let mut s = State::new(Box::new(link::Offline), home, keeper);
                 s.reveal = Some(reveal);
                 s.urgent_waker = Some(std::sync::Arc::new(move || handle.wake_urgent()));
-                s.native_spinners = cfg!(any(target_os = "macos", target_os = "linux"));
+                // On Linux, once the window's Wayland subsurfaces exist (`State::pump`).
+                s.native_spinners = cfg!(target_os = "macos");
                 // An installed app checks GitHub for a newer release; a checkout's build doesn't.
                 s.updates = update::Updates::installed(state.as_deref());
                 if let Some(tap) = tap {

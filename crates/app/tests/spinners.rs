@@ -104,6 +104,7 @@ fn each_layer_sits_on_its_ring_in_its_row_at_every_zoom() {
             assert!(near(layer.visible, window), "nothing clips it: {layer:?}");
             assert_eq!(layer.opacity, 1.0);
             assert_eq!(layer.covered, None);
+            assert_eq!(layer.tooltip, None);
             // On its ring, 12 points square, in its sidebar row or tab pill.
             let ring = ancestor(&all, b, &["spinner", "tab-working"]);
             assert_eq!(ring.rect, b.rect);
