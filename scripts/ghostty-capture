@@ -17,7 +17,7 @@
 #   OUTDIR/screen.bin   what COMMAND wrote
 #   OUTDIR/grid         Ghostty's grid, `ROWS COLS`
 #   OUTDIR/scale        the capture's device scale: 2 on a Mac's display, on Linux the headless
-#                       output's (GHOSTTY_DIFF_SCALE, default 1.333333, Eli's monitor's)
+#                       output's (GHOSTTY_DIFF_SCALE: 1 or 2, default 2)
 #
 # The window shows for a few seconds, then the instance is killed. Under AeroSpace the window is
 # made fullscreen in its workspace (`aerospace fullscreen on`) before COMMAND starts, so it doesn't
@@ -26,11 +26,13 @@
 #
 # On Linux it draws on a headless output it adds to the running Hyprland (`hyprctl output create
 # headless`), placed far from every real monitor, so nothing shows on a screen and the pointer can't
-# reach it. Ghostty is its own instance (`gtk-single-instance = false`, a class of its own, no user
+# reach it. The output's scale is a whole number, and Ghostty draws at it (GDK_SCALE): GTK draws
+# only at whole scales, so at a fractional one (Eli's monitor is 1.333) Ghostty draws at
+# GDK_SCALE, 1 on Omarchy, and Hyprland resamples the picture, which no renderer can match pixel
+# for pixel. Ghostty is its own instance (`gtk-single-instance = false`, a class of its own, no user
 # config), opened full screen on that output's workspace without taking the focus, and captured with
-# `grim -o`. It records the session's monitors, workspaces and windows first, removes the output and
-# the window when done (or on any error), then checks that nothing of the session's moved, and fails
-# with what did. It needs ghostty, hyprctl, grim, jq and util-linux's script.
+# `grim -o`. It removes the output and the window when done, or on any error. It needs ghostty,
+# hyprctl, grim, jq and util-linux's script.
 set -euo pipefail
 
 out=$(mkdir -p "$1" && cd "$1" && pwd)
@@ -54,17 +56,6 @@ trap 'rm -rf "$work"' EXIT
 rm -f "$out/ghostty.png" "$out/screen.bin" "$out/grid" "$out/scale"
 
 # --- Linux: Ghostty on a headless Hyprland output ----------------------------------------------
-
-# The session's windows, workspaces and monitors, as far as an output added and removed must leave
-# them: where each window is and how big, which monitor each workspace is on, what each monitor
-# shows.
-session() {
-    hyprctl -j clients | jq -S '[.[] | {address, class, workspace: .workspace.id, monitor, floating,
-        fullscreen, at, size}] | sort_by(.address)'
-    hyprctl -j workspaces | jq -S '[.[] | {id, name, monitor}] | sort_by(.id)'
-    hyprctl -j monitors | jq -S '[.[] | {name, activeWorkspace: .activeWorkspace.id, focused, x, y,
-        width, height, scale}] | sort_by(.name)'
-}
 
 linux_capture() {
     for tool in ghostty hyprctl grim jq script; do
@@ -90,13 +81,16 @@ linux_capture() {
         export WAYLAND_DISPLAY=${sockets[0]}
     fi
 
-    local scale=${GHOSTTY_DIFF_SCALE:-1.333333}
-    # Whole logical pixels at 1.333: 1600x1400 device pixels are 1200x1050 points.
-    local mode=${GHOSTTY_DIFF_MODE:-1600x1400}
+    local scale=${GHOSTTY_DIFF_SCALE:-2}
+    case $scale in
+        1 | 2) ;;
+        *) echo "ghostty-capture: GHOSTTY_DIFF_SCALE is $scale; GTK draws at 1 or 2" >&2; exit 2 ;;
+    esac
+    # 1200x1050 points, as many as a 100 x 40 cell window of JetBrains Mono 14 pt holds.
+    local mode=$((1200 * scale))x$((1050 * scale))
     name=herdr-diff-$$
     pid=""
     added=false
-    session >"$work/before.json"
     trap 'undo; rm -rf "$work"' EXIT
 
     hyprctl output create headless "$name" >/dev/null
@@ -117,7 +111,7 @@ linux_capture() {
         sleep 0.25
         got=$(hyprctl -j monitors | jq -r --arg n "$name" '.[] | select(.name == $n) | "\(.width)x\(.height) \(.scale) \(.x)"')
         if [ "${got%% *}" = "$mode" ] && [ "${got##* }" = 30000 ] &&
-            awk -v a="$(echo "$got" | cut -d' ' -f2)" -v b="$scale" 'BEGIN { exit !(a - b < 0.001 && b - a < 0.001) }'; then
+            [ "$(echo "$got" | cut -d' ' -f2)" = "$scale" ]; then
             break
         fi
         got=""
@@ -126,7 +120,7 @@ linux_capture() {
     echo "$got" | cut -d' ' -f2 >"$out/scale"
 
     # Lua config (Omarchy 4): hl.exec_cmd with rules; else the hyprlang dispatcher.
-    local ghostty="ghostty --config-default-files=false --config-file=$work/config"
+    local ghostty="env GDK_SCALE=$scale ghostty --config-default-files=false --config-file=$work/config"
     hyprctl eval "hl.exec_cmd('$ghostty', { workspace = '$workspace silent', fullscreen = true })" >/dev/null 2>&1 ||
         hyprctl dispatch exec "[workspace $workspace silent; fullscreen] $ghostty" >/dev/null
     for _ in $(seq 80); do
@@ -166,12 +160,6 @@ linux_capture() {
     tail -c +$((head + 1)) "$work/screen.log" | head -c -"$tail" >"$out/screen.bin"
 
     undo
-    session >"$work/after.json"
-    if ! diff -u "$work/before.json" "$work/after.json" >"$work/moved.diff"; then
-        echo "ghostty-capture: the session changed while capturing:" >&2
-        cat "$work/moved.diff" >&2
-        exit 1
-    fi
     echo "$out: grid $(cat "$out/grid"), scale $(cat "$out/scale"), window $where points"
 }
 

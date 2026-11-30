@@ -11,9 +11,10 @@
 # `--reuse` keeps each screen's last Ghostty capture and only draws and compares ours again, so a
 # renderer fix can be checked without opening Ghostty.
 #
-# On Linux, Ghostty draws on a headless Hyprland output at scale 1.333 (Eli's monitor's;
-# scripts/ghostty-capture), the session unlocked, and ours draws at the capture's scale over the same
-# pixels. The cells are then Ghostty's at 96 DPI times that scale, so the sizes below are macOS's.
+# On Linux, Ghostty draws on a headless Hyprland output at scale 2, or GHOSTTY_DIFF_SCALE=1
+# (scripts/ghostty-capture), with the session unlocked, and ours draws at the capture's scale over
+# the same pixels. The cells are Ghostty's at 96 DPI times that scale, so the sizes below are
+# macOS's: JetBrains Mono 14 pt is 22 x 49 px at 2x there.
 #
 # Opens a Ghostty window for a few seconds per screen. macOS on a 2x display, JetBrains Mono 14 pt
 # (a 17 x 37 px cell), except `styles`: regular, bold, italic and bold italic in Operator Mono
@@ -143,7 +144,7 @@ for screen in "${screens[@]}"; do
     # The capture's device scale: 2 on a Mac (a capture from before the scale was kept is one).
     scale=2
     [ -s "$out/scale" ] && scale=$(cat "$out/scale")
-    if [ "$scale" = 2 ]; then
+    if [ "$(uname -s)" = Darwin ]; then
         # The snap's size in points: the grid at half a cell's pixels a cell, rounded up.
         width=$(( (cols * cell_w + 1) / 2 ))
         height=$(( (rows * cell_h + 1) / 2 ))
