@@ -27,7 +27,14 @@ fn scratch(name: &str) -> PathBuf {
 
 /// The iOS app on an iPad, on the demo core as the machine "MacBook", with its own home.
 fn runtime(name: &str) -> (Runtime<State>, PathBuf) {
+    let (rt, _, dir) = runtime_with_core(name);
+    (rt, dir)
+}
+
+/// [`runtime`], with the fake core, to read what the app sent it.
+fn runtime_with_core(name: &str) -> (Runtime<State>, herdr_frontend::link::Fake, PathBuf) {
     let dir = scratch(name);
+    let fake = fixtures::demo_core();
     let mut rt = app().headless_runtime(PAD, Env::new(true, 2.0));
     rt.state = State::new(
         Box::new(Offline),
@@ -42,10 +49,10 @@ fn runtime(name: &str) -> (Runtime<State>, PathBuf) {
     rt.state
         .set_ios(Ios::new(Device::Pad, machines, AppKey::default()));
     rt.state.window_sized(PAD.0, PAD.1);
-    rt.state.connect(Box::new(fixtures::demo_core()));
+    rt.state.connect(Box::new(fake.clone()));
     rt.state.settle();
     frames(&mut rt, 3);
-    (rt, dir)
+    (rt, fake, dir)
 }
 
 fn frames(rt: &mut Runtime<State>, n: usize) {
@@ -314,5 +321,55 @@ fn letting_the_core_go_never_waits_for_a_connect_under_way() {
         started.elapsed() < std::time::Duration::from_secs(1),
         "waited {:?}",
         started.elapsed()
+    );
+}
+
+#[test]
+fn a_short_tap_on_a_terminal_tracking_the_mouse_is_a_click_at_that_cell() {
+    use herdr_frontend::link::Out;
+    let (mut rt, fake, _) = runtime_with_core("tap-click");
+    // `t1`, the focused pane's terminal, reset to a shell that turns on SGR mouse reports.
+    fake.output("t1", b"\x1bc$ \x1b[?1000h\x1b[?1006h");
+    frames(&mut rt, 3);
+    let grid = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("screen") && e.path.contains("pane-pn-1/"))
+        .expect("t1's grid");
+    let (w, h) = rt.state.face(2.0).cell_pt();
+    // The middle of column 4, row 2 (1-based 5;3 in the report).
+    let (x, y) = (grid.rect[0] + 4.5 * w, grid.rect[1] + 2.5 * h);
+    let from = fake.sent_to("t1").len();
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    rt.touch(1, TouchPhase::Ended, x, y, 0.08);
+    frames(&mut rt, 3);
+    rt.state.settle();
+    let sent: Vec<u8> = fake.sent_to("t1")[from..]
+        .iter()
+        .filter_map(|o| match o {
+            Out::Input(bytes) => Some(bytes.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(String::from_utf8(sent).unwrap(), "\x1b[<0;5;3M\x1b[<0;5;3m");
+    assert!(
+        rt.state.ios().unwrap().keyboard,
+        "the tap still brings up the keyboard"
+    );
+
+    // A program that leaves the mouse hears nothing from a tap.
+    fake.output("t1", b"\x1b[?1000l");
+    frames(&mut rt, 3);
+    let from = fake.sent_to("t1").len();
+    rt.touch(2, TouchPhase::Started, x, y, 1.0);
+    rt.touch(2, TouchPhase::Ended, x, y, 1.08);
+    frames(&mut rt, 3);
+    assert!(
+        fake.sent_to("t1")[from..]
+            .iter()
+            .all(|o| !matches!(o, Out::Input(_))),
+        "{:?}",
+        &fake.sent_to("t1")[from..]
     );
 }

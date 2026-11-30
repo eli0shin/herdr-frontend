@@ -61,8 +61,10 @@ the device, so the core's own machine goes by the name it was added under
 
 ## Touch
 
-- A tap presses (a row, a button, a pane, which it focuses). A tap on a terminal that doesn't
-  move brings up the keyboard.
+- A tap presses (a row, a button, a pane, which it focuses). A short tap on a terminal brings
+  up the keyboard, and a program tracking the mouse hears it as a left click at that cell (Pi's
+  message groups open on a tap). The app keeps only long presses (the touch selection) and drags
+  (scrolling) for itself.
 - **Scrolling is the desktop's**: a finger dragging on a terminal scrolls it as the trackpad does,
   pixel by pixel into its history, or the program's when it takes the wheel, and a flick coasts
   on with iOS's momentum (UIScrollView's normal deceleration, 0.998 a millisecond); a flick that
