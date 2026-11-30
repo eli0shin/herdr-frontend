@@ -291,6 +291,35 @@ notarization and stapling, and `spctl`'s verdict.
 
 No Actions budget is needed while the repository is public.
 
+### Linux
+
+`scripts/release-linux [<out-dir>]` (default `target/dist`; `just package` runs it on Linux)
+builds the Linux download, for x86_64 only:
+
+- `herdr-frontend-<version>-linux-x86_64.tar.gz`: one folder, `herdr-frontend/`, holding
+  `bin/herdr-frontend`, the desktop entry `share/applications/dev.herdr.frontend.desktop` (named
+  for the app id the window reports), its icon
+  `share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg`, and in `share/doc/herdr-frontend/`
+  `LICENSE`, `THIRD-PARTY-NOTICES.md` and every local file the notices link to, as the macOS
+  bundle's `Resources` has them;
+- `herdr-frontend-<version>-linux-x86_64.tar.gz.sha256`, its SHA-256 (`sha256sum -c` checks it).
+
+It builds the release profile, as `just bundle` does, then:
+
+1. Checks what the binary needs from the machine (`readelf -d`): glibc and libxkbcommon. Wayland,
+   X11, Vulkan and fontconfig are opened at run time, so a library outside that list fails the
+   build rather than a launch on a machine without it. It reports the newest glibc symbol version
+   the binary uses. Built on Ubuntu 24.04, that's at most glibc 2.39.
+2. Writes the tarball with sorted names, no owner and the release commit's time, so the same tree
+   gives the same bytes.
+3. Unpacks it as a download would, and checks the one folder, the entry, the icon and the
+   licenses, and that the binary's own `--version` reports the version being released.
+4. Writes the SHA-256 file and prints both paths. On Actions it also writes `tarball` and `sha256`
+   to the step's outputs.
+
+There's no signing on Linux. The checksum comes from the same release, which is the trust Eli's
+other Linux tools' installs have (`docs/research/linux.md` "Auto-update and `install.sh`").
+
 ## Installing and updating
 
 Releases install and update the way Eli's other tools do (eli0shin/repos and

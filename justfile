@@ -60,9 +60,9 @@ ghostty-diff *screens:
 bundle:
     scripts/bundle-macos
 
-# Build the release download, target/dist/herdr-frontend-<version>-macos.dmg and .sha256 (Apple silicon; docs/release.md).
+# Build the release download into target/dist with its .sha256: herdr-frontend-<version>-macos.dmg on an Apple silicon Mac, herdr-frontend-<version>-linux-x86_64.tar.gz on Linux (docs/release.md).
 package:
-    scripts/release-macos
+    {{ if os() == "linux" { "scripts/release-linux" } else { "scripts/release-macos" } }}
 
 # Run `just package`'s Developer ID signing with a throwaway self-signed identity, into target/dist-dry-run/.
 package-dry-run:
