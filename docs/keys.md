@@ -27,7 +27,7 @@ the table of `research/feature-inventory.md` §22).
   Eli's `mod:copy-mode`) applies in copy mode, before copy mode's own keys. The app skips other
   `layout:<name>` and `mod:<name>` sections, which belong to layouts and mods herdr-frontend
   doesn't have. Any other section name is an error.
-- **Keys** use Eli's syntax: modifiers `cmd`, `ctrl`, `alt` and `shift` joined to the key by
+- **Keys** use Eli's syntax: modifiers `cmd` (⌘), `ctrl`, `alt` and `shift` joined to the key by
   `-`, and a sequence separated by spaces (`ctrl-g shift-q`: press Ctrl+G, release, then
   Shift+Q). A shifted key matches when written either way: `ctrl-g shift-1` and `ctrl-g !`, or
   `cmd-shift-]` and `cmd-}`. Popups and copy mode take single keys only.
@@ -50,6 +50,11 @@ half-saved file. At start, a config folder without a key file gets the defaults 
 That and the escape hatch above are the only writes the app makes in the config folder.
 
 ## How a key travels
+
+On Linux `ctrl` is the Control key, as on macOS. Rune also reports Ctrl there as its `cmd` (its
+primary shortcut key), which the app doesn't read as ⌘ (`chord::command`). No Linux key is `cmd`
+yet, and Super chords name nothing: which key `cmd` is on Linux waits on Eli
+(`docs/research/linux.md` "Keys").
 
 1. `chord::press` names the key by what it types with no modifiers (`Tx::key_base`). When Shift
    changed the character, the press carries that spelling too. A headless key with no base

@@ -91,7 +91,7 @@ use crate::control::{self, Control, Probe};
 use crate::e2e::{self, Tap};
 use crate::home::{Home, SavedZoom, VIEW, ZOOM};
 use crate::keyfile::{self, Loaded, Watcher};
-use crate::keys::KeyInfo;
+use crate::keys::{KeyInfo, term_mods};
 use crate::link::{Link, News, Offline, Out, Upload};
 use crate::shared::{self, Shared};
 use crate::toast::{self, Toasts};
@@ -3836,22 +3836,6 @@ impl State {
 /// counted to a thousandth first.
 pub fn whole(lines: f32) -> f32 {
     ((lines * 1000.0).round() / 1000.0).trunc()
-}
-
-/// Rune's modifiers as a terminal's (Cmd is Super).
-fn term_mods(m: rune::Mods) -> terminal::Mods {
-    let mut mods = terminal::Mods::NONE;
-    for (held, bit) in [
-        (m.shift, terminal::Mods::SHIFT),
-        (m.ctrl, terminal::Mods::CTRL),
-        (m.alt, terminal::Mods::ALT),
-        (m.cmd || m.logo, terminal::Mods::SUPER),
-    ] {
-        if held {
-            mods = mods | bit;
-        }
-    }
-    mods
 }
 
 /// Ctrl+V, for a program to read the clipboard's image itself.
