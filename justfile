@@ -10,7 +10,7 @@ default:
 build:
     cargo build
 
-# Run the pin, build lock and version checks, fmt, clippy, the tests and the bindings check, as CI does.
+# Run the pin, build lock and version checks, fmt, clippy, the tests and the bindings check (CI runs it on Linux and macOS).
 test: check-pins
     scripts/test-build-lock
     scripts/sync-version --check
@@ -33,8 +33,9 @@ snap scene="hello" *args: build
     {{bin}} --snap target/snap/{{scene}}.png --scene {{scene}} {{args}}
     echo target/snap/{{scene}}.png
 
-# Run the full app and Herdr app through the scenarios on isolated cores, screenshot each step
-# into target/e2e/<run>/ (opens windows on your display; docs/e2e.md).
+# Run the full app through the scenarios on isolated cores, checking each step and screenshotting it
+# into target/e2e/<run>/, beside Herdr app where it's installed (opens windows on your display;
+# docs/e2e.md). CI runs `just e2e --app frontend`.
 e2e *args:
     HERDR_E2E=1 cargo test -p herdr-frontend --test e2e -- {{args}}
 
@@ -91,10 +92,6 @@ check-pins:
 # Regenerate crates/ghostty-vt-sys/src/bindings.rs from the pinned headers (`--check` fails on a diff).
 bindings *args:
     cargo run --locked -p ghostty-vt-sys --features bindgen --bin ghostty-vt-bindgen -- {{args}}
-
-# Run what CI runs, on this Mac, so the macOS-only code and tests are checked too: prints `local-ci: PASS <sha>`.
-ci:
-    scripts/local-ci
 
 # Serve the throwaway iOS/iPadOS UI prototype (ticket 073, prototypes/ios/) to this Mac and to a
 # phone or iPad on the same network. `prototypes/ios/shots.sh` re-renders its screenshots.

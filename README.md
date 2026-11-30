@@ -120,7 +120,7 @@ just snap [scene] # render a scene headless to target/snap/<scene>.png
 just bundle       # build target/release/herdr-frontend.app (`just install` installs it)
 just package      # build the release download in target/dist/: the .dmg on a Mac, the tarball on Linux (docs/release.md)
 just icon         # regenerate the app icon from assets/icon/herdr-frontend.icon (needs Xcode)
-just e2e          # the full app and Herdr app through every scenario, screenshots side by side
+just e2e          # the full app through every scenario, checked and screenshot (beside Herdr app if installed)
 just ghostty-diff # compare the terminal renderer with Ghostty.app (opens Ghostty windows)
 just pane-budget  # time many terminal panes changing at once against the 120 Hz frame
 just check-pins   # check the Rune pin against Rune's patch list at that rev

@@ -115,7 +115,7 @@ for the upload and the notes edit, which `version.yml` grants the `artifacts` jo
 
 ### Where it builds
 
-On a macOS runner, only for a release. Cross-compiling from Linux was the first choice and isn't
+On a macOS runner. Cross-compiling from Linux was the first choice and isn't
 allowed:
 
 - Linking the app needs the macOS SDK. Rune links AppKit, Metal, QuartzCore and CoreText, and the
@@ -132,11 +132,12 @@ allowed:
 - Signing and notarization could run on Linux (`rcodesign`), but they'd only help if the build
   could.
 
-So one job runs on GitHub's macOS runner, which is Apple hardware, and only from this workflow,
-never on a PR or a push. Standard runners, macOS included, are free and unlimited in public
-repositories ([GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)),
-so a release costs nothing. If the repository goes private, each release's macOS minutes draw on
-the account's included Actions usage. `ci.yml` stays on Linux.
+So the release build runs on GitHub's macOS runner, which is Apple hardware, from this workflow
+only. Standard runners, macOS included, are free and unlimited in public repositories
+([GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)),
+so a release costs nothing, and neither do `ci.yml`'s macOS jobs, which build and test every PR
+on the same runners (but never sign or package). If the repository goes private, the macOS
+minutes draw on the account's included Actions usage.
 
 ### What it builds
 
