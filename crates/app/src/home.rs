@@ -9,6 +9,9 @@
 //! - `keys.json`: the key file ([`crate::keyfile`]).
 //! - `settings.json`, `themes/`, `programs.json`, `icons/` and `program-icons/`: the look and
 //!   preferences ([`crate::config`]).
+//! - `frontend`: the frontend selection file Eli's tools read (`docs/cli.md` "Frontend
+//!   selection"). The app never reads it, and it stays under `$XDG_CONFIG_HOME` even when
+//!   `$HERDR_FRONTEND_HOME` is set.
 //!
 //! The state folder ([`crate::control::state_home`]: `$XDG_STATE_HOME/herdr-frontend`, else
 //! `~/.local/state/herdr-frontend`) holds everything the app writes:
