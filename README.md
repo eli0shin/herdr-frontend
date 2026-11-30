@@ -99,7 +99,9 @@ o.window("dev\\.herdr\\.frontend", { tag = "+terminal" })
 
 Untagged, Omarchy's universal copy (Super+C) sends Ctrl+C, which interrupts the terminal's
 program. Tagged, it sends a terminal's copy chord (Ctrl+Insert on Omarchy 4.0, Ctrl+Shift+C on
-4.5). Omarchy also suppresses every window's maximize request, so a double click on the tab
+4.5), and both copy. On Linux, `cmd` in `keys.json` is Super, and the default keys add Ghostty's
+Linux keys for what Omarchy's Super chords keep from the window (`docs/keys.md` "On Linux").
+Omarchy also suppresses every window's maximize request, so a double click on the tab
 strip does nothing there, as on macOS. `docs/research/linux.md` has the rest of the Linux plan.
 
 ## Develop

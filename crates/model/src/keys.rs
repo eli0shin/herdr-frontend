@@ -50,6 +50,9 @@ pub enum Key {
     Space,
     Backspace,
     Delete,
+    /// Insert: Ctrl+Insert copies on Linux, as in Ghostty and what Omarchy's Super+C sends a
+    /// terminal.
+    Insert,
     Left,
     Right,
     Up,
@@ -69,6 +72,7 @@ const NAMED: &[(&str, Key)] = &[
     ("space", Key::Space),
     ("backspace", Key::Backspace),
     ("delete", Key::Delete),
+    ("insert", Key::Insert),
     ("left", Key::Left),
     ("right", Key::Right),
     ("up", Key::Up),
@@ -300,8 +304,46 @@ pub const RESET: &str = "ctrl-alt-shift-escape";
 pub const KEY_FILE: &str = "keys.json";
 
 /// Eli's `keys.json` (`feature-inventory.md` §22): the default key file, written to the home
-/// when it has none.
-pub const ELI_KEYS: &str = include_str!("keys.json");
+/// when it has none. On Linux it's [`ELI_LINUX_KEYS`].
+pub const ELI_KEYS: &str = if cfg!(target_os = "macos") {
+    ELI_MAC_KEYS
+} else {
+    ELI_LINUX_KEYS
+};
+
+/// Eli's Herdr app `keys.json`, verbatim: the default on macOS.
+pub const ELI_MAC_KEYS: &str = include_str!("keys.json");
+
+/// The default on Linux: [`ELI_MAC_KEYS`] with Ghostty's Linux keys beside them, for the actions
+/// whose `cmd` (Super) chords Omarchy keeps (`docs/research/linux.md` "Keys"), and Ctrl+Insert
+/// and Ctrl+Shift+C to copy, in copy mode too. Nothing of the macOS file is changed or left out
+/// ([`LINUX_ADDITIONS`]).
+pub const ELI_LINUX_KEYS: &str = include_str!("keys-linux.json");
+
+/// What [`ELI_LINUX_KEYS`] adds to [`ELI_MAC_KEYS`]: section, keys and action, from the GTK
+/// defaults Eli's Linux Ghostty runs (`ghostty +show-config`).
+pub const LINUX_ADDITIONS: &[(&str, &str, &str)] = &[
+    ("global", "ctrl-shift-t", "tab.new"),
+    ("global", "ctrl-shift-w", "tab.close"),
+    ("global", "ctrl-shift-p", "app.palette"),
+    ("global", "ctrl-,", "app.settings"),
+    ("global", "ctrl-shift-o", "pane.split:right"),
+    ("global", "ctrl-shift-e", "pane.split:down"),
+    ("global", "ctrl-shift-enter", "pane.zoom"),
+    ("global", "ctrl-alt-left", "pane.go:left"),
+    ("global", "ctrl-alt-right", "pane.go:right"),
+    ("global", "ctrl-alt-up", "pane.go:up"),
+    ("global", "ctrl-alt-down", "pane.go:down"),
+    ("global", "ctrl-=", "app.zoom_in"),
+    ("global", "ctrl-+", "app.zoom_in"),
+    ("global", "ctrl--", "app.zoom_out"),
+    ("global", "ctrl-0", "app.zoom_reset"),
+    ("mod:copy-mode", "ctrl-insert", "copy_mode.yank"),
+    ("mod:copy-mode", "ctrl-shift-c", "copy_mode.yank"),
+    ("terminal", "ctrl-shift-f", "terminal.search"),
+    ("terminal", "ctrl-shift-c", "terminal.copy"),
+    ("terminal", "ctrl-insert", "terminal.copy"),
+];
 
 /// A key sequence bound to an action.
 #[derive(Clone, Debug, PartialEq)]
@@ -527,10 +569,73 @@ impl Keymap {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::{Popup, TerminalAction};
+    use crate::action::{CopyAction, Popup, TerminalAction};
 
     fn seq(text: &str) -> Vec<Chord> {
         Chord::parse_sequence(text).unwrap()
+    }
+
+    /// The Linux default is the macOS file with [`LINUX_ADDITIONS`] beside it: nothing of the
+    /// macOS file changed or missing, no key bound twice in a section.
+    #[test]
+    fn the_linux_default_is_the_mac_file_and_ghosttys_linux_keys() {
+        use serde_json::{Map, Value};
+        let read = |text: &str| serde_json::from_str::<Map<String, Value>>(text).unwrap();
+        let mut want = read(ELI_MAC_KEYS);
+        for (section, keys, action) in LINUX_ADDITIONS {
+            let section_keys = want[*section].as_object_mut().unwrap();
+            let before = section_keys.insert(keys.to_string(), Value::from(*action));
+            assert_eq!(before, None, "{section} {keys} is a new key");
+        }
+        assert_eq!(read(ELI_LINUX_KEYS), want);
+        assert_eq!(Keymap::from_json(ELI_LINUX_KEYS).map(|_| ()), Ok(()));
+    }
+
+    #[test]
+    fn the_linux_default_reaches_with_ctrl_what_omarchy_keeps_from_super() {
+        let k = Keymap::from_json(ELI_LINUX_KEYS).unwrap();
+        let at = |contexts: &[Context], keys: &str| match k
+            .lookup_in(contexts, &[Press::new(Chord::parse(keys).unwrap())])
+        {
+            Lookup::Action(action) => Some(action.clone()),
+            _ => None,
+        };
+        let normal = [Context::Terminal, Context::Layout, Context::Global];
+        for (keys, mac) in [
+            ("ctrl-shift-p", "cmd-shift-p"),
+            ("ctrl-shift-enter", "cmd-shift-enter"),
+            ("ctrl-=", "cmd-="),
+            ("ctrl-0", "cmd-0"),
+            ("ctrl-shift-t", "cmd-t"),
+            ("ctrl-shift-w", "cmd-w"),
+            ("ctrl-shift-o", "cmd-d"),
+            ("ctrl-shift-e", "cmd-shift-d"),
+            ("ctrl-alt-left", "cmd-alt-left"),
+            ("ctrl-,", "cmd-,"),
+            ("ctrl-shift-f", "cmd-f"),
+            ("ctrl-shift-c", "cmd-c"),
+            ("ctrl-insert", "cmd-c"),
+        ] {
+            assert!(at(&normal, keys).is_some(), "{keys}");
+            assert_eq!(
+                at(&normal, keys),
+                at(&normal, mac),
+                "{keys} does what {mac} does"
+            );
+        }
+        // Copy mode copies and leaves with Omarchy's terminal copy chords too.
+        let yank = Some(Action::Copy(CopyAction::Yank));
+        assert_eq!(at(&[Context::Copy], "ctrl-insert"), yank);
+        assert_eq!(at(&[Context::Copy], "ctrl-shift-c"), yank);
+        // Paste stays Ctrl+V (Eli's Super+V), and Ctrl+Shift+V the image.
+        assert_eq!(
+            at(&normal, "ctrl-v"),
+            Some(Action::Terminal(TerminalAction::Paste))
+        );
+        assert_eq!(
+            at(&normal, "ctrl-shift-v"),
+            Some(Action::Terminal(TerminalAction::PasteImage))
+        );
     }
 
     #[test]
@@ -800,7 +905,7 @@ mod tests {
 
     #[test]
     fn keys_for_lists_every_sequence_of_an_action() {
-        let k = Keymap::eli();
+        let k = Keymap::from_json(ELI_MAC_KEYS).unwrap();
         let keys: Vec<String> = k
             .keys_for(&Action::TabNew)
             .iter()

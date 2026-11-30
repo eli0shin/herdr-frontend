@@ -439,7 +439,7 @@ pub fn vim_key(press: Press) -> Option<copy_mode::Key> {
         Key::End => V::End,
         Key::PageUp => V::PageUp,
         Key::PageDown => V::PageDown,
-        Key::Tab | Key::Delete | Key::F(_) => return None,
+        Key::Tab | Key::Delete | Key::Insert | Key::F(_) => return None,
     })
 }
 

@@ -75,6 +75,7 @@ pub fn key_event(chord: &Chord) -> KeyEvent {
         ModelKey::Tab => Key::Tab,
         ModelKey::Backspace => Key::Backspace,
         ModelKey::Delete => Key::Delete,
+        ModelKey::Insert => Key::Insert,
         ModelKey::Left => Key::Left,
         ModelKey::Right => Key::Right,
         ModelKey::Up => Key::Up,

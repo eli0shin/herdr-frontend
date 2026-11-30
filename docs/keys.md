@@ -9,7 +9,9 @@ progress. The app turns each Rune key event into a press and steps the model wit
 `keys.json` sits in herdr-frontend's config folder (`$XDG_CONFIG_HOME/herdr-frontend`, else
 `~/.config/herdr-frontend`; `docs/settings.md` "Config and state"). It uses the format of Eli's
 Herdr app `keys.json`, and the default file is that file verbatim (`crates/model/src/keys.json`,
-the table of `research/feature-inventory.md` §22).
+the table of `research/feature-inventory.md` §22). On Linux the default is
+`crates/model/src/keys-linux.json`: the same file with Ghostty's Linux keys beside it
+([On Linux](#on-linux)).
 
 ```json
 {
@@ -49,12 +51,35 @@ parse counts as bad only after it stays the same for another look, so the app do
 half-saved file. At start, a config folder without a key file gets the defaults written to it.
 That and the escape hatch above are the only writes the app makes in the config folder.
 
-## How a key travels
+## On Linux
 
-On Linux `ctrl` is the Control key, as on macOS. Rune also reports Ctrl there as its `cmd` (its
-primary shortcut key), which the app doesn't read as ⌘ (`chord::command`). No Linux key is `cmd`
-yet, and Super chords name nothing: which key `cmd` is on Linux waits on Eli
-(`docs/research/linux.md` "Keys").
+`cmd` is Super, the key in ⌘'s place, and `ctrl` is the Control key, so one `keys.json` means
+the same keys on both machines (`chord::command`). Rune reports Ctrl as its `cmd` on Linux (its
+primary shortcut key). The app reads Super for `cmd` instead.
+
+Omarchy keeps most Super chords for itself, so they never reach the window
+(`docs/research/linux.md` "Keys"). The Linux default file adds, beside Eli's keys, the Ghostty
+Linux keys Eli's Linux Ghostty runs, for the actions only those Super chords reach
+(`model::keys::LINUX_ADDITIONS`):
+
+| Keys | Action | macOS key |
+| --- | --- | --- |
+| `ctrl-shift-t`, `ctrl-shift-w` | New tab, close tab | `cmd-t`, `cmd-w` |
+| `ctrl-shift-o`, `ctrl-shift-e` | Split right, split down | `cmd-d`, `cmd-shift-d` |
+| `ctrl-alt-<arrow>` | Pane focus | `cmd-alt-<arrow>` |
+| `ctrl-shift-enter` | Pane zoom | `cmd-shift-enter` |
+| `ctrl-shift-p` | Palette | `cmd-shift-p` |
+| `ctrl-,` | Settings | `cmd-,` |
+| `ctrl-=`, `ctrl-+`, `ctrl--`, `ctrl-0` | Zoom in, out, reset | `cmd-=`, `cmd-+`, `cmd--`, `cmd-0` |
+| `ctrl-shift-f` (terminal) | Search | `cmd-f` |
+| `ctrl-shift-c`, `ctrl-insert` (terminal and copy mode) | Copy | `cmd-c` |
+
+Omarchy's Super+C sends a window tagged `terminal` Ctrl+Insert (Ctrl+Shift+C on Omarchy 4.5),
+which copies; README "With Hyprland" has the rule that tags it. Eli's Super+V sends Ctrl+V, which
+pastes (`ctrl-v`), and `ctrl-shift-v` stays the image paste. The picker, help and pane swap stay
+on the `ctrl-g` sequences.
+
+## How a key travels
 
 1. `chord::press` names the key by what it types with no modifiers (`Tx::key_base`). When Shift
    changed the character, the press carries that spelling too. A headless key with no base
