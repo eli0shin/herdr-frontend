@@ -251,7 +251,8 @@ fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
             .rect
     };
     let [lx, ly, lw, lh] = find(&rt, "ag-list");
-    for _ in 0..NOTCHES {
+    // To the list's end, which brings the first working row up under the brand row.
+    for _ in 0..3 {
         rt.wheel_xy(lx + lw / 2.0, ly + lh / 2.0, 0.0, -40.0);
         frames(&mut rt, 1);
     }
@@ -265,10 +266,6 @@ fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
     let (_, tip) = rt.help_tooltip().expect("the sort button's tooltip");
     let window = tip.map(|v| v * zoom);
     let shown = layers(&rt);
-    eprintln!("list {:?} tip {tip:?} window {window:?}", [lx, ly, lw, lh]);
-    for p in &shown {
-        eprintln!("{p:?}");
-    }
     let overlaps = |a: [f32; 4], b: [f32; 4]| {
         a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
     };
@@ -281,6 +278,3 @@ fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
         "the tooltip is over a ring"
     );
 }
-
-#[cfg(target_os = "linux")]
-const NOTCHES: usize = 3;
