@@ -1105,6 +1105,75 @@ fn an_edit_racing_another_clients_write_is_replayed_on_its_copy() {
 }
 
 #[test]
+fn an_edit_another_clients_write_overtook_gives_way_without_a_toast() {
+    let mut core = three_tabs();
+    let mut m = connected(&mut core);
+    // Herdr app closes tb3, but this screen hasn't heard yet and moves it.
+    let mut value = core.docs[&None].0.clone();
+    value["spaces"][0]["tabs"].as_array_mut().unwrap().remove(2);
+    core.docs.insert(None, (value, 2));
+    let fx = drive(
+        &mut m,
+        &mut core,
+        Action::MoveTab {
+            tab: "tb3".into(),
+            to: 0,
+        },
+    );
+    assert!(
+        !fx.iter().any(|e| matches!(e, Effect::Toast(_))),
+        "nothing said: {fx:?}"
+    );
+    assert_eq!(core.version(None), 2, "the edit was dropped, not written");
+    assert_eq!(tab_ids(&core.doc(None), "sp1"), ["tb1", "tb2"]);
+    let tabs: Vec<_> = m
+        .world()
+        .machine(None)
+        .unwrap()
+        .mirror
+        .shown()
+        .unwrap()
+        .spaces[0]
+        .tabs
+        .iter()
+        .map(|t| t.id.clone())
+        .collect();
+    assert_eq!(tabs, ["tb1", "tb2"], "the core's layout shows");
+}
+
+#[test]
+fn a_layout_that_cant_be_read_says_so_only_when_an_edit_is_made() {
+    let mut core = three_tabs();
+    let mut m = connected(&mut core);
+    core.down.push(None);
+    core.down_kind = ErrorKind::NeedsUpdate;
+    // A resync reads the layout again, and the read fails.
+    let snapshot = core.snapshot();
+    let fx = drive(&mut m, &mut core, snapshot);
+    assert!(
+        !fx.iter().any(|e| matches!(e, Effect::Toast(_))),
+        "nothing said on a read: {fx:?}"
+    );
+    assert!(matches!(
+        m.world().machine(None).unwrap().mirror.layout(),
+        Layout::Blocked(_)
+    ));
+    let fx = drive(
+        &mut m,
+        &mut core,
+        Action::MoveTab {
+            tab: "tb1".into(),
+            to: 1,
+        },
+    );
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Toast(t) if t.title == "Layout unavailable")),
+        "{fx:?}"
+    );
+}
+
+#[test]
 fn edits_to_an_unreadable_layout_are_refused_with_a_toast() {
     let mut core = three_tabs();
     let mut m = model::Model::new(HOME);

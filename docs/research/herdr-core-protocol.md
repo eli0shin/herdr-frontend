@@ -369,7 +369,8 @@ schema is herdr-app's serde types (`app:src/mirror.rs`, `app:src/layout.rs`):
      known version. Keep one request in flight per machine and coalesce edits made meanwhile.
   3. On `conflict`, `doc.get`, then replay the *intent* on the fresh copy: split this pane, close
      that tab. Drop the intent if its target is gone, and retry a bounded number of times.
-     Replaying is what avoids herdr-app's discard-and-toast.
+     Replaying is what avoids herdr-app's discard-and-toast. A dropped intent shows no toast:
+     the window shows the core's copy, and Eli didn't want "Layout changed elsewhere" at all.
   4. On a `doc` event, `missed`, or reconnect: `doc.get` and replace that machine's part of the
      model, reapplying this screen's private view where its ids still exist (as
      `View::apply_machine` does).
@@ -656,6 +657,8 @@ are worth raising upstream for herdr-app: use `resumed` for hidden and reattache
   calls through it fail with `needs_update` ("hc machine update <m>"). Old remote cores lack newer
   methods. herdr-app turns `needs_update` and `needs_login` on `doc.*` into a "Layout unavailable"
   notice and doesn't retry on a timer, only on the next `doc` event, `missed`, or reconnect.
+  herdr-frontend retries the same way but shows no notice for the failed read; it says "Layout
+  unavailable" only when Eli makes an edit the layout can't take.
 - **Recommended minimum for herdr-frontend: hc 0.1.22.** It is what's installed here, and it is
   the first version with the `docs` subscription filter and the reconnect-size fix. Everything
   else the design uses arrived earlier: `size`/`display` on `terminal.run` (0.1.18),
