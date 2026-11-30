@@ -441,16 +441,16 @@ Each of these is its own ticket, and the order follows what Eli sees most:
 
 8. **Ghostty diff on Linux.** Done: `just ghostty-diff` runs on Linux under Hyprland
    ([Ghostty diff on Linux](#ghostty-diff-on-linux)). That's the measuring tool for the next two.
-9. **The terminal text on Linux.** Done for JetBrains Mono, open for Operator Mono
-   ([The text on Linux](#the-text-on-linux)): Rune's `Hinted` mode, Ghostty's FreeType centering
-   and FreeType's whole-pixel ppem for the cell put JetBrains Mono on Ghostty's pixels. Operator
-   Mono, a CFF font, is hinted by FreeType's CFF driver in light mode, not by the autohinter
-   `Hinted` runs, so it stays off; step 10 closes it.
-10. **CFF fonts and the glyph atlas on Linux.** Draw CFF fonts (Operator Mono) as FreeType does
-    in light mode. Measured ([CFF fonts](#cff-fonts)): it's one line in Rune, which puts Operator
-    Mono on Ghostty's pixels at 1x and 2x; how it lands is open. Then
-    the glyph atlas on Linux: fontconfig fallback, emoji and the Nerd Font, behind
-    `glyph::rasterize`; the diff checks Nerd Font icons and emoji.
+9. **The terminal text on Linux.** Done ([The text on Linux](#the-text-on-linux)): Rune's
+   `Hinted` mode, Ghostty's FreeType centering and FreeType's whole-pixel ppem for the cell put
+   JetBrains Mono on Ghostty's pixels. Operator Mono, a CFF font, stays off by a known and
+   accepted amount (step 10).
+10. **CFF fonts on Linux.** Closed, known and accepted ([CFF fonts](#cff-fonts)). FreeType hints
+    CFF fonts like Operator Mono with its CFF driver's hinter in light mode, and Rune's `Hinted`
+    autohints them. A one-line change in Rune would put Operator Mono on Ghostty's pixels at 1x
+    and 2x; Eli decided to leave it, with no fork or patch of Rune. The glyph atlas this step also
+    listed (Ghostty's fallback, emoji and Nerd Font icons, constrained as Ghostty constrains
+    them) isn't built for Linux: there those cells stay ones Rune shapes.
 11. **Spinners and the GPU at rest.** `just latency --idle` on Linux (DRM fdinfo GPU time for us
     and Hyprland). Then keep Rune's rings, or move them to subsurfaces if the numbers say so.
 12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
@@ -587,8 +587,7 @@ Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
 - **JetBrains Mono** (`colors`, `nvim`, `nvim-checklist`, `boxes`, `images`) is on Ghostty's
   pixels: no pixel off by more than 64 at 2x, a mean difference under 1 of 255, and the ink
   within 0.03 px.
-- **Operator Mono** (`styles`, `long`, `long-20.4`), Eli's font, is mixed, and step 9 stays
-  open for it. It lost its horizontal offset (−0.18 px at 2x, +0.16 at 1x, now 0.01), which was
+- **Operator Mono** (`styles`, `long`, `long-20.4`), Eli's font, is mixed. It lost its horizontal offset (−0.18 px at 2x, +0.16 at 1x, now 0.01), which was
   the centering, and 20.4 pt at 1x has Ghostty's cell. But it sits 0.1 to 0.3 px higher than
   Ghostty's, more of its pixels are off by more than 64 than under `Off` (2% to 3%, from 1% to
   1.7%), `long` at 1x and `long-20.4` at 2x have a larger mean difference than under `Off`, and
@@ -597,7 +596,7 @@ Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
   `FT_MODULE_DRIVER_HINTS_LIGHTLY` (`cffdrivr.c:1328`), so in light mode FreeType hints it with
   the driver's own (Adobe's) CFF hinter rather than the autohinter (`ftobjs.c:1013-1015`). Rune's
   `Hinted` always autohints. JetBrains Mono, a TrueType font, is autohinted in light mode by both,
-  which is why it matches. Step 10 draws CFF fonts as FreeType does.
+  which is why it matches. It's known and accepted ([CFF fonts](#cff-fonts)).
 
 All of it is behind `terminal::face::FREETYPE` and `Engine`: macOS draws, measures and centers
 exactly as before.
@@ -630,7 +629,9 @@ Operator Mono is then on Ghostty's pixels as JetBrains Mono is, with ink 1.02 ti
 The change is Rune's to make: the grid's text is Rune's `GridRow` line, rasterized by Rune, and
 our glyph atlas draws only the cells it constrains. Drawing every Linux cell through an atlas of
 our own, or saving pre-hinted outlines as per-size font files, would work around Rune rather than
-fix it.
+fix it. Eli decided (2026-11-30) to leave it: no fork or patch of Rune. Operator Mono on Linux
+stays as the "after" column of the table in [The text on Linux](#the-text-on-linux), and the
+gap is known and accepted.
 
 ## Testing
 
