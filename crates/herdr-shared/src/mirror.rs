@@ -15,8 +15,9 @@
 //!   the projection at the known version, carrying every edit made since the last one.
 //! - On `conflict` it reads again and replays the intents on the fresh copy. Intents whose target
 //!   is gone are dropped and reported; after [`MAX_REPLAYS`] conflicts in a row the rest are too.
-//!   The screen then shows the core's copy. Nothing is said about it: Eli never asked to hear
-//!   about edits another screen's write overtook.
+//!   The screen then shows the core's copy. An edit dropped on replay is not told: Eli never
+//!   asked to hear about edits another screen's write overtook. Giving up after the conflicts
+//!   is told ([`Report::notice`]): edits Eli made weren't saved.
 //! - A failed round says nothing either. An edit made while the layout can't take one is refused
 //!   with [`EditError::Unavailable`], and the caller says why ([`Mirror::layout`]).
 //! - A `doc` event announcing a newer version, a `missed`, or a reconnect makes it read again.
@@ -63,6 +64,8 @@ pub struct Report {
     /// Edits given up: their target was gone on the fresh copy (or they were already in it, when
     /// a write's reply was lost), or the conflicts didn't stop.
     pub dropped: Vec<Intent>,
+    /// Something to tell the person: the edits were given up after [`MAX_REPLAYS`] conflicts.
+    pub notice: Option<String>,
 }
 
 /// Why an edit wasn't taken.
@@ -269,6 +272,7 @@ impl Mirror {
         Report {
             changed: self.shown() != before,
             dropped,
+            notice: None,
         }
     }
 
@@ -301,6 +305,7 @@ impl Mirror {
                 Report {
                     changed: self.shown() != before,
                     dropped,
+                    notice: Some("Layout kept changing elsewhere; edits were not saved".into()),
                 }
             }
             Err(error) => {
@@ -555,6 +560,7 @@ mod tests {
         let _ = write(&mut m);
         let report = m.finish_write(Err(conflict()));
         assert_eq!(report.dropped, [rename("c1", "mine")]);
+        assert!(report.notice.is_some());
         assert!(m.pending().is_empty());
     }
 

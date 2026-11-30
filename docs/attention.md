@@ -76,9 +76,11 @@ agent (`Model::alert_toast`):
   clipboard, reads "Copied" and leaves the card up.
 - **Pane navigation failed**: Ctrl+H/J/K/L couldn't run `nvim` (`docs/keys.md`).
 - **Layout unavailable**: an edit, new tab, new space or split Eli made that a machine's layout
-  can't take now (not read yet, unreachable, needing an update or a login, or unreadable). Only
-  something Eli did says so: a layout read that fails in the background shows nothing, and a
-  machine that needs a login or an update shows that in the sidebar.
+  can't take now (not read yet, unreachable, needing an update or a login, or unreadable), or
+  edits given up because the layout kept changing elsewhere (a sixth conflict in a row, after
+  `MAX_REPLAYS` replays: "Layout kept changing elsewhere; edits were not saved"). Only something
+  Eli did says so: a layout read that fails in the background shows nothing, and a machine that
+  needs a login or an update shows that in the sidebar.
 - Edits another screen's write overtook say nothing. On a version conflict the window replays its
   edits on the core's copy; one whose target is gone is dropped, and the window shows the core's
   layout. Herdr app's "Layout changed elsewhere" toast has no counterpart.
