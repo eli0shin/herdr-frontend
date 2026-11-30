@@ -304,8 +304,9 @@ pub const RESET: &str = "ctrl-alt-shift-escape";
 pub const KEY_FILE: &str = "keys.json";
 
 /// Eli's `keys.json` (`feature-inventory.md` §22): the default key file, written to the home
-/// when it has none. On Linux it's [`ELI_LINUX_KEYS`].
-pub const ELI_KEYS: &str = if cfg!(target_os = "macos") {
+/// when it has none: the Mac's on macOS and iOS (an iPad's keyboard has ⌘, and the keys are the
+/// desktop's, `docs/ios.md`), [`ELI_LINUX_KEYS`] on Linux.
+pub const ELI_KEYS: &str = if cfg!(target_vendor = "apple") {
     ELI_MAC_KEYS
 } else {
     ELI_LINUX_KEYS

@@ -18,7 +18,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 use crate::metrics::FaceMetrics;
 
 /// Ghostty's `font.face.default_dpi`: the DPI of a 1x screen.
-pub const DEFAULT_DPI: f32 = if cfg!(target_os = "macos") {
+pub const DEFAULT_DPI: f32 = if cfg!(target_vendor = "apple") {
     72.0
 } else {
     96.0

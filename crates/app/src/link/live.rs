@@ -121,6 +121,15 @@ fn rpc(error: Error) -> RpcError {
 }
 
 impl Link for Live {
+    fn close_in_background(self: Box<Self>) {
+        let spawned = std::thread::Builder::new()
+            .name("hc-close".into())
+            .spawn(move || drop(self));
+        if let Err(e) = spawned {
+            eprintln!("herdr-frontend: can't close the core's connection off the UI thread: {e}");
+        }
+    }
+
     fn start(&mut self, wake: rune::Waker) {
         if self.supervisor.is_some() {
             return;

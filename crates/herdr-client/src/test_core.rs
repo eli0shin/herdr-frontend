@@ -48,6 +48,11 @@ impl FakeCore {
     pub fn transport(&self) -> Transport {
         Transport::Socket(self.path.clone())
     }
+
+    #[cfg_attr(not(feature = "ssh"), allow(dead_code))]
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
 }
 
 impl Drop for FakeCore {

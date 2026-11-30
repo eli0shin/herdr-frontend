@@ -1,0 +1,60 @@
+[package]
+name = "herdr-frontend-ios"
+description = "herdr-frontend on iPhone and iPad: the UIKit host around the app's Rune runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+herdr-client = { path = "../herdr-client", features = ["ssh"] }
+herdr-frontend = { path = "../app" }
+rune = { workspace = true }
+serde_json = "1.0.154"
+
+# The UIKit host (`src/host/`): the app, its scene and window, the Metal view Rune draws into, the
+# display link, touches, the keyboards and the clipboard. Only on iOS; the versions Rune's tree uses.
+[target.'cfg(target_os = "ios")'.dependencies]
+dispatch2 = "0.3.1"
+objc2 = "0.6.5"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSNotification", "NSObject", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSValue"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-metal", "CADisplayLink", "CALayer", "CAFrameRateRange", "CAMetalLayer"] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-foundation",
+    "objc2-quartz-core",
+    "UIApplication",
+    "UIColor",
+    "UICommand",
+    "UIDevice",
+    "UIDocumentPickerViewController",
+    "UIEvent",
+    "UIGeometry",
+    "UIGestureRecognizer",
+    "UIInterface",
+    "UIKey",
+    "UIKeyConstants",
+    "UIOpenURLContext",
+    "UIPanGestureRecognizer",
+    "UIPasteboard",
+    "UIPinchGestureRecognizer",
+    "UIPress",
+    "UIPressesEvent",
+    "UIResponder",
+    "UIScene",
+    "UISceneDefinitions",
+    "UISceneOptions",
+    "UISceneSession",
+    "UIScreen",
+    "UITextInput",
+    "UITextInputTraits",
+    "UITouch",
+    "UITraitCollection",
+    "UIView",
+    "UIViewController",
+    "UIWindow",
+    "UIWindowScene",
+] }

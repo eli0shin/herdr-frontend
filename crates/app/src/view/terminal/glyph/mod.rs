@@ -28,9 +28,9 @@
 //! all cells off macOS.
 
 pub mod constraint;
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 mod coretext;
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 pub mod discovery;
 mod tables;
 
@@ -163,7 +163,7 @@ pub fn render(
     made
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 fn rasterize(face: &Face, text: &str, constraint_width: u32) -> Option<GlyphImage> {
     let (c, presentation) = single(text)?;
     let r = coretext::render(face, c, presentation, constraint_width)?;
@@ -178,7 +178,7 @@ fn rasterize(face: &Face, text: &str, constraint_width: u32) -> Option<GlyphImag
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(target_vendor = "apple"))]
 fn rasterize(_: &Face, _: &str, _: u32) -> Option<GlyphImage> {
     None
 }
@@ -204,7 +204,7 @@ pub fn is_emoji_presentation(c: char) -> bool {
 }
 
 /// The one character a cell holds, with a variation selector read as its presentation.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_vendor = "apple", test))]
 fn single(text: &str) -> Option<(char, Presentation)> {
     let mut chars = text.chars();
     let c = chars.next()?;

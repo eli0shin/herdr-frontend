@@ -333,6 +333,9 @@ pub struct Model {
     pub(crate) review_back: Option<String>,
     /// This computer's login shell (`$SHELL`), which a tab's program runs in ([`crate::shell`]).
     pub(crate) shell: String,
+    /// What the core's own machine is called where machines are listed: the machine's name in
+    /// the iOS app, where nothing runs on the device; `None` is "This computer".
+    pub(crate) local_name: Option<String>,
     /// Each live terminal's last [`NAVIGATOR_LABEL`], so a request is acted on once.
     pub(crate) navigator: BTreeMap<String, Option<String>>,
     next_token: u64,
@@ -400,6 +403,7 @@ impl Model {
             peek: None,
             review_back: None,
             shell: "/bin/sh".into(),
+            local_name: None,
             navigator: BTreeMap::new(),
             next_token: 0,
             pending: BTreeMap::new(),
@@ -418,6 +422,20 @@ impl Model {
             last_focus: None,
             last_saved,
         }
+    }
+
+    /// What the core's own machine is called where machines are listed, in place of "This
+    /// computer" (the iOS app's connected machine).
+    pub fn set_local_name(&mut self, name: Option<String>) {
+        self.local_name = name;
+    }
+
+    /// The core's own machine's name where machines are listed: "This computer" unless
+    /// [`Model::set_local_name`] named it.
+    pub fn local_name(&self) -> &str {
+        self.local_name
+            .as_deref()
+            .unwrap_or(crate::machines::THIS_COMPUTER)
     }
 
     /// This computer's login shell (`$SHELL`; `/bin/sh` until set).

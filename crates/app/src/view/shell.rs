@@ -206,6 +206,7 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             .child(pane_input(body, &pane))
             .children(scrollbar)
             .children(find)
+            .children(crate::ios::view::selection(s, &pane, rect.w))
     });
     let rects = &laid.panes;
     let grips = rects

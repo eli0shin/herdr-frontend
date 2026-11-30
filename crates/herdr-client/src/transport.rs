@@ -10,6 +10,8 @@
 //!   `HC_SOCKET` and config `socket` rules, and on macOS repairs a core left from an earlier login.
 //! - [`Transport::Socket`]: the core's Unix socket directly. There is no autostart and no login
 //!   repair; [`socket_path`] reimplements the path rules.
+//! - `Transport::Ssh` (feature `ssh`): `hc connect` on another machine, through SSH
+//!   (`crate::ssh`), for the iOS app.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
@@ -36,6 +38,9 @@ pub enum Transport {
     /// The core's Unix socket.
     #[cfg(unix)]
     Socket(PathBuf),
+    /// `hc connect` on a machine through SSH (`crate::ssh`).
+    #[cfg(all(feature = "ssh", unix))]
+    Ssh(crate::ssh::Target),
 }
 
 /// How to run `hc connect`: which binary, and the environment changes it gets (an isolated
@@ -144,8 +149,18 @@ impl HcCommand {
 
 impl Transport {
     pub(crate) fn open(&self) -> Result<Opened, Error> {
+        self.open_until(&|| false)
+    }
+
+    /// Opens it, giving up with `Closed` once `stopped` says so (the supervisor is shutting down)
+    /// where opening can take long: an SSH dial waits up to its timeout for a machine that
+    /// doesn't answer.
+    #[cfg_attr(not(all(feature = "ssh", unix)), allow(unused_variables))]
+    pub(crate) fn open_until(&self, stopped: &dyn Fn() -> bool) -> Result<Opened, Error> {
         match self {
             Transport::Hc(hc) => hc.connect(),
+            #[cfg(all(feature = "ssh", unix))]
+            Transport::Ssh(target) => target.open(stopped),
             #[cfg(unix)]
             Transport::Socket(path) => {
                 let stream = std::os::unix::net::UnixStream::connect(path).map_err(|e| {

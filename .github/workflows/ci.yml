@@ -19,7 +19,8 @@ jobs:
   # gate. Standard GitHub-hosted runners, macOS included, are free on this public repository.
   # `check` is the Linux build and tests, `macos` the same on Apple silicon, where the macOS-only
   # code and tests run too (CoreText, the libghostty-vt xcframework link, the spinner layers, the
-  # centered fonts), and `e2e` runs the whole app through the scenarios on both (docs/e2e.md).
+  # centered fonts), `ios` builds the iOS app, and `e2e` runs the whole app through the scenarios
+  # on both (docs/e2e.md).
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -47,6 +48,19 @@ jobs:
       - uses: ./.github/actions/setup
       - name: just test
         run: just test
+
+  ios:
+    # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so neither job
+    # above builds it. Clippy for an iPhone and the simulator, then the simulator's app bundle
+    # (the icon through actool). Its plain parts (the key mapping, the iOS state, the SSH
+    # transport) are tested by `just test` above; running tests in a simulator adds nothing here.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: just ios-check
+        run: just ios-check
 
   e2e:
     # The whole app in a real window on isolated cores, through every scenario, herdr-frontend

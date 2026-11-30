@@ -195,13 +195,15 @@ impl Connection {
 
     /// `open`, handing `opening` a [`Canceller`] before the handshake starts, so another thread
     /// can end a connect that is stuck waiting for `hello`. If `opening` returns false, the
-    /// connect is abandoned at once with `Closed`.
+    /// connect is abandoned at once with `Closed`. Before that, while the transport opens (an SSH
+    /// dial, which can take its whole timeout), `stopped` saying true abandons it too.
     pub(crate) fn open_cancellable(
         transport: &Transport,
         options: &ConnectOptions,
         opening: &dyn Fn(Canceller) -> bool,
+        stopped: &dyn Fn() -> bool,
     ) -> Result<Connection, Error> {
-        Connection::open_with(transport.open()?, options, opening)
+        Connection::open_with(transport.open_until(stopped)?, options, opening)
     }
 
     pub(crate) fn open_with(

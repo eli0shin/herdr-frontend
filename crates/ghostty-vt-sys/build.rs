@@ -2,6 +2,8 @@
 //!
 //! - macOS: the release's prebuilt xcframework, its macOS slice thinned to the target's
 //!   architecture. No Zig (`terminal-rendering.md` §1).
+//! - iOS: the same xcframework's `ios-arm64` slice for a device, and `ios-arm64-simulator` for the
+//!   simulator. Each is arm64 alone, so it's copied as it is (`docs/research/ios.md` §2).
 //! - Linux: built from the release's source and deps tarballs with the pinned Zig, as
 //!   `PACKAGING-LIBGHOSTTY.md` "Building libghostty-vt" describes. The release has no prebuilt
 //!   Linux library.
@@ -86,6 +88,10 @@ const ZIG: &[(&str, Download)] = &[
 /// The macOS slice: a universal (arm64 + x86_64) static library and its headers.
 const SLICE: &str = "ghostty-vt.xcframework/macos-arm64_x86_64";
 
+/// The iOS slices, each arm64 alone: a device's and the simulator's.
+const IOS_SLICE: &str = "ghostty-vt.xcframework/ios-arm64";
+const IOS_SIM_SLICE: &str = "ghostty-vt.xcframework/ios-arm64-simulator";
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=GHOSTTY_VT_CACHE_DIR");
@@ -100,7 +106,8 @@ fn main() {
     let headers = match os.as_str() {
         "macos" => link_xcframework(&cache, &out, &lib),
         "linux" => link_source_build(&cache, &out, &lib),
-        other => panic!("ghostty-vt-sys links libghostty-vt on macOS and Linux, not {other}"),
+        "ios" => link_ios_slice(&cache, &out, &lib),
+        other => panic!("ghostty-vt-sys links libghostty-vt on macOS, iOS and Linux, not {other}"),
     };
 
     println!("cargo:rustc-link-search=native={}", lib.display());
@@ -134,6 +141,33 @@ fn link_xcframework(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
         .arg(slice.join("libghostty-vt.a"))
         .args(["-thin", arch, "-output"])
         .arg(lib.join("libghostty-vt.a")));
+    slice.join("Headers")
+}
+
+/// Copies the xcframework's iOS archive for the target (a device or the simulator) into `lib`
+/// and returns its headers.
+fn link_ios_slice(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    assert!(
+        arch == "aarch64",
+        "the libghostty-vt iOS slices are arm64 only, not {arch}"
+    );
+    let simulator = env::var("CARGO_CFG_TARGET_ABI").is_ok_and(|abi| abi == "sim");
+    let slice = if simulator { IOS_SIM_SLICE } else { IOS_SLICE };
+    let zip = fetch(cache, &XCFRAMEWORK);
+    let dest = fresh_dir(&out.join("xcframework"));
+    run(Command::new("unzip")
+        .args(["-q", "-o"])
+        .arg(&zip)
+        .arg(format!("{slice}/*"))
+        .arg("-d")
+        .arg(&dest));
+    let slice = dest.join(slice);
+    fs::copy(
+        slice.join("libghostty-vt-fat.a"),
+        lib.join("libghostty-vt.a"),
+    )
+    .unwrap();
     slice.join("Headers")
 }
 

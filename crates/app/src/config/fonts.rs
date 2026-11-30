@@ -16,6 +16,7 @@
 //! regular face, italic as Rune's oblique of it. Ghostty synthesizes those
 //! (`Collection.completeStyles`, `font-synthetic-style`); herdr-frontend doesn't yet.
 
+pub mod files;
 #[cfg(target_os = "linux")]
 pub mod fontconfig;
 pub mod sfnt;
@@ -148,7 +149,8 @@ pub fn find(family: &str, styles: [Option<&str>; 4]) -> Found {
     let mut faces: [Option<Source>; 4] = Default::default();
     for (slot, out) in Slot::ALL.into_iter().zip(&mut faces) {
         let style = styles[slot as usize].map(str::trim);
-        *out = discover(family, style, slot);
+        // Files the app reads itself first (picked in Files on iOS), then the system's fonts.
+        *out = files::find(family, style, slot).or_else(|| discover(family, style, slot));
         if out.is_none() && style.is_some() {
             unmatched.push(slot);
         }
@@ -161,7 +163,7 @@ pub fn find(family: &str, styles: [Option<&str>; 4]) -> Found {
 
 /// The face Ghostty's discovery takes for one style: the first of the sorted matches
 /// (`DiscoverIterator.next`), read from its file.
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
     use crate::view::terminal::glyph::discovery::{self, Descriptor};
     // An explicit style name replaces the traits: with both, a font-style-bold of "Italic" would
@@ -203,13 +205,13 @@ fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
     Some((path, data, index))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_vendor = "apple", target_os = "linux")))]
 fn discover(_: &str, _: Option<&str>, _: Slot) -> Option<Source> {
     None
 }
 
 /// How many faces a font file holds: a collection's count, else 1.
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 fn face_count(data: &[u8]) -> u32 {
     match skrifa::raw::FileRef::new(data) {
         Ok(skrifa::raw::FileRef::Collection(c)) => c.len(),

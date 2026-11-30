@@ -243,7 +243,7 @@ fn machine(s: &State, space: &Space) -> El {
     let c = &s.chrome;
     let (glyph, name) = match machine_of(&space.id) {
         Some(machine) => (&SERVER, machine.to_owned()),
-        None => (&MONITOR, "This computer".to_owned()),
+        None => (&MONITOR, s.model.local_name().to_owned()),
     };
     row()
         .key("tab-machine")
