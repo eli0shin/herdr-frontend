@@ -95,8 +95,6 @@ On Omarchy, tag it a terminal in `~/.config/hypr/hyprland.lua`, after Omarchy's 
 ```lua
 -- Super+C sends a terminal's copy chord, not Ctrl+C.
 o.window("dev\\.herdr\\.frontend", { tag = "+terminal" })
--- Optional: opaque, without the terminal tag's transparency.
-o.window("dev\\.herdr\\.frontend", { opacity = "1.0 override 1.0 override" })
 ```
 
 Untagged, Omarchy's universal copy (Super+C) sends Ctrl+C, which interrupts the terminal's

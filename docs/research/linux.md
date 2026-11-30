@@ -140,10 +140,6 @@ What reaches the window on Omarchy:
   counterpart of "With AeroSpace"), and the keymap needs `ctrl-shift-c` for copy. Eli's default
   `ctrl-shift-v` is `terminal.paste_image`, so on v4.5.0 `Super+V` would paste an image. On
   Eli's machine, it's `ctrl-insert` for copy, and `Super+V` reaches the existing `ctrl-v` paste.
-- The `terminal` tag also brings Omarchy's terminal opacity (`0.985` focused, `0.96` not,
-  `o.transparent_window`), which costs the compositor a blend every frame. An
-  `opacity = "1.0 override 1.0 override"` rule after it keeps the window opaque, as Omarchy's
-  floating workspaces do. Eli's `hyprland.lua` already makes every window opaque.
 
 `app.hide` and `app.hide_others` (`cmd-h`, `cmd-alt-h`) have no Wayland counterpart. They should
 do nothing on Linux.
@@ -223,14 +219,12 @@ The choice should come from a pixel diff against Ghostty on the same Linux machi
   Hyprland draws no client shadow (Omarchy: `decoration.shadow.enabled = false`). Omarchy
   suppresses maximize, which stands in for `no_zoom` there.
 - **AeroSpace → Hyprland.** AeroSpace needs a rule to tile us. Hyprland tiles us unasked. The
-  rules worth having are the ones above, in Omarchy's Lua config (`~/.config/hypr/hyprland.lua`,
+  rule worth having is the one above, in Omarchy's Lua config (`~/.config/hypr/hyprland.lua`,
   after Omarchy's defaults):
 
   ```lua
   -- herdr-frontend is a terminal: Super+C sends it a terminal's copy chord.
   o.window("dev\\.herdr\\.frontend", { tag = "+terminal" })
-  -- ...but opaque, without the terminal tag's transparency (Eli's config does this for every window).
-  o.window("dev\\.herdr\\.frontend", { opacity = "1.0 override 1.0 override" })
   ```
 
 - `.window_drag()` on the tab strip and the sidebar's top row asks the compositor to move the
@@ -620,9 +614,7 @@ free:  cmd-[ cmd-] cmd-alt-[ cmd-alt-] cmd-alt-h cmd-b cmd-d cmd-h cmd-n cmd-q c
   `terminal.paste_image`, as on the Mac.
 - **Copy needs the `terminal` tag and `ctrl-insert`.** Tag `dev.herdr.frontend` `terminal` so
   `Super+C` arrives as Ctrl+Insert, and bind `ctrl-insert` → `terminal.copy` on Linux, as Ghostty
-  does. Untagged, `Super+C` sends Ctrl+C, which interrupts the program in the pane. The
-  opacity override isn't needed on Eli's machine: his `hyprland.lua` makes every window opaque
-  (`o.window(".*", { tag = "-default-opacity", opacity = "1 1", opaque = true })`).
+  does. Untagged, `Super+C` sends Ctrl+C, which interrupts the program in the pane.
 
 ### 3. Text size
 
