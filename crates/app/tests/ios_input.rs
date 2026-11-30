@@ -55,6 +55,11 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
+/// The pane a `pane-…` key names.
+fn pane_of(key: &str) -> String {
+    key.trim_start_matches("pane-").replace(':', "/")
+}
+
 fn focused_pane_key(rt: &Runtime<State>) -> String {
     let pane = rt.state.model.focused_pane().expect("a focused pane");
     format!("pane-{}", pane.replace('/', ":"))
@@ -245,6 +250,30 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     assert!(rt.find("ios-edit-menu").is_some());
     assert!(rt.find("ios-handle-start").is_some() && rt.find("ios-handle-end").is_some());
     assert!(rt.find("menu").is_none(), "no desktop right-click menu");
+
+    // The handles' bars stand on the highlight's edges: the start's on its first cell's left,
+    // the end's on its last cell's right.
+    let ends = rt
+        .state
+        .ios_selection_ends(&pane_of(&key))
+        .expect("a selection");
+    let pane_x = rt.presented(&key).unwrap().0[0];
+    let bar_x = |k: &str| {
+        let r = rt.presented(k).unwrap_or_else(|| panic!("no {k}")).0;
+        r[0] + r[2] / 2.0
+    };
+    let start = bar_x("ios-handle-start-bar");
+    let end = bar_x("ios-handle-end-bar");
+    assert!(
+        (start - (pane_x + ends.start.0)).abs() < 1.5,
+        "start bar {start}, highlight {}",
+        pane_x + ends.start.0
+    );
+    assert!(
+        (end - (pane_x + ends.end.0)).abs() < 1.5,
+        "end bar {end}, highlight {}",
+        pane_x + ends.end.0
+    );
 
     rt.state.take_ios_requests();
     tap(&mut rt, "ios-edit-copy");
