@@ -38,6 +38,14 @@ jobs:
       - name: just test
         # The same entry point used locally: rune pins, fmt, clippy, tests and the bindings check.
         run: just test
+      - name: failed frames
+        # A frame test that fails keeps the looks and the frame between them (tests/frames).
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-failures-linux
+          path: target/tmp/frames-failures
+          if-no-files-found: ignore
 
   macos:
     # Apple silicon, the macOS the release builds on (release-artifacts.yml).
@@ -48,6 +56,13 @@ jobs:
       - uses: ./.github/actions/setup
       - name: just test
         run: just test
+      - name: failed frames
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-failures-macos
+          path: target/tmp/frames-failures
+          if-no-files-found: ignore
 
   ios:
     # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so neither job

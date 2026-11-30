@@ -38,6 +38,42 @@ impl Pixels {
             .filter(|(p, q)| p != q)
             .count()
     }
+
+    /// Where it differs from `other` (x0, y0, x1, y1 inclusive, in its own pixels) and by how
+    /// much at most in one channel, if anywhere.
+    fn difference(&self, other: &Pixels) -> Option<([usize; 4], u8)> {
+        let mut found: Option<([usize; 4], u8)> = None;
+        for (n, (p, q)) in self.rgb.chunks(3).zip(other.rgb.chunks(3)).enumerate() {
+            let delta = p
+                .iter()
+                .zip(q)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap_or(0);
+            if delta == 0 {
+                continue;
+            }
+            let (x, y) = (n % self.width, n / self.width);
+            let ([x0, y0, x1, y1], most) = found.get_or_insert(([x, y, x, y], 0));
+            (*x0, *y0, *x1, *y1) = ((*x0).min(x), (*y0).min(y), (*x1).max(x), (*y1).max(y));
+            *most = (*most).max(delta);
+        }
+        found
+    }
+
+    fn write_png(&self, path: &Path) {
+        let file =
+            std::fs::File::create(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let mut encoder = png::Encoder::new(
+            std::io::BufWriter::new(file),
+            self.width as u32,
+            self.height as u32,
+        );
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&self.rgb).unwrap();
+    }
 }
 
 /// What a run drew of its element from `start`, and the split gaps' border color.
@@ -45,6 +81,13 @@ pub struct Run {
     pub frames: Vec<Pixels>,
     pub gap: [u8; 3],
     pub start: f64,
+    /// What it ran, to run it again when a frame fails ([`assert_swaps`]).
+    name: String,
+    scene: String,
+    script: serde_json::Value,
+    area: String,
+    /// The element's top left in the window, in device pixels.
+    origin: [usize; 2],
 }
 
 impl Run {
@@ -121,6 +164,7 @@ pub fn run(name: &str, scene: &str, script: serde_json::Value, area: &str) -> Ru
 /// turns whatever the input does.
 pub fn run_from(name: &str, scene: &str, script: serde_json::Value, area: &str, start: f64) -> Run {
     let dir = scratch(name);
+    let redo = script.clone();
     let script_path = dir.join("script.json");
     std::fs::write(&script_path, script.to_string()).unwrap();
     let (out, tree) = (dir.join("frames"), dir.join("tree.json"));
@@ -189,7 +233,16 @@ pub fn run_from(name: &str, scene: &str, script: serde_json::Value, area: &str, 
         .map(|i| read(&out.join(format!("frame_{i:04}.png")), rect, &masks))
         .collect();
     let _ = std::fs::remove_dir_all(&dir);
-    Run { frames, gap, start }
+    Run {
+        frames,
+        gap,
+        start,
+        name: name.to_owned(),
+        scene: scene.to_owned(),
+        script: redo,
+        area: area.to_owned(),
+        origin: [rect[0], rect[1]],
+    }
 }
 
 /// Every frame is the first (before the input) or the last (after it), once it shows the new
@@ -211,9 +264,10 @@ pub fn assert_swaps(what: &str, run: &Run, acts: f64) {
         assert!(
             frame == before,
             "{what}: frame {i} (t = {t:.3} s) is neither the look before the input nor after it, \
-             {} of {} pixels differ from after",
+             {} of {} pixels differ from after; {}",
             frame.differing(after),
             frame.width * frame.height,
+            explain(run, i),
         );
         assert!(
             swapped.is_none(),
@@ -225,4 +279,61 @@ pub fn assert_swaps(what: &str, run: &Run, acts: f64) {
         run.t(first) <= acts + 1.5 / FPS,
         "{what}: the swap waited until frame {first}"
     );
+}
+
+/// What frame `i`, neither look, holds, for the failure: where it differs from each look and by
+/// how much, and whether the run drawn again draws it and both looks again. The app draws
+/// on a virtual clock, so a frame between the looks that comes back every run is the app's (a
+/// fade, or a look landing a frame late); one that doesn't came from the renderer or the
+/// machine. The looks and both draws go to `frames-failures/<name>/` in the tests' scratch
+/// folder, which CI keeps.
+fn explain(run: &Run, i: usize) -> String {
+    let frames = &run.frames;
+    let (before, after, frame) = (&frames[0], &frames[frames.len() - 1], &frames[i]);
+    let [ox, oy] = run.origin;
+    let place = |other: &Pixels| match frame.difference(other) {
+        Some(([x0, y0, x1, y1], most)) => format!(
+            "{} px in x {}..={}, y {}..={} of the window, by up to {most} a channel",
+            frame.differing(other),
+            ox + x0,
+            ox + x1,
+            oy + y0,
+            oy + y1,
+        ),
+        None => "none".into(),
+    };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("frames-failures")
+        .join(&run.name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    before.write_png(&dir.join("before.png"));
+    after.write_png(&dir.join("after.png"));
+    frame.write_png(&dir.join(format!("frame-{i}.png")));
+    let again = std::panic::catch_unwind(|| {
+        let name = format!("{}-again", run.name);
+        run_from(&name, &run.scene, run.script.clone(), &run.area, run.start)
+    });
+    let drawn_again = match again {
+        Ok(again) => {
+            let (first, last) = (&again.frames[0], &again.frames[again.frames.len() - 1]);
+            first.write_png(&dir.join("again-before.png"));
+            again.frames[i].write_png(&dir.join(format!("again-frame-{i}.png")));
+            last.write_png(&dir.join("again-after.png"));
+            let same = |a: &Pixels, b: &Pixels| if a == b { "the same" } else { "different" };
+            format!(
+                "drawn again, frame {i} is {}, the first frame {} and the last frame {}",
+                same(&again.frames[i], frame),
+                same(first, before),
+                same(last, after),
+            )
+        }
+        Err(_) => "drawing it again failed".into(),
+    };
+    format!(
+        "from after: {}; from before: {}; {drawn_again}; the frames are in {}",
+        place(after),
+        place(before),
+        dir.display(),
+    )
 }
