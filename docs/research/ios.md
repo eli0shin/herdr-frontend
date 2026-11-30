@@ -272,6 +272,9 @@ Compiling isn't running. These parts of `crates/app` are macOS-only or desktop-o
   [`wantsPriorityOverSystemBehavior`](https://developer.apple.com/documentation/uikit/uikeycommand/wantspriorityoversystembehavior)
   on a key command reverses that. The terminal view should take raw presses (`pressesBegan`) so
   that every key, Ctrl-G included, reaches `chord::press` and the keymap, as on the desktop.
+  The host builds each key's `Mods` itself: ⌘ as `cmd` and Control as `ctrl`, as on macOS. Off
+  macOS Rune's winit path reports Ctrl as `cmd`, which breaks every Ctrl chord in `chord.rs`
+  (`linux.md` "Keys"); under `LayerHost` that path isn't used.
 - **⌘ shortcuts.** The desktop's ⌘ bindings (⌘T, ⌘W, ⌘D, ⌘P, ⌘[ and ⌘]) work as key commands.
   iPadOS keeps a few for itself (⌘Tab, ⌘Space, ⌘H and the Globe key's shortcuts), so the keymap
   can't use those. Holding ⌘ shows the app's key commands, which is a free keys help.
