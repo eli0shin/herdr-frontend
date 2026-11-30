@@ -17,6 +17,9 @@
 //!
 //! Only the faces the line draws from change. The cell, the character map and the glyph atlas
 //! (`super::glyph`, which centers its own glyphs) keep reading the installed faces.
+//!
+//! On Linux the shift is Ghostty's FreeType one ([`shift`]): a whole number of pixels, and only
+//! for a face narrower than its cell, so the hinted outlines stay on the pixel grid.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -107,8 +110,7 @@ impl Centered {
             Some(_) => return face,
             None => {}
         }
-        let dx =
-            font_shift::ghostty_dx(f64::from(face.metrics.cell_width), face.metrics.face_width);
+        let dx = shift(f64::from(face.metrics.cell_width), face.metrics.face_width);
         let name = format!("{} centered {:x}", family.private, hash(&(key.1, key.2)));
         let job = Job {
             key: key.clone(),
@@ -292,6 +294,19 @@ fn save(dir: &Path, stem: &str, keep: &str, file: &str, bytes: &[u8]) -> std::io
         }
     }
     Ok(())
+}
+
+/// Ghostty's shift for a face `face_width` pixels wide in a cell `cell_width` wide: CoreText's
+/// fraction of a pixel on macOS, FreeType's whole pixels on Linux (`terminal::face::FREETYPE`).
+/// FreeType's face is as wide as its hinted advance, which it rounds to a whole pixel
+/// (`FT_PIX_ROUND`), so the face is rounded here; the cell's own `face_width` stays exact, for the
+/// line's glyphs to step a cell apart.
+fn shift(cell_width: f64, face_width: f64) -> f64 {
+    if terminal::face::FREETYPE {
+        font_shift::freetype_dx(cell_width, face_width.round())
+    } else {
+        font_shift::ghostty_dx(cell_width, face_width)
+    }
 }
 
 /// A PostScript name as a file name: letters and digits, anything else `_`.

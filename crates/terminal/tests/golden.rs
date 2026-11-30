@@ -6,12 +6,13 @@
 //! `tests/coretext.rs` checks the inputs against CoreText, which is where Ghostty gets them.
 //!
 //! The numbers are Ghostty's on macOS, so every size here is built at its 72 DPI
-//! ([`macos_size`]), and they hold on any platform.
+//! ([`macos_size`]) and read as its CoreText face reads them, and they hold on any platform. Its
+//! Linux face, FreeType's, has goldens of its own ([`freetype_cells_are_ghosttys_on_linux`]).
 
 mod common;
 
 use common::FontFile;
-use terminal::{CellSize, DesiredSize, FaceMetrics, Metrics, Modifier, Modifiers};
+use terminal::{CellSize, DesiredSize, Engine, FaceMetrics, Metrics, Modifier, Modifiers};
 
 /// The whole-pixel metrics, in the order of [`Metrics`].
 #[derive(Debug, PartialEq, Eq)]
@@ -50,7 +51,9 @@ fn macos_size(points: f32, scale: f32) -> DesiredSize {
 }
 
 fn metrics(data: &[u8], points: f32, scale: f32) -> Metrics {
-    Metrics::calc(&FaceMetrics::from_data(data, 0, macos_size(points, scale)).unwrap())
+    Metrics::calc(
+        &FaceMetrics::from_data_in(data, 0, macos_size(points, scale), Engine::CoreText).unwrap(),
+    )
 }
 
 #[track_caller]
@@ -319,7 +322,8 @@ fn menlo() {
 fn modifiers_on_the_parity_font() {
     let font = common::operator_mono("Book");
     let Some(data) = font.load() else { return };
-    let face = FaceMetrics::from_data(&data, 0, macos_size(ELI_POINTS, 2.0)).unwrap();
+    let face =
+        FaceMetrics::from_data_in(&data, 0, macos_size(ELI_POINTS, 2.0), Engine::CoreText).unwrap();
 
     // adjust-cell-height = 20%: 45 → 54, 9 px more, split around the face. face_y is 0.024 and
     // centered would be (45 − 44.88) / 2 = 0.06, so the face sits low and the odd pixel goes below.
@@ -360,4 +364,41 @@ fn modifiers_on_the_parity_font() {
         }
     );
     assert_eq!(narrower.underline_thickness, 1);
+}
+
+/// Ghostty's FreeType cells, at Linux's 96 DPI a 1x screen, as Ghostty 1.3.1 drew them on Eli's
+/// Omarchy machine (`docs/research/linux.md` "Ghostty diff on Linux"): the tables scaled by
+/// FreeType's whole-pixel ppem. Operator Mono 20.4 pt at 1x is the cell CoreText's exact size makes
+/// a pixel taller.
+#[test]
+fn freetype_cells_are_ghosttys_on_linux() {
+    let cell = |data: &[u8], points: f32, scale: f32, engine: Engine| {
+        let dpi = (96.0 * scale) as u16;
+        let size = DesiredSize {
+            points,
+            xdpi: dpi,
+            ydpi: dpi,
+        };
+        let m = Metrics::calc(&FaceMetrics::from_data_in(data, 0, size, engine).unwrap());
+        (m.cell_width, m.cell_height)
+    };
+    let jetbrains = common::jetbrains_mono().load().expect("bundled");
+    assert_eq!(cell(&jetbrains, 14.0, 1.0, Engine::FreeType), (11, 25));
+    assert_eq!(cell(&jetbrains, 14.0, 2.0, Engine::FreeType), (22, 49));
+    let Some(book) = common::operator_mono("Book").load() else {
+        return;
+    };
+    for (points, scale, expected) in [
+        (18.7, 1.0, (14, 30)),
+        (18.7, 2.0, (27, 60)),
+        (20.4, 1.0, (15, 32)),
+        (20.4, 2.0, (30, 65)),
+    ] {
+        assert_eq!(
+            cell(&book, points, scale, Engine::FreeType),
+            expected,
+            "Operator Mono at {points} pt × {scale}"
+        );
+    }
+    assert_eq!(cell(&book, 20.4, 1.0, Engine::CoreText), (15, 33));
 }

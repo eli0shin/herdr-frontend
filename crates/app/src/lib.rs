@@ -42,12 +42,25 @@ pub const APP_ID: &str = "dev.herdr.frontend";
 /// The window's first size, in points.
 pub const SIZE: (f32, f32) = (1200.0, 800.0);
 
+/// How text is rasterized, as Ghostty rasterizes it by default (`font-thicken = false`): CoreText
+/// with font smoothing off on macOS (and iOS), and on Linux FreeType with light hinting, Ghostty's
+/// `freetype-load-flags` defaults, which Rune's `Hinted` mode draws (skrifa's light autohinter on
+/// whole-pixel pens). Measured against Ghostty 1.3.1 on Linux, `Hinted` puts JetBrains Mono's text
+/// on its pixels where `Off` left it 0.04 to 0.27 px low. It doesn't match for CFF fonts like
+/// Operator Mono, which FreeType hints with its CFF driver in light mode rather than the autohinter
+/// (`docs/research/linux.md` "The text on Linux").
+pub const SMOOTHING: FontSmoothing = if cfg!(target_os = "linux") {
+    FontSmoothing::Hinted
+} else {
+    FontSmoothing::Off
+};
+
 /// The app as Rune runs it, in a window or headless, with no core: [`spec`] with glyphs
-/// rasterized as Ghostty's are by default (`font-thicken = false`), which is CoreText with font
-/// smoothing off. Rune sets this per window, so the app's own text draws the same way.
+/// rasterized as Ghostty's are by default ([`SMOOTHING`]). Rune sets this per window, so the app's
+/// own text draws the same way.
 pub fn app() -> App<State> {
     App::new(spec())
-        .font_smoothing(FontSmoothing::Off)
+        .font_smoothing(SMOOTHING)
         .on_focus(State::on_focus)
         .on_modifiers(State::on_modifiers)
         .on_ime(State::on_ime)
@@ -152,7 +165,7 @@ pub fn embedded(link: Box<dyn link::Link>, home: Option<Home>) -> (AppSpec<State
 
 /// What [`app`] sets on a window, for a runtime an embedding host mounted.
 pub fn embedded_runtime(rt: &mut rune::Runtime<State>) {
-    rt.set_font_smoothing(FontSmoothing::Off);
+    rt.set_font_smoothing(SMOOTHING);
 }
 
 /// What shows a folder in the file manager: `open` (Finder) on macOS, `xdg-open` elsewhere.

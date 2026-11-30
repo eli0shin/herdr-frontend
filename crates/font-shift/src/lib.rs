@@ -114,5 +114,18 @@ pub fn ghostty_dx(cell_width: f64, face_width: f64) -> f64 {
     if dx < 0.0 { dx - dx.trunc() } else { dx }
 }
 
+/// The shift Ghostty's FreeType face gives every glyph, as on Linux: half the room a face narrower
+/// than its cell leaves, rounded to a whole pixel so the hinted outlines stay on the grid, and
+/// nothing for a face as wide as the cell or wider (`renderGlyph` in
+/// `ghostty:src/font/face/freetype.zig`). FreeType's `face_width` is its hinted advance, a whole
+/// number of pixels.
+pub fn freetype_dx(cell_width: f64, face_width: f64) -> f64 {
+    if face_width < cell_width {
+        ((cell_width - face_width) / 2.0).round()
+    } else {
+        0.0
+    }
+}
+
 #[cfg(test)]
 mod tests;
