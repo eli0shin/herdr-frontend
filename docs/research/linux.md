@@ -458,9 +458,10 @@ Each of these is its own ticket, and the order follows what Eli sees most:
     side-by-side with an isolated Herdr app config could follow.
 14. **Omarchy keys.** Done with step 1.
 15. **The glyph atlas on Linux.** Open, after steps 11 and 12. On macOS the atlas
-    (`glyph::rasterize`) draws the cells Ghostty constrains (Nerd Font icons, box drawing,
-    emoji) with Ghostty's constraints and fallback; on Linux those cells are still ones Rune
-    shapes, and Eli's prompt uses Nerd Font icons. The Linux side rasterizes them as Ghostty's
+    (`glyph::rasterize`) draws the cells Ghostty constrains (Nerd Font icons, emoji, wide and
+    fallback characters) with Ghostty's constraints and fallback; on Linux those cells are still
+    ones Rune shapes, and Eli's prompt uses Nerd Font icons. Box drawing is the sprites', on
+    every OS, and already matches (`boxes` above). The Linux side rasterizes them as Ghostty's
     FreeType face does, with fontconfig fallback, and the diff checks the icons and emoji.
 
 ## Ghostty diff on Linux
