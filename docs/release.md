@@ -390,7 +390,9 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
    restarts it (or it's quit and reopened). When step 6 removed the `/Applications` copy, a
    window of 0.2.1 or older from it couldn't start itself again from there, so the script
    restarts it on the new app at once (`herdr-frontend restart`, `docs/cli.md`), and says to quit
-   and reopen it if that fails. When step 6 left the copy in place, it says to quit the window and
+   and reopen it if that fails. A release of 0.2.1 or older has no `restart` (it would take the
+   word for a window's arguments and open a second window), so installing one only says to quit
+   and reopen. When step 6 left the copy in place, it says to quit the window and
    open the `~/Applications` app, since an older window would come back from the old copy.
 
 It's safe to run again: the same version already installed and validly signed is left alone (the

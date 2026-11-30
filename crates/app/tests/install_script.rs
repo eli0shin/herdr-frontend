@@ -36,8 +36,10 @@ fn text(bytes: &[u8]) -> String {
 }
 
 /// A `herdr-frontend.app` at `dir` whose binary is a script reporting `version`; signed ad hoc
-/// when `sign`. Run with anything else (`status`, `restart`), it notes its arguments in
-/// `$HOME/calls` and succeeds when `$HOME/window` is there, as when a window is open.
+/// when `sign`. Run with `status`, or `restart` from 0.2.2 on, it notes its arguments in
+/// `$HOME/calls` and succeeds when `$HOME/window` is there, as when a window is open. Anything
+/// else is what an old binary does with a command it doesn't know: it opens a second window,
+/// noted as `window: <arguments>`.
 fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
     let app = dir.join("herdr-frontend.app");
     let macos = app.join("Contents/MacOS");
@@ -47,7 +49,13 @@ fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
         &bin,
         format!(
             "#!/bin/sh\ncase $1 in\n--version) echo \"herdr-frontend {version}\" ;;\n\
-             *) echo \"$*\" >>\"$HOME/calls\"; [ -e \"$HOME/window\" ] ;;\nesac\n"
+             {known}) echo \"$*\" >>\"$HOME/calls\"; [ -e \"$HOME/window\" ] ;;\n\
+             *) echo \"window: $*\" >>\"$HOME/calls\" ;;\nesac\n",
+            known = if has_restart(version) {
+                "status|restart"
+            } else {
+                "status"
+            }
         ),
     )
     .unwrap();
@@ -72,42 +80,62 @@ fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
     app
 }
 
+/// Whether `version` has `herdr-frontend restart`: 0.2.2 and later.
+fn has_restart(version: &str) -> bool {
+    let parts: Vec<u64> = version
+        .split(['.', '-'])
+        .take(3)
+        .map(|p| p.parse().unwrap())
+        .collect();
+    parts.as_slice() > [0, 2, 1].as_slice()
+}
+
 /// The release, made once: `api/latest.json` (the tag) and `download/v9.9.9/` (the .dmg and
 /// its .sha256), as GitHub serves them.
 fn release() -> &'static Path {
     static RELEASE: OnceLock<PathBuf> = OnceLock::new();
-    RELEASE.get_or_init(|| {
-        let dir = scratch("release");
-        let stage = dir.join("stage");
-        fake_app(&stage, VERSION, true);
-        std::os::unix::fs::symlink("/Applications", stage.join("Applications")).unwrap();
-        let files = dir.join(format!("download/v{VERSION}"));
-        std::fs::create_dir_all(&files).unwrap();
-        ok(Command::new("hdiutil")
-            .args([
-                "create",
-                "-quiet",
-                "-volname",
-                "herdr-frontend",
-                "-format",
-                "UDZO",
-                "-ov",
-            ])
-            .arg("-srcfolder")
-            .arg(&stage)
-            .arg(files.join(DMG)));
-        ok(Command::new("sh").arg("-c").arg(format!(
-            "cd '{}' && shasum -a 256 {DMG} > {DMG}.sha256",
-            files.display()
-        )));
-        std::fs::create_dir_all(dir.join("api")).unwrap();
-        std::fs::write(
-            dir.join("api/latest.json"),
-            format!(r#"{{"tag_name": "v{VERSION}", "assets": []}}"#),
-        )
-        .unwrap();
-        dir
-    })
+    RELEASE.get_or_init(|| make_release(VERSION))
+}
+
+/// [`release`] at 0.2.1, the latest release before `herdr-frontend restart`.
+fn release_0_2_1() -> &'static Path {
+    static RELEASE: OnceLock<PathBuf> = OnceLock::new();
+    RELEASE.get_or_init(|| make_release("0.2.1"))
+}
+
+/// A release of `version`, as [`release`] describes.
+fn make_release(version: &str) -> PathBuf {
+    let dir = scratch(&format!("release-{version}"));
+    let stage = dir.join("stage");
+    fake_app(&stage, version, true);
+    std::os::unix::fs::symlink("/Applications", stage.join("Applications")).unwrap();
+    let files = dir.join(format!("download/v{version}"));
+    let dmg = format!("herdr-frontend-{version}-macos.dmg");
+    std::fs::create_dir_all(&files).unwrap();
+    ok(Command::new("hdiutil")
+        .args([
+            "create",
+            "-quiet",
+            "-volname",
+            "herdr-frontend",
+            "-format",
+            "UDZO",
+            "-ov",
+        ])
+        .arg("-srcfolder")
+        .arg(&stage)
+        .arg(files.join(&dmg)));
+    ok(Command::new("sh").arg("-c").arg(format!(
+        "cd '{}' && shasum -a 256 {dmg} > {dmg}.sha256",
+        files.display()
+    )));
+    std::fs::create_dir_all(dir.join("api")).unwrap();
+    std::fs::write(
+        dir.join("api/latest.json"),
+        format!(r#"{{"tag_name": "v{version}", "assets": []}}"#),
+    )
+    .unwrap();
+    dir
 }
 
 /// A copy of [`release`] whose `.sha256` names another hash.
@@ -321,6 +349,32 @@ fn an_older_copy_in_applications_moves_to_home_applications() {
     );
     assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
     assert_eq!(text(&out.stderr), "");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_release_without_restart_says_to_reopen_the_window_instead() {
+    let root = scratch("move-0.2.1");
+    let old = fake_app(&old_apps(&root), "0.2.0", true);
+    std::fs::create_dir_all(root.join("home")).unwrap();
+    std::fs::write(root.join("home/window"), "").unwrap();
+
+    let out = install(&root, release_0_2_1(), &[]);
+    let stdout = text(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
+    assert!(!old.exists(), "the /Applications copy is gone");
+    // 0.2.1 would take `restart` for a window's arguments.
+    assert_eq!(
+        std::fs::read_to_string(root.join("home/calls")).unwrap(),
+        "status\n"
+    );
+    assert!(
+        stdout.contains(&format!(
+            "Quit and reopen herdr-frontend to run 0.2.1 from {}.",
+            home_apps(&root).join("herdr-frontend.app").display()
+        )),
+        "{stdout}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -279,6 +279,13 @@ remove_old_app() {
     say "herdr-frontend: left the older copy at $old in place: removing it needs sudo (sudo rm -rf '$old')" >&2
 }
 
+# Whether $version has the `herdr-frontend restart` command: 0.2.2 and later.
+has_restart() {
+    local major minor patch
+    IFS=. read -r major minor patch <<<"${version%%-*}"
+    ((major > 0 || minor > 2 || (minor == 2 && patch > 1)))
+}
+
 # Links $bin/herdr-frontend to the installed binary.
 link_command() {
     mkdir -p "$bin" || fail "can't create $bin"
@@ -376,7 +383,10 @@ fi
 if [[ -n $moved_out || -n $replaced ]] && "$installed" status >/dev/null 2>&1; then
     say ""
     if [[ -n $moved_out ]]; then
-        "$installed" restart || say "Quit and reopen herdr-frontend to run $version from $app."
+        # 0.2.1 and older have no `restart`: they'd take it for a window's arguments and open one.
+        if ! has_restart || ! "$installed" restart; then
+            say "Quit and reopen herdr-frontend to run $version from $app."
+        fi
     elif [[ -n $left_old ]]; then
         # An older window would start itself again from the copy left there.
         say "A herdr-frontend window is open on the version it started with: quit it and open"
