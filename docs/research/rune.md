@@ -111,6 +111,11 @@ anomalyco/rune together:
   `Runtime::set_wheel_glide` turns it off, and an `App` never gets its `Runtime`; Reduce Motion
   turns it off too, but also stops every loop. Until then `view::wheel` takes each of the app's
   scroll viewports' notches itself ("No animations" below).
+- `FontSmoothing::Hinted` hinting CFF fonts as FreeType's light mode does: with the CFF
+  driver's hinter, not the autohinter. `skrifa_hinted` (`rune-text/src/outline.rs`) always asks
+  skrifa for `Engine::Auto(None)`; for CFF and CFF2 fonts it would ask for `Engine::Interpreter`,
+  TrueType fonts unchanged. That puts Operator Mono on Ghostty's Linux pixels
+  ([`linux.md`](linux.md) "CFF fonts").
 
 ### Features
 

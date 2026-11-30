@@ -446,10 +446,11 @@ Each of these is its own ticket, and the order follows what Eli sees most:
    and FreeType's whole-pixel ppem for the cell put JetBrains Mono on Ghostty's pixels. Operator
    Mono, a CFF font, is hinted by FreeType's CFF driver in light mode, not by the autohinter
    `Hinted` runs, so it stays off; step 10 closes it.
-10. **The glyph atlas on Linux.** Next, and needed: draw CFF fonts (Operator Mono) as FreeType does
-    in light mode, through FreeType or by matching its CFF hinting, behind `glyph::rasterize`, and
-    verify it against Ghostty at 1x and 2x. Then fontconfig fallback, emoji and the Nerd Font; the
-    diff checks Nerd Font icons and emoji.
+10. **CFF fonts and the glyph atlas on Linux.** Draw CFF fonts (Operator Mono) as FreeType does
+    in light mode. Measured ([CFF fonts](#cff-fonts)): it's one line in Rune, which puts Operator
+    Mono on Ghostty's pixels at 1x and 2x, and it waits on Rune (`rune.md` "Asks for Rune"). Then
+    the glyph atlas on Linux: fontconfig fallback, emoji and the Nerd Font, behind
+    `glyph::rasterize`; the diff checks Nerd Font icons and emoji.
 11. **Spinners and the GPU at rest.** `just latency --idle` on Linux (DRM fdinfo GPU time for us
     and Hyprland). Then keep Rune's rings, or move them to subsurfaces if the numbers say so.
 12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
@@ -600,6 +601,36 @@ Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
 
 All of it is behind `terminal::face::FREETYPE` and `Engine`: macOS draws, measures and centers
 exactly as before.
+
+### CFF fonts
+
+FreeType picks its hinter in `FT_Load_Glyph` (`ftobjs.c`): in light mode it autohints unless the
+font's driver declares `FT_MODULE_DRIVER_HINTS_LIGHTLY`. The CFF driver does (`cffdrivr.c`); the
+TrueType driver doesn't (`ttdriver.c`), so JetBrains Mono is autohinted and Operator Mono takes
+the CFF driver's Adobe hinter. Rune's `Hinted` reaches skrifa through `skrifa_hinted`
+(`rune-text/src/outline.rs`), which always asks for `Engine::Auto(None)`. skrifa has FreeType's
+CFF hinter too: `Engine::Interpreter` on a CFF or CFF2 font.
+
+Measured on Eli's machine with that line changed in a scratch build of Rune (CFF and CFF2 take
+`Engine::Interpreter`, every other font keeps `Engine::Auto(None)`), against the same Ghostty
+1.3.1 captures as the table above:
+
+| Screen | Scale | Mean difference, `main` → CFF hinter | Pixels off by > 64 | Ink dy (px) |
+| --- | --- | --- | --- | --- |
+| styles | 2 | 3.71 → 0.63 | 2.02% → 0.00% | −0.21 → 0.00 |
+| long | 2 | 3.86 → 0.68 | 2.27% → 0.00% | −0.20 → 0.00 |
+| long-20.4 | 2 | 3.31 → 0.89 | 1.78% → 0.19% | +0.09 → +0.04 |
+| styles | 1 | 5.23 → 1.18 | 2.49% → 0.02% | −0.13 → 0.00 |
+| long | 1 | 6.25 → 1.39 | 3.10% → 0.00% | −0.27 → 0.00 |
+| long-20.4 | 1 | 6.18 → 1.32 | 3.31% → 0.01% | −0.30 → 0.00 |
+
+Operator Mono is then on Ghostty's pixels as JetBrains Mono is, with ink 1.02 times Ghostty's at
+2x and 1.04 at 1x. JetBrains Mono's numbers don't move (`colors` 0.64 at 2x, 1.26 at 1x).
+
+The change is Rune's to make: the grid's text is Rune's `GridRow` line, rasterized by Rune, and
+our glyph atlas draws only the cells it constrains. Drawing every Linux cell through an atlas of
+our own, or saving pre-hinted outlines as per-size font files, would work around Rune rather than
+fix it.
 
 ## Testing
 
