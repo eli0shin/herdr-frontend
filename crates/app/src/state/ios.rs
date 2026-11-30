@@ -6,7 +6,7 @@ use super::State;
 use crate::config::fonts::files::SF_MONO_NAME;
 use crate::config::{Config, SETTINGS};
 use crate::ios::{Edit, Ends, Handle, Ios, Machine, Modifier, Press, Request, machines};
-use terminal::{SelectAction, SelectEvent};
+use terminal::{MouseAction, MouseButton, MouseEvent, SelectAction, SelectEvent};
 
 use super::TerminalCommand;
 use crate::link::Offline;
@@ -223,9 +223,10 @@ impl State {
                         // A tap puts a touch selection away, as on iOS.
                         self.ios_clear_selection();
                     } else {
-                        // A tap: the pane is focused (the press did that), and the keyboard
-                        // comes up.
+                        // A tap: the pane is focused (the press did that), the keyboard comes
+                        // up, and a program that takes the mouse hears a click there.
                         ios.keyboard = true;
+                        self.tap_click(pane, d);
                     }
                     self.after_input(tx);
                     return true;
@@ -239,6 +240,31 @@ impl State {
         }
         self.pane_wheel(pane, &wheel, tx);
         true
+    }
+
+    /// A finger's tap on `pane` at the drag's point, as a click for a program tracking the mouse:
+    /// the left button pressed and let go at that cell (`pane_drag` reports the pointer's the same
+    /// way). A program that leaves the mouse hears nothing.
+    fn tap_click(&mut self, pane: &str, d: &rune::Drag) {
+        let Some(address) = self.surface_address(pane) else {
+            return;
+        };
+        let (x, y) = self.grid_px(&address, d.x, d.y);
+        let Some(viewer) = self.viewers.get(&address).filter(|v| v.tracks_mouse()) else {
+            return;
+        };
+        for action in [MouseAction::Press, MouseAction::Release] {
+            viewer.terminal.mouse(MouseEvent {
+                action,
+                button: Some(MouseButton::Left),
+                mods: Default::default(),
+                x,
+                y,
+                any_button_pressed: false,
+            });
+        }
+        // Its bytes go out in this frame, as a pointer's click's do.
+        viewer.terminal.handled(super::ENCODE_WAIT);
     }
 
     /// One frame of a coasting flick: the terminal scrolls on as the momentum dies down.
