@@ -54,7 +54,7 @@ fn length(file: &Path) -> usize {
     std::fs::metadata(file).map_or(0, |m| m.len() as usize)
 }
 
-/// Measures `seconds`: the GPU time `app` (if any) and WindowServer took, the GPU's mean busy
+/// Measures `seconds`: the GPU time `app` (if any) and the compositor took, the GPU's mean busy
 /// share, and the frames appended to the logs (if any) meanwhile.
 pub fn measure(
     name: &str,

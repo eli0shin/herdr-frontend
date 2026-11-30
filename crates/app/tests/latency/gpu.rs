@@ -16,11 +16,16 @@ use std::collections::HashMap;
 pub type Times = HashMap<u32, (String, u64)>;
 
 /// The busy share of the GPU over a phase, percent: the mean of `samples` where the system has
-/// an instant counter (macOS), or every client's time over the phase's `seconds` (Linux).
+/// an instant counter (macOS), or every client's time over the phase's `seconds` (Linux): what
+/// each process still running took since `before`, from 0 for one that started meanwhile. One
+/// that quit meanwhile isn't in `after`, and its last part goes uncounted.
 pub fn busy(samples: &[f64], before: &Times, after: &Times, seconds: f64) -> f64 {
     if cfg!(target_os = "linux") {
-        let total = |t: &Times| t.values().map(|(_, ns)| *ns).sum::<u64>();
-        total(after).saturating_sub(total(before)) as f64 / 1e7 / seconds
+        let took: u64 = after
+            .iter()
+            .map(|(pid, (_, ns))| ns.saturating_sub(before.get(pid).map_or(0, |t| t.1)))
+            .sum();
+        took as f64 / 1e7 / seconds
     } else {
         samples.iter().sum::<f64>() / samples.len().max(1) as f64
     }
