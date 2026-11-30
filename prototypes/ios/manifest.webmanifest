@@ -1,0 +1,8 @@
+{
+  "name": "herdr-frontend iOS prototype",
+  "short_name": "herdr proto",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#1e1e1e",
+  "theme_color": "#1e1e1e"
+}

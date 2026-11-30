@@ -7,6 +7,8 @@ This is the plan the implementation tickets come from. The research it rests on:
 - `docs/research/rune.md`: building the app on Rune.
 - `docs/research/feature-inventory.md`: Eli's parity checklist (the spec).
 - `docs/research/linux.md`: running on Linux, Omarchy first, and its phased plan.
+- `docs/research/ios.md`: an iPhone and iPad mini app: reaching the core, stack reuse, touch input, the
+  feature matrix and the layout prototype (`prototypes/ios/`).
 
 Scope rules are in `AGENTS.md`.
 

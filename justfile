@@ -95,3 +95,12 @@ bindings *args:
 # Run what CI runs, on this Mac, so the macOS-only code and tests are checked too: prints `local-ci: PASS <sha>`.
 ci:
     scripts/local-ci
+
+# Serve the throwaway iOS/iPadOS UI prototype (ticket 073, prototypes/ios/) to this Mac and to a
+# phone or iPad on the same network. `prototypes/ios/shots.sh` re-renders its screenshots.
+prototype-ios port="8073":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ip="$(ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | cut -d' ' -f1 || true)"
+    echo "prototype: http://localhost:{{port}}/${ip:+  (phone or iPad: http://$ip:{{port}}/)}"
+    exec python3 -m http.server {{port}} --bind 0.0.0.0 --directory prototypes/ios
