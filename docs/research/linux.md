@@ -23,8 +23,11 @@ Sources, read at these revisions:
   (`~/.agents/skills/orchestrator/scripts/spawn-worker`) and `agent-status`
   (`~/.agents/skills/agent-status/scripts/agent-status`).
 
-Nothing here has run on a Linux desktop yet: no Linux machine is reachable from this worker. What
-needs one is marked, and [Testing](#testing) says what Eli would run.
+Nothing here has run on a Linux desktop yet. What needs one is marked, and [Testing](#testing)
+says what Eli would run. The facts about Eli's own machine (its hardware, Hyprland binds, Ghostty
+and fonts) were read from it, read-only, in
+[Answers from Eli's Omarchy machine](#answers-from-elis-omarchy-machine). It runs Omarchy 4.0.4,
+and where that differs from the v4.5.0 sources above, the answers say so.
 
 ## Summary
 
@@ -41,10 +44,11 @@ needs one is marked, and [Testing](#testing) says what Eli would run.
   shapes those cells). Ghostty on Linux discovers with fontconfig and rasterizes with FreeType.
   Discovery has to come first, so Operator Mono shows at all. The atlas is a parity step.
 - **Omarchy owns Super.** Every Super chord it binds (workspaces, `Super+W`, `Super+T`,
-  `Super+1..0`, the universal clipboard) never reaches a window: 38 of the default keymap's 51
-  `cmd` chords. The `ctrl-g` sequences and Ctrl chords still reach most actions. The picker,
-  palette, help, zoom, search, copy, pane zoom and pane swap have no other key. The universal
-  clipboard reaches the app only if Hyprland tags its window `terminal`.
+  `Super+1..0`, the universal clipboard) never reaches a window: 37 of the default keymap's 51
+  `cmd` chords on Eli's machine. The `ctrl-g` sequences and Ctrl chords still reach most
+  actions. The picker, palette, help, zoom, search, copy, pane zoom and pane swap have no other
+  key; Ghostty's Linux keys can give them one. Eli's `Super+V` sends Ctrl+V, which pastes
+  already. `Super+C` copies only if Hyprland tags the window `terminal`.
 - **Ship a tarball** for `x86_64` and `aarch64` (Omarchy also runs on Asahi), installed by
   `install.sh` into `~/.local/share/herdr-frontend` with a link in `~/.local/bin`, as Eli's other
   tools install on Linux. Not an AppImage, and not an Arch package.
@@ -122,20 +126,23 @@ What reaches the window on Omarchy:
   focus, tab and space select, the sidebar, settings, copy mode and the space picker. Only
   taken `cmd` chords reach the picker (`cmd-p`), palette, help, zoom, search, copy
   (`cmd-c`), pane zoom, pane swap, and the line-start, line-end and line-kill sends. On
-  Omarchy those need other keys, [question 2](#questions-for-eli).
-- **Copy and paste.** Omarchy's universal clipboard turns `Super+C`/`Super+V` into
+  Omarchy those need other keys ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)). On Eli's
+  Omarchy 4.0.4, `Super+Q` is unbound, so 37 are taken and 14 reach the window.
+- **Copy and paste.** In v4.5.0, Omarchy's universal clipboard turns `Super+C`/`Super+V` into
   `Ctrl+Shift+C`/`Ctrl+Shift+V` for a window tagged `terminal`, and into `Ctrl+C`/`Ctrl+V` for any
-  other (`default/hypr/bindings/clipboard.lua`). Hyprland tags a window `terminal` only by class
+  other (`default/hypr/bindings/clipboard.lua`). On Eli's machine, it's Ctrl+Insert for
+  `Super+C` on a terminal, and his own `Super+V` sends Ctrl+V to every window
+  ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)). Hyprland tags a window `terminal` only by class
   (`default/hypr/apps/terminals.lua`: Alacritty, kitty, Ghostty, foot, WezTerm, Omarchy's own).
   Untagged, `Super+C` would send `Ctrl+C` to the program, which interrupts it. So herdr-frontend
   needs a user rule tagging `dev.herdr.frontend` as a terminal (README "With Hyprland", the
   counterpart of "With AeroSpace"), and the keymap needs `ctrl-shift-c` for copy. Eli's default
-  `ctrl-shift-v` is `terminal.paste_image`, so `Super+V` would paste an image. That's
-  [question 2](#questions-for-eli).
+  `ctrl-shift-v` is `terminal.paste_image`, so on v4.5.0 `Super+V` would paste an image. On
+  Eli's machine, it's `ctrl-insert` for copy, and `Super+V` reaches the existing `ctrl-v` paste.
 - The `terminal` tag also brings Omarchy's terminal opacity (`0.985` focused, `0.96` not,
   `o.transparent_window`), which costs the compositor a blend every frame. An
   `opacity = "1.0 override 1.0 override"` rule after it keeps the window opaque, as Omarchy's
-  floating workspaces do.
+  floating workspaces do. Eli's `hyprland.lua` already makes every window opaque.
 
 `app.hide` and `app.hide_others` (`cmd-h`, `cmd-alt-h`) have no Wayland counterpart. They should
 do nothing on Linux.
@@ -199,8 +206,8 @@ Herdr app's is involved. herdr-frontend still reads no font folder of its own.
 `DEFAULT_DPI` already follows it). At the same point size, Linux text is 4/3 as large relative to
 the UI's logical points. The defaults (17 pt × zoom 1.1) would draw a 25 px em at scale 1 on
 Linux, against an 18.7 pt one on macOS. Ghostty does the same, and Eli's Ghostty config allows a
-machine-local `ghostty-local.conf`. Whether herdr-frontend's settings need a per-machine size is
-[question 3](#questions-for-eli).
+machine-local `ghostty-local.conf`. Eli's Linux Ghostty is at 13 pt against 16 on the Mac, so
+herdr-frontend's settings need a per-machine size ([answer 3](#3-text-size)).
 
 **Rendering.** `lib.rs` sets `FontSmoothing::Off` on every OS, because on macOS that's Ghostty's
 look. On Linux, Ghostty's text is FreeType's light hinting. Rune's `Hinted` mode is that pipeline.
@@ -219,15 +226,16 @@ The choice should come from a pixel diff against Ghostty on the same Linux machi
   after Omarchy's defaults):
 
   ```lua
-  -- herdr-frontend is a terminal: Super+C/V send it Ctrl+Shift+C/V.
+  -- herdr-frontend is a terminal: Super+C sends it a terminal's copy chord.
   o.window("dev\\.herdr\\.frontend", { tag = "+terminal" })
-  -- ...but opaque, without the terminal tag's transparency.
+  -- ...but opaque, without the terminal tag's transparency (Eli's config does this for every window).
   o.window("dev\\.herdr\\.frontend", { opacity = "1.0 override 1.0 override" })
   ```
 
   Hyprland animates windows opening, closing and moving (Omarchy: `windowsIn` "popin 87%").
   That's the compositor's motion, not the app's. A `no_anim` rule would remove it for this window,
-  in the spirit of "no animations". That's [question 7](#questions-for-eli).
+  in the spirit of "no animations". Eli keeps those animations for every window, so it isn't a
+  default rule ([answer 7](#7-compositor-animations)).
 - `.window_drag()` on the tab strip and the sidebar's top row asks the compositor to move the
   window (`xdg_toplevel.move`). On Hyprland that drags the tile, as `Super`+drag does. That's
   harmless. Leave it.
@@ -455,11 +463,12 @@ Each of these is its own ticket, and the order follows what Eli sees most:
     and Hyprland). Then keep Rune's rings, or move them to subsurfaces if the numbers say so.
 12. **Latency on Linux.** `just latency` with Rune's `wp_presentation` timestamps for
     presented-at times, and the same report.
-13. **The end-to-end harness on Linux**, herdr-frontend's side only: Herdr app is a macOS app, so
-    there is no second app to put beside it. `grim` screenshots replace `screencapture -l`.
-14. **Omarchy keys.** The copy and paste chords Omarchy sends a terminal (`ctrl-shift-c`, and
-    whatever Eli picks for `ctrl-shift-v`), and the Linux defaults for the Super chords Omarchy
-    keeps, if Eli wants them elsewhere.
+13. **The end-to-end harness on Linux**, herdr-frontend's side first. `grim` screenshots replace
+    `screencapture -l`. Herdr app runs on Eli's Omarchy machine too (class `herdr-app`), so a
+    side-by-side with an isolated Herdr app config could follow.
+14. **Omarchy keys.** `ctrl-insert` for copy (what `Super+C` sends a terminal there), and Linux
+    defaults, from Ghostty's Linux keys, for the actions only taken Super chords reach
+    ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)).
 
 ## Testing
 
@@ -472,8 +481,7 @@ Eli runs, on the Omarchy machine, from a checkout of the PR's branch:
 # one linked library.
 sudo pacman -S --needed rustup just clang libxkbcommon vulkan-icd-loader   # clang: just test's bindings check
 curl -fsSL https://releases.herdr.dev/core/install.sh | sh     # if `hc --version` fails
-mkdir -p ~/.local/share/fonts && cp OperatorMono-{Book,BookItalic,Bold,BoldItalic,Medium,MediumItalic}.otf ~/.local/share/fonts/
-fc-cache -f && fc-list 'Operator Mono' style
+fc-list 'Operator Mono' style   # Operator Mono is already in ~/.local/share/fonts/operator-mono
 
 # Each branch.
 git clone https://github.com/eli0shin/herdr-frontend && cd herdr-frontend   # or git fetch
@@ -497,25 +505,256 @@ And checks to report back:
 This worker could also build and run the Linux side locally in a Linux VM on this Mac (`colima`
 and `docker` are installed but not running), for headless runs closer to the machine than CI's.
 
-## Questions for Eli
+## Answers from Eli's Omarchy machine
 
-1. **The machine.** `uname -m` on Omarchy: `x86_64`, or `aarch64` (Omarchy runs on Asahi)? Its
-   GPU (AMD, Intel or NVIDIA), and its monitor scale (`hyprctl monitors -j | jq '.[].scale'`)?
-2. **Keys.** On Linux, should `cmd` in `keys.json` mean Super, so one file works on both
-   machines? Omarchy takes 38 of the default's 51 `cmd` chords before the app sees them
-   ([Keys](#keys)). The `ctrl-g` sequences reach most actions. The picker, palette, help, zoom,
-   search, pane zoom and pane swap would need Linux keys (Ghostty's Linux defaults use
-   `ctrl-shift-*`), or Eli frees the Super chords he wants in `~/.config/hypr/bindings.lua`.
-   And for Omarchy's `Super+V` (which sends `Ctrl+Shift+V` to a terminal), should
-   `ctrl-shift-v` paste text on Linux, or stay `terminal.paste_image`?
-3. **Text size.** On Linux, Ghostty sizes text at 96 DPI, so the same point size is 4/3 as large
-   as on macOS. What `font-size` does Eli's Ghostty use on Omarchy (`ghostty-local.conf`)? Should
-   herdr-frontend take a per-machine size, or does one `settings.json` hold for both?
-4. **Operator Mono** isn't on the Omarchy machine unless Eli copied it. Is it there, and is
-   copying the `.otf` files into `~/.local/share/fonts` fine?
-5. **The download**: a tarball for `x86_64` and `aarch64` (recommended), not an AppImage or an
-   Arch package?
-6. **The look on Linux**: should the terminal text match Ghostty on Linux (FreeType's light
-   hinting), which is the stated rule, or the Mac app's look?
-7. **Compositor animations**: Hyprland animates windows opening and moving. Should the Hyprland
-   rules turn that off for herdr-frontend's window (`no_anim`)?
+Read on 2026-11-29 over SSH (`ssh elioshinsky@omarchy`, Tailscale), read-only: nothing was
+installed, edited or restarted there. `hyprctl` ran against the live session
+(`HYPRLAND_INSTANCE_SIGNATURE` from `$XDG_RUNTIME_DIR/hypr`). Output is trimmed.
+
+The machine runs **Omarchy 4.0.4** (`pacman -Q omarchy`: `4.0.4-1`) with Hyprland 0.56.2, not the
+v4.5.0 sources the sections above read. Where the two differ, the answers say so and the live
+machine wins.
+
+### 1. The machine
+
+```
+$ uname -m; hostnamectl
+x86_64
+  Hardware Vendor: Intel_R_ Client Systems
+   Hardware Model: NUC11TNKi5
+          Chassis: desktop
+           Kernel: Linux 7.2.5-3-omarchy
+$ lspci -k | grep -A3 VGA
+00:02.0 VGA compatible controller: Intel Corporation TigerLake-LP GT2 [Iris Xe Graphics] (rev 01)
+	Kernel driver in use: i915
+$ vulkaninfo --summary
+	deviceName = Intel(R) Iris(R) Xe Graphics (TGL GT2)
+	deviceType = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+	driverName = Intel open-source Mesa driver
+	driverInfo = Mesa 26.2.2-arch1.1
+$ pacman -Q mesa vulkan-intel vulkan-icd-loader libxkbcommon fontconfig hyprland
+mesa 1:26.2.2-1 / vulkan-intel 1:26.2.2-1 / vulkan-icd-loader 1.4.357.0-1
+libxkbcommon 1.13.2-1 / fontconfig 2:2.18.3-2 / hyprland 0.56.2-2
+$ hyprctl monitors
+Monitor HDMI-A-1 (ID 1):
+	4096x2160@60.00000 at 0x0
+	description: BBC HDP-V104 demoset-1
+	scale: 1.3333334
+	focused: yes
+```
+
+- **An x86_64 Intel NUC with Iris Xe graphics** (i915, Mesa's ANV Vulkan driver). No NVIDIA, so
+  Rune's NVIDIA fix doesn't apply. wgpu gets Vulkan 1.4 from Mesa.
+- **One monitor right now:** HDMI-A-1, 4096×2160 at scale 1.333, so windows get 3072×1620 logical
+  pixels (`hyprctl clients` shows Ghostty tiles at 3070×1592). `~/.config/hypr/monitors.lua` asks
+  for 1.25 on any output without a rule, and Hyprland runs 1.3333334. It also has rules for two
+  monitors that aren't plugged in: a Samsung LS27D80xE 4K at scale 1.5, and a DisplayLink
+  `DVI-I-1` 1280×800 at scale 1. So the window runs at a fractional scale (1.333 or 1.5) or at 1,
+  depending on what's plugged in, and `wp_fractional_scale_v1` is the path that matters.
+  `GDK_SCALE` is 1.
+
+### 2. Keys: Super, Ctrl, and what `cmd` maps to
+
+**What Eli does on Omarchy.** Super belongs to Omarchy. His `~/.config/hypr/bindings.lua` keeps
+every Omarchy default except two, and frees no Super chord for applications:
+
+```lua
+o.bind("CTRL + SHIFT + 4", "Screenshot", "omarchy-capture-screenshot")
+-- Paste from the normal clipboard everywhere. Do not route terminals through
+-- the primary-selection Shift+Insert binding.
+hl.unbind("SUPER + V")
+o.bind("SUPER + V", "Universal paste", function()
+  hl.dispatch(hl.dsp.send_key_state({ mods = "CTRL", key = "V", state = "down" }))
+  ... -- and "up" 50 ms later
+end)
+hl.unbind("SUPER + SHIFT + M")
+```
+
+- The dotfiles' Omarchy key layer (`lib/settings.sh` `_keyboard_omarchy`, generated
+  `~/.config/hypr/dot-keyboard.lua`) only remaps Caps Lock → Escape and Right Alt → Right Ctrl,
+  as on the Mac. It doesn't touch Super. `hyprctl devices`: one US-layout keyboard
+  (`2.4g-rf-keyboard-&-mouse`), options `shift:both_capslock_cancel,caps:escape,ctrl:ralt_rctrl`.
+- Eli's Linux Ghostty is the shared dotfiles config (`~/.config/ghostty` links to
+  `~/.dotfiles/home/.config/ghostty`). Its only key lines are `ctrl+v=paste_from_clipboard` and
+  `shift+insert=ignore`. Everything else is Ghostty's GTK defaults, all Ctrl or Ctrl+Shift
+  (`ghostty +show-config`): `ctrl+shift+c` and `ctrl+insert` copy, `ctrl+shift+v` paste,
+  `ctrl+shift+p` palette, `ctrl+shift+f` search, `ctrl+shift+enter` split zoom,
+  `ctrl+shift+t`/`ctrl+shift+w` tabs, `ctrl+shift+o`/`ctrl+shift+e` splits, `ctrl+alt+<arrow>`
+  split focus, `ctrl+=`/`ctrl+-`/`ctrl+0` font size, `ctrl+,` config.
+
+**Universal clipboard on 4.0.4.** Omarchy's `default/hypr/bindings/clipboard.lua` sends a window
+tagged `terminal` Ctrl+Insert for `Super+C` and Shift+Insert for `Super+V`, and any other window
+Ctrl+C and Ctrl+V. It doesn't send Ctrl+Shift+C/V, as the v4.5.0 sources do ([Keys](#keys)).
+Eli's override makes `Super+V` send Ctrl+V to every window. `Super+X` sends Ctrl+X everywhere.
+So for herdr-frontend:
+
+| Chord | Untagged window | Window tagged `terminal` |
+| --- | --- | --- |
+| `Super+V` | Ctrl+V | Ctrl+V (Eli's override) |
+| `Super+C` | Ctrl+C: interrupts the program | Ctrl+Insert |
+
+**What reaches the window.** Matching the 51 `cmd` chords in `crates/model/src/keys.json`, read as
+Super, against the live `hyprctl binds -j` (228 binds; keycode binds read from Omarchy's
+`bindings/tiling.lua` and `utilities.lua`): **37 are taken and 14 reach the window**. On 4.0.4,
+`Super+Q` is unbound, so `cmd-q` reaches the window. The other 13 that reach it match
+[Keys](#keys).
+
+```
+taken: cmd-+ cmd-, cmd-- cmd-/ cmd-0..9 cmd-= cmd-alt-<arrows> cmd-alt-shift-<arrows>
+       cmd-backspace cmd-c cmd-f cmd-left cmd-p cmd-right cmd-shift-/ cmd-shift-d
+       cmd-shift-enter cmd-shift-p cmd-shift-w cmd-t cmd-v cmd-w
+free:  cmd-[ cmd-] cmd-alt-[ cmd-alt-] cmd-alt-h cmd-b cmd-d cmd-h cmd-n cmd-q cmd-r
+       cmd-shift-[ cmd-shift-] cmd-shift-l
+```
+
+**Recommendation.**
+
+- **`cmd` is Super on Linux** (`m.logo`), and `ctrl` is Ctrl, as Phase 1 step 1 plans. Then the
+  14 free chords work, and one `keys.json` holds on both machines. Don't expect Eli to free
+  Super chords: he hasn't freed any for Ghostty or anything else.
+- **The actions that only taken chords reach get Linux defaults from Ghostty's Linux keys**, the
+  ones Eli's Linux Ghostty uses: `ctrl-shift-p` palette, `ctrl-shift-f` search,
+  `ctrl-shift-enter` pane zoom, `ctrl-shift-c` and `ctrl-insert` copy, `ctrl-=`, `ctrl-+`,
+  `ctrl--` and `ctrl-0` zoom, `ctrl-shift-t` new tab, `ctrl-shift-w` close tab,
+  `ctrl-shift-o`/`ctrl-shift-e` split right/down, `ctrl-alt-<arrow>` pane focus, and `ctrl-,`
+  settings. None of them clashes with the default keymap's own Ctrl chords (`ctrl-1..9`,
+  `ctrl-h/j/k/l`, `ctrl-;`, `ctrl-tab`, `ctrl-v`, `ctrl-shift-v`, `ctrl-g …`). The picker
+  (`cmd-p`), help (`cmd-/`) and pane swap (`cmd-alt-shift-<arrow>`) have no Ghostty
+  counterpart. They need a choice from Eli, or stay on the `ctrl-g` sequences he adds.
+- **Paste works with no rule:** `Super+V` arrives as Ctrl+V, and the default keymap already has
+  `ctrl-v` → `terminal.paste`, as Eli's Ghostty has `ctrl+v=paste_from_clipboard`. **So
+  `ctrl-shift-v` doesn't need to paste text.** Eli's setup never sends it, so it stays
+  `terminal.paste_image`, as on the Mac.
+- **Copy needs the `terminal` tag and `ctrl-insert`.** Tag `dev.herdr.frontend` `terminal` so
+  `Super+C` arrives as Ctrl+Insert, and bind `ctrl-insert` → `terminal.copy` on Linux, as Ghostty
+  does. Untagged, `Super+C` sends Ctrl+C, which interrupts the program in the pane. The
+  opacity override isn't needed on Eli's machine: his `hyprland.lua` makes every window opaque
+  (`o.window(".*", { tag = "-default-opacity", opacity = "1 1", opaque = true })`).
+
+### 3. Text size
+
+```
+$ cat ~/.config/ghostty/ghostty-local.conf
+# Linux-specific font size. The shared macOS configuration remains at 16.
+font-size = 13
+$ ghostty +show-config | grep '^font'
+font-family = Operator Mono Medium
+font-size = 13
+$ gsettings get org.gnome.desktop.interface text-scaling-factor
+1.0
+```
+
+- **Eli's Linux Ghostty draws Operator Mono Medium at 13 pt.** The shared config says 16, and
+  the machine's git-ignored `ghostty-local.conf` overrides it to 13. The Mac has no
+  `ghostty-local.conf`, so its Ghostty is at 16.
+- **DPI and scale:** Ghostty sizes text at 96 DPI on Linux, and the text-scaling factor is 1.0,
+  so nothing else scales it. 13 pt is 17.3 logical pixels, or 23.1 device pixels at scale 1.333.
+  On the Mac, 16 pt at 72 DPI is 16 logical pixels. Eli's Linux text is about 8% larger in
+  logical pixels than his Mac text, not 33% larger, as the same point size would make it.
+- **A per-machine size, not a per-OS one.** Eli's own pattern is a shared file plus a git-ignored
+  per-machine override (`config-file = ?"~/.config/ghostty/ghostty-local.conf"`; the dotfiles'
+  `.gitignore` has `**/*-local.*`). One `settings.json` can't hold both machines, since the same
+  `font_size` draws about 4/3 as large on Linux. herdr-frontend wants an optional machine-local
+  override of `settings.json`, in the dotfiles' `*-local.*` naming, rather than a Linux key in
+  `settings.json`. The machine-local zoom (`zoom.json`) already exists, but it scales the panels
+  too, and Eli's Ghostty change is to the text only. For the same Mac-to-Linux ratio as Eli's
+  Ghostty (13/16), the Linux `font_size` is 17 × 13/16 ≈ 13.8 at zoom 1.1.
+
+### 4. Operator Mono
+
+```
+$ fc-list | grep -i operator
+~/.local/share/fonts/operator-mono/OperatorMono-Book.otf: Operator Mono,Operator Mono Book:style=Book,Regular
+~/.local/share/fonts/operator-mono/OperatorMono-Bold.otf: Operator Mono,Operator Mono Bold:style=Bold,Regular
+~/.local/share/fonts/operator-mono/OperatorMono-BookItalic.otf: ...:style=Book Italic,Italic
+~/.local/share/fonts/operator-mono/OperatorMono-BoldItalic.otf: ...:style=Bold Italic,Italic
+~/.local/share/fonts/operator-mono/OperatorMono-Medium.otf: ...:style=Medium,Regular
+(also MediumItalic, Light, LightItalic, XLight, XLightItalic)
+$ fc-match "Operator Mono"; fc-match "Operator Mono Book"
+OperatorMono-Bold.otf: "Operator Mono" "Bold"
+OperatorMono-Book.otf: "Operator Mono" "Book"
+```
+
+**It's installed:** all ten original `.otf` faces, in `~/.local/share/fonts/operator-mono/`. No
+copy step is needed. A bare `Operator Mono` match gives Bold, because Bold's weight class is 400,
+fontconfig's regular. That's why discovery has to match the default family by style name
+([Font discovery](#font-discovery-and-the-centered-font-builder)).
+
+### 5. The download
+
+`x86_64`. glibc is 2.44 (`ldd --version`), so a build on Ubuntu 24.04 (glibc 2.39) runs.
+`~/.local/bin` is on fish's `PATH`. Eli's Linux tools already install the way the tarball plan
+does: `~/.local/bin/herdr-core` (with `hc` → `herdr-core`), and `~/.local/bin/herdr-app` linking
+into `~/.local/share/herdr-app/`.
+
+**Recommendation:** the tarball, as planned, into `~/.local/share/herdr-frontend` with a
+`~/.local/bin` link. Only `x86_64` is needed for Eli's machine. `aarch64` costs one more matrix
+entry on a free runner, but nothing of Eli's runs on it.
+
+### 6. The look on Linux
+
+```
+$ ghostty --version
+Ghostty 1.3.1-arch2
+  - app runtime   : .gtk
+  - font engine   : .fontconfig_freetype
+  - renderer      : renderer.generic.Renderer(renderer.OpenGL)
+$ ghostty +show-config --default | grep -E 'freetype|thicken|alpha-blending'
+font-thicken = false
+alpha-blending = linear-corrected
+freetype-load-flags = hinting,no-force-autohint,no-monochrome,autohint,light
+$ gsettings get org.gnome.desktop.interface font-hinting; ... font-antialiasing
+'slight'
+'grayscale'
+```
+
+**Yes, match Ghostty on Linux.** Eli's config sets nothing for Linux text: no `font-thicken`, no
+`freetype-load-flags`, no `alpha-blending`, and no fontconfig file of his own
+(`~/.config/fontconfig` doesn't exist). The only rendering line is the shared
+`font-synthetic-style = true`. So his Linux text is Ghostty 1.3.1's defaults: FreeType with light
+autohinting, no thickening, linear-corrected blending, and grayscale antialiasing. The desktop's
+fontconfig agrees (`10-hinting-slight.conf`, `10-yes-antialias.conf`). That's Rune's `Hinted`
+mode, or FreeType itself, chosen by the Phase 4 diff. The diff's reference is Ghostty 1.3.1 on
+this machine, not the v1.4.0 our ports cite.
+
+### 7. Compositor animations
+
+```
+$ hyprctl getoption animations:enabled
+bool: true
+$ hyprctl animations -j   # the overridden leaves
+windowsIn   enabled  speed 4.10  popin 87%  easeOutQuint
+windowsOut  enabled  speed 1.49  popin 87%  linear
+windows     enabled  speed 3.79  easeOutQuint
+fadeIn / fadeOut / fade / border / layers*  enabled
+workspaces  disabled
+fadeSwitch  disabled
+```
+
+Eli runs Omarchy's default animations for every window, his Ghostty included. His
+`~/.config/hypr/looknfeel.lua` changes only gaps (`gaps_in = 0`, `gaps_out = 0`), the border
+(`border_size = 1`) and the scrolling column width. Its `animations = { enabled = false }`
+block is the template's and stays commented out. Omarchy itself turns off the workspace
+switch animation.
+
+**Recommendation: no `no_anim` rule by default.** The no-animations rule covers what the app
+draws. Window open, close and move animations are the compositor's, and Eli keeps them for every
+other window. A herdr-frontend-only exception would make it behave unlike his Ghostty. The README
+can mention the rule for anyone who wants it:
+`o.window("dev\\.herdr\\.frontend", { no_anim = true })`.
+
+### Also found
+
+- **`misc.focus_on_activate` is false** in Eli's `input.lua` ("Do not let application popup
+  activation requests steal keyboard focus"). Omarchy's default is true, as [§1](#1-rune-on-linux-as-pinned)
+  says. So an activation token forwarded by `herdr-frontend` (from `repos` or `spawn-worker`)
+  won't move focus to the window on his machine. That's his choice, not something to work around.
+- **Input:** `follow_mouse = 0` (click to focus), `cursor.no_warps = true`, natural scrolling, and
+  `sensitivity = 0.35`.
+- **Layout:** gaps 0 and a 1 px border, not Omarchy's 5/10 px gaps and 2 px border.
+- **fcitx5 is running** (`/usr/bin/fcitx5 --disable notificationitem`), so the IME check in
+  [Testing](#testing) applies.
+- **Build tools:** `cargo` is in `~/.cargo/bin` and `clang` 22 is installed. `just` isn't. The
+  `pacman` line in [Testing](#testing) adds it.
+- **Herdr app runs there too**, as class `herdr-app` on workspace 1, with no `terminal` tag. The
+  Herdr TUI is also installed, from Homebrew (`/home/linuxbrew/.linuxbrew/bin/herdr`).
