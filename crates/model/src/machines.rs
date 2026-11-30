@@ -44,11 +44,13 @@ pub struct FilterRow {
 
 /// The filter's rows: "All machines", this computer, the machines `machine.list` has (in
 /// machine order: by name, as their spaces are), then any machine known only from an agent or
-/// the hidden list (`filter.js` `machineRows`). `agents` counts every agent by machine key.
+/// the hidden list (`filter.js` `machineRows`). `agents` counts every agent by machine key, and
+/// `local` is what this computer is called ([`crate::Model::local_name`]).
 pub fn filter_rows(
     world: &World,
     agents: &BTreeMap<String, usize>,
     hidden: &BTreeSet<String>,
+    local: &str,
 ) -> Vec<FilterRow> {
     let known: Vec<(String, bool)> = world
         .machines()
@@ -70,7 +72,7 @@ pub fn filter_rows(
     }];
     rows.extend(keys.into_iter().map(|(key, offline)| FilterRow {
         label: if key.is_empty() {
-            THIS_COMPUTER.into()
+            local.into()
         } else {
             key.clone()
         },
@@ -537,7 +539,7 @@ mod tests {
         ]);
         let agents: BTreeMap<String, usize> =
             [("".into(), 2), ("devbox".into(), 1), ("gone".into(), 3)].into();
-        let rows = filter_rows(&w, &agents, &set(&["old"]));
+        let rows = filter_rows(&w, &agents, &set(&["old"]), THIS_COMPUTER);
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
@@ -562,7 +564,7 @@ mod tests {
     #[test]
     fn space_toggles_enter_shows_only_one_and_all_machines_shows_every_one() {
         let w = world(&[view("devbox", MachineState::Connected)]);
-        let rows = filter_rows(&w, &BTreeMap::new(), &BTreeSet::new());
+        let rows = filter_rows(&w, &BTreeMap::new(), &BTreeSet::new(), THIS_COMPUTER);
         assert!(rows[0].shown);
         let hidden = hidden_after(&rows, &BTreeSet::new(), 2, false);
         assert_eq!(hidden, set(&["devbox"]));

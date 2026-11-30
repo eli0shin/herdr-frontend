@@ -92,6 +92,16 @@ check-pins:
 bindings *args:
     cargo run --locked -p ghostty-vt-sys --features bindgen --bin ghostty-vt-bindgen -- {{args}}
 
+# docs/ios.md: the iPad mini simulator unless you name another (`just ios-sim "iPhone 17"`).
+# Build the iOS app for the simulator and open it there.
+ios-sim *simulator:
+    scripts/ios-sim {{simulator}}
+
+# docs/ios.md: signed for development under the team, Xcode making the profile; name a device for one.
+# Build the release iOS app and install and open it on the paired iPhones and iPads in reach.
+ios-install *device:
+    scripts/ios-install {{device}}
+
 # Serve the throwaway iOS/iPadOS UI prototype (ticket 073, prototypes/ios/) to this Mac and to a
 # phone or iPad on the same network. `prototypes/ios/shots.sh` re-renders its screenshots.
 prototype-ios port="8073":

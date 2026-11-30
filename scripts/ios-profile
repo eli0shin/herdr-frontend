@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# ios-profile [udid]: prints the path of a development provisioning profile for dev.herdr.frontend under
+# the team (HERDR_IOS_TEAM, default GY6L5GL2Z7), asking Xcode to make or refresh one when there's
+# none that's current. Xcode signs in with the Apple ID in its Settings › Accounts; it registers
+# the devices connected now (`-allowProvisioningDeviceRegistration`), so a new iPhone or iPad gets
+# into the profile once it's plugged in or paired. See docs/ios.md "Building and installing".
+#
+# Xcode only makes profiles for a project, so this writes a stub one into target/ios/provision/
+# with the app's identifier and team and builds it once. Nothing of the stub ships.
+set -euo pipefail
+
+[[ $(uname -s) == Darwin ]] || { echo 'ios-profile needs macOS with Xcode.' >&2; exit 1; }
+cd "$(dirname "$0")/.."
+
+team=${HERDR_IOS_TEAM:-GY6L5GL2Z7}
+bundle_id=dev.herdr.frontend
+profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+
+# The newest current profile for the app's identifier and team, with `$1` (a device's UDID) in
+# it when given.
+find_profile() {
+    local want=$1 best= best_date=
+    [[ -d $profiles ]] || return 1
+    local now
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    for f in "$profiles"/*.mobileprovision; do
+        [[ -e $f ]] || continue
+        local plist
+        plist=$(security cms -D -i "$f" 2>/dev/null) || continue
+        local app expires
+        app=$(plutil -extract Entitlements.application-identifier raw -o - - <<<"$plist" 2>/dev/null) || continue
+        # The app's own, or the team's wildcard profile (`TEAM.*`), which Xcode makes for an app
+        # with no capabilities of its own.
+        [[ $app == "$team.$bundle_id" || $app == "$team.*" ]] || continue
+        expires=$(plutil -extract ExpirationDate raw -o - - <<<"$plist" 2>/dev/null) || continue
+        [[ $expires > $now ]] || continue
+        if [[ -n $want ]] && ! plutil -extract ProvisionedDevices json -o - - <<<"$plist" 2>/dev/null | grep -q "\"$want\""; then
+            continue
+        fi
+        local created
+        created=$(plutil -extract CreationDate raw -o - - <<<"$plist")
+        if [[ -z $best || $created > $best_date ]]; then
+            best=$f best_date=$created
+        fi
+    done
+    [[ -n $best ]] && echo "$best"
+}
+
+device=${1:-}
+if found=$(find_profile "$device"); then
+    echo "$found"
+    exit 0
+fi
+
+stub=target/ios/provision
+rm -rf "$stub"
+mkdir -p "$stub/Stub" "$stub/Stub.xcodeproj"
+cat > "$stub/Stub/main.m" <<'EOF'
+int main(void) { return 0; }
+EOF
+cat > "$stub/Stub.xcodeproj/project.pbxproj" <<EOF
+// !\$*UTF8*\$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A0000000000000000000000A = {isa = PBXBuildFile; fileRef = A0000000000000000000000B; };
+		A0000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		A0000000000000000000000C = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stub.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A0000000000000000000000D = {isa = PBXGroup; children = (A0000000000000000000000B); path = Stub; sourceTree = "<group>"; };
+		A0000000000000000000000E = {isa = PBXGroup; children = (A0000000000000000000000D, A0000000000000000000000F); sourceTree = "<group>"; };
+		A0000000000000000000000F = {isa = PBXGroup; children = (A0000000000000000000000C); name = Products; sourceTree = "<group>"; };
+		A00000000000000000000010 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000000A); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000011 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000014; buildPhases = (A00000000000000000000010); buildRules = (); dependencies = (); name = Stub; productName = Stub; productReference = A0000000000000000000000C; productType = "com.apple.product-type.application"; };
+		A00000000000000000000012 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2700; TargetAttributes = {A00000000000000000000011 = {DevelopmentTeam = $team; ProvisioningStyle = Automatic; }; }; }; buildConfigurationList = A00000000000000000000013; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A0000000000000000000000E; productRefGroup = A0000000000000000000000F; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000011); };
+		A00000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000015); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		A00000000000000000000014 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000016); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		A00000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 18.0; }; name = Debug; };
+		A00000000000000000000016 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = $team; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = $bundle_id; PRODUCT_NAME = Stub; TARGETED_DEVICE_FAMILY = "1,2"; INFOPLIST_KEY_UILaunchScreen_Generation = YES; }; name = Debug; };
+	};
+	rootObject = A00000000000000000000012;
+}
+EOF
+echo "ios-profile: asking Xcode for a development profile for $bundle_id (team $team)" >&2
+xcodebuild -project "$stub/Stub.xcodeproj" -target Stub -configuration Debug -sdk iphoneos \
+    -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+    SYMROOT="$PWD/$stub/build" build >"$stub/xcodebuild.log" 2>&1 ||
+    { tail -30 "$stub/xcodebuild.log" >&2; echo "ios-profile: Xcode couldn't make a profile (log: $stub/xcodebuild.log)" >&2; exit 1; }
+if found=$(find_profile "$device"); then
+    echo "$found"
+    exit 0
+fi
+if [[ -n $device ]]; then
+    echo "ios-profile: Xcode made a profile, but device $device isn't in it: connect the device to this Mac (USB once, or paired over the network) and run this again" >&2
+else
+    echo "ios-profile: Xcode built the stub but left no profile for $bundle_id" >&2
+fi
+exit 1

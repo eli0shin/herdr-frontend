@@ -97,6 +97,11 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
         .fill(c.chrome)
         .window_drag()
         .on_wheel(wheel)
+        .children(
+            s.ios()
+                .filter(|ios| ios.device == crate::ios::Device::Pad)
+                .map(|_| crate::ios::view::sidebar_button(s)),
+        )
         .child(wheel::notches_at_once(
             row()
                 .key("tab-scroll")
@@ -109,7 +114,14 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
             Axis::X,
             s,
         ))
-        .children(space.map(|space| machine(s, space)))
+        .children(match s.ios() {
+            // On iOS: the machine connected to, which opens the machines, and the settings.
+            Some(ios) if ios.device == crate::ios::Device::Pad => {
+                Some(crate::ios::view::corner(s, ios))
+            }
+            Some(_) => None,
+            None => space.map(|space| machine(s, space)),
+        })
 }
 
 /// The pills, in one row the strip scrolls: Rune's `scroll_x` stretches its content to the
@@ -243,7 +255,7 @@ fn machine(s: &State, space: &Space) -> El {
     let c = &s.chrome;
     let (glyph, name) = match machine_of(&space.id) {
         Some(machine) => (&SERVER, machine.to_owned()),
-        None => (&MONITOR, "This computer".to_owned()),
+        None => (&MONITOR, s.model.local_name().to_owned()),
     };
     row()
         .key("tab-machine")

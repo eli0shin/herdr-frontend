@@ -1,0 +1,732 @@
+//! The view controller and its Metal view: the layer Rune draws into, the display link that
+//! paces frames, and the touches, keys and text that go into the runtime.
+
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
+use std::time::Duration;
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyClass;
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
+};
+use objc2_core_foundation::{CGRect, CGSize};
+use objc2_foundation::{
+    NSDefaultRunLoopMode, NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol,
+    NSRunLoop, NSSet, NSString, NSValue,
+};
+use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CAMetalLayer};
+use objc2_ui_kit::{
+    UICoordinateSpace, UIDevice, UIEvent, UIGestureRecognizerState, UIKeyInput,
+    UIKeyboardAppearance, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification,
+    UIPinchGestureRecognizer, UIPress, UIPressesEvent, UIResponder, UITextAutocapitalizationType,
+    UITextAutocorrectionType, UITextInputTraits, UITextSmartDashesType,
+    UITextSmartInsertDeleteType, UITextSmartQuotesType, UITextSpellCheckingType, UITouch,
+    UITouchType, UITraitEnvironment, UIUserInterfaceIdiom, UIUserInterfaceStyle, UIView,
+    UIViewController,
+};
+use rune::embed::LayerHost;
+use rune::{PhysicalInput, TouchPhase};
+
+use herdr_frontend::State;
+use herdr_frontend::ios::{Device, Machine, Press, Request};
+
+use crate::app::{Boot, Connection};
+use crate::keys;
+
+/// The app as the host runs it: the runtime on the view's layer, the display link, and the
+/// connection it made.
+pub struct Host {
+    layer: LayerHost<State>,
+    view: Retained<MetalView>,
+    link: Retained<CADisplayLink>,
+    boot: Boot,
+    connection: Option<Connection>,
+    /// The scene is in the background: Metal can't draw, and no frame is asked for.
+    background: bool,
+    /// A timer wake is queued for this deadline (seconds on the display link's clock).
+    timer: Option<f64>,
+    /// The font size a pinch started from.
+    pinch_from: Option<f32>,
+}
+
+impl Host {
+    /// Asks for a frame on the next display refresh.
+    pub fn wake(&mut self) {
+        if !self.background {
+            self.link.setPaused(false);
+        }
+    }
+
+    /// One display refresh: draws a frame, carries out what the app asked, then stops the link
+    /// until something wakes it.
+    fn tick(&mut self) {
+        let frame = self.layer.frame();
+        let asked = self.serve();
+        self.keyboard();
+        self.pinned();
+        let busy = asked || frame.animating || self.layer.runtime().has_pending_input();
+        if !busy {
+            self.link.setPaused(true);
+            if let Some(after) = frame.wake_after_secs {
+                self.wake_after(after);
+            }
+        }
+    }
+
+    /// What the app asked for in the frame: true when it sent keys, which want another frame.
+    fn serve(&mut self) -> bool {
+        let requests = self.layer.runtime_mut().state.take_ios_requests();
+        let mut more = false;
+        for request in requests {
+            match request {
+                Request::Connect(machine) => {
+                    self.switch(Some(machine));
+                    more = true;
+                }
+                Request::Copy(text) => super::ui::copy(&text),
+                Request::Paste(address) => {
+                    if let Some(text) = super::ui::pasted() {
+                        self.layer
+                            .runtime_mut()
+                            .update(|s, tx| s.ios_pasted(&address, &text, tx));
+                        more = true;
+                    }
+                }
+                Request::ImportFont => {
+                    super::ui::pick_fonts(&self.view, crate::app::fonts(&self.boot.home));
+                }
+                Request::Keys(presses) => {
+                    for press in presses {
+                        self.send(press);
+                    }
+                    more = true;
+                }
+            }
+        }
+        more
+    }
+
+    /// Connects to `machine`'s core in place of the one connected now: a fresh state, which
+    /// keeps the screens and the key bar.
+    fn switch(&mut self, machine: Option<Machine>) {
+        let rt = self.layer.runtime_mut();
+        let ios = rt.state.ios.take().map(|ios| *ios);
+        let (_, state, connection) = self.boot.state(machine, ios);
+        // The old state goes, and its connection with it.
+        rt.state = state;
+        State::setup(&mut rt.state, super::waker());
+        self.connection = connection;
+        self.layout();
+    }
+
+    /// The first connect pinned the machine's host key: saved with the machine.
+    fn pinned(&mut self) {
+        let Some(connection) = &self.connection else {
+            return;
+        };
+        let pinned = connection.host_key.lock().ok().and_then(|k| k.clone());
+        if let Some(key) = pinned
+            && connection.machine.host_key.as_deref() != Some(key.as_str())
+        {
+            let name = connection.machine.name.clone();
+            self.layer.runtime_mut().state.ios_pinned(&name, &key);
+            if let Some(connection) = self.connection.as_mut() {
+                connection.machine.host_key = Some(key);
+            }
+        }
+    }
+
+    /// Shows the on-screen keyboard when the app wants it (a text field, a tapped terminal),
+    /// and hides it otherwise. The view stays first responder, so hardware keys always arrive.
+    fn keyboard(&mut self) {
+        let rt = self.layer.runtime();
+        let want = rt.state.wants_soft_keyboard(rt.presented_focus_key());
+        self.view.set_soft_keyboard(want);
+    }
+
+    /// Wakes the runtime `secs` from now, for its timers (a toast's end, a spinner's next turn).
+    fn wake_after(&mut self, secs: f64) {
+        let now = self.link.timestamp();
+        let due = now + secs.max(0.0);
+        if self.timer.is_some_and(|t| t <= due && t > now) {
+            return;
+        }
+        self.timer = Some(due);
+        let Ok(when) = dispatch2::DispatchTime::try_from(Duration::from_secs_f64(secs.max(0.001)))
+        else {
+            return;
+        };
+        let _ = dispatch2::DispatchQueue::main().after(when, || {
+            super::with_host(|host| {
+                host.timer = None;
+                host.wake();
+            });
+        });
+    }
+
+    /// The view's size, scale and safe area changed (layout, rotation).
+    fn layout(&mut self) {
+        let bounds = self.view.bounds();
+        let scale = self.view.contentScaleFactor() as f32;
+        let insets = self.view.safeAreaInsets();
+        let size = (bounds.size.width as f32, bounds.size.height as f32);
+        self.layer.resize(size, scale);
+        let rt = self.layer.runtime_mut();
+        rt.set_safe_area([
+            insets.top as f32,
+            insets.right as f32,
+            insets.bottom as f32,
+            insets.left as f32,
+        ]);
+        rt.state.window_sized(size.0, size.1);
+        self.wake();
+    }
+
+    /// The scene went to the background, or came back. In the background the app lets its core
+    /// go, so the size goes back to the desktop at once; back, it connects again and every shown
+    /// pane reattaches (`docs/ios.md` "In the background").
+    pub fn background(&mut self, background: bool) {
+        if self.background == background {
+            return;
+        }
+        self.background = background;
+        let rt = self.layer.runtime_mut();
+        if background {
+            self.link.setPaused(true);
+            rt.state.disconnect("in the background");
+        } else {
+            if let Some(connection) = &self.connection {
+                rt.state.connect(connection.link());
+            }
+            self.layout();
+        }
+    }
+
+    /// The scene became active or stopped being active: the window's focus, as on the desktop.
+    pub fn active(&mut self, active: bool) {
+        self.layer
+            .runtime_mut()
+            .update(|s, tx| State::on_focus(s, active, tx));
+        self.layer.runtime_mut().window_focus(active);
+        self.wake();
+    }
+
+    /// A finger on the screen: Rune's touch (taps, long presses, scrolling lists), and on a
+    /// terminal a scroll (`State::finger_drag`).
+    fn touch(&mut self, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
+        let rt = self.layer.runtime_mut();
+        if phase == TouchPhase::Started {
+            rt.state.ios_finger(true);
+        }
+        rt.touch(id, phase, x, y, time);
+        self.wake();
+    }
+
+    /// The iPad's pointer (a trackpad or a mouse), which UIKit reports as touches: a mouse, as
+    /// on the desktop, so a drag on a terminal selects.
+    fn pointer(&mut self, phase: TouchPhase, x: f32, y: f32) {
+        let rt = self.layer.runtime_mut();
+        match phase {
+            TouchPhase::Started => {
+                rt.state.ios_finger(false);
+                rt.pointer_move(x, y);
+                rt.pointer_down(x, y);
+            }
+            TouchPhase::Moved => rt.pointer_move(x, y),
+            TouchPhase::Ended => rt.pointer_up(x, y),
+            TouchPhase::Cancelled => rt.cancel_pointer(),
+        }
+        self.wake();
+    }
+
+    /// A pinch on the screen: the terminal font size follows it, from where it started.
+    fn pinch(&mut self, state: UIGestureRecognizerState, scale: f32) {
+        let s = &mut self.layer.runtime_mut().state;
+        match state {
+            UIGestureRecognizerState::Began => self.pinch_from = Some(s.config.settings.font_size),
+            UIGestureRecognizerState::Changed => {
+                if let Some(from) = self.pinch_from {
+                    s.ios_font_size(from * scale);
+                }
+            }
+            _ => self.pinch_from = None,
+        }
+        self.wake();
+    }
+
+    fn key(&mut self, press: keys::Press, down: bool) {
+        let rt = self.layer.runtime_mut();
+        match press {
+            keys::Press::Key {
+                event,
+                physical,
+                base,
+            } => {
+                let input = PhysicalInput::Key {
+                    key: physical,
+                    mods: event.mods,
+                    pressed: down,
+                    repeat: false,
+                    text: None,
+                    consumed_mods: Default::default(),
+                };
+                rt.physical_key_input(input, event, base);
+            }
+            keys::Press::Modifiers(mods) => rt.update(|s, tx| State::on_modifiers(s, mods, tx)),
+        }
+        self.wake();
+    }
+
+    /// A key the key bar or the on-screen keyboard typed.
+    fn send(&mut self, press: Press) {
+        let rt = self.layer.runtime_mut();
+        match press
+            .base
+            .and_then(keys::physical_of)
+            .or_else(|| keys::physical_of_key(&press.event.key))
+        {
+            Some(physical) => rt.key_with(press.event, physical, press.base),
+            None => rt.key(press.event),
+        }
+    }
+
+    /// Text from the on-screen keyboard, dictation or a paste through the keyboard, with the key
+    /// bar's modifiers on it.
+    fn text(&mut self, text: &str) {
+        for event in keys::typed(text) {
+            let presses = self.layer.runtime_mut().state.ios_typed(event);
+            for press in presses {
+                self.send(press);
+            }
+        }
+        self.wake();
+    }
+
+    /// Font files were picked in Files and copied in: the first one's family draws the
+    /// terminals.
+    pub fn fonts_imported(&mut self, family: String) {
+        self.layer.runtime_mut().state.ios_font(Some(family));
+        self.wake();
+    }
+
+    fn keyboard_inset(&mut self, points: f32) {
+        self.layer.runtime_mut().set_keyboard_inset(points);
+        self.wake();
+    }
+}
+
+define_class!(
+    // SAFETY: `UIViewController` has no subclassing requirements, and `Controller` has no `Drop`.
+    #[unsafe(super(UIViewController, UIResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "HerdrViewController"]
+    pub struct Controller;
+
+    impl Controller {
+        #[unsafe(method(loadView))]
+        fn load_view(&self) {
+            let view = MetalView::new(self.mtm());
+            // SAFETY: `setView:` takes a `UIView`.
+            let _: () = unsafe { msg_send![self, setView: &*view] };
+        }
+
+        #[unsafe(method(viewDidLayoutSubviews))]
+        fn view_did_layout_subviews(&self) {
+            // SAFETY: `UIViewController`'s `viewDidLayoutSubviews` has this signature.
+            let _: () = unsafe { msg_send![super(self), viewDidLayoutSubviews] };
+            if let Some(view) = self.view().and_then(|v| v.downcast::<MetalView>().ok()) {
+                view.start();
+            }
+            super::with_host(Host::layout);
+        }
+
+        #[unsafe(method(viewSafeAreaInsetsDidChange))]
+        fn view_safe_area_insets_did_change(&self) {
+            // SAFETY: `UIViewController`'s `viewSafeAreaInsetsDidChange` has this signature.
+            let _: () = unsafe { msg_send![super(self), viewSafeAreaInsetsDidChange] };
+            super::with_host(Host::layout);
+        }
+
+        #[unsafe(method(viewDidAppear:))]
+        fn view_did_appear(&self, animated: bool) {
+            // SAFETY: `UIViewController`'s `viewDidAppear:` has this signature.
+            let _: () = unsafe { msg_send![super(self), viewDidAppear: animated] };
+            if let Some(view) = self.view() {
+                view.becomeFirstResponder();
+            }
+        }
+
+        #[unsafe(method(prefersHomeIndicatorAutoHidden))]
+        fn prefers_home_indicator_auto_hidden(&self) -> bool {
+            true
+        }
+    }
+);
+
+impl Controller {
+    pub fn new(mtm: MainThreadMarker) -> Retained<Controller> {
+        // SAFETY: `UIViewController`'s `init` has this signature.
+        unsafe { msg_send![Controller::alloc(mtm), init] }
+    }
+}
+
+/// The Metal view's own state.
+pub struct ViewIvars {
+    started: Cell<bool>,
+    /// The on-screen keyboard is wanted: `inputView` is UIKit's keyboard, not [`Self::none`].
+    soft: Cell<bool>,
+    /// An empty input view, standing in for the keyboard while it's hidden.
+    none: RefCell<Option<Retained<UIView>>>,
+}
+
+define_class!(
+    // SAFETY: `UIView` has no subclassing requirements, and `MetalView` has no `Drop`.
+    #[unsafe(super(UIView, UIResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "HerdrMetalView"]
+    #[ivars = ViewIvars]
+    pub struct MetalView;
+
+    impl MetalView {
+        #[unsafe(method(layerClass))]
+        fn layer_class() -> &'static AnyClass {
+            CAMetalLayer::class()
+        }
+
+        #[unsafe(method(canBecomeFirstResponder))]
+        fn can_become_first_responder(&self) -> bool {
+            true
+        }
+
+        /// UIKit's keyboard while it's wanted, else an empty view in its place.
+        #[unsafe(method_id(inputView))]
+        fn input_view(&self) -> Option<Retained<UIView>> {
+            if self.ivars().soft.get() {
+                None
+            } else {
+                self.ivars().none.borrow().clone()
+            }
+        }
+
+        /// The display link's callback.
+        #[unsafe(method(step:))]
+        fn step(&self, _link: &CADisplayLink) {
+            super::with_host(Host::tick);
+        }
+
+        #[unsafe(method(pinch:))]
+        fn pinch(&self, recognizer: &UIPinchGestureRecognizer) {
+            let state = recognizer.state();
+            let scale = recognizer.scale() as f32;
+            super::with_host(|host| host.pinch(state, scale));
+        }
+
+        #[unsafe(method(keyboardWillChange:))]
+        fn keyboard_will_change(&self, note: &NSNotification) {
+            let inset = self.keyboard_overlap(note);
+            super::with_host(|host| host.keyboard_inset(inset));
+        }
+
+        #[unsafe(method(touchesBegan:withEvent:))]
+        fn touches_began(&self, touches: &NSSet<UITouch>, _event: Option<&UIEvent>) {
+            self.touches(touches, TouchPhase::Started);
+        }
+
+        #[unsafe(method(touchesMoved:withEvent:))]
+        fn touches_moved(&self, touches: &NSSet<UITouch>, _event: Option<&UIEvent>) {
+            self.touches(touches, TouchPhase::Moved);
+        }
+
+        #[unsafe(method(touchesEnded:withEvent:))]
+        fn touches_ended(&self, touches: &NSSet<UITouch>, _event: Option<&UIEvent>) {
+            self.touches(touches, TouchPhase::Ended);
+        }
+
+        #[unsafe(method(touchesCancelled:withEvent:))]
+        fn touches_cancelled(&self, touches: &NSSet<UITouch>, _event: Option<&UIEvent>) {
+            self.touches(touches, TouchPhase::Cancelled);
+        }
+
+        #[unsafe(method(pressesBegan:withEvent:))]
+        fn presses_began(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
+            if !self.presses(presses, true) {
+                // SAFETY: `UIResponder`'s `pressesBegan:withEvent:` has this signature.
+                let _: () = unsafe { msg_send![super(self), pressesBegan: presses, withEvent: event] };
+            }
+        }
+
+        #[unsafe(method(pressesEnded:withEvent:))]
+        fn presses_ended(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
+            if !self.presses(presses, false) {
+                // SAFETY: `UIResponder`'s `pressesEnded:withEvent:` has this signature.
+                let _: () = unsafe { msg_send![super(self), pressesEnded: presses, withEvent: event] };
+            }
+        }
+
+        #[unsafe(method(pressesCancelled:withEvent:))]
+        fn presses_cancelled(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
+            if !self.presses(presses, false) {
+                // SAFETY: `UIResponder`'s `pressesCancelled:withEvent:` has this signature.
+                let _: () =
+                    unsafe { msg_send![super(self), pressesCancelled: presses, withEvent: event] };
+            }
+        }
+    }
+
+    // SAFETY: `NSObjectProtocol` has no safety requirements.
+    unsafe impl NSObjectProtocol for MetalView {}
+
+    // SAFETY: each method has the selector's signature. The on-screen keyboard types as a
+    // terminal wants: nothing corrected, capitalized, or made smart.
+    unsafe impl UITextInputTraits for MetalView {
+        #[unsafe(method(autocapitalizationType))]
+        fn autocapitalization_type(&self) -> UITextAutocapitalizationType {
+            UITextAutocapitalizationType::None
+        }
+
+        #[unsafe(method(autocorrectionType))]
+        fn autocorrection_type(&self) -> UITextAutocorrectionType {
+            UITextAutocorrectionType::No
+        }
+
+        #[unsafe(method(spellCheckingType))]
+        fn spell_checking_type(&self) -> UITextSpellCheckingType {
+            UITextSpellCheckingType::No
+        }
+
+        #[unsafe(method(smartQuotesType))]
+        fn smart_quotes_type(&self) -> UITextSmartQuotesType {
+            UITextSmartQuotesType::No
+        }
+
+        #[unsafe(method(smartDashesType))]
+        fn smart_dashes_type(&self) -> UITextSmartDashesType {
+            UITextSmartDashesType::No
+        }
+
+        #[unsafe(method(smartInsertDeleteType))]
+        fn smart_insert_delete_type(&self) -> UITextSmartInsertDeleteType {
+            UITextSmartInsertDeleteType::No
+        }
+
+        #[unsafe(method(keyboardAppearance))]
+        fn keyboard_appearance(&self) -> UIKeyboardAppearance {
+            UIKeyboardAppearance::Dark
+        }
+    }
+
+    // SAFETY: each method has the selector's signature.
+    unsafe impl UIKeyInput for MetalView {
+        #[unsafe(method(hasText))]
+        fn has_text(&self) -> bool {
+            // Always: so Backspace on an empty line still reaches the terminal.
+            true
+        }
+
+        #[unsafe(method(insertText:))]
+        fn insert_text(&self, text: &NSString) {
+            let text = text.to_string();
+            super::with_host(|host| host.text(&text));
+        }
+
+        #[unsafe(method(deleteBackward))]
+        fn delete_backward(&self) {
+            super::with_host(|host| host.text("\u{8}"));
+        }
+    }
+);
+
+impl MetalView {
+    fn new(mtm: MainThreadMarker) -> Retained<MetalView> {
+        let none = UIView::initWithFrame(
+            UIView::alloc(mtm),
+            CGRect::new(Default::default(), CGSize::new(0.0, 0.0)),
+        );
+        let this = MetalView::alloc(mtm).set_ivars(ViewIvars {
+            started: Cell::new(false),
+            soft: Cell::new(false),
+            none: RefCell::new(Some(none)),
+        });
+        // SAFETY: `UIView`'s `init` has this signature.
+        let view: Retained<MetalView> = unsafe { msg_send![super(this), init] };
+        view.setMultipleTouchEnabled(true);
+        view
+    }
+
+    /// Shows or hides the on-screen keyboard, staying first responder.
+    fn set_soft_keyboard(&self, on: bool) {
+        if !self.isFirstResponder() {
+            self.becomeFirstResponder();
+        }
+        if self.ivars().soft.replace(on) != on {
+            self.reloadInputViews();
+        }
+    }
+
+    /// Mounts the runtime on the layer and starts the display link, once the view has its size.
+    fn start(&self) {
+        let mtm = self.mtm();
+        if self.ivars().started.get() || self.window().is_none() {
+            return;
+        }
+        let bounds = self.bounds();
+        if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
+            return;
+        }
+        self.ivars().started.set(true);
+        let layer = self.layer();
+        let scale = self
+            .window()
+            .map(|w| w.screen().scale())
+            .unwrap_or_else(|| self.contentScaleFactor());
+        self.setContentScaleFactor(scale);
+        layer.setContentsScale(scale);
+        let viewport = (bounds.size.width as f32, bounds.size.height as f32);
+        // SAFETY: a plain property read on the main thread.
+        let style = unsafe { self.traitCollection().userInterfaceStyle() };
+        let dark = style != UIUserInterfaceStyle::Light;
+        let device = UIDevice::currentDevice(mtm);
+        let kind = if device.userInterfaceIdiom() == UIUserInterfaceIdiom::Pad {
+            Device::Pad
+        } else {
+            Device::Phone
+        };
+        let boot = Boot::new(kind, &device.name().to_string());
+        let (spec, state, connection) = boot.state(None, None);
+        let layer_ptr = Retained::as_ptr(&layer) as *mut c_void;
+        // SAFETY: the layer is this view's `CAMetalLayer` (`layerClass`), which lives as long as
+        // the view, and the view lives as long as the app; this runs on the main thread.
+        let host = unsafe {
+            LayerHost::from_core_animation_layer(
+                layer_ptr,
+                &spec,
+                state,
+                viewport,
+                scale as f32,
+                dark,
+                super::waker(),
+            )
+        };
+        let mut layer_host = match host {
+            Ok(host) => host,
+            Err(e) => {
+                eprintln!("herdr-frontend-ios: can't draw: {e}");
+                return;
+            }
+        };
+        crate::app::started(layer_host.runtime_mut());
+        // SAFETY: `step:` is this class's method taking the display link.
+        let link =
+            unsafe { CADisplayLink::displayLinkWithTarget_selector(self.as_ref(), sel!(step:)) };
+        link.setPreferredFrameRateRange(CAFrameRateRange {
+            minimum: 60.0,
+            maximum: 120.0,
+            preferred: 120.0,
+        });
+        // SAFETY: the main run loop, in its default mode.
+        unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSDefaultRunLoopMode) };
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: `keyboardWillChange:` is this class's method taking the notification; the view
+        // lives as long as the app, so it never has to stop observing.
+        unsafe {
+            center.addObserver_selector_name_object(
+                self.as_ref(),
+                sel!(keyboardWillChange:),
+                Some(UIKeyboardWillChangeFrameNotification),
+                None,
+            );
+        }
+        // SAFETY: `pinch:` is this class's method taking the recognizer.
+        let pinch = unsafe {
+            UIPinchGestureRecognizer::initWithTarget_action(
+                UIPinchGestureRecognizer::alloc(mtm),
+                Some(self.as_ref()),
+                Some(sel!(pinch:)),
+            )
+        };
+        self.addGestureRecognizer(&pinch);
+        super::install(Host {
+            layer: layer_host,
+            view: self.retain(),
+            link,
+            boot,
+            connection,
+            background: false,
+            timer: None,
+            pinch_from: None,
+        });
+        super::with_host(Host::layout);
+    }
+
+    fn layer(&self) -> Retained<CAMetalLayer> {
+        let layer = UIView::layer(self);
+        layer
+            .downcast::<CAMetalLayer>()
+            .expect("the view's layer is a CAMetalLayer (`layerClass`)")
+    }
+
+    /// How far the keyboard in `note` covers this view from the bottom, in points.
+    fn keyboard_overlap(&self, note: &NSNotification) -> f32 {
+        let Some(info) = note.userInfo() else {
+            return 0.0;
+        };
+        // SAFETY: the key is UIKit's own constant.
+        let key = unsafe { UIKeyboardFrameEndUserInfoKey };
+        let Some(value) = info
+            .objectForKey(key)
+            .and_then(|v| v.downcast::<NSValue>().ok())
+        else {
+            return 0.0;
+        };
+        // SAFETY: the end frame is an `NSValue` holding a `CGRect`, in screen coordinates.
+        let frame: CGRect = unsafe { msg_send![&*value, CGRectValue] };
+        let Some(window) = self.window() else {
+            return 0.0;
+        };
+        let screen = window.screen();
+        let space = screen.coordinateSpace();
+        let local = self.convertRect_fromCoordinateSpace(frame, &space);
+        let bounds = self.bounds();
+        let top = local.origin.y.max(0.0);
+        (bounds.size.height - top).max(0.0) as f32
+    }
+
+    fn touches(&self, touches: &NSSet<UITouch>, phase: TouchPhase) {
+        for touch in touches.iter() {
+            let at = touch.locationInView(Some(self));
+            let (x, y) = (at.x as f32, at.y as f32);
+            if touch.r#type() == UITouchType::IndirectPointer {
+                super::with_host(|host| host.pointer(phase, x, y));
+                continue;
+            }
+            let id = Retained::as_ptr(&touch) as u64;
+            let time = touch.timestamp();
+            super::with_host(|host| host.touch(id, phase, x, y, time));
+        }
+    }
+
+    /// Hardware keys: true when every press was a key the runtime took.
+    fn presses(&self, presses: &NSSet<UIPress>, down: bool) -> bool {
+        let mtm = self.mtm();
+        let mut all = true;
+        for press in presses.iter() {
+            let Some(key) = press.key(mtm) else {
+                all = false;
+                continue;
+            };
+            let raw = keys::Raw {
+                usage: key.keyCode().0 as u32,
+                characters: key.characters().to_string(),
+                unmodified: key.charactersIgnoringModifiers().to_string(),
+                flags: key.modifierFlags().0 as u32,
+            };
+            let Some(press) = keys::press(&raw) else {
+                all = false;
+                continue;
+            };
+            super::with_host(|host| host.key(press, down));
+        }
+        all
+    }
+}

@@ -64,6 +64,7 @@ pub fn filter_rows(s: &State) -> Vec<FilterRow> {
         s.model.world(),
         &s.list.machines,
         &s.shared.hidden_machines(),
+        s.model.local_name(),
     )
 }
 
@@ -227,7 +228,7 @@ pub fn machines_view(s: &State, list: &ListPopup) -> El {
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .gap(3.0)
-                                .child(name(machines::THIS_COMPUTER.into(), i))
+                                .child(name(s.model.local_name().to_owned(), i))
                                 .child(line_text(state, c.dim).key(format!("machine-detail-{i}"))),
                         )
                 }

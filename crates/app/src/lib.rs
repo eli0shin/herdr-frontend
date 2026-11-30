@@ -10,6 +10,7 @@ pub mod control;
 pub mod e2e;
 pub mod fixtures;
 pub mod home;
+pub mod ios;
 pub mod keyfile;
 pub mod keys;
 pub mod link;
@@ -137,6 +138,23 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
     app
 }
 
+/// The app for a host that owns its own window and frame loop (the iOS app's UIKit host, through
+/// `rune::embed::LayerHost`): the spec, and a state on `link` with `home`. Rune's `App` hooks
+/// don't run there; the host calls [`State::on_focus`] and [`State::on_modifiers`] itself, and
+/// [`embedded_runtime`] once the runtime is mounted.
+pub fn embedded(link: Box<dyn link::Link>, home: Option<Home>) -> (AppSpec<State>, State) {
+    let keeper = window::Keeper::new(home.clone());
+    let mut s = State::new(Box::new(link::Offline), home, keeper);
+    s.native_spinners = false;
+    s.connect(link);
+    (spec(), s)
+}
+
+/// What [`app`] sets on a window, for a runtime an embedding host mounted.
+pub fn embedded_runtime(rt: &mut rune::Runtime<State>) {
+    rt.set_font_smoothing(FontSmoothing::Off);
+}
+
 /// What shows a folder in the file manager: `open` (Finder) on macOS, `xdg-open` elsewhere.
 const REVEAL: &str = if cfg!(target_os = "macos") {
     "open"
@@ -170,6 +188,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(s.zoom());
     let content = if !s.panes.is_empty() {
         fixture_panes(s, cx)
+    } else if let Some(ios_state) = s.ios() {
+        ios::view::view(s, ios_state, view::shell::view, cx)
     } else if s.status == state::Status::Offline && s.model.shown_tab().is_none() {
         hello(s, cx)
     } else {

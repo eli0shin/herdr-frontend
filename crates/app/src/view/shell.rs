@@ -56,12 +56,7 @@ pub fn label(s: &State) -> TextStyle {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let work = col()
-        .key("work")
-        .grow(1.0)
-        .h_full()
-        .child(super::tabs::view(s, cx))
-        .child(main(s, cx));
+    let work = work(s, cx);
     // No fill: the sidebar and the tab area cover it whole, so one would be drawn and hidden in
     // every frame, a layer of the window's pixels for the GPU each time.
     row()
@@ -74,6 +69,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .map(|w| crate::view::sidebar::view(s, w, cx)),
         )
         .child(work)
+}
+
+/// The work column: the tab strip over the shown tab's panes.
+pub fn work(s: &State, cx: &mut Cx<State>) -> El {
+    col()
+        .key("work")
+        .grow(1.0)
+        .h_full()
+        .child(super::tabs::view(s, cx))
+        .child(main(s, cx))
 }
 
 /// A program's icon at `size` points: a one-color glyph in the program's color (else `ink`), or
@@ -176,10 +181,15 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             Status::Connected if s.model.shown_tab().is_some() => String::new(),
             Status::Connected => "No spaces".to_owned(),
         };
-        return area
-            .fill(c.canvas)
-            .center()
-            .child(text(message).key("status").font(label(s)).color(c.muted));
+        let status = text(message).key("status").font(label(s)).color(c.muted);
+        return match s.ios() {
+            // The iOS app says what to do next: add a machine, or make a space.
+            Some(ios) => area
+                .fill(c.canvas)
+                .center()
+                .child(crate::ios::view::empty(s, ios, status)),
+            None => area.fill(c.canvas).center().child(status),
+        };
     }
     let face = s.face(cx.env().scale);
     let background = s.theme.background.map_or(c.canvas, color);

@@ -103,6 +103,8 @@ use crate::view::terminal::look::Look;
 use crate::window::Keeper;
 use crate::{chord, keys};
 
+mod ios;
+
 /// Ghostty's and Herdr app's default terminal font size, 14 pt: the renderer's fixtures and the
 /// Ghostty pixel diff draw at it ([`Settings::fixture`]).
 pub const TERMINAL_POINTS: f32 = 14.0;
@@ -503,6 +505,8 @@ pub struct State {
     /// The window draws the working rings in layers of their own (`crate::spinners`): a live
     /// window on macOS. Headless runs, scenes and tests draw them in Rune.
     pub native_spinners: bool,
+    /// The iOS app's own state (`crate::ios`); `None` on the desktop.
+    pub ios: Option<Box<crate::ios::Ios>>,
     ui: Ui,
     /// When the model asked to be stepped with [`Event::Tick`] ([`Effect::WakeAt`]).
     tick_at: Option<f64>,
@@ -717,6 +721,7 @@ impl State {
             tap: None,
             window,
             native_spinners: false,
+            ios: None,
             ui: Ui::default(),
             tick_at: None,
             now: 0.0,
@@ -1008,6 +1013,20 @@ impl State {
             zoom: 1.0,
             cell: self.face(scale).cell_pt(),
         }
+    }
+
+    /// The connection went: every pane wants attaching again once one is back.
+    fn lost(&mut self, why: String) {
+        self.status = Status::Down(why);
+        for viewer in self.viewers.values_mut() {
+            viewer.attach = Attach::Want { fresh: true };
+            viewer.told_grid = None;
+            viewer.taken.clear();
+            viewer.told_facts = None;
+            viewer.focus_sent = false;
+        }
+        self.in_use = None;
+        self.step(self.now, Event::Lost);
     }
 
     /// Puts a core in: the link starts at once if the app is set up, else at setup.
@@ -1820,6 +1839,16 @@ impl State {
                 _ => {}
             }
         }
+        // Rune has no clipboard on iOS: the host copies and pastes through UIPasteboard.
+        if let Some(ios) = self.ios.as_mut() {
+            if let Some(text) = self.ui.copy.take() {
+                ios.requests.push(crate::ios::Request::Copy(text));
+            }
+            self.ui.paste_image.clear();
+            for address in std::mem::take(&mut self.ui.paste) {
+                ios.requests.push(crate::ios::Request::Paste(address));
+            }
+        }
         if let Some(text) = self.ui.copy.take() {
             tx.copy(text);
         }
@@ -2083,7 +2112,8 @@ impl State {
     /// (`docs/cli.md`). Another window already serving it keeps it; this one goes on without.
     fn serve(&mut self, waker: rune::Waker) {
         let Some(home) = &self.home else { return };
-        if self.control.is_some() {
+        // The iOS app has no command line to answer (`docs/ios.md`).
+        if self.control.is_some() || self.ios.is_some() {
             return;
         }
         match Control::listen(home.state().join(control::SOCKET), move || waker()) {
@@ -2112,18 +2142,7 @@ impl State {
                 self.hello = hello;
             }
             News::Machine { call, result } => self.machine_answered(call, result),
-            News::Lost(why) => {
-                self.status = Status::Down(why);
-                for viewer in self.viewers.values_mut() {
-                    viewer.attach = Attach::Want { fresh: true };
-                    viewer.told_grid = None;
-                    viewer.taken.clear();
-                    viewer.told_facts = None;
-                    viewer.focus_sent = false;
-                }
-                self.in_use = None;
-                self.step(now, Event::Lost);
-            }
+            News::Lost(why) => self.lost(why),
             News::Unavailable(why) => self.status = Status::Down(why),
             News::Put { address, paths } => self.paste_text(&address, &quote_paths(&paths)),
             News::Sizes(sizes) => {
@@ -3250,9 +3269,18 @@ impl State {
 
     /// An action from the window (a click, the popup's field), stepped and carried out.
     pub fn act(&mut self, action: Action, tx: &mut Tx) {
+        let before = self.model.focused_pane();
         self.step(tx.clock(), action);
         self.pump(tx.clock());
         self.apply_ui(tx);
+        self.opened_from(before);
+    }
+
+    /// On the iPhone, a pane focused from the list (a row, a jump key) shows on its page.
+    fn opened_from(&mut self, before: Option<String>) {
+        if self.ios.is_some() && self.model.focused_pane() != before {
+            self.ios_opened_agent();
+        }
     }
 
     /// A key through the one keymap and mode machine. `terminal`: a terminal pane has the
@@ -3261,9 +3289,11 @@ impl State {
         let Some(press) = chord::press(ev, tx.key_base()) else {
             return false;
         };
+        let before = self.model.focused_pane();
         let handled = self.step(tx.clock(), Event::Key { press, terminal });
         self.pump(tx.clock());
         self.apply_ui(tx);
+        self.opened_from(before);
         handled
     }
 
@@ -3365,6 +3395,9 @@ impl State {
             return;
         };
         let in_use = d.phase == Phase::Down && self.use_pane(pane, &address, tx);
+        if self.finger_drag(pane, d, tx) {
+            return;
+        }
         if d.phase == Phase::Down && tx.button() == PointerButton::Primary && tx.mods().cmd {
             let (x, y) = self.shown_px(&address, d.x, d.y);
             if let Some((target, _)) = self.address_at(&address, x, y) {

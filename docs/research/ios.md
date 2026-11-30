@@ -1,8 +1,10 @@
 # iOS and iPadOS: research and UI prototype
 
 Ticket 073. What an iPhone and iPad herdr-frontend would take, and how the desktop layout
-adapts to an iPad mini and an iPhone. Nothing here is built: `prototypes/ios/` holds a throwaway
-HTML prototype (§5), and Eli decides what happens next from §7.
+adapts to an iPad mini and an iPhone. `prototypes/ios/` holds a throwaway HTML prototype (§5),
+and Eli decided from §7. Ticket 075 builds the app on those decisions, which differ from some of
+the recommendations here (layout B, the keyboard resizes, SSH only, no shared state):
+`docs/ios.md` is how it works.
 
 Scope as Eli set it: the iPad layouts are designed for his **iPad mini (A17 Pro), 744 × 1133
 pt**, full screen, landscape and portrait. A full-size iPad is secondary: the layouts only have

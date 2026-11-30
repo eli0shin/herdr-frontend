@@ -10,6 +10,8 @@
 //!   `HC_SOCKET` and config `socket` rules, and on macOS repairs a core left from an earlier login.
 //! - [`Transport::Socket`]: the core's Unix socket directly. There is no autostart and no login
 //!   repair; [`socket_path`] reimplements the path rules.
+//! - `Transport::Ssh` (feature `ssh`): `hc connect` on another machine, through SSH
+//!   (`crate::ssh`), for the iOS app.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
@@ -36,6 +38,9 @@ pub enum Transport {
     /// The core's Unix socket.
     #[cfg(unix)]
     Socket(PathBuf),
+    /// `hc connect` on a machine through SSH (`crate::ssh`).
+    #[cfg(all(feature = "ssh", unix))]
+    Ssh(crate::ssh::Target),
 }
 
 /// How to run `hc connect`: which binary, and the environment changes it gets (an isolated
@@ -146,6 +151,8 @@ impl Transport {
     pub(crate) fn open(&self) -> Result<Opened, Error> {
         match self {
             Transport::Hc(hc) => hc.connect(),
+            #[cfg(all(feature = "ssh", unix))]
+            Transport::Ssh(target) => target.open(),
             #[cfg(unix)]
             Transport::Socket(path) => {
                 let stream = std::os::unix::net::UnixStream::connect(path).map_err(|e| {

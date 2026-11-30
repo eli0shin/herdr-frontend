@@ -21,6 +21,8 @@ mod error;
 mod machines;
 mod pending;
 pub mod process;
+#[cfg(all(feature = "ssh", unix))]
+pub mod ssh;
 mod stream;
 mod supervisor;
 #[cfg(all(test, unix))]

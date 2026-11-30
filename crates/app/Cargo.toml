@@ -35,8 +35,9 @@ terminal = { path = "../terminal" }
 png = "0.18.1"
 
 # The glyph atlas (`src/view/terminal/glyph/`): fallback faces, emoji and icons rasterized with the
-# same CoreText calls Ghostty's macOS face makes. The versions Rune's text stack already uses.
-[target.'cfg(target_os = "macos")'.dependencies]
+# same CoreText calls Ghostty's macOS face makes, on macOS and iOS. The versions Rune's text stack
+# already uses.
+[target.'cfg(target_vendor = "apple")'.dependencies]
 # The window's double click on its drag rows (`src/window.rs` `no_zoom`): an in-memory
 # `NSUserDefaults` default. The versions Rune's macOS platform code already uses.
 objc2 = "0.6.5"
