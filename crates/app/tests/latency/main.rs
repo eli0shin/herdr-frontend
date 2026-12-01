@@ -133,6 +133,9 @@ struct Options {
     /// window has none.
     no_shadow: bool,
     run: Option<String>,
+    /// With `idle`, the command palette is open while the window is measured: what's over the
+    /// shell draws in the surface above the rings' layers (`src/over.rs`).
+    popup: bool,
     app: Option<PathBuf>,
     summarize: Option<PathBuf>,
 }
@@ -409,6 +412,10 @@ fn at_rest(
     app.settle(Duration::from_secs(3));
     if let Some(command) = &options.run {
         app.probe(&json!({ "type": format!("{command}\n") }))?;
+    }
+    if options.popup {
+        app.probe(&json!({ "keys": "cmd-shift-p" }))?;
+        app.settle(Duration::from_secs(1));
     }
     let pid = app.pid().ok_or("the window isn't running")?;
     let mut phases = idle::phases(world, pid, logs, seconds)?;
@@ -936,6 +943,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         ghostty: false,
         no_shadow: false,
         run: None,
+        popup: false,
         app: None,
         summarize: None,
     };
@@ -983,6 +991,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--ghostty" => options.ghostty = true,
             "--no-shadow" => options.no_shadow = true,
             "--run" => options.run = Some(value()?),
+            "--popup" => options.popup = true,
             "--app" => options.app = Some(from_cwd(value()?)),
             "--summarize" => options.summarize = Some(from_cwd(value()?)),
             other => return Err(format!("unknown argument {other:?} (see docs/latency.md)")),
@@ -990,6 +999,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
     }
     if !options.streams.is_empty() && options.idle.is_none() {
         return Err("--stream needs --idle".into());
+    }
+    if options.popup && (options.idle.is_none() || options.ghostty) {
+        return Err("--popup needs --idle, and measures herdr-frontend only".into());
     }
     if options.no_shadow && !options.ghostty {
         return Err("--no-shadow needs --ghostty".into());
@@ -1051,6 +1063,7 @@ fn check_options() -> Result<usize, String> {
         &["--no-flood", "--display", "LS27", "--fill"],
         &["--idle", "5"],
         &["--idle", "5", "--run", "top"],
+        &["--idle", "5", "--popup", "--fill"],
         &["--idle", "5", "--stream", "yes", "--stream", "agent"],
         &["--idle", "5", "--stream", "all", "--fill"],
         &["--idle", "5", "--stream", "all", "--ghostty"],
@@ -1075,6 +1088,11 @@ fn check_options() -> Result<usize, String> {
         (&["--stream", "yes"], "--stream needs --idle"),
         (&["--stream", "all", "--ghostty"], "--stream needs --idle"),
         (&["--no-shadow"], "--no-shadow needs --ghostty"),
+        (&["--popup"], "--popup needs --idle"),
+        (
+            &["--idle", "5", "--popup", "--ghostty"],
+            "--popup needs --idle",
+        ),
         (
             &["--idle", "5", "--no-shadow"],
             "--no-shadow needs --ghostty",

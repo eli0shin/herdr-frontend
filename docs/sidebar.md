@@ -91,10 +91,30 @@ where a logical pixel meets a device pixel, and the ring is drawn into its buffe
 left over, so at a fractional scale it lands on the device pixels Rune laid its box out on. Off
 Wayland (X11), Rune draws the rings.
 
-While a popup, a menu, a dialog, copy mode's bar or the peek is open, Rune draws the rings itself
-instead, as before, since a layer would draw over them; the window then draws a frame for each
-step again until it closes. Headless runs (`--snap`, `--script`, the tests) draw them in Rune
-too. The peek bar's braille spinner is always Rune's: it shows only with the peek open.
+A popup, a menu, a dialog, copy mode's bar and the peek draw in a surface of their own over the
+rings (`src/over.rs`), so the rings stay in their layers while one is open and keep turning
+on their own. Rune still draws the whole window in one
+runtime: the views mark what goes over the shell (`over::OVER`), and a frame with any of it draws
+its instances up to the first marked one into the window's surface and the rest (what's marked,
+and the toasts and tooltip after it) into the upper one, cleared to transparent. On macOS that's
+a CAMetalLayer above the rings' host that presents in Core Animation's transaction, as the
+window's does; on Linux, a synchronized subsurface above the rings', with no input region, that
+presents just before the window's frame and lands with its commit. Input, focus, the IME, hit
+testing (a press on the scrim closes the popup) and the zoom stay the window's: the upper
+surface is only pixels. A frame with nothing over the shell draws as before, with Rune's partial
+redraws; the upper layer is hidden (on Linux, its subsurface cleared and shrunk to a pixel). One
+with something over the shell draws the window whole. The picker lists working tabs with their
+rings, which are inside it and so Rune's: while it shows one, the window still draws a frame for
+each step, and draws it whole. Where the upper surface can't be made,
+`State::over_layer` goes false and Rune draws the rings while something is over them, as it did
+before. The picker's rings are inside the popup, so they're always Rune's, and so is the peek
+bar's braille spinner. Headless runs (`--snap`, `--script`, the tests) draw every ring in Rune.
+
+Every ring reads one clock: Rune's window clock (`Runtime::wall_start`), the one its `Cycle`s
+sample. A drawn frame puts the layers at the step of the clock it was built at
+(`Runtime::clock`), so a ring Rune draws and a layer show the same step in the same frame, and the
+timer's steps and the frames' never take a layer back a step (`spinners::Shown`): a frame built
+just before a step the timer has already shown keeps that step.
 
 ## The sort menu
 

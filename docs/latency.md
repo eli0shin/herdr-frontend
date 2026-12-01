@@ -431,7 +431,8 @@ window server's share included, came from herdr-frontend.
 `just latency --idle <seconds>` opens the window on an isolated, seeded core as the key runs
 do, and types nothing. `--fill` makes the window cover the display except the menu bar and the
 Dock, as a tiled window does. `--run <command>` first types a command into the split tab's
-shell, a program streaming output, say. The harness measures three phases, each for that many
+shell, a program streaming output, say. `--popup` opens the command palette first and keeps it
+open while the window is measured. The harness measures three phases, each for that many
 seconds:
 
 1. Before the window opens.
@@ -605,14 +606,39 @@ With the PR, herdr-frontend presented twice in 4 s: the window's 2.5 s refresh. 
 ran one 0.03 ms composite per step, 50 in 4 s at 13 steps a second, where each step had cost a
 full-window composite of about 0.8 ms on its GPU.
 
-While a popup, a dialog, copy mode's bar or the peek is open, Rune draws the rings again, so
-each step costs a frame as before until it closes.
+While a popup, a dialog, copy mode's bar or the peek is open, Rune drew the rings again, so
+each step cost a frame until it closed. That's gone: see below.
 
 The reports and traces are kept outside the repo, in `~/.local/state/herdr-frontend-064-traces/`
 on Eli's Mac: `real.txt` (Eli's setup, from `real.sh` and `gpu.py`), `idle-main.txt` and
 `idle-pr.txt` with their traces `20261129-000730.jsonl` and `20261129-000842.jsonl`,
 `mst-before.trace` and `mst-after.trace` with `mst-summary.txt` (from `mst.py`), and
 `latency.txt` with `20261129-001241.jsonl`.
+
+### Popups over the rings
+
+What's drawn over the shell (a popup, menu, dialog, copy mode's bar, the peek) now has a surface
+of its own above the rings' layers (`src/over.rs`, `docs/sidebar.md` "Spinners"), so the rings
+stay in their layers while one is open. A frame with something over the shell draws the window
+whole and the upper surface too, where one without draws as before.
+
+`just latency --idle 10 --popup` opens the command palette before the phases at rest. On this Mac
+(M1 Pro), release builds, the window 2400 × 1600 px in the middle of the built-in display, on an
+isolated core. "main" is the build before, given as `--app`. Other windows were on screen, so
+WindowServer's numbers and the busy share aren't comparable between runs; the window's own are.
+
+| isolated, 10 s a phase | frames drawn per s | herdr-frontend GPU, ms/s (per frame) |
+| --- | --- | --- |
+| PR, palette closed, two agents working | 0.4 | 0 (0.97) |
+| main, palette open, two agents working | 12.5 | 12 (0.98) |
+| PR, palette open, no agent working | 0.5 | 2 (4.65) |
+| PR, palette open, two agents working | 0.4 | 1 (3.54) |
+
+With the palette open the window no longer draws a frame for each step. The picker is the
+exception: its own rings are Rune's, so with a working tab listed it still draws one per step,
+whole, as costly as the frames above. A frame it does draw
+costs more, 3.5 to 4.7 ms of GPU against about 1: it's drawn whole, into both surfaces, where
+Rune otherwise redraws only what changed.
 
 ### On Linux
 

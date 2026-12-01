@@ -11,9 +11,10 @@
 //! In the window, a ring is drawn in a small layer of its own over Rune's ([`crate::spinners`]):
 //! Core Animation's on macOS, a Wayland subsurface on Linux. Rune lays out an empty box keyed [`NATIVE`] where it goes, and a step
 //! of the turn redraws only that layer, so the window presents nothing while nothing else
-//! changes. Rune draws the rings itself while a popup, a dialog, copy mode's bar or the peek is
-//! open ([`State::spinners_native`]), since a layer over Rune's would draw over them, and
-//! headless, in scenes and tests.
+//! changes. A popup, a dialog, copy mode's bar and the peek draw above the layers
+//! ([`crate::over`]), so the rings inside them (the picker's, [`over_ring`]) are always Rune's.
+//! Rune draws every ring itself where there are no layers ([`State::spinners_native`]): headless,
+//! in scenes and tests.
 //!
 //! Every spinner on screen points the same way at the same moment, as Herdr app's do, however
 //! long ago each one came: they all read one clock, which starts when the window opens. Rune's rotating loop
@@ -125,6 +126,12 @@ pub fn ring(s: &State, key: impl Into<String>, size: f32) -> El {
     } else {
         rune_ring(key, size, s.chrome.working)
     }
+}
+
+/// A working ring inside what's drawn over the shell (the picker's), which sits above the
+/// rings' layers (`crate::over`): always Rune's.
+pub fn over_ring(s: &State, key: impl Into<String>, size: f32) -> El {
+    rune_ring(key, size, s.chrome.working)
 }
 
 /// The ring as Rune draws it: its arcs are its children, keyed `arc-<i>` for the `i`th of

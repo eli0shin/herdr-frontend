@@ -1,11 +1,12 @@
 //! The working rings' own layers (`herdr_frontend::spinners`), through Rune's real runtime with
 //! no window: where each layer goes against its row, at every zoom, with the sidebar hidden, in
-//! a list too short to show every row, and that Rune draws the rings itself while a popup is
-//! open. A ring that turns in a layer asks Rune for no frames, so its steps never present the
-//! window.
+//! a list too short to show every row, and that they stay in their layers while a popup is open
+//! (Rune draws them then only where nothing can go over them). A ring that turns in a layer asks
+//! Rune for no frames, so its steps never present the window.
 
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::busy_core;
+use herdr_frontend::over::{OVER, split_at};
 use herdr_frontend::spinners::{Placement, placements};
 use herdr_frontend::view::spinner::NATIVE;
 use herdr_frontend::{SIZE, State, app};
@@ -184,19 +185,55 @@ fn a_layer_shows_only_what_the_agents_list_leaves_showing() {
     }
 }
 
+/// The arcs of the rings Rune draws on screen.
+fn arcs(rt: &Runtime<State>) -> usize {
+    rt.elements()
+        .iter()
+        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("arc-")))
+        .count()
+}
+
 #[test]
-fn rune_draws_the_rings_while_a_popup_is_over_them() {
+fn the_rings_stay_in_their_layers_under_a_popup() {
+    // What's over the shell draws in a surface above the layers (`herdr_frontend::over`): the
+    // rings stay where they are, in their layers, and the frame splits at the popup.
     let mut rt = busy(SIZE, 1.0, true);
-    assert!(!layers(&rt).is_empty());
-    let arcs = |rt: &Runtime<State>| {
+    rt.track_marks = true;
+    frames(&mut rt, 1);
+    let before = layers(&rt);
+    assert!(!before.is_empty());
+    assert_eq!(arcs(&rt), 0, "the layers draw them");
+    assert_eq!(
+        split_at(&rt.instances, &rt.marks),
+        None,
+        "nothing over the shell"
+    );
+    press(&mut rt, Key::Command('p'), CMD);
+    assert!(rt.state.model.mode().holds_keyboard(), "the picker is open");
+    assert_eq!(layers(&rt), before, "the same layers, where they were");
+    // The picker's own rings are over the layers: Rune draws those.
+    assert!(arcs(&rt) > 0, "the picker's rings");
+    assert!(
         rt.elements()
             .iter()
             .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("arc-")))
-            .count()
-    };
-    assert_eq!(arcs(&rt), 0, "the layers draw them");
+            .all(|e| e.path.contains("picker-working-")),
+        "only the picker's"
+    );
+    let at = split_at(&rt.instances, &rt.marks).expect("the picker splits the frame");
+    assert!(rt.marks[at..].contains(&OVER) && !rt.marks[..at].contains(&OVER));
+    press(&mut rt, Key::Escape, Mods::default());
+    assert_eq!(layers(&rt), before);
+    assert_eq!(arcs(&rt), 0);
+    assert_eq!(split_at(&rt.instances, &rt.marks), None);
+}
+
+#[test]
+fn rune_draws_the_rings_under_a_popup_where_there_is_no_surface_above_them() {
+    let mut rt = busy(SIZE, 1.0, true);
+    rt.state.over_layer = false;
+    assert!(!layers(&rt).is_empty());
     press(&mut rt, Key::Command('p'), CMD);
-    assert!(rt.state.model.mode().holds_keyboard(), "the picker is open");
     assert!(layers(&rt).is_empty(), "no layer over the picker");
     assert!(boxes(&rt).is_empty());
     assert!(arcs(&rt) > 0, "Rune turns them");
