@@ -221,6 +221,11 @@ pub struct Viewer {
     scrolls: VecDeque<(u64, f32)>,
     /// Cmd is held over the grid, so the link under the pointer is underlined.
     hovering_link: bool,
+    /// Pastes made while its stream was down (a file that landed while the iOS app was away,
+    /// its pane detached) whose input the worker hasn't encoded yet ([`State::paste_when_attached`]).
+    pastes_due: usize,
+    /// Those pastes' input, as encoded: sent once the stream is up again, in order.
+    held: Vec<Vec<u8>>,
 }
 
 /// A terminal's find bar (`cmd-f`): its field's text is the query.
@@ -444,6 +449,9 @@ pub struct State {
     /// [`ECHO_WAIT`], so a burst of keys in one frame doesn't hold it up key by key.
     echo_waited: (f64, Duration),
     pub status: Status,
+    /// The iOS app is in the background, its core kept for a quick return
+    /// ([`State::pause`]): no pane attaches until [`State::resume`].
+    paused: bool,
     /// Terminals with a viewer, by address.
     pub viewers: BTreeMap<String, Viewer>,
     /// Fixture panes, drawn bare in a grid with no shell around them: the renderer's scenes and
@@ -700,6 +708,7 @@ impl State {
             urgent_waker: None,
             echo_waited: (f64::NEG_INFINITY, Duration::ZERO),
             status: Status::Offline,
+            paused: false,
             viewers: BTreeMap::new(),
             panes: Vec::new(),
             font: Font::jetbrains_mono(TERMINAL_POINTS),
@@ -2383,7 +2392,7 @@ impl State {
             }
             changed = true;
         }
-        if self.status == Status::Connected {
+        if self.status == Status::Connected && !self.paused {
             let display = self.display();
             for viewer in self.viewers.values_mut() {
                 let Attach::Want { fresh } = viewer.attach else {
@@ -2453,6 +2462,8 @@ impl State {
             wheel: 0.0,
             scrolls: VecDeque::new(),
             hovering_link: false,
+            pastes_due: 0,
+            held: Vec::new(),
         }
     }
 
@@ -2676,6 +2687,18 @@ impl State {
         let mut yanked = Vec::new();
         let mut reports_on = Vec::new();
         let mut typed_into = Vec::new();
+        // Pastes that waited for their stream go now that it's up.
+        let ready: Vec<(String, Vec<Vec<u8>>)> = self
+            .viewers
+            .iter_mut()
+            .filter(|(_, v)| v.attach == Attach::Attached && !v.held.is_empty())
+            .map(|(a, v)| (a.clone(), std::mem::take(&mut v.held)))
+            .collect();
+        for (address, inputs) in ready {
+            for bytes in inputs {
+                self.send_data(&address, bytes);
+            }
+        }
         let rounds = if self.synchronous { 4 } else { 1 };
         for _ in 0..rounds {
             if self.synchronous {
@@ -2689,8 +2712,18 @@ impl State {
                 }
             }
             let mut outputs = Vec::new();
+            // A paste's input from a terminal whose stream is down, to hold, and the terminals
+            // that encoded a paste due ([`Viewer::pastes_due`]).
+            let mut holds = Vec::new();
+            let mut encoded = Vec::new();
             for viewer in self.viewers.values() {
+                let mut due = viewer.pastes_due;
                 while let Ok(output) = viewer.terminal.output().try_recv() {
+                    let paste = matches!(output, Output::Input(_)) && due > 0;
+                    if paste {
+                        due -= 1;
+                        encoded.push(viewer.address.clone());
+                    }
                     match output {
                         Output::Selection(text) => self.ui.copy = Some(text),
                         // Copy mode copied text: to the clipboard, and copy mode ends.
@@ -2707,9 +2740,22 @@ impl State {
                         {
                             outputs.push((viewer.address.clone(), output))
                         }
+                        Output::Input(bytes) if paste => {
+                            holds.push((viewer.address.clone(), bytes));
+                        }
                         // Titles, bells and the clipboard come with their tickets.
                         _ => {}
                     }
+                }
+            }
+            for address in encoded {
+                if let Some(viewer) = self.viewers.get_mut(&address) {
+                    viewer.pastes_due = viewer.pastes_due.saturating_sub(1);
+                }
+            }
+            for (address, bytes) in holds {
+                if let Some(viewer) = self.viewers.get_mut(&address) {
+                    viewer.held.push(bytes);
                 }
             }
             let sent = outputs.iter().any(|(_, o)| matches!(o, Output::Input(_)));
@@ -3964,6 +4010,24 @@ impl State {
         if let Some(viewer) = self.viewers.get(address) {
             viewer.terminal.paste(text, true);
         }
+    }
+
+    /// [`State::paste_text`], also into a terminal whose stream is down for now (its pane
+    /// detached while the iOS app was away): its input then waits for the stream
+    /// ([`Viewer::held`]), as input for a stream that isn't up is otherwise dropped. It's
+    /// encoded now, for the program's modes as the terminal last had them: attaching again
+    /// resets the terminal first, and the repaint brings the modes back only partway through,
+    /// so a paste encoded after the reset could miss bracketed paste. The reset is queued only
+    /// once the core answers the attach, so a paste for a detached pane comes before it; one
+    /// made in the frame between that answer and the app hearing it can come after.
+    fn paste_when_attached(&mut self, address: &str, text: String) {
+        let Some(viewer) = self.viewers.get_mut(address) else {
+            return;
+        };
+        if matches!(viewer.attach, Attach::Want { .. } | Attach::Attaching) {
+            viewer.pastes_due += 1;
+        }
+        viewer.terminal.paste(&text, true);
     }
 
     /// `App::on_close` and `App::on_quit`: the last save of the window's place and the view.

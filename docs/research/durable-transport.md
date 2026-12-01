@@ -6,6 +6,12 @@ better on mobile networks (Wi-Fi to cellular handoffs, IP changes, sleep, lossy 
 links)? This doc covers what mosh is, the alternatives, what a reconnect costs today, and a
 recommendation, for discussion before anything is built. No app code changes.
 
+**Since then:** ticket 081 built §4.1's three in-app changes (compression, keeping the connection
+through a quick switch, `NWPathMonitor`). §10 has what was built and the numbers measured with
+it on the Mac and in the simulator; the measurements on Eli's iPhone and iPad, and whether a
+Tailscale connection survives a Wi-Fi to cellular handoff, are still to come. §1 to §9 describe
+the app as it was before.
+
 ## Sources
 
 | Source | Version |
@@ -469,6 +475,63 @@ the bytes. That's a feature of its own, not part of this question.
   §4.4 be needed?
 - Device measurements this doc couldn't make: the real Wi-Fi and cellular reconnect, the app's
   own time to parse and draw a first paint on the iPhone, and keystroke latency with compression.
+
+## 10. Built and measured (ticket 081)
+
+### What the app does now
+
+- **Compression.** russh is built with `flate2`, and the client asks for `zlib@openssh.com`,
+  then `zlib`, then none (`repo:crates/herdr-client/src/ssh.rs` `COMPRESSION`).
+- **Kept through a quick switch.** In the background every pane detaches at once (FOCUS lost,
+  CLOSE), and the SSH session and the subscription stay under a `beginBackgroundTask`. Back
+  within its time, the panes reattach over the same connection. When it runs out, the
+  expiry handler lets the core go as before (`repo:crates/ios/src/host/view.rs` `keep_core`,
+  `let_go`; `State::pause`, `State::resume`).
+- **The network changing.** The path monitor's changes that matter (other interfaces, or back
+  after none: `repo:crates/ios/src/network.rs`) reach the supervisor. It replaces a connection
+  whose local address the device no longer has, and tests any other with `server.status`,
+  replacing it if no answer comes within 5 s (`SupervisorHandle::network_changed`).
+
+### On the Mac
+
+The appendix's setup, with the shipped build: an isolated core (`HC_SESSION=test-081`: 45 live
+terminals, four of them panes with 3000 colored lines, and 240 finished, a 285-terminal
+snapshot), private sshds on `:22081` (`Compression yes`, sshd's default) and `:22082`
+(`Compression no`) as the switch, and the throwaway probe over `Transport::Ssh`. The probe
+attaches at 120×40 with 2000 lines of history and stops at the first paint's last byte (264 KB
+a pane).
+
+**Reconnect to a first paint**, median of 3:
+
+| Link | 1 pane, no compression | 1 pane, compressed | 4 panes, no compression | 4 panes, compressed |
+|---|---|---|---|---|
+| LTE-like (60 ms, 20/5 Mbit/s) | 1.01 s | 0.90 s | 1.35 s | 0.98 s |
+| 3G-like (200 ms, 780/330 kbit/s) | 6.89 s | 2.52 s | 15.29 s | 2.58 s |
+
+**Typing**: one key every 40 ms to a `cat` in a raw-mode pty, from the probe's write to the
+echo's arrival, 200 keys a run, three runs each, alternating:
+
+| Link | p50, no compression | p50, compressed | p90, no compression | p90, compressed |
+|---|---|---|---|---|
+| Loopback | 1.95 to 2.32 ms | 2.14 to 3.10 ms | 9.9 to 11.8 ms | 12.4 to 12.5 ms |
+| Wi-Fi-like (5 ms) | 10.49 to 10.59 ms | 10.12 to 10.78 ms | 20.9 to 22.1 ms | 19.5 to 21.0 ms |
+| LTE-like (60 ms) | 64.59 to 64.83 ms | 64.59 to 64.93 ms | 65.5 to 65.9 ms | 65.6 to 65.9 ms |
+
+On loopback, where nothing else hides it, compression costs under a millisecond a key at the
+median and one or two at p90; once there's a network it's lost in the noise. sshd compresses at zlib level 6, russh at its fast
+level.
+
+### In the simulator
+
+The iPhone 17 simulator on the Mac, connected to the same isolated core over Tailscale
+(`macbookpro:22081`), one pane, `HERDR_FRONTEND_IOS_TRACE=1` (`docs/ios.md` "Testing"), with
+Settings brought to the front and the app brought back by `simctl launch`:
+
+- A quick switch (3 s away): back with the core kept, the pane attached at 296 ms and repainted
+  at 303 ms.
+- Away 45 s: the background task's expiry handler ran 26.5 s after the app left the screen and
+  let the core go. Back, the core connected at 554 to 574 ms, the pane attached at 584 to 611 ms
+  and repainted at 605 to 621 ms.
 
 ## Appendix: reproducing the measurements
 

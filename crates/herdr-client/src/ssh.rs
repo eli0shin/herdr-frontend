@@ -12,16 +12,21 @@
 //! its own. Closing the connection shuts the socket, which ends the remote `hc connect`; a dropped
 //! SSH session ends the socket, which the connection reads as a lost core, and the supervisor
 //! reconnects. Keepalives find a session that went quiet (a phone off Wi-Fi) within a minute.
+//!
+//! The session is compressed (zlib, after authentication, as OpenSSH's sshd offers by default):
+//! the snapshot and scrollback a reconnect downloads shrink several times over, which is most of
+//! a reconnect's time on a slow link (`docs/research/durable-transport.md` §1).
 
 use std::fmt;
 use std::io::{self, Write};
+use std::net::IpAddr;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use russh::ChannelMsg;
 use russh::client::{self, AuthResult};
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKey, ssh_key};
+use russh::{ChannelMsg, Preferred, compression};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::error::Error;
@@ -41,6 +46,30 @@ const STOP_CHECK: Duration = Duration::from_millis(50);
 /// A keepalive this often, and the session counts as gone after this many go unanswered.
 const KEEPALIVE: Duration = Duration::from_secs(15);
 const KEEPALIVE_MAX: usize = 3;
+
+/// The compression the client asks for, first choice first: OpenSSH's `zlib@openssh.com`, which
+/// starts after authentication (sshd's default `Compression yes` offers only that), then RFC 4253
+/// `zlib`, then none for a server that compresses nothing. The client's order decides.
+const COMPRESSION: &[compression::Name] = &[
+    compression::ZLIB_LEGACY,
+    compression::ZLIB,
+    compression::NONE,
+];
+
+/// The session's settings: keepalives, no Nagle delay on keys, and compression.
+fn config() -> client::Config {
+    client::Config {
+        keepalive_interval: Some(KEEPALIVE),
+        keepalive_max: KEEPALIVE_MAX,
+        inactivity_timeout: None,
+        nodelay: true,
+        preferred: Preferred {
+            compression: COMPRESSION.into(),
+            ..Preferred::DEFAULT
+        },
+        ..client::Config::default()
+    }
+}
 
 /// The app's own SSH key: Ed25519, made on the device.
 #[derive(Clone)]
@@ -172,17 +201,15 @@ impl Target {
     }
 
     async fn connect(self) -> Result<Opened, Error> {
-        let config = Arc::new(client::Config {
-            keepalive_interval: Some(KEEPALIVE),
-            keepalive_max: KEEPALIVE_MAX,
-            inactivity_timeout: None,
-            nodelay: true,
-            ..client::Config::default()
-        });
+        let config = Arc::new(config());
         let checker = HostCheck {
             pinned: self.host_key.clone(),
         };
-        let mut session = client::connect(config, (self.host.as_str(), self.port), checker)
+        // Dialed here rather than by russh, to know the address the connection leaves from.
+        let socket = tokio::net::TcpStream::connect((self.host.as_str(), self.port)).await?;
+        socket.set_nodelay(config.nodelay)?;
+        let local = socket.local_addr().ok().map(|a| a.ip());
+        let mut session = client::connect_stream(config, socket, checker)
             .await
             .map_err(ssh_error)?;
         let key = PrivateKeyWithHashAlg::new(self.identity.0.clone(), None);
@@ -218,6 +245,7 @@ impl Target {
             write: Box::new(write),
             closer: Box::new(SocketCloser(ours)),
             stderr: Some(stderr),
+            local: local.map(unmapped),
         })
     }
 }
@@ -277,6 +305,15 @@ async fn bridge(
     let _ = session
         .disconnect(russh::Disconnect::ByApplication, "", "en")
         .await;
+}
+
+/// `ip`, an IPv4 address in IPv6 form (a dual-stack socket's) as plain IPv4, as the device's
+/// interfaces list it.
+fn unmapped(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        v4 => v4,
+    }
 }
 
 struct SocketCloser(UnixStream);
@@ -471,9 +508,25 @@ mod tests {
         allowed: &Identity,
         core: std::path::PathBuf,
     ) -> (u16, String, Arc<Mutex<Vec<String>>>) {
+        serve_compressing(allowed, core, &[compression::NONE])
+    }
+
+    /// [`serve`], offering only the compression in `offered`, as sshd offers per its
+    /// `Compression` setting.
+    fn serve_compressing(
+        allowed: &Identity,
+        core: std::path::PathBuf,
+        offered: &'static [compression::Name],
+    ) -> (u16, String, Arc<Mutex<Vec<String>>>) {
         let host = Identity::generate("host").unwrap();
         let host_line = host.public_line();
-        let mut config = russh::server::Config::default();
+        let mut config = russh::server::Config {
+            preferred: Preferred {
+                compression: offered.into(),
+                ..Preferred::DEFAULT
+            },
+            ..Default::default()
+        };
         config.keys.push((*host.0).clone());
         config.auth_rejection_time = Duration::from_millis(10);
         config.auth_rejection_time_initial = Some(Duration::ZERO);
@@ -529,6 +582,33 @@ mod tests {
         // The host key was trusted on first use, and pinned.
         assert!(same_key(&target.pinned().unwrap(), &host_line));
         connection.close();
+    }
+
+    #[test]
+    fn the_session_is_compressed_wherever_the_machine_offers_it() {
+        // A server that offers only one method connects only if the client asks for it.
+        for offered in [
+            &[compression::ZLIB_LEGACY][..],
+            &[compression::ZLIB],
+            &[compression::NONE],
+        ] {
+            let core = core();
+            let app = Identity::generate("app").unwrap();
+            let (port, _, _) = serve_compressing(&app, core.path().to_owned(), offered);
+            let target = Target::new("127.0.0.1", port, "eli", app);
+            let connection = crate::Connection::open(
+                &crate::Transport::Ssh(target),
+                &crate::ConnectOptions::default(),
+            )
+            .unwrap_or_else(|e| panic!("{offered:?}: {e}"));
+            assert_eq!(connection.hello().version.to_string(), "0.1.22");
+            assert_eq!(
+                connection.local_ip(),
+                Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+            );
+            connection.close();
+        }
+        assert_eq!(config().preferred.compression[0], compression::ZLIB_LEGACY);
     }
 
     #[test]

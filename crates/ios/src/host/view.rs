@@ -3,8 +3,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
 use objc2::{
@@ -17,14 +19,15 @@ use objc2_foundation::{
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CAMetalLayer};
 use objc2_ui_kit::{
-    UICoordinateSpace, UIDevice, UIEvent, UIGestureRecognizerState, UIKeyInput,
-    UIKeyboardAppearance, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification,
-    UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress, UIPressesEvent, UIResponder,
-    UIScrollTypeMask, UISwipeGestureRecognizer, UISwipeGestureRecognizerDirection,
-    UITextAutocapitalizationType, UITextAutocorrectionType, UITextInputTraits,
-    UITextSmartDashesType, UITextSmartInsertDeleteType, UITextSmartQuotesType,
-    UITextSpellCheckingType, UITouch, UITouchType, UITraitEnvironment, UIUserInterfaceIdiom,
-    UIUserInterfaceStyle, UIView, UIViewController,
+    UIApplication, UIBackgroundTaskIdentifier, UIBackgroundTaskInvalid, UICoordinateSpace,
+    UIDevice, UIEvent, UIGestureRecognizerState, UIKeyInput, UIKeyboardAppearance,
+    UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIPanGestureRecognizer,
+    UIPinchGestureRecognizer, UIPress, UIPressesEvent, UIResponder, UIScrollTypeMask,
+    UISwipeGestureRecognizer, UISwipeGestureRecognizerDirection, UITextAutocapitalizationType,
+    UITextAutocorrectionType, UITextInputTraits, UITextSmartDashesType,
+    UITextSmartInsertDeleteType, UITextSmartQuotesType, UITextSpellCheckingType, UITouch,
+    UITouchType, UITraitEnvironment, UIUserInterfaceIdiom, UIUserInterfaceStyle, UIView,
+    UIViewController,
 };
 use rune::embed::LayerHost;
 use rune::{GesturePhase, PhysicalInput, TouchPhase, WheelEvent};
@@ -33,13 +36,28 @@ use herdr_frontend::State;
 use herdr_frontend::ios::{Device, Machine, Press, Request};
 use herdr_frontend::state::Status;
 
+use super::trace::Trace;
 use crate::app::{Boot, Connection};
 use crate::keys;
+use crate::network::Path;
 
 /// How long a hardware key is held before it repeats, and how often it repeats then (macOS's
 /// defaults: `InitialKeyRepeat` 25 and `KeyRepeat` 6, in 15 ms ticks).
 const REPEAT_DELAY: f64 = 0.375;
 const REPEAT_EVERY: f64 = 0.09;
+
+/// The background task keeping the core through a quick app switch, while it runs
+/// ([`Host::keep_core`]); `UIBackgroundTaskInvalid` (0) when none does.
+static KEEPING: AtomicUsize = AtomicUsize::new(0);
+
+/// Ends the background task keeping the core, if one runs: back in front, or its time is up.
+fn end_keeping(mtm: MainThreadMarker) {
+    let task: UIBackgroundTaskIdentifier = KEEPING.swap(0, Ordering::AcqRel);
+    // SAFETY: a constant UIKit defines.
+    if task != unsafe { UIBackgroundTaskInvalid } {
+        UIApplication::sharedApplication(mtm).endBackgroundTask(task);
+    }
+}
 
 /// The app as the host runs it: the runtime on the view's layer, the display link, and the
 /// connection it made.
@@ -51,6 +69,11 @@ pub struct Host {
     connection: Option<Connection>,
     /// The scene is in the background: Metal can't draw, and no frame is asked for.
     background: bool,
+    /// The core was let go in the background ([`Host::let_go`]): back in front, it connects
+    /// again.
+    let_go: bool,
+    /// `HERDR_FRONTEND_IOS_TRACE`'s measurement under way.
+    trace: Trace,
     /// A timer wake is queued for this deadline (seconds on the display link's clock).
     timer: Option<f64>,
     /// The font size a pinch started from.
@@ -109,6 +132,7 @@ impl Host {
         }
         self.keyboard();
         self.pinned();
+        self.trace.frame(&self.layer.runtime().state);
         let busy = asked || frame.animating || self.layer.runtime().has_pending_input();
         if !busy {
             self.link.setPaused(true);
@@ -267,25 +291,88 @@ impl Host {
         self.wake();
     }
 
-    /// The scene went to the background, or came back. In the background the app lets its core
-    /// go, so the size goes back to the desktop at once; back, it connects again and every shown
-    /// pane reattaches (`docs/ios.md` "In the background").
+    /// The scene went to the background, or came back. In the background every pane detaches,
+    /// so the size goes back to the desktop at once, and the core stays for a quick return
+    /// ([`Host::keep_core`]); back, the panes attach again, over it if it's still there, else
+    /// over a new connection (`docs/ios.md` "In the background").
     pub fn background(&mut self, background: bool) {
         if self.background == background {
             return;
         }
         self.background = background;
-        let rt = self.layer.runtime_mut();
+        let mtm = MainThreadMarker::from(&*self.view);
         if background {
             self.held = None;
             self.link.setPaused(true);
-            rt.state.disconnect("in the background");
+            self.trace.start("background", &self.layer.runtime().state);
+            self.keep_core(mtm);
         } else {
-            if let Some(connection) = &self.connection {
+            end_keeping(mtm);
+            let let_go = std::mem::take(&mut self.let_go);
+            let rt = self.layer.runtime_mut();
+            if let_go && let Some(connection) = &self.connection {
                 rt.state.connect(connection.link());
             }
+            rt.state.resume();
+            let what = if let_go {
+                "back, connecting"
+            } else {
+                "back, core kept"
+            };
+            self.trace.start(what, &self.layer.runtime().state);
             self.layout();
         }
+    }
+
+    /// Going to the background: the panes detach now, and a background task keeps the core and
+    /// its connection, so a return within its time only reattaches them (Apple's TN2277, "keep
+    /// the socket open … the user switches … and then quickly switches back"). When the task's
+    /// time is up, the core goes ([`Host::let_go`]). With no core to keep, or no task to keep
+    /// it with, it goes now.
+    fn keep_core(&mut self, mtm: MainThreadMarker) {
+        if self.connection.is_none() {
+            self.let_go();
+            return;
+        }
+        self.layer.runtime_mut().state.pause();
+        // Its handler runs on the main thread, and must not wait on the network: letting the
+        // core go closes it on a thread of its own.
+        let expired = RcBlock::new(move || {
+            super::with_host(Host::let_go);
+            end_keeping(mtm);
+        });
+        let name = NSString::from_str("herdr-frontend: the core's connection");
+        let task = UIApplication::sharedApplication(mtm)
+            .beginBackgroundTaskWithName_expirationHandler(Some(&name), Some(&expired));
+        // SAFETY: a constant UIKit defines.
+        if task == unsafe { UIBackgroundTaskInvalid } {
+            self.let_go();
+        } else {
+            KEEPING.store(task, Ordering::Release);
+        }
+    }
+
+    /// The core goes, in the background: the connection closes off the UI thread, and uploads
+    /// under way end and say so when the app is back (`State::disconnect`).
+    fn let_go(&mut self) {
+        if !self.background || self.let_go {
+            return;
+        }
+        self.let_go = true;
+        self.layer
+            .runtime_mut()
+            .state
+            .disconnect("in the background");
+        self.trace.note("core let go");
+    }
+
+    /// The device's network changed in a way that matters ([`crate::network::matters`]): the
+    /// core's connection is tested, or replaced at once if it can't carry on.
+    pub fn network_changed(&mut self, path: &Path) {
+        let what = format!("network: {}", path.interfaces.join(", "));
+        self.layer.runtime_mut().state.network_changed();
+        self.trace.start(&what, &self.layer.runtime().state);
+        self.wake();
     }
 
     /// The scene became active or stopped being active: the window's focus, as on the desktop.
@@ -1049,6 +1136,8 @@ impl MetalView {
             boot,
             connection,
             background: false,
+            let_go: false,
+            trace: Trace::default(),
             timer: None,
             pinch_from: None,
             keyboard_height: 0.0,

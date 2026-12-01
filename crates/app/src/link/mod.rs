@@ -130,6 +130,10 @@ pub trait Link {
     /// machine list is read again right after.
     fn machine(&mut self, call: MachineCall);
 
+    /// The device's network changed: test the connection, replacing it if it can't carry on,
+    /// and start a connect waiting out a backoff now (`SupervisorHandle::network_changed`).
+    fn network_changed(&mut self) {}
+
     /// Lets the core go without waiting for it: a connect under way can take its whole timeout
     /// to give up (an SSH dial to a machine that sleeps), which the UI thread must never wait
     /// out (iOS ends an app that takes seconds to go to the background).

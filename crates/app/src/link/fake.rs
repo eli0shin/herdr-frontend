@@ -58,6 +58,8 @@ pub struct FakeCore {
     pub machines: Vec<MachineView>,
     /// Every [`Link::machine`] call, in order.
     pub machine_calls: Vec<MachineCall>,
+    /// How many times [`Link::network_changed`] was called.
+    pub network_changes: usize,
     /// What machine calls fail with, by target or machine name; the others work.
     pub machine_fails: BTreeMap<String, RpcError>,
     /// News waits instead of reaching the app, as on a slow link: what happens meanwhile comes
@@ -636,6 +638,10 @@ impl Link for Fake {
             });
             core.news.push_back(done);
         }
+    }
+
+    fn network_changed(&mut self) {
+        self.core().network_changes += 1;
     }
 
     fn machine(&mut self, call: MachineCall) {

@@ -1,8 +1,8 @@
 //! herdr-frontend on iPhone and iPad (`docs/ios.md`): a UIKit app whose one view is a
 //! `CAMetalLayer` that the app's Rune runtime draws into through `rune::embed::LayerHost`.
 //!
-//! Off iOS this binary only says so, so the workspace builds on every target; [`keys`] and
-//! [`files`] are plain Rust and tested everywhere.
+//! Off iOS this binary only says so, so the workspace builds on every target; [`keys`],
+//! [`files`] and [`network`] are plain Rust and tested everywhere.
 
 #[cfg(target_os = "ios")]
 mod app;
@@ -12,6 +12,8 @@ mod files;
 mod host;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod keys;
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod network;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod settings;
 
