@@ -119,8 +119,9 @@ fn dot(level: Level, chrome: &Chrome) -> rune::Color {
     }
 }
 
-/// The stack over the window's bottom right, the oldest at the bottom; `None` with no toasts.
-pub fn view(s: &crate::State) -> Option<El> {
+/// The stack over the window's bottom right, the oldest at the bottom, `lift` (right, bottom)
+/// further in from those edges (iOS's safe area and key bar); `None` with no toasts.
+pub fn view(s: &crate::State, (right, bottom): (f32, f32)) -> Option<El> {
     let (toasts, chrome) = (&s.toasts, &s.chrome);
     if toasts.shown.is_empty() {
         return None;
@@ -189,7 +190,7 @@ pub fn view(s: &crate::State) -> Option<El> {
     Some(
         col()
             .key("toasts")
-            .pin(None, None, Some(INSET), Some(INSET))
+            .pin(None, None, Some(INSET + right), Some(INSET + bottom))
             .w(WIDTH)
             .gap(GAP)
             .children(cards),

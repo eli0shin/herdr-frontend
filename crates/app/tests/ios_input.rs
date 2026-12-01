@@ -799,3 +799,188 @@ fn a_tap_outside_the_sidebars_menus_closes_them() {
         );
     }
 }
+
+#[test]
+fn on_iphone_the_key_bar_scrolls_its_keys_and_pins_the_keyboard_button() {
+    use herdr_frontend::ios::{Hold, Modifier};
+    let phone = (402.0, 874.0);
+    let (mut rt, _, _) = runtime_at("keybar-phone", phone);
+    rt.set_safe_area([62.0, 0.0, 34.0, 0.0]);
+    frames(&mut rt, 2);
+    // Under the terminal with no keyboard up: the bar is there, its button brings the keyboard.
+    assert!(!rt.state.ios().unwrap().keyboard);
+    let bar = rt
+        .presented("keybar")
+        .expect("the key bar without the keyboard")
+        .0;
+    assert!(
+        (bar[1] + bar[3] - (phone.1 - 34.0)).abs() < 0.5,
+        "on the home indicator: {bar:?}"
+    );
+    let button = rt.presented("keybar-keyboard").unwrap().0;
+    assert!(
+        (button[0] + button[2] - phone.0).abs() < 8.0,
+        "on the right: {button:?}"
+    );
+    assert_eq!(label(&rt, "keybar-keyboard"), "show keyboard");
+    // With the keyboard down, the terminal runs to the bar and the bar's tray to the screen's
+    // bottom edge.
+    let tray = rt.presented("keybar-tray").unwrap().0;
+    assert!((tray[1] + tray[3] - phone.1).abs() < 0.5, "{tray:?}");
+    tap(&mut rt, "keybar-keyboard");
+    assert!(rt.state.ios().unwrap().keyboard);
+    assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
+
+    // The keys don't fit: the strip scrolls with a swipe, and the swipe presses nothing.
+    rt.set_keyboard_inset(336.0);
+    frames(&mut rt, 2);
+    // Paste and the keyboard button are icons; the button's a down arrow now.
+    assert_eq!(label(&rt, "keybar-keyboard"), "hide keyboard");
+    for k in ["keybar-paste", "keybar-keyboard"] {
+        assert!(no_text_under(&rt, k), "{k} is an icon");
+    }
+    let strip = rt.presented("keybar-keys").unwrap().0;
+    let paste = rt.presented("keybar-paste").unwrap().0;
+    let fixed = rt.presented("keybar-fixed").unwrap().0;
+    assert!(
+        paste[0] + paste[2] > strip[0] + strip[2],
+        "paste starts off the strip: {paste:?} past {strip:?}"
+    );
+    assert!(
+        strip[0] + strip[2] <= fixed[0] + 0.5,
+        "the strip stops at the pinned button"
+    );
+    rt.state.take_ios_requests();
+    let y = strip[1] + strip[3] / 2.0;
+    swipe(&mut rt, 7, (strip[0] + 240.0, y), (-220.0, 0.0));
+    frames(&mut rt, 30);
+    let moved = rt.presented("keybar-paste").unwrap().0;
+    assert!(
+        moved[0] < paste[0] - 50.0,
+        "the keys scrolled: {paste:?} → {moved:?}"
+    );
+    assert!(
+        moved[0] + moved[2] <= fixed[0] + 0.5,
+        "paste in view: {moved:?}"
+    );
+    assert_eq!(
+        rt.presented("keybar-fixed").unwrap().0,
+        fixed,
+        "the button stays put"
+    );
+    assert!(
+        rt.state.take_ios_requests().is_empty(),
+        "the swipe sent no key"
+    );
+    for m in Modifier::ALL {
+        assert_eq!(rt.state.ios().unwrap().keybar.hold(m), Hold::Off);
+    }
+
+    // The button puts the keyboard away and the bar stays, usable.
+    tap(&mut rt, "keybar-keyboard");
+    assert!(!rt.state.ios().unwrap().keyboard);
+    rt.set_keyboard_inset(0.0);
+    frames(&mut rt, 2);
+    assert!(
+        rt.find("keybar").is_some(),
+        "the bar stays without the keyboard"
+    );
+    tap(&mut rt, "keybar-paste");
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [herdr_frontend::ios::Request::Paste(_)]
+    ));
+}
+
+/// The accessibility label of the element keyed `key`.
+fn label(rt: &Runtime<State>, key: &str) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .and_then(|e| e.label)
+        .unwrap_or_else(|| panic!("no label on {key}"))
+}
+
+/// Whether nothing under the element keyed `key` draws text (it's an icon).
+fn no_text_under(rt: &Runtime<State>, key: &str) -> bool {
+    let path = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no {key}"))
+        .path;
+    rt.elements()
+        .into_iter()
+        .filter(|e| e.path.starts_with(&path))
+        .all(|e| e.text.as_deref().is_none_or(str::is_empty))
+}
+
+#[test]
+fn with_the_keyboard_down_the_ipad_terminal_runs_into_the_bottom_inset() {
+    let (mut rt, _) = runtime("bottom-inset");
+    rt.set_safe_area([24.0, 0.0, 20.0, 0.0]);
+    frames(&mut rt, 2);
+    let content = rt.presented("ios-content").unwrap().0;
+    assert!(
+        (content[1] + content[3] - PAD.1).abs() < 0.5,
+        "down to the screen's bottom edge: {content:?}"
+    );
+    // With the keyboard up, the bar sits on it with its hide key, a down arrow.
+    let key = focused_pane_key(&rt);
+    tap(&mut rt, &key);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    let bar = rt.presented("keybar").unwrap().0;
+    assert!((bar[1] + bar[3] - (PAD.1 - 300.0)).abs() < 0.5, "{bar:?}");
+    assert_eq!(label(&rt, "keybar-hide"), "hide keyboard");
+    assert!(no_text_under(&rt, "keybar-hide") && no_text_under(&rt, "keybar-paste"));
+}
+
+#[test]
+fn a_long_press_selection_leaves_the_keyboard_up() {
+    let (mut rt, _) = runtime("select-keyboard");
+    let key = focused_pane_key(&rt);
+    tap(&mut rt, &key);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    assert!(rt.state.ios().unwrap().keyboard);
+    let (x, y) = rt.find(&key).unwrap();
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for _ in 0..50 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y, 0.9);
+    rt.state.settle();
+    frames(&mut rt, 3);
+    let ios = rt.state.ios().unwrap();
+    assert!(ios.selection.is_some(), "the long press selected");
+    assert!(
+        ios.keyboard,
+        "the keyboard stays up: only its hide key puts it away"
+    );
+    assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
+}
+
+#[test]
+fn on_iphone_a_toast_stands_above_the_key_bar() {
+    use model::{Level, Toast};
+    let phone = (402.0, 874.0);
+    let (mut rt, _, _) = runtime_at("toast-phone", phone);
+    rt.set_safe_area([62.0, 0.0, 34.0, 0.0]);
+    rt.update(|s, _| s.toast(Toast::new(Level::Success, "Copied", "hello")));
+    frames(&mut rt, 2);
+    let toasts = rt.presented("toasts").expect("the toast").0;
+    let bar = rt.presented("keybar").unwrap().0;
+    assert!(
+        toasts[1] + toasts[3] <= bar[1],
+        "the toast {toasts:?} clears the key bar {bar:?}"
+    );
+    // And with the keyboard up, it clears the bar on the keyboard.
+    tap(&mut rt, "keybar-keyboard");
+    rt.set_keyboard_inset(336.0);
+    frames(&mut rt, 2);
+    let toasts = rt.presented("toasts").unwrap().0;
+    let bar = rt.presented("keybar").unwrap().0;
+    assert!(toasts[1] + toasts[3] <= bar[1], "{toasts:?} over {bar:?}");
+}

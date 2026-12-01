@@ -216,7 +216,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .or_else(|| view::copy::view(s))
         .map(|e| e.mark(over::OVER));
     let peek = view::peek::view(s, cx).map(|e| e.mark(over::OVER));
-    let toasts = toast::view(s);
+    let toasts = toast::view(s, ios::view::toast_lift(s, cx));
     let zoom = s.zoom();
     // The window clears to the terminals' background, and draws no fill for it. Rune clears each
     // frame to the root's fill color, opaque whatever its alpha (`clear_color`), and paints a

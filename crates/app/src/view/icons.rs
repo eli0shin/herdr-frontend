@@ -213,3 +213,21 @@ pub static GEAR: Icon = Icon {
         r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>"#
     ),
 };
+
+/// Brings up the on-screen keyboard, on the iPhone's key bar (Lucide `keyboard`).
+pub static KEYBOARD: Icon = Icon {
+    name: "herdr-keyboard",
+    view: 24.0,
+    body: lucide!(
+        r#"<path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>"#
+    ),
+};
+
+/// Paste, on the iOS key bar (Lucide `clipboard-paste`).
+pub static PASTE: Icon = Icon {
+    name: "herdr-paste",
+    view: 24.0,
+    body: lucide!(
+        r#"<path d="M12 14h8"/><path d="M16 4h2a2 2 0 012 2v2.37"/><path d="m17 17 3-3-3-3"/><path d="M8 4H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2v-.37"/><rect x="8" y="2" width="8" height="4" rx="1"/>"#
+    ),
+};

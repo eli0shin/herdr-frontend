@@ -377,8 +377,9 @@ impl State {
             }
         }
         if let Some(ios) = self.ios.as_mut() {
+            // The keyboard stays as it is: putting it away would move the terminal, and the
+            // selection with it. Only its hide button puts it away.
             ios.selection = Some(pane.to_owned());
-            ios.keyboard = false;
         }
         true
     }

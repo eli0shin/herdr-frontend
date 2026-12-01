@@ -11,11 +11,23 @@ use crate::ios::Ios;
 pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
     let keyboard = cx.keyboard_inset();
-    // The key bar comes and goes with the keyboard the person asked for, and Hide takes both.
+    // On iPad the key bar comes and goes with the keyboard the person asked for, and Hide takes
+    // both. On iPhone it stays under a terminal, its keyboard button bringing the keyboard up or
+    // putting it away.
     let bar = s
         .ios()
-        .filter(|ios| keyboard > 0.0 && ios.keyboard && s.keyboard_surface().is_some())
-        .map(|ios| keybar(s, ios));
+        .filter(|_| bar_shown(s, keyboard))
+        .map(|ios| keybar(s, ios))
+        // With the keyboard down, the bar's tray runs into the bottom inset and its keys stay
+        // above the home indicator.
+        .map(|bar| {
+            col()
+                .key("keybar-tray")
+                .w_full()
+                .fill(tray())
+                .pb(if keyboard > 0.0 { 0.0 } else { bottom })
+                .child(bar)
+        });
     let root = col().key("ios-root").w_full().h_full();
     // A swipe in from the screen's left edge opens the Agents sidebar. Only while it's closed and
     // no touch selection is up: an edge swipe wins over what's under the finger, and a
@@ -34,7 +46,13 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
         .pt(top)
         .pl(left)
         .pr(right)
-        .pb(bottom.max(keyboard))
+        // The keyboard's top, or with it down the screen's bottom edge: the terminal runs into
+        // the rounded corners' inset rather than stopping above it.
+        .pb(if keyboard > 0.0 {
+            keyboard.max(bottom)
+        } else {
+            0.0
+        })
         .child(
             el().key("ios-content")
                 .w_full()
@@ -43,6 +61,26 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
                 .child(shell(s, cx)),
         )
         .children(bar)
+}
+
+/// Whether the key bar shows, with the on-screen keyboard `keyboard` points tall (0 when down).
+fn bar_shown(s: &State, keyboard: f32) -> bool {
+    s.ios().is_some_and(|ios| {
+        s.keyboard_surface().is_some()
+            && ((keyboard > 0.0 && ios.keyboard) || ios.device == super::Device::Phone)
+    })
+}
+
+/// How far in from the window's right and bottom edges the toasts stand on iOS: clear of the
+/// safe area, the keyboard and the key bar, so they never cover a key. Nothing on the desktop.
+pub fn toast_lift(s: &State, cx: &Cx<State>) -> (f32, f32) {
+    if s.ios().is_none() {
+        return (0.0, 0.0);
+    }
+    let [_, right, bottom, _] = cx.safe_area();
+    let keyboard = cx.keyboard_inset();
+    let bar = if bar_shown(s, keyboard) { KEYBAR } else { 0.0 };
+    (right, bottom.max(keyboard) + bar)
 }
 
 /// The key bar's height.
@@ -60,13 +98,18 @@ fn blue() -> rune::Color {
     crate::view::sidebar::hex("#0A84FF")
 }
 
-/// The key bar over the on-screen keyboard while it's up for a terminal: esc, the modifiers, the
-/// prefix, tab, the arrows, paste and hide, in the keyboard's own look. A modifier tapped once is
-/// lit until the key it goes with is sent; a latched one is filled until it's tapped again.
+/// The key bar over the on-screen keyboard while it's up for a terminal: esc, the
+/// modifiers, tab, the arrows and paste, in the keyboard's own look. A modifier tapped once is lit
+/// until the key it goes with is sent; a latched one is filled until it's tapped again.
+///
+/// On iPad the keys fit, then Hide. On iPhone they don't: they scroll across with a swipe, and a
+/// keyboard button pinned on the right, outside the scroll, brings the keyboard up or puts it
+/// away; the bar stays either way.
 pub fn keybar(s: &State, ios: &Ios) -> El {
     use rune::{Key, row, text};
 
     use super::{Hold, Modifier};
+    use crate::view::icons;
     let key = |k: &str, label: &str, hold: Hold| {
         let (fill, border) = match hold {
             Hold::Off => (key_fill(), key_fill()),
@@ -82,39 +125,86 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
             .fill(fill)
             .border(1.5, border)
             .label(label.to_owned())
-            .child(
-                text(label.to_owned())
-                    .font(s.ui_font(14.0, 500.0))
-                    .color(rune::Color::WHITE),
-            )
+    };
+    let word = |k: &str, label: &str, hold: Hold| {
+        key(k, label, hold).child(
+            text(label.to_owned())
+                .font(s.ui_font(14.0, 500.0))
+                .color(rune::Color::WHITE),
+        )
     };
     let named = |k: &str, label: &str, which: Key| {
-        key(k, label, Hold::Off).on_press(move |s: &mut State| s.ios_key_bar_key(which.clone()))
+        word(k, label, Hold::Off).on_press(move |s: &mut State| s.ios_key_bar_key(which.clone()))
     };
     let modifiers = Modifier::ALL.map(|m| {
-        key(m.key(), m.label(), ios.keybar.hold(m))
+        word(m.key(), m.label(), ios.keybar.hold(m))
             .on_press_tx(move |s: &mut State, tx| s.ios_tap_modifier(m, tx.clock()))
     });
-    row()
+    let keys = || {
+        row()
+            .h(KEYBAR)
+            .px(6.0)
+            .gap(6.0)
+            .items_center()
+            .child(named("keybar-esc", "esc", Key::Escape))
+            .children(modifiers.clone())
+            .child(named("keybar-tab", "tab", Key::Tab))
+            .child(named("keybar-left", "←", Key::Left))
+            .child(named("keybar-down", "↓", Key::Down))
+            .child(named("keybar-up", "↑", Key::Up))
+            .child(named("keybar-right", "→", Key::Right))
+    };
+    let icon = |k: &str, label: &str, glyph: &'static rune::Icon| {
+        key(k, label, Hold::Off).child(crate::view::sidebar::glyph(glyph, 20.0, rune::Color::WHITE))
+    };
+    let paste =
+        || icon("keybar-paste", "paste", &icons::PASTE).on_press(|s: &mut State| s.ios_paste());
+    let bar = row()
         .key("keybar")
         .w_full()
         .h(KEYBAR)
-        .px(6.0)
-        .gap(6.0)
         .items_center()
-        .fill(tray())
-        .child(named("keybar-esc", "esc", Key::Escape))
-        .children(modifiers)
-        .child(named("keybar-tab", "tab", Key::Tab))
-        .child(named("keybar-left", "←", Key::Left))
-        .child(named("keybar-down", "↓", Key::Down))
-        .child(named("keybar-up", "↑", Key::Up))
-        .child(named("keybar-right", "→", Key::Right))
-        .child(el().grow(1.0))
-        .child(key("keybar-paste", "paste", Hold::Off).on_press(|s: &mut State| s.ios_paste()))
-        .child(
-            key("keybar-hide", "hide", Hold::Off).on_press(|s: &mut State| s.ios_keyboard(false)),
-        )
+        .fill(tray());
+    match ios.device {
+        super::Device::Pad => bar
+            .pr(6.0)
+            .child(keys())
+            .child(el().grow(1.0))
+            .child(paste())
+            .child(
+                icon("keybar-hide", "hide keyboard", &icons::CHEVRON_DOWN)
+                    .ml(6.0)
+                    .on_press(|s: &mut State| s.ios_keyboard(false)),
+            ),
+        super::Device::Phone => {
+            // What the person asked for, not the keyboard's height: with a hardware keyboard
+            // there is none to show, and the button still says what a tap does.
+            let up = ios.keyboard;
+            // A down arrow puts it away, as on iPad; the keyboard brings it up.
+            let toggle = if up {
+                icon("keybar-keyboard", "hide keyboard", &icons::CHEVRON_DOWN)
+            } else {
+                icon("keybar-keyboard", "show keyboard", &icons::KEYBOARD)
+            }
+            .on_press(move |s: &mut State| s.ios_keyboard(!up));
+            bar.child(
+                el().key("keybar-keys")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h(KEYBAR)
+                    .scroll_x()
+                    .child(keys().child(paste())),
+            )
+            .child(
+                row()
+                    .key("keybar-fixed")
+                    .h(KEYBAR)
+                    .px(6.0)
+                    .items_center()
+                    .child(toggle),
+            )
+        }
+    }
 }
 
 /// The touch selection's handles and edit menu over pane `pane` (`w` points wide), while a long
