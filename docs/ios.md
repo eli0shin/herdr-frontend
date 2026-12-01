@@ -162,7 +162,8 @@ desktop. The tab shown scrolls into view in the frame it shows.
   connected to one core at a time, the last one picked, and reconnects to it at launch.
 - **Durable.** herdr-client's supervisor reconnects with backoff after any drop, and SSH
   keepalives (every 15 s, gone after 3 unanswered) find a connection that went quiet, such as a
-  phone that left Wi-Fi.
+  phone that left Wi-Fi. `docs/research/durable-transport.md` measures what a reconnect costs and
+  weighs mosh, QUIC and other transports against tuning this one.
 - **In the background** the app lets the core go (the SSH session ends), so the size goes back
   to the desktop at once and nothing hangs on a suspended app. It never waits for that on the UI
   thread: the old connection closes on a thread of its own (`Link::close_in_background`), and an
