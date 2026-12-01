@@ -681,11 +681,14 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   grip itself covers a terminal's top row, and presses elsewhere on it reach the terminal.
   Dragging the grip 4 pt picks the pane under the pointer and the drop zone (outer quarter:
   beside, middle: swap), drawn as a tinted preview, and the release rearranges. The tab area's
-  `on_layout_tx` reports the geometry; before the first layout it comes from the window size
+  size is the work column's under the top bar, which lends the panes its padding for a row
+  when what's left over is close to one (`view::top_bar`). The work column's `on_layout_tx`
+  reports it; before the first layout it comes from the window size
   (`App::on_window_geometry`, `SIZE` headless). That report comes after the frame that drew the
-  new size, so the view also reads the area's size (`Cx::layout_size`, which re-runs the view in
-  the commit that changes it) and lays the panes out in it: a resize or zoom step moves them in
-  its own frame.
+  new size, so the view also reads the column's size (`Cx::layout_size`, which re-runs the view
+  in the commit that changes it) and lays the bar and the panes out in it: a resize or zoom step
+  moves them in its own frame. The bar goes by the column alone, which it doesn't change, so
+  that read settles in one re-run.
 - **No animations** (`AGENTS.md`). Rune animates by default: every element fades in and out
   in an input-caused commit (`El::transition`, 0.3 s in, 0.24 s out), layout springs (a
   resize, the sidebar's room, a split), colours spring, and a hover highlight fades out over

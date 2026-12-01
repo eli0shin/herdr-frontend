@@ -386,7 +386,12 @@ pub fn drawer(s: &State, w: f32, cx: &mut Cx<State>) -> El {
 /// The Agents sidebar's top row on iOS: no "Agents" title, the desktop's machine filter and sort
 /// buttons, then Spaces and Settings, each a finger's target (44 pt wide) in the desktop's
 /// terminal icon style.
-pub fn sidebar_header(s: &State, machines: El, sorter: El) -> El {
+pub fn sidebar_header(
+    s: &State,
+    bar: crate::view::top_bar::TopBar,
+    machines: El,
+    sorter: El,
+) -> El {
     use rune::{icon, row};
 
     use crate::view::icons::{GEAR, GRID};
@@ -401,7 +406,7 @@ pub fn sidebar_header(s: &State, machines: El, sorter: El) -> El {
     row()
         .key("brand")
         .w_full()
-        .h(crate::view::shell::BAR)
+        .h(bar.height)
         .pl(6.0)
         .pr(2.0)
         .items_center()

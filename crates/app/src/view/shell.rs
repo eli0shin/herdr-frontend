@@ -7,10 +7,11 @@
 //!
 //! ```text
 //! root row
-//! ├─ sidebar   366 pt by default (200 to 600): its 38 pt top row drags the window, the Agents
-//! │            list below (`view::sidebar`)
+//! ├─ sidebar   366 pt by default (200 to 600): its top row, the tab strip's height, drags the
+//! │            window, the Agents list below (`view::sidebar`)
 //! └─ work column
-//!    ├─ tabs   38 pt: drags the window; the shown space's tab pills ([`super::tabs`])
+//!    ├─ tabs   38 pt, less the padding it lends the panes for a row ([`top_bar`]): drags the
+//!    │         window; the shown space's tab pills ([`super::tabs`])
 //!    └─ main   the shown tab's panes, bare, with a 1 pt gap in the border color between split
 //!              panes; over them each divider's 6 pt handle, each pane's top-edge grip while
 //!              the pointer is on that edge, and a dragged pane's drop preview
@@ -20,8 +21,10 @@
 //! terminal's grid at the core's size, at the pane's left under what the pane's height leaves
 //! under whole rows, so at the pane's size it sits on the bottom edge; until its first snapshot
 //! it is the terminal's background. Only the gaps are the border color: the rest of the tab
-//! area is the terminal's background. The panes reach the tab area's new edges in the frame it
-//! changes size ([`laid`]): a resize, a zoom step, the sidebar shown or hidden.
+//! area is the terminal's background. When what's left above the top panes' rows is close to a
+//! row, the top bar lends them the pixels it's missing (`view::top_bar`): rows round to the
+//! nearest count. The panes reach the tab area's new edges in the frame it changes size
+//! ([`laid`]): a resize, a zoom step, the sidebar shown or hidden, the bar lending.
 //!
 //! Colors are the theme's ([`crate::config::theme::Chrome`]), labels are in the settings'
 //! `ui_font`, and every size here is at zoom 1: Rune's zoom scales the whole view.
@@ -40,6 +43,7 @@ use crate::config::settings::UI_FONT_SIZE;
 use crate::config::theme::Rgba;
 use crate::state::{Status, pane_key};
 use crate::view::terminal::look::color;
+use crate::view::top_bar::TopBar;
 
 /// A divider's handle: wider than the 1 pt gap it sits on, to be easy to grab
 /// (`app:src/window.rs` `HANDLE`).
@@ -47,8 +51,19 @@ pub const HANDLE: f32 = 6.0;
 /// A pane's grip: two rows of three dots in a rounded box, centered on its top edge.
 const GRIP: (f32, f32) = (28.0, 18.0);
 
-/// The sidebar's top row and the tab strip: 38 pt, 6 above the 29 pt tabs and 3 below.
-pub const BAR: f32 = 38.0;
+/// The work column's key: the tab strip over the tab area.
+const WORK: &str = "work";
+
+/// The sidebar's top row and the tab strip in this frame: 38 pt, 6 above the 29 pt tabs and 3
+/// below, less what they lend the panes under them ([`TopBar`]). It goes by the work column's
+/// height as this frame lays it out (the window's before the first layout), which the bar
+/// doesn't change, so it lands in the frame that column, the zoom, the font or the splits do.
+pub fn top_bar(s: &State, cx: &Cx<State>) -> TopBar {
+    let column = cx
+        .layout_size(WORK)
+        .map_or_else(|| s.window_column(), |[_, h]| h);
+    s.top_bar(column, cx.env().scale)
+}
 
 /// The chrome's labels.
 pub fn label(s: &State) -> TextStyle {
@@ -57,9 +72,10 @@ pub fn label(s: &State) -> TextStyle {
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let work = col()
-        .key("work")
+        .key(WORK)
         .grow(1.0)
         .h_full()
+        .on_layout_tx(|s: &mut State, rect, tx| s.laid_out(rect, tx))
         .child(super::tabs::view(s, cx))
         .child(main(s, cx));
     // No fill: the sidebar and the tab area cover it whole, so one would be drawn and hidden in
@@ -139,13 +155,15 @@ struct Laid {
 }
 
 /// [`Laid`]: where the model's geometry puts them, in the tab area's size as this frame lays it
-/// out. The model hears of a new size only after a frame draws it ([`State::laid_out`]), so the
-/// frame a resize or the zoom changes the area lays the panes out in it here, as the model will
-/// once it hears: they reach the area's new edges in that frame. A view that reads the area's
-/// size runs again in the commit that changes it, before the frame draws.
+/// out: the work column's, under the top bar. The model hears of a new size only after a frame
+/// draws it ([`State::laid_out`]), so the frame a resize or the zoom changes the area lays the
+/// panes out in it here, as the model will once it hears: they reach the area's new edges in
+/// that frame. A view that reads the column's size runs again in the commit that changes it,
+/// before the frame draws.
 fn laid(s: &State, cx: &Cx<State>) -> Laid {
-    let geometry = match cx.layout_size(MAIN) {
-        Some([w, h]) => s.tab_geometry(model::Rect::new(0.0, 0.0, w, h), cx.env().scale),
+    let scale = cx.env().scale;
+    let geometry = match cx.layout_size(WORK) {
+        Some(column) => s.tab_geometry(s.tab_area(column, scale), scale),
         // The first frame: the area from the window's size (`State::window_sized`).
         None => *s.model.geometry(),
     };
@@ -163,12 +181,7 @@ const MAIN: &str = "main";
 /// doing.
 fn main(s: &State, cx: &mut Cx<State>) -> El {
     let c = &s.chrome;
-    let area = el()
-        .key(MAIN)
-        .grow(1.0)
-        .w_full()
-        .clip_soft(0.0)
-        .on_layout_tx(|s: &mut State, rect, tx| s.laid_out(rect, tx));
+    let area = el().key(MAIN).grow(1.0).w_full().clip_soft(0.0);
     let laid = laid(s, cx);
     let world = s.model.world();
     let shown: Vec<_> = laid

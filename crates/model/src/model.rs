@@ -528,6 +528,15 @@ impl Model {
             .unwrap_or_default()
     }
 
+    /// The split gaps down the column of the shown tab's panes that has the most of them, as
+    /// laid out (only the zoomed pane's when zoomed): its panes but the top one are whole rows,
+    /// and the top one takes what the gaps and their rows leave ([`geometry::gaps_along`]).
+    pub fn column_gaps(&self) -> usize {
+        self.shown_tab().map_or(0, |tab| {
+            geometry::gaps_along(self.view.shown_root(tab), herdr_shared::Axis::Column)
+        })
+    }
+
     /// Where the pane the launch made by call `token` places will sit in the tab area, so its
     /// terminal can start at that pane's grid: a new space's or tab's one pane fills the area,
     /// and a split's new pane takes the place the split gives it, laid out as

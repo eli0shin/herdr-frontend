@@ -38,7 +38,9 @@ than the grid shows background around it, and a smaller pane clips it. What the 
 leaves under whole rows is background above the grid, so a grid at the pane's size has its
 bottom row on the pane's bottom edge, and the rows of a grid at another size stay where they are
 when the resize lands. Split panes are laid out in whole cells, so a grid that holds its pane's size fills it to
-the divider. herdr-frontend takes the size only for panes it shows while its window is in front,
+the divider. When the top panes' leftover is close to a whole row, the tab bar lends them its
+padding for it (`crates/app/src/view/top_bar.rs`), so the grid told to the core is that row
+taller. herdr-frontend takes the size only for panes it shows while its window is in front,
 and takes it back from another viewer only on real use (focusing the pane, a click, typing, the
 wheel going to its program) or when the pane's grid changes. DATA from a pane in a window in the
 background (a drop, a paste, the wheel) takes it too, after telling the core its pane's grid.

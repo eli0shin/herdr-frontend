@@ -100,6 +100,7 @@ use crate::view::terminal::TerminalPane;
 use crate::view::terminal::centered::Centered;
 use crate::view::terminal::font::{Face, Font};
 use crate::view::terminal::look::Look;
+use crate::view::top_bar::TopBar;
 use crate::window::Keeper;
 use crate::{chord, keys};
 
@@ -493,7 +494,10 @@ pub struct State {
     /// The terminal font's faces centered in their cells, by size, made off the UI thread.
     centered: RefCell<Centered>,
     scale: f32,
+    /// The tab area as laid out: the work column's width, and its height under the top bar.
     area: Option<Area>,
+    /// The work column, the tab strip over the tab area, as laid out ([`State::laid_out`]).
+    column: Option<Area>,
     /// The peek's terminal area, as laid out, in view points.
     peek_area: Option<Area>,
     /// The window's size in window points, as last reported.
@@ -736,6 +740,7 @@ impl State {
             )),
             scale: 2.0,
             area: None,
+            column: None,
             peek_area: None,
             window_points: crate::SIZE,
             window_active: true,
@@ -927,9 +932,12 @@ impl State {
             };
             self.font = base.adjusted(s.terminal_line_height, s.terminal_cell_width);
             *self.face.borrow_mut() = None;
-            // Panes are whole cells of the new font.
-            let area = self.model.geometry().area;
-            self.set_geometry(self.now, area);
+            // Panes are whole cells of the new font, and the top bar lends them the row it
+            // rounds to.
+            if !self.rebar() {
+                let area = self.model.geometry().area;
+                self.set_geometry(self.now, area);
+            }
         }
         if ui {
             self.ui_family = match &config.ui_font {
@@ -1068,13 +1076,37 @@ impl State {
         } else {
             self.sidebar.shown().unwrap_or(0.0)
         };
+        let column = h / k;
         let area = model::Rect::new(
             0.0,
             0.0,
             (w / k - beside).max(0.0),
-            (h / k - crate::view::shell::BAR).max(0.0),
+            (column - self.top_bar(column, self.scale).height).max(0.0),
         );
         self.set_geometry(self.now, area);
+    }
+
+    /// The work column's height before its first layout, in view points: the window's.
+    pub fn window_column(&self) -> f32 {
+        self.window_points.1 / self.zoom()
+    }
+
+    /// The top bar over a work column `column` points tall at display scale `scale`: what it
+    /// lends the shown tab's panes for the row their height is nearest ([`TopBar::over`]).
+    pub fn top_bar(&self, column: f32, scale: f32) -> TopBar {
+        TopBar::over(
+            column,
+            self.model.column_gaps() as f32 * SPLIT_GAP,
+            self.face(scale).metrics.cell_height,
+            scale,
+        )
+    }
+
+    /// The tab area in a work column `column` points wide and tall at display scale `scale`:
+    /// the column under the top bar.
+    pub fn tab_area(&self, column: [f32; 2], scale: f32) -> model::Rect {
+        let [w, h] = column;
+        model::Rect::new(0.0, 0.0, w, (h - self.top_bar(h, scale).height).max(0.0))
     }
 
     /// The tab area as the model lays panes out in it.
@@ -2016,6 +2048,7 @@ impl State {
                 self.hear(now, item);
             }
         }
+        changed |= self.rebar();
         changed |= self.keep_viewers();
         changed |= self.fit(now);
         changed |= self.drain_terminals();
@@ -3024,25 +3057,51 @@ impl State {
             return;
         };
         let w = (area.w + before.unwrap_or(0.0) - after.unwrap_or(0.0)).max(0.0);
+        if let Some(column) = &mut self.column {
+            column.w = w;
+        }
         self.measured(Area { w, h: area.h });
     }
 
-    /// The tab area was laid out: the model's geometry, and the pane in use's grid.
+    /// The work column was laid out: the tab area under the top bar, the model's geometry, and
+    /// the panes' grids.
     pub fn laid_out(&mut self, rect: [f32; 4], tx: &mut Tx) {
-        let area = Area {
+        let column = Area {
             w: rect[2],
             h: rect[3],
         };
         let scale = tx.scale();
-        if self.area == Some(area) && self.scale == scale {
+        if self.column == Some(column) && self.scale == scale && self.area.is_some() {
             tx.live_only();
             return;
         }
+        self.column = Some(column);
         self.scale = scale;
         self.now = self.now.max(tx.clock());
-        self.measured(area);
+        self.rebar();
         self.pump(tx.clock());
         self.apply_ui(tx);
+    }
+
+    /// Keeps the tab area the laid-out work column leaves under the top bar, which lends the
+    /// panes the row their height is nearest for the shown tab's splits, the font and the
+    /// scale: a split, a close, a zoomed pane or a new font moves it in the step it happens,
+    /// before any pane's grid is told, as the view draws it in that frame. True when the area
+    /// changed.
+    fn rebar(&mut self) -> bool {
+        let Some(column) = self.column else {
+            return false;
+        };
+        let rect = self.tab_area([column.w, column.h], self.scale);
+        let area = Area {
+            w: rect.w,
+            h: rect.h,
+        };
+        if self.area == Some(area) {
+            return false;
+        }
+        self.measured(area);
+        true
     }
 
     /// The peek's terminal area was laid out: the peeked terminal's grid, while it is in use.
