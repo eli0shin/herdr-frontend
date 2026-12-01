@@ -43,8 +43,6 @@ const CHIP: Color = Color {
 };
 /// The sort menu's size (`eli-chrome`'s `openOverlay` popup).
 pub const SORT_MENU: (f32, f32) = (200.0, 140.0);
-/// A touch target's least width (Apple's 44 pt), for the brand row's buttons on iOS.
-const TOUCH_TARGET: f32 = 44.0;
 /// How wide the sidebar's draggable edge is, inside its right side.
 const EDGE: f32 = 6.0;
 
@@ -128,14 +126,9 @@ fn brand(s: &State) -> El {
         .help(format!("Sort agents: {}", sort.label()))
         .on_press_tx(|s: &mut State, tx| s.act(Action::Open(Popup::SortMenu), tx))
         .child(glyph(sort_icon(sort), 14.0, c.dim));
-    // A finger needs a bigger target than the pointer (Apple's 44 pt): on iOS the two buttons
-    // fill the row's height and are as wide.
-    let (machines, sorter, gap, right) = if s.ios().is_some() {
-        let target = |b: El| b.min_w(TOUCH_TARGET).h_full().justify_center();
-        (target(machines), target(sorter), 0.0, 2.0)
-    } else {
-        (machines, sorter, 10.0, 14.0)
-    };
+    if s.ios().is_some() {
+        return crate::ios::view::sidebar_header(s, machines, sorter);
+    }
     row()
         .key("brand")
         .w_full()
@@ -143,8 +136,8 @@ fn brand(s: &State) -> El {
         .pt(6.0)
         .pb(3.0)
         .pl(16.0)
-        .pr(right)
-        .gap(gap)
+        .pr(14.0)
+        .gap(10.0)
         .items_center()
         .window_drag()
         .child(

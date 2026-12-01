@@ -287,3 +287,39 @@ pub fn drawer(s: &State, w: f32, cx: &mut Cx<State>) -> El {
                 }),
         )
 }
+
+/// The Agents sidebar's top row on iOS: no "Agents" title, the desktop's machine filter and sort
+/// buttons, then Spaces and Settings, each a finger's target (44 pt wide) in the desktop's
+/// terminal icon style.
+pub fn sidebar_header(s: &State, machines: El, sorter: El) -> El {
+    use rune::{icon, row};
+
+    use crate::view::icons::{GEAR, GRID};
+    let c = &s.chrome;
+    let target = |b: El| b.min_w(44.0).h_full().justify_center().items_center();
+    let button = |key: &str, glyph: &'static rune::Icon, label: &str| {
+        target(el())
+            .key(key.to_owned())
+            .label(label.to_owned())
+            .child(icon(glyph, 15.0).color(c.dim))
+    };
+    row()
+        .key("brand")
+        .w_full()
+        .h(crate::view::shell::BAR)
+        .pl(6.0)
+        .pr(2.0)
+        .items_center()
+        .child(target(machines))
+        .child(target(sorter))
+        .child(el().grow(1.0))
+        .child(
+            button("ios-spaces-button", &GRID, "Spaces").on_press_tx(|s: &mut State, tx| {
+                s.act(model::Action::Open(model::Popup::SpacePicker), tx)
+            }),
+        )
+        .child(
+            button("ios-settings-button", &GEAR, "Settings")
+                .on_press(|s: &mut State| s.ios_request(super::Request::OpenSettings)),
+        )
+}

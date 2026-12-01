@@ -629,3 +629,34 @@ fn the_drawer_closes_on_any_jump_pick_and_on_a_peek() {
     frames(&mut rt, 2);
     assert!(rt.find("sidebar").is_none(), "the jump pick closed it");
 }
+
+#[test]
+fn the_sidebar_header_has_no_title_and_opens_spaces_and_the_native_settings() {
+    use herdr_frontend::ios::Request;
+    let (mut rt, _, _) = runtime_at("header", PAD);
+    assert!(rt.find("sidebar").is_some());
+    assert!(
+        rt.find("brand-title").is_none(),
+        "no \"Agents\" title on iOS"
+    );
+    for key in [
+        "ag-machines",
+        "ag-sort",
+        "ios-spaces-button",
+        "ios-settings-button",
+    ] {
+        let (rect, _) = rt.presented(key).unwrap_or_else(|| panic!("no {key}"));
+        assert!(rect[2] >= 44.0, "{key} is a finger's target: {rect:?}");
+    }
+    rt.state.take_ios_requests();
+    tap(&mut rt, "ios-settings-button");
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [Request::OpenSettings]
+    ));
+    tap(&mut rt, "ios-spaces-button");
+    assert!(
+        matches!(rt.state.model.mode(), model::Mode::Popup(_)),
+        "the spaces open"
+    );
+}

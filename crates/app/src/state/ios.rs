@@ -43,6 +43,71 @@ impl State {
         Ok(added)
     }
 
+    /// Changes machine `old` (its name, where it is) and saves the list; why not, when it can't.
+    pub fn ios_edit_machine(
+        &mut self,
+        old: &str,
+        name: &str,
+        destination: &str,
+    ) -> Result<Machine, String> {
+        let Some(ios) = self.ios.as_mut() else {
+            return Err("not the iOS app".into());
+        };
+        let edited = ios.machines.edit(old, name, destination)?.clone();
+        if ios.connected.as_deref() == Some(old) {
+            ios.connected = Some(edited.name.clone());
+            self.model.set_local_name(Some(edited.name.clone()));
+        }
+        self.ios_save_machines();
+        Ok(edited)
+    }
+
+    /// What the native settings show: the font, the machines, the app's key.
+    pub fn ios_settings(&self) -> Option<crate::ios::Settings> {
+        let ios = self.ios.as_ref()?;
+        let status = match &self.status {
+            super::Status::Connected => "Connected".to_owned(),
+            super::Status::Connecting => "Connecting…".to_owned(),
+            super::Status::Down(why) => why.clone(),
+            super::Status::Offline => "Not connected".to_owned(),
+        };
+        let mut fonts = crate::config::fonts::files::families();
+        if !fonts.iter().any(|f| f == SF_MONO_NAME) {
+            fonts.insert(0, SF_MONO_NAME.to_owned());
+        }
+        Some(crate::ios::Settings {
+            font: self.config.settings.font.clone(),
+            size: self.config.settings.font_size,
+            fonts,
+            machines: ios
+                .machines
+                .list
+                .iter()
+                .map(|m| {
+                    let connected = ios.connected.as_deref() == Some(m.name.as_str());
+                    crate::ios::MachineRow {
+                        name: m.name.clone(),
+                        destination: m.destination(),
+                        connected,
+                        status: if connected {
+                            status.clone()
+                        } else {
+                            String::new()
+                        },
+                    }
+                })
+                .collect(),
+            connected: ios.connected.clone(),
+            relayed: self
+                .model
+                .world()
+                .machines()
+                .filter_map(|(key, m)| Some((key.clone()?, m.reachable())))
+                .collect(),
+            key: ios.key.clone(),
+        })
+    }
+
     pub fn ios_remove_machine(&mut self, name: &str) {
         if let Some(ios) = self.ios.as_mut() {
             ios.machines.remove(name);
@@ -536,6 +601,13 @@ impl State {
         }
     }
 
+    /// Asks the host for `request` after this frame.
+    pub fn ios_request(&mut self, request: Request) {
+        if let Some(ios) = self.ios.as_mut() {
+            ios.requests.push(request);
+        }
+    }
+
     /// The key bar's paste, and the edit menu's: the clipboard into the focused terminal.
     pub fn ios_paste(&mut self) {
         let Some(address) = self
@@ -636,6 +708,22 @@ mod tests {
         );
         assert!(s.ios_add_machine("devbox", "eli@other").is_err());
         assert!(State::default().ios_add_machine("", "eli@x").is_err());
+    }
+
+    #[test]
+    fn the_settings_show_the_font_the_machines_and_an_edit_renames_the_connected_one() {
+        let mut s = state();
+        let settings = s.ios_settings().unwrap();
+        assert!(settings.fonts.iter().any(|f| f == SF_MONO_NAME));
+        assert_eq!(settings.machines.len(), 1);
+        assert!(settings.machines[0].connected);
+        assert_eq!(settings.machines[0].destination, "eli@macbook.local");
+        s.ios_edit_machine("MacBook", "Laptop", "eli@laptop.local")
+            .unwrap();
+        assert_eq!(s.model.local_name(), "Laptop");
+        let settings = s.ios_settings().unwrap();
+        assert_eq!(settings.connected.as_deref(), Some("Laptop"));
+        assert_eq!(settings.machines[0].destination, "eli@laptop.local");
     }
 
     #[test]

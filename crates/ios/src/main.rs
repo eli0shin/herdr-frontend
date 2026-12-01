@@ -10,6 +10,8 @@ mod app;
 mod host;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod keys;
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod settings;
 
 #[cfg(target_os = "ios")]
 fn main() {

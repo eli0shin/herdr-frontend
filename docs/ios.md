@@ -31,6 +31,27 @@ keyboard, and **the keyboard resizes the terminal**, as in any app. It never sho
 computer": nothing runs on the device, so the core's own machine goes by the name it was added
 under (`Model::set_local_name`).
 
+**The Agents sidebar's header** (`ios::view::sidebar_header`) has no "Agents" title: the
+desktop's machine filter and sort buttons, then Spaces (the space picker) and Settings, each a
+finger's target, in the desktop's terminal icon style.
+
+**Settings** (`crates/ios/src/host/settings.rs`, pages built by `crates/ios/src/settings.rs`)
+are native UIKit, dark, a floating window in the middle of the screen on iPad (a form sheet) and
+full screen on iPhone, with standard push transitions between pages:
+- **Settings**: Font (the family in use, a page of its own), Font Size (a stepper, half points
+  from 8 to 32; a pinch on a terminal too), and Machines.
+- **Font**: the families to pick from, SF Mono's and those of the files picked in Files, the one
+  in use checked, and Add from Files… (`UIDocumentPickerViewController`).
+- **Machines**: the saved machines, each with its status dot, address and connection's status;
+  a tap connects (or reconnects), the info button edits it, a swipe deletes it. Add Machine.
+  The machines the connected core relays, listed under "Through MacBook" (they're added on that
+  machine, never here). This device's setup command and public key, to copy.
+- **A machine's form**: Name, User, Host and Port, with Cancel and Add, or Save and Delete
+  Machine when editing. A machine moved to another host or port forgets its pinned host key;
+  editing the machine connected to reconnects to where it is now.
+- `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine` (in the simulator,
+  `SIMCTL_CHILD_HERDR_FRONTEND_IOS_OPEN`) opens that page at launch, for screenshots.
+
 **The Agents sidebar** (`ios::view::sidebar_button`, `ios::view::drawer`):
 - **The sidebar button**, at the tab strip's start, opens and closes it, as ctrl-b does: a
   terminal-style button in the theme's blue, three lines, the top one longest.
