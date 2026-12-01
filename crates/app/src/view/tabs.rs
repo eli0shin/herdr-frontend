@@ -7,10 +7,11 @@
 //! `cfg/mods/eli-tabs/main.js`):
 //!
 //! ```text
-//! tabs  38 pt, drags the window: 10 pt in, 6 above the 29 pt pills and 3 below
-//! ├─ tab-scroll   the shown space's shown tabs, scrolling sideways when they overflow
-//! │  └─ tab-pills its pills, each its own width; the selected one's colors and × change at
-//! │     │         once when the shown tab changes
+//! tabs  38 pt, drags the window (not on iOS): 10 pt in, 6 above the 29 pt pills and 3 below
+//! ├─ tab-scroll   the shown space's shown tabs, scrolling sideways when they overflow; a tab
+//! │  │            shown (a key, a click, the picker, a new tab) scrolls into view in its frame
+//! │  └─ tab-pills its pills, each its own width, never squeezed; the selected one's colors
+//! │     │         and × change at once when the shown tab changes
 //! │     └─ tab-<id>  icon · name (at most 170 pt, cut short, its whole name as a tooltip) ·
 //! │                  " Z" when zoomed · a spinner while working, a dot when blocked or
 //! │                  done · × on the selected one
@@ -19,8 +20,13 @@
 //!
 //! The mouse, on a pill: a click selects on release, a double-click renames, a press released
 //! on another pill moves the tab to that one's place among all the space's tabs (by id, as the
-//! shown set can change mid-drag), a right-click opens the tab menu and × closes it. The wheel
-//! over the strip steps through the shown tabs as `tab.next` / `tab.prev` do, over hidden ones.
+//! shown set can change mid-drag), a right-click opens the tab menu and × closes it. On iOS a
+//! finger's drag across the pills scrolls them instead: a tap selects, a double tap renames and
+//! a long press opens the menu.
+//!
+//! The strip scrolls sideways under a trackpad's sideways swipe (Rune follows it 1:1), Shift and
+//! the wheel, and the plain wheel too: a notch down or up moves the pills one notch sideways, in
+//! its frame (`view::wheel`). The sidebar button at an iOS strip's start stays put.
 //! There is no new-tab button (Cmd+T, Ctrl+G T) and no Files or Changes buttons: Eli's
 //! `workspace.panels` is empty.
 
@@ -35,6 +41,9 @@ use crate::view::icons::{CLOSE, MONITOR, SERVER};
 use crate::view::shell::{BAR, program_icon};
 use crate::view::spinner;
 use crate::view::wheel::{self, Axis};
+
+/// The strip's scroll viewport, around the pills.
+pub const SCROLL: &str = "tab-scroll";
 
 /// A pill's height, corner radius and widest name.
 pub const PILL: f32 = 29.0;
@@ -85,7 +94,7 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
                 .collect()
         })
         .unwrap_or_default();
-    row()
+    let strip = row()
         .key("tabs")
         .w_full()
         .h(BAR)
@@ -94,19 +103,25 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
         .px(10.0)
         .gap(3.0)
         .items_center()
-        .fill(c.chrome)
-        .window_drag()
+        .fill(c.chrome);
+    // An iOS app has no window to drag, and a finger's drag between the pills scrolls them.
+    let strip = if s.ios().is_some() {
+        strip
+    } else {
+        strip.window_drag()
+    };
+    strip
         .on_wheel(wheel)
         .children(s.ios().map(|_| crate::ios::view::sidebar_button(s)))
         .child(wheel::notches_at_once(
             row()
-                .key("tab-scroll")
+                .key(SCROLL)
                 .grow(1.0)
                 .min_w(0.0)
                 .h_full()
                 .scroll_x()
                 .child(pills_row(pills)),
-            "tab-scroll",
+            SCROLL,
             Axis::X,
             s,
         ))
@@ -167,8 +182,8 @@ fn pill(s: &State, tab: &Tab, p: TabPill, cx: &Cx<State>) -> El {
             .on_press_tx(move |s: &mut State, tx| s.act(Action::CloseTabOf(id.clone()), tx))
             .child(icon(&CLOSE, MARK).color(c.dim))
     });
-    let (drag, menu) = (p.tab.clone(), p.tab.clone());
-    row()
+    let menu = p.tab.clone();
+    let pill = row()
         .key(tab_key(&p.tab))
         .data(PillOf(p.tab.clone()))
         .h(PILL)
@@ -181,9 +196,20 @@ fn pill(s: &State, tab: &Tab, p: TabPill, cx: &Cx<State>) -> El {
         // app's; a Rune border otherwise takes none.
         .border_layout()
         .fill(if p.active { c.raised } else { c.chrome })
-        .hover(c.hover)
-        .focusable(false)
-        .on_drag(move |s: &mut State, d: &mut Drag, tx| pressed(s, &drag, d, tx))
+        .hover(c.hover);
+    // Rune gives a finger's drag to an element that drags rather than scrolling the strip under
+    // it, so on iOS a pill is only pressed: a long press is the secondary press.
+    let pill = if s.ios().is_some() {
+        let (show, rename) = (p.tab.clone(), p.tab.clone());
+        pill.on_press_tx(move |s: &mut State, tx| s.act(Action::ShowTab(show.clone()), tx))
+            .on_double_press_tx(move |s: &mut State, tx| {
+                s.act(Action::RenameTabOf(rename.clone()), tx)
+            })
+    } else {
+        let drag = p.tab.clone();
+        pill.on_drag(move |s: &mut State, d: &mut Drag, tx| pressed(s, &drag, d, tx))
+    };
+    pill.focusable(false)
         .on_secondary_press(move |s: &mut State, _, tx| s.act(Action::TabMenu(menu.clone()), tx))
         .children(icon_el)
         .child(name)
@@ -222,21 +248,15 @@ fn pressed(s: &mut State, tab: &str, d: &mut Drag, tx: &mut Tx) {
     }
 }
 
-/// The wheel over the strip: a step down or up of a point or more shows the next or previous
-/// shown tab (eli-tabs' `on_scroll_wheel`); sideways scrolls go to the pills.
-fn wheel(s: &mut State, e: WheelEvent, tx: &mut Tx) -> bool {
-    if e.dy.abs() < 1.0 {
+/// The wheel over the strip, past the pills' own handler (which takes a sideways notch): a notch
+/// down or up scrolls the pills sideways by as much, down towards the end, in its frame. Shift
+/// and the wheel off macOS comes this way too. A trackpad's vertical swipe moves nothing.
+fn wheel(s: &mut State, mut e: WheelEvent, tx: &mut Tx) -> bool {
+    if !e.notch || e.dx != 0.0 {
         return false;
     }
-    s.act(
-        if e.dy > 0.0 {
-            Action::TabPrev
-        } else {
-            Action::TabNext
-        },
-        tx,
-    );
-    true
+    (e.dx, e.dy) = (e.dy, 0.0);
+    s.wheel.wheel(SCROLL, Axis::X, &e, tx)
 }
 
 /// Where the shown space runs, at the strip's end.

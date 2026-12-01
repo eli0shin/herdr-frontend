@@ -61,7 +61,8 @@ the desktop's popups:
 
 **The Agents sidebar** (`ios::view::sidebar_button`, `ios::view::drawer`):
 - **The sidebar button**, at the tab strip's start, opens and closes it, as ctrl-b does: a
-  terminal-style button in the theme's blue, three lines, the top one longest.
+  terminal-style button in the theme's blue, three lines, the top one longest. It stays put
+  while the pills beside it scroll.
 - **A swipe in from the screen's left edge** opens it (`El::on_edge_drag`, only while it's
   closed and no touch selection is up, so a selection's handle at the edge still drags).
 - **A swipe to the left across it** closes it, in every layout (a `UISwipeGestureRecognizer`,
@@ -72,6 +73,11 @@ the desktop's popups:
   it too, and so does opening an agent from it: a row, a sub-agent's row (its peek), or any
   jump key's pick, the agent already focused included. It opens and closes in one
   frame.
+
+**The tab strip** (`view::tabs`): tabs that don't fit keep their width, and a finger's swipe
+across them, from a pill or between two, scrolls them. A tap shows a tab, a double tap renames
+it and a long press opens its menu; dragging a pill to reorder is the desktop's only. The tab
+shown scrolls into view in the frame it shows.
 
 ## Keys
 

@@ -171,7 +171,7 @@ fn clicking_moving_and_closing_tabs_from_their_pills() {
 }
 
 #[test]
-fn the_wheel_steps_shown_tabs_as_tab_next_and_prev_do() {
+fn tab_next_and_prev_step_over_hidden_tabs_and_wrap() {
     let mut core = strip();
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::TabNext);

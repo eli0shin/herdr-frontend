@@ -984,3 +984,132 @@ fn on_iphone_a_toast_stands_above_the_key_bar() {
     let bar = rt.presented("keybar").unwrap().0;
     assert!(toasts[1] + toasts[3] <= bar[1], "{toasts:?} over {bar:?}");
 }
+
+/// How far the tab strip has scrolled its pills to the left.
+fn strip_scrolled(rt: &Runtime<State>) -> f32 {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tab-pills"))
+        .expect("the pills")
+        .scrolled[0]
+}
+
+fn shown_tab(rt: &Runtime<State>) -> String {
+    rt.state.model.shown_tab().expect("a shown tab").id.clone()
+}
+
+/// A finger dragged `by` points sideways from `from`, held still, then lifted: no fling.
+fn drag_still(rt: &mut Runtime<State>, from: (f32, f32), by: f32) {
+    rt.touch(7, TouchPhase::Started, from.0, from.1, 0.0);
+    for i in 1..=4 {
+        let x = from.0 + by * i as f32 / 4.0;
+        rt.touch(7, TouchPhase::Moved, x, from.1, 0.02 * f64::from(i));
+    }
+    frames(rt, 1);
+    rt.touch(7, TouchPhase::Moved, from.0 + by, from.1, 0.6);
+    frames(rt, 1);
+    rt.touch(7, TouchPhase::Ended, from.0 + by, from.1, 0.7);
+    frames(rt, 2);
+}
+
+/// The tab strip on an iPad and an iPhone, its tabs more than it fits: a finger's swipe across
+/// the pills scrolls them, from a pill or between two, and the sidebar button at its start stays
+/// put; a tap still shows a tab, whole.
+#[test]
+fn a_finger_swipe_scrolls_the_tab_strip_and_the_sidebar_button_stays() {
+    for (name, size) in [("strip-pad", PAD), ("strip-phone", (402.0, 874.0))] {
+        let (mut rt, _, _) = runtime_on(name, size, fixtures::many_tabs_core());
+        // The iPhone's drawer out of the way.
+        rt.update(|s, tx| s.ios_sidebar(false, tx));
+        frames(&mut rt, 2);
+        assert!(rt.find("ios-drawer").is_none());
+        let button = rt.presented("ios-sidebar-button").expect("the button").0;
+        let strip = rt.presented("tab-scroll").expect("the strip").0;
+        assert!(
+            strip[0] >= button[0] + button[2],
+            "{name}: the button is before the strip"
+        );
+        let (x, y) = rt.find("tab-tb-02").unwrap();
+        drag_still(&mut rt, (x, y), -120.0);
+        let after = strip_scrolled(&rt);
+        assert!(after > 100.0, "{name}: from a pill, {after}");
+        assert_eq!(shown_tab(&rt), "tb-01", "{name}: the swipe shows no tab");
+        assert!(
+            !matches!(rt.state.model.mode(), model::Mode::Popup(_)),
+            "{name}: and opens no menu"
+        );
+        assert_eq!(
+            rt.presented("ios-sidebar-button").unwrap().0,
+            button,
+            "{name}: the button stays"
+        );
+        // Between two pills, the strip itself.
+        // The gap after the first pill that ends inside the strip.
+        let gap = |rt: &Runtime<State>| {
+            (1..=20)
+                .map(|i| rt.presented(&format!("tab-tb-{i:02}")).unwrap().0)
+                .map(|a| (a[0] + a[2] + 1.5, a[1] + a[3] / 2.0))
+                .find(|&(x, _)| x > strip[0] + 20.0 && x < strip[0] + strip[2] - 20.0)
+                .expect("a gap in view")
+        };
+        let from = gap(&rt);
+        drag_still(&mut rt, from, 60.0);
+        assert!(strip_scrolled(&rt) < after - 50.0, "{name}: between pills");
+        // A tap on a pill cut off at the strip's start shows it, whole.
+        let from = gap(&rt);
+        drag_still(&mut rt, from, -150.0);
+        let cut = (1..=20)
+            .map(|i| format!("tab-tb-{i:02}"))
+            .find(|k| {
+                let r = rt.presented(k).unwrap().0;
+                r[0] < strip[0] && r[0] + r[2] > strip[0] + 12.0
+            })
+            .unwrap_or_else(|| panic!("{name}: a pill cut off at the start"));
+        let r = rt.presented(&cut).unwrap().0;
+        let (tx, ty) = (strip[0] + 6.0, r[1] + r[3] / 2.0);
+        rt.touch(8, TouchPhase::Started, tx, ty, 1.0);
+        rt.touch(8, TouchPhase::Ended, tx, ty, 1.05);
+        frames(&mut rt, 1);
+        assert_eq!(
+            format!("tab-{}", shown_tab(&rt)),
+            cut,
+            "{name}: the tap shows it"
+        );
+        let r = rt.presented(&cut).unwrap().0;
+        assert!(r[0] >= strip[0] - 0.5, "{name}: whole, {r:?}");
+    }
+}
+
+/// On iOS a pill is pressed, not dragged: a double tap renames its tab and a long press opens
+/// its menu.
+#[test]
+fn a_double_tap_on_a_pill_renames_and_a_long_press_opens_the_tab_menu() {
+    let (mut rt, _, _) = runtime_on("pill-taps", PAD, fixtures::many_tabs_core());
+    let (x, y) = rt.find("tab-tb-02").unwrap();
+    for (i, t) in [(1, 0.0), (2, 0.15)] {
+        rt.touch(i, TouchPhase::Started, x, y, t);
+        rt.touch(i, TouchPhase::Ended, x, y, t + 0.05);
+        frames(&mut rt, 1);
+    }
+    frames(&mut rt, 1);
+    assert!(matches!(
+        rt.state.model.mode(),
+        model::Mode::Popup(model::PopupState::Prompt(p))
+            if p.rename == model::mode::Rename::Tab("tb-02".into())
+    ));
+    rt.state
+        .step(0.0, model::Action::Popup(model::PopupAction::Close));
+    frames(&mut rt, 1);
+    let (x, y) = rt.find("tab-tb-03").unwrap();
+    rt.touch(3, TouchPhase::Started, x, y, 2.0);
+    for _ in 0..45 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.touch(3, TouchPhase::Ended, x, y, 2.8);
+    frames(&mut rt, 2);
+    assert!(matches!(
+        rt.state.model.mode(),
+        model::Mode::Popup(model::PopupState::Menu(m))
+            if m.target == model::MenuTarget::Tab("tb-03".into())
+    ));
+}

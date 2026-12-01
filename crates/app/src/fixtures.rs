@@ -318,6 +318,41 @@ pub fn tab_strip_core() -> crate::link::Fake {
     fake
 }
 
+/// A space with more tabs than the tab strip fits: `tb-01` to `tb-20`, each one shell named
+/// "tab 01" to "tab 20", the first shown.
+pub fn many_tabs_core() -> crate::link::Fake {
+    let ids: Vec<String> = (1..=20).map(|i| format!("{i:02}")).collect();
+    let tabs: Vec<serde_json::Value> = ids
+        .iter()
+        .map(|i| {
+            let id = format!("tb-{i}");
+            tab(
+                &id,
+                &format!("tab {i}"),
+                split(&id, "row", vec![pane(&format!("pn-{i}"), &format!("t{i}"))]),
+            )
+        })
+        .collect();
+    let doc = serde_json::json!({"spaces": [{
+        "id": "sp-1", "name": "many", "folder": "/tmp", "tabs": tabs,
+    }]});
+    let terminals = ids
+        .iter()
+        .map(|i| herdr_proto::Terminal {
+            argv: vec!["zsh".into()],
+            ..terminal(&format!("t{i}"), COLS, ROWS)
+        })
+        .collect();
+    let fake = crate::link::Fake::new(doc, terminals);
+    {
+        let mut core = fake.core();
+        for i in &ids {
+            core.screens.insert(format!("t{i}"), b"$ ".to_vec());
+        }
+    }
+    fake
+}
+
 /// An agent: a terminal whose program `app` reports `state` (OSC 7501), titled `title`.
 pub fn agent(
     address: &str,
