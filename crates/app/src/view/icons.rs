@@ -223,6 +223,15 @@ pub static KEYBOARD: Icon = Icon {
     ),
 };
 
+/// Send a photo or a file, on the iOS key bar (Lucide `share`).
+pub static SHARE: Icon = Icon {
+    name: "herdr-share",
+    view: 24.0,
+    body: lucide!(
+        r#"<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>"#
+    ),
+};
+
 /// Paste, on the iOS key bar (Lucide `clipboard-paste`).
 pub static PASTE: Icon = Icon {
     name: "herdr-paste",

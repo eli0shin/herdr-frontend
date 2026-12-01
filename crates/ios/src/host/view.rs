@@ -131,6 +131,14 @@ impl Host {
                 Request::Copy(text) => super::ui::copy(&text),
                 Request::Paste(address) => more |= self.paste(address, false),
                 Request::PasteImage(address) => more |= self.paste(address, true),
+                Request::Share(address) => {
+                    let from = self.layer.runtime().presented("keybar-share").map(|p| p.0);
+                    let target = super::share::Target {
+                        address,
+                        era: self.era,
+                    };
+                    super::share::choose(&self.view, from, target);
+                }
                 Request::ImportFont => {
                     super::ui::pick_fonts(&self.view, crate::app::fonts(&self.boot.home));
                 }

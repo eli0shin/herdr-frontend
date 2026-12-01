@@ -237,6 +237,14 @@ fn the_key_bar_comes_with_the_keyboard_lights_its_modifiers_and_hide_takes_both(
         &rt.state.take_ios_requests()[..],
         [Request::Paste(_)]
     ));
+    // Share: the host lets the person pick photos or files for the focused terminal.
+    tap(&mut rt, "keybar-share");
+    let pane = rt.state.model.focused_pane().unwrap();
+    let address = rt.state.model.world().address_of(&pane).map(str::to_owned);
+    assert_eq!(
+        rt.state.take_ios_requests(),
+        [Request::Share(address.expect("its terminal"))]
+    );
 
     let before = rt.presented(&key).unwrap().0;
     tap(&mut rt, "keybar-hide");

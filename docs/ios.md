@@ -99,12 +99,14 @@ desktop. The tab shown scrolls into view in the frame it shows.
   no repeats), as on the desktop.
 - **The key bar** (`ios::keybar`, `ios::view::keybar`) sits on the on-screen keyboard while it's
   up for a terminal, in the keyboard's own dark look: esc, ctrl, opt, cmd, the prefix (⌃G), tab,
-  the arrows, paste and hide (paste and hide are Lucide icons: a clipboard, a down arrow). A single tap on a modifier applies it to the next key, and the key
+  the arrows, paste, share and hide (paste, share and hide are Lucide icons: a clipboard, a box
+  with an arrow out of it, a down arrow). A single tap on a modifier applies it to the next key, and the key
   stays lit in system blue until that key is sent; a double tap latches it, filled blue, until
   it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a ctrl-s ctrl-t). The prefix
   sends ctrl-g before its key. Esc, tab, the arrows and what the keyboard types carry them.
   Paste pastes the clipboard into the terminal: its text, else its images and files, sent to
-  the terminal's machine and their paths there pasted (`docs/send-files.md` "On iOS"). On iPad, Hide puts the keyboard and the key bar
+  the terminal's machine and their paths there pasted (`docs/send-files.md` "On iOS"). Share
+  opens a menu of Photos or Files, then that picker; what's picked is sent the same way. On iPad, Hide puts the keyboard and the key bar
   away and gives their rows back to the terminal.
 - **On iPhone the keys don't fit across**: they scroll sideways under a swipe (a swipe presses
   nothing), and a keyboard button pinned on the right, outside the scroll, puts the keyboard away

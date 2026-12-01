@@ -156,6 +156,9 @@ pub enum Request {
     Paste(String),
     /// Send the clipboard's image to this terminal's machine, even when it has text too.
     PasteImage(String),
+    /// Let the person pick photos (Photos) or files (Files) and send them to this terminal's
+    /// machine (`State::ios_send`).
+    Share(String),
     /// Let the person pick font files in Files, and import them.
     ImportFont,
     /// Send these keys, as if typed (the key bar's).

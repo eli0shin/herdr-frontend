@@ -6,6 +6,7 @@
 
 mod send;
 mod settings;
+mod share;
 mod ui;
 mod view;
 

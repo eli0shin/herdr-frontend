@@ -159,6 +159,10 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
     };
     let paste =
         || icon("keybar-paste", "paste", &icons::PASTE).on_press(|s: &mut State| s.ios_paste());
+    let share = || {
+        icon("keybar-share", "send a photo or file", &icons::SHARE)
+            .on_press(|s: &mut State| s.ios_share())
+    };
     let bar = row()
         .key("keybar")
         .w_full()
@@ -170,6 +174,7 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
             .pr(6.0)
             .child(keys())
             .child(el().grow(1.0))
+            .child(share().mr(6.0))
             .child(paste())
             .child(
                 icon("keybar-hide", "hide keyboard", &icons::CHEVRON_DOWN)
@@ -193,7 +198,7 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
                     .min_w(0.0)
                     .h(KEYBAR)
                     .scroll_x()
-                    .child(keys().child(paste())),
+                    .child(keys().child(paste()).child(share())),
             )
             .child(
                 row()
