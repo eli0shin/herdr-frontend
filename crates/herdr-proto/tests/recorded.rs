@@ -181,6 +181,10 @@ fn every_schema_method_is_typed_or_left_out_on_purpose() {
         TerminalRead::METHOD,
         TerminalAttach::METHOD,
         TerminalPut::METHOD,
+        TerminalPutBegin::METHOD,
+        TerminalPutChunk::METHOD,
+        TerminalPutFinish::METHOD,
+        TerminalPutAbort::METHOD,
         TerminalSend::METHOD,
         TerminalKeys::METHOD,
         TerminalInterrupt::METHOD,
@@ -198,14 +202,7 @@ fn every_schema_method_is_typed_or_left_out_on_purpose() {
         DocSet::METHOD,
         EventsSubscribe::METHOD,
     ];
-    let left_out = [
-        "server.stop",
-        "server.restart",
-        "terminal.put_begin",
-        "terminal.put_chunk",
-        "terminal.put_finish",
-        "terminal.put_abort",
-    ];
+    let left_out = ["server.stop", "server.restart"];
     let schema: Value = serde_json::from_str(SCHEMA).unwrap();
     let methods: BTreeSet<&str> = schema["methods"]
         .as_array()
@@ -482,6 +479,37 @@ fn typed_params_use_the_schema_names() {
         })
         .unwrap(),
     );
+    check(
+        "terminal.put_begin",
+        serde_json::to_value(TerminalPutBegin {
+            terminal: "t".into(),
+            name: "n".into(),
+            bytes: 1,
+            transfer: "0123456789abcdef".into(),
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    check(
+        "terminal.put_chunk",
+        serde_json::to_value(TerminalPutChunk {
+            transfer: "0123456789abcdef".into(),
+            offset: 0,
+            data: "d".into(),
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    for method in ["terminal.put_finish", "terminal.put_abort"] {
+        check(
+            method,
+            serde_json::to_value(TerminalPutFinish {
+                transfer: "0123456789abcdef".into(),
+                ..Default::default()
+            })
+            .unwrap(),
+        );
+    }
     check(
         "machine.connect",
         serde_json::to_value(MachineConnect {

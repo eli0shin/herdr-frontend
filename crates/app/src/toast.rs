@@ -69,9 +69,34 @@ impl Toasts {
             copied: false,
         });
         if self.shown.len() > MOST {
-            self.shown.remove(0);
+            // The oldest goes, but a held one (a file on its way) stays while another can go.
+            let older = &self.shown[..self.shown.len() - 1];
+            let at = older.iter().position(|t| t.due.is_finite()).unwrap_or(0);
+            self.shown.remove(at);
         }
         due
+    }
+
+    /// Shows a toast until it's [released](Toasts::release) (a file on its way); its id.
+    pub fn hold(&mut self, toast: Toast) -> u64 {
+        self.push(toast, f64::INFINITY);
+        self.next
+    }
+
+    /// Changes what a toast says, in place; false when it's gone (it was clicked away).
+    pub fn update(&mut self, id: u64, toast: Toast) -> bool {
+        match self.shown.iter_mut().find(|t| t.id == id) {
+            Some(shown) => {
+                shown.toast = toast;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Takes away a held toast.
+    pub fn release(&mut self, id: u64) {
+        self.shown.retain(|t| t.id != id);
     }
 
     /// Takes away the toasts due by `now`; true when one went.
@@ -83,7 +108,11 @@ impl Toasts {
 
     /// When the next one goes.
     pub fn next_due(&self) -> Option<f64> {
-        self.shown.iter().map(|t| t.due).reduce(f64::min)
+        self.shown
+            .iter()
+            .map(|t| t.due)
+            .filter(|due| due.is_finite())
+            .reduce(f64::min)
     }
 
     /// Its Copy button was pressed: the command it copies, which the button now says it did.
@@ -226,6 +255,33 @@ mod tests {
         assert_eq!(t.dismiss(id).map(|t| t.title), Some("a".into()));
         assert_eq!(t.dismiss(id), None);
         assert_eq!(t.shown.len(), 1);
+    }
+
+    #[test]
+    fn a_held_toast_stays_and_changes_in_place_until_released() {
+        let mut t = Toasts::default();
+        let id = t.hold(Toast::new(Level::Info, "Sending", "0 of 2 MB"));
+        t.push(Toast::new(Level::Info, "b", ""), 0.0);
+        assert_eq!(t.next_due(), Some(5.0), "a held toast has no timeout");
+        assert!(t.expire(1e9));
+        assert_eq!(t.shown.len(), 1);
+        assert!(t.update(id, Toast::new(Level::Info, "Sending", "1 of 2 MB")));
+        assert_eq!(t.shown[0].toast.body, "1 of 2 MB");
+        t.release(id);
+        assert!(t.shown.is_empty());
+        assert!(!t.update(id, Toast::new(Level::Info, "Sending", "2 of 2 MB")));
+    }
+
+    #[test]
+    fn a_held_toast_outlasts_newer_ones_past_the_most_that_show() {
+        let mut t = Toasts::default();
+        let id = t.hold(Toast::new(Level::Info, "Sending", ""));
+        for i in 0..6 {
+            t.push(Toast::new(Level::Info, format!("{i}"), ""), 0.0);
+        }
+        assert_eq!(t.shown.len(), MOST);
+        assert_eq!(t.shown[0].id, id, "still there, the oldest");
+        assert_eq!(t.shown[3].toast.title, "5");
     }
 
     #[test]

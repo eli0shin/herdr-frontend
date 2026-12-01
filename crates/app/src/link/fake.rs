@@ -13,7 +13,7 @@ use model::machines::MachineCall;
 use model::{Event, Request, TerminalUpdate, Token};
 use serde_json::Value;
 
-use super::{Attachment, Link, News, Out, Upload};
+use super::{Attachment, Link, News, Out, PutFailed, Upload};
 
 /// The fake core's state, open to the test that made it.
 #[derive(Default)]
@@ -35,8 +35,13 @@ pub struct FakeCore {
     pub sent: Vec<(String, Out)>,
     pub detached: Vec<String>,
     pub calls: Vec<Request>,
-    /// Every [`Link::put`]: the terminal and the files. Each lands at `/there/<file name>`.
+    /// Every [`Link::put`]: the terminal and the files. Each lands at `/there/<file name>`,
+    /// but those named in `put_fails`, which fail with that reason.
     pub puts: Vec<(String, Vec<Upload>)>,
+    pub put_fails: BTreeMap<String, String>,
+    /// Puts stop halfway, as on a slow line, until [`FakeCore::finish_puts`].
+    pub hold_puts: bool,
+    held_puts: Vec<News>,
     /// Documents written (`doc.set` that took).
     pub writes: usize,
     /// What `machine.exec` answers, but those in `exec_by`; `None`: it exits 0 with no output.
@@ -90,6 +95,12 @@ fn checkout_lookup(argv: &[String]) -> Option<&str> {
 }
 
 impl FakeCore {
+    /// The puts [`FakeCore::hold_puts`] held halfway finish.
+    pub fn finish_puts(&mut self) {
+        let held = std::mem::take(&mut self.held_puts);
+        self.news.extend(held);
+    }
+
     /// What git answers about `cwd` on `machine`: its checkout's top and branch, else "not a git
     /// repository".
     fn git_answer(&self, cwd: &str, machine: Option<&str>) -> Result<ExecResult, RpcError> {
@@ -586,18 +597,45 @@ impl Link for Fake {
         }
     }
 
-    fn put(&mut self, address: &str, uploads: Vec<Upload>) {
+    fn put(&mut self, id: u64, address: &str, uploads: Vec<Upload>) {
         let mut core = self.core();
-        let paths = uploads
+        let (mut paths, mut failed) = (Vec::new(), Vec::new());
+        for name in uploads.iter().filter_map(Upload::name) {
+            match core.put_fails.get(&name) {
+                Some(why) => failed.push(PutFailed {
+                    name,
+                    why: why.clone(),
+                }),
+                None => paths.push(format!("/there/{name}")),
+            }
+        }
+        let total = uploads
             .iter()
-            .filter_map(Upload::name)
-            .map(|name| format!("/there/{name}"))
-            .collect();
+            .map(|upload| match upload {
+                Upload::File(path) => std::fs::metadata(path).map_or(0, |m| m.len()),
+                Upload::Bytes { data, .. } => data.len() as u64,
+            })
+            .sum();
         core.puts.push((address.to_owned(), uploads));
-        core.news.push_back(News::Put {
+        let done = News::Put {
+            id,
             address: address.to_owned(),
             paths,
-        });
+            failed,
+        };
+        core.news.push_back(News::Sending { id, sent: 0, total });
+        if core.hold_puts {
+            let sent = total / 2;
+            core.news.push_back(News::Sending { id, sent, total });
+            core.held_puts.push(done);
+        } else {
+            core.news.push_back(News::Sending {
+                id,
+                sent: total,
+                total,
+            });
+            core.news.push_back(done);
+        }
     }
 
     fn machine(&mut self, call: MachineCall) {

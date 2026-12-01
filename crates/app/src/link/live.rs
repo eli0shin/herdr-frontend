@@ -10,14 +10,13 @@ use std::task::{Context, Poll, Wake};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use base64::Engine;
 use herdr_client::{
     AttachStream, Connection, Error, MachineUpdate, MachineWatcher, POLL_EVERY, Pending,
     StreamControl, StreamItem, Supervisor, SupervisorOptions, Transport, Update,
 };
 use herdr_proto::methods::{
     DocGetResult, DocSetResult, ExecResult, MachineAdd, MachineConnect, MachineRename, MachineRm,
-    ReadResult, RemoveResult, RunResult, TerminalAttach, TerminalPut,
+    ReadResult, RemoveResult, RunResult, TerminalAttach,
 };
 use herdr_proto::types::{Machine, MachineView};
 use herdr_proto::{CloseReason, RpcError, Terminal};
@@ -25,13 +24,10 @@ use herdr_shared::Round;
 use model::machines::MachineCall;
 use model::{Event, Request, TerminalUpdate, Token};
 
-use super::{Attachment, Link, News, Out, Upload, unavailable};
+use super::{Attachment, Link, News, Out, PutFailed, Upload, unavailable};
 
 /// How much of one stream's output the reader moves before it looks at the others.
 const TURN_BYTES: usize = 1 << 20;
-
-/// The largest file `terminal.put` takes (`herdr-core-protocol.md` §3).
-const PUT_MAX_BYTES: u64 = 8 << 20;
 
 /// herdr-core through herdr-client. Nothing connects until [`Link::start`].
 pub struct Live {
@@ -412,8 +408,21 @@ impl Link for Live {
         }
     }
 
-    fn put(&mut self, address: &str, uploads: Vec<Upload>) {
+    fn put(&mut self, id: u64, address: &str, uploads: Vec<Upload>) {
         let Some(connection) = self.connection() else {
+            let failed = uploads
+                .iter()
+                .map(|upload| PutFailed {
+                    name: upload.name().unwrap_or_default(),
+                    why: "herdr-core isn't connected".into(),
+                })
+                .collect();
+            self.ready.push(News::Put {
+                id,
+                address: address.to_owned(),
+                paths: Vec::new(),
+                failed,
+            });
             return;
         };
         let (news, wake, address) = (self.puts.0.clone(), self.wake.clone(), address.to_owned());
@@ -421,38 +430,14 @@ impl Link for Live {
         let _ = std::thread::Builder::new()
             .name("hc-put".into())
             .spawn(move || {
-                let paths = uploads
-                    .iter()
-                    .filter_map(|upload| put(&connection, &address, upload))
-                    .collect();
-                let _ = news.send(News::Put { address, paths });
-                if let Some(wake) = wake {
-                    wake();
-                }
+                super::put::send(&connection, id, &address, &uploads, |item| {
+                    let _ = news.send(item);
+                    if let Some(wake) = &wake {
+                        wake();
+                    }
+                });
             });
     }
-}
-
-/// Sends one file beside a terminal; where it landed, or `None` when it couldn't be read, is
-/// too big, or the core refused it.
-fn put(connection: &Connection, address: &str, upload: &Upload) -> Option<String> {
-    let data = match upload {
-        Upload::File(file) => {
-            if std::fs::metadata(file).ok()?.len() > PUT_MAX_BYTES {
-                return None;
-            }
-            std::fs::read(file).ok()?.into()
-        }
-        Upload::Bytes { data, .. } if data.len() as u64 > PUT_MAX_BYTES => return None,
-        Upload::Bytes { data, .. } => data.clone(),
-    };
-    let put = TerminalPut {
-        terminal: address.to_owned(),
-        name: upload.name()?,
-        data: base64::engine::general_purpose::STANDARD.encode(data),
-        ..Default::default()
-    };
-    connection.call(put).wait().ok().map(|r| r.path)
 }
 
 /// Wakes the stream reader: its streams have something, or an attach was answered.
