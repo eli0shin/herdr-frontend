@@ -458,6 +458,12 @@ fn set_trait(field: &UITextField, setter: objc2::runtime::Sel, value: isize) {
     }
 }
 
+/// [`refresh`], once the host is free: from inside the host's frame (a connection's news, a
+/// switch to another machine), where the pages can't read the state yet.
+pub fn refresh_soon() {
+    dispatch2::DispatchQueue::main().exec_async(refresh);
+}
+
 /// Rebuilds every open page from the state (a change, a connection's news).
 pub fn refresh() {
     let open: Vec<Retained<Page_>> = OPEN.with(|open| {
@@ -470,13 +476,9 @@ pub fn refresh() {
     }
 }
 
-/// Opens the settings over `over`: floating in the middle on iPad, full screen on iPhone, dark.
-pub fn open(over: &UIViewController, pad: bool) {
-    open_at(over, pad, &[]);
-}
-
-/// [`open`], with `pages` pushed on the settings page at once: what
-/// `HERDR_FRONTEND_IOS_OPEN` asks for, for screenshots (`docs/ios.md` "Testing").
+/// Opens the settings over `over`: floating in the middle on iPad, full screen on iPhone, dark,
+/// with `pages` pushed on the settings page at once (the Machines page, from the palette's
+/// "Machines"; `HERDR_FRONTEND_IOS_OPEN` for screenshots).
 pub fn open_at(over: &UIViewController, pad: bool, pages: &[Page]) {
     let mtm = over.mtm();
     let root = Page_::new(mtm, Page::Settings);

@@ -660,3 +660,45 @@ fn the_sidebar_header_has_no_title_and_opens_spaces_and_the_native_settings() {
         "the spaces open"
     );
 }
+
+#[test]
+fn the_desktops_settings_and_machines_popups_open_the_native_settings_on_ios() {
+    use herdr_frontend::ios::Request;
+    let (mut rt, _, _) = runtime_at("native-popups", PAD);
+    rt.state.take_ios_requests();
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::Settings), tx));
+    frames(&mut rt, 2);
+    assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [Request::OpenSettings]
+    ));
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::Machines), tx));
+    frames(&mut rt, 2);
+    assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [Request::OpenMachines]
+    ));
+}
+
+#[test]
+fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
+    let (mut rt, _, _) = runtime_at("spaces-pad", PAD);
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::SpacePicker), tx));
+    frames(&mut rt, 3);
+    let boxed = |rt: &Runtime<State>| rt.presented("space-picker").expect("the spaces' box").0;
+    let r = boxed(&rt);
+    let centre = r[0] + r[2] / 2.0;
+    assert!((centre - PAD.0 / 2.0).abs() < 2.0, "{r:?}");
+    assert!(
+        r[1] > 40.0,
+        "in the middle, not hanging from the top: {r:?}"
+    );
+
+    let (mut rt, _, _) = runtime_at("spaces-phone", (402.0, 874.0));
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::SpacePicker), tx));
+    frames(&mut rt, 3);
+    let r = boxed(&rt);
+    assert!(r[2] >= 400.0, "the iPhone's width: {r:?}");
+}

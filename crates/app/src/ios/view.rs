@@ -323,3 +323,20 @@ pub fn sidebar_header(s: &State, machines: El, sorter: El) -> El {
                 .on_press(|s: &mut State| s.ios_request(super::Request::OpenSettings)),
         )
 }
+
+/// Where a window-like popup (Spaces) goes on iOS: floating in the middle on iPad, filling the
+/// screen on iPhone. `None` on the desktop, where it keeps its own place.
+pub fn window_place(s: &State) -> Option<crate::view::overlay::Place> {
+    use crate::view::overlay::Place;
+    let ios = s.ios()?;
+    Some(match ios.device {
+        super::Device::Pad => Place::Dialog {
+            width: 560.0,
+            height: Some(0.7),
+        },
+        super::Device::Phone => Place::Dialog {
+            width: s.view_size().0,
+            height: Some(1.0),
+        },
+    })
+}

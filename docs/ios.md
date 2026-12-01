@@ -32,12 +32,16 @@ computer": nothing runs on the device, so the core's own machine goes by the nam
 under (`Model::set_local_name`).
 
 **The Agents sidebar's header** (`ios::view::sidebar_header`) has no "Agents" title: the
-desktop's machine filter and sort buttons, then Spaces (the space picker) and Settings, each a
-finger's target, in the desktop's terminal icon style.
+desktop's machine filter and sort buttons, then Spaces and Settings, each a finger's target, in
+the desktop's terminal icon style. Spaces is the desktop's space picker, floating in the middle
+on iPad and filling the screen on iPhone (`ios::view::window_place`).
 
 **Settings** (`crates/ios/src/host/settings.rs`, pages built by `crates/ios/src/settings.rs`)
 are native UIKit, dark, a floating window in the middle of the screen on iPad (a form sheet) and
-full screen on iPhone, with standard push transitions between pages:
+full screen on iPhone. They're the one place UIKit's own transitions run (the sheet's slide, a
+page's push), as Eli asked for standard iOS navigation there; everything Rune draws still
+changes in one frame. The palette's and cmd-,'s Settings and Machines open them too, in place of
+the desktop's popups:
 - **Settings**: Font (the family in use, a page of its own), Font Size (a stepper, half points
   from 8 to 32; a pinch on a terminal too), and Machines.
 - **Font**: the families to pick from, SF Mono's and those of the files picked in Files, the one

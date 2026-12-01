@@ -65,11 +65,12 @@ impl State {
     /// What the native settings show: the font, the machines, the app's key.
     pub fn ios_settings(&self) -> Option<crate::ios::Settings> {
         let ios = self.ios.as_ref()?;
-        let status = match &self.status {
-            super::Status::Connected => "Connected".to_owned(),
-            super::Status::Connecting => "Connecting…".to_owned(),
-            super::Status::Down(why) => why.clone(),
-            super::Status::Offline => "Not connected".to_owned(),
+        use crate::ios::Line;
+        let (status, line) = match &self.status {
+            super::Status::Connected => ("Connected".to_owned(), Line::Up),
+            super::Status::Connecting => ("Connecting…".to_owned(), Line::Connecting),
+            super::Status::Down(why) => (why.clone(), Line::Down),
+            super::Status::Offline => ("Not connected".to_owned(), Line::Down),
         };
         let mut fonts = crate::config::fonts::files::families();
         if !fonts.iter().any(|f| f == SF_MONO_NAME) {
@@ -94,6 +95,7 @@ impl State {
                         } else {
                             String::new()
                         },
+                        line: if connected { line } else { Line::Down },
                     }
                 })
                 .collect(),
@@ -599,6 +601,26 @@ impl State {
         if self.ios_drawer() && self.sidebar.shown().is_some() {
             self.app_command(model::AppCommand::ToggleSidebar);
         }
+    }
+
+    /// On iOS the desktop's settings and machines popups (the palette, cmd-,) are the native
+    /// settings: a popup the model opened closes, and the host opens those instead.
+    pub(crate) fn ios_native_popups(&mut self) {
+        if self.ios.is_none() {
+            return;
+        }
+        let popup = self
+            .model
+            .mode()
+            .popup()
+            .and_then(model::mode::PopupState::popup);
+        let page = match popup {
+            Some(model::Popup::Settings) => Request::OpenSettings,
+            Some(model::Popup::Machines | model::Popup::MachineAdd) => Request::OpenMachines,
+            _ => return,
+        };
+        self.step(self.now, model::Action::Popup(model::PopupAction::Close));
+        self.ios_request(page);
     }
 
     /// Asks the host for `request` after this frame.

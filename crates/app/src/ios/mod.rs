@@ -128,9 +128,19 @@ pub struct Settings {
 pub struct MachineRow {
     pub name: String,
     pub destination: String,
-    /// It's the one connected to, and what that connection is doing.
+    /// It's the one connected to, and what that connection is doing, in words and as a state.
     pub connected: bool,
     pub status: String,
+    pub line: Line,
+}
+
+/// A machine's connection, for its status dot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Line {
+    Up,
+    Connecting,
+    #[default]
+    Down,
 }
 
 /// What the app asks the host to do, after a frame.
@@ -148,6 +158,8 @@ pub enum Request {
     Keys(Vec<Press>),
     /// Open the settings, native: floating in the middle on iPad, full screen on iPhone.
     OpenSettings,
+    /// Open the settings at their Machines page.
+    OpenMachines,
 }
 
 /// The app's SSH key, as a person adds it to a machine.

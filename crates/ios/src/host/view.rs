@@ -91,7 +91,7 @@ impl Host {
         let status = format!("{:?}", self.layer.runtime().state.status);
         if status != self.status_seen {
             self.status_seen = status;
-            super::settings::refresh();
+            super::settings::refresh_soon();
         }
         self.keyboard();
         self.pinned();
@@ -126,10 +126,24 @@ impl Host {
                 Request::ImportFont => {
                     super::ui::pick_fonts(&self.view, crate::app::fonts(&self.boot.home));
                 }
-                Request::OpenSettings => {
-                    if let Some(root) = self.view.window().and_then(|w| w.rootViewController()) {
-                        super::settings::open(&root, self.boot.device == Device::Pad);
-                    }
+                Request::OpenSettings | Request::OpenMachines => {
+                    // Opened once the frame is over: its pages read the state as they build.
+                    let pad = self.boot.device == Device::Pad;
+                    let machines = request == Request::OpenMachines;
+                    dispatch2::DispatchQueue::main().exec_async(move || {
+                        let root = super::with_host(|host| {
+                            host.view.window().and_then(|w| w.rootViewController())
+                        })
+                        .flatten();
+                        let pages = if machines {
+                            vec![crate::settings::Page::Machines]
+                        } else {
+                            Vec::new()
+                        };
+                        if let Some(root) = root {
+                            super::settings::open_at(&root, pad, &pages);
+                        }
+                    });
                 }
                 Request::Keys(presses) => {
                     for press in presses {
@@ -155,7 +169,7 @@ impl Host {
         State::setup(&mut rt.state, super::waker());
         self.connection = connection;
         self.layout();
-        super::settings::refresh();
+        super::settings::refresh_soon();
     }
 
     /// The first connect pinned the machine's host key: saved with the machine.

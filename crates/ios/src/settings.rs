@@ -2,8 +2,8 @@
 //! UIKit host draws (`host::settings`): every page's sections and rows, and what each row does.
 //! Plain on purpose, so it's tested on every platform.
 
-use herdr_frontend::ios::Settings;
 use herdr_frontend::ios::machines::{Machine, SSH_PORT};
+use herdr_frontend::ios::{Line, Settings};
 
 /// What a row does.
 #[derive(Clone, Debug, PartialEq)]
@@ -189,10 +189,10 @@ pub fn sections(page: &Page, s: &Settings) -> Vec<Section> {
                         } else {
                             format!("{} · {}", m.destination, m.status)
                         };
-                        let dot = match (m.connected, m.status.as_str()) {
-                            (true, "Connected") => Dot::Up,
-                            (true, "Connecting…") => Dot::Connecting,
-                            _ => Dot::Down,
+                        let dot = match m.line {
+                            Line::Up => Dot::Up,
+                            Line::Connecting => Dot::Connecting,
+                            Line::Down => Dot::Down,
                         };
                         Row {
                             accessory: Accessory::Info,
@@ -344,12 +344,14 @@ mod tests {
                     destination: "eli@macbookpro".into(),
                     connected: true,
                     status: "Connected".into(),
+                    line: Line::Up,
                 },
                 MachineRow {
                     name: "devbox".into(),
                     destination: "eli@devbox:2222".into(),
                     connected: false,
                     status: String::new(),
+                    line: Line::Down,
                 },
             ],
             connected: Some("MacBook".into()),

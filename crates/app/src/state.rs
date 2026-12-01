@@ -1879,6 +1879,7 @@ impl State {
 
     /// Hands the focus, the window commands, the clipboard and the wakes asked for to Rune.
     fn apply_ui(&mut self, tx: &mut Tx) {
+        self.ios_native_popups();
         match self.ui.focus.take() {
             Some(Focus::Pane(pane)) => tx.focus_when_shown(pane_key(&pane), false),
             Some(Focus::Popup) => {
