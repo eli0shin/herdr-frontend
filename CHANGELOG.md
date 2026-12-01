@@ -1,5 +1,19 @@
 # herdr-frontend
 
+## 0.3.4
+
+### Patch Changes
+
+- [#142](https://github.com/eli0shin/herdr-frontend/pull/142) [`f3627c6`](https://github.com/eli0shin/herdr-frontend/commit/f3627c651df7827a4ed746df4df9a3d378db6b9f) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad, the Agents sidebar's header drops its "Agents" title and adds Spaces and Settings buttons. Settings are native: a floating window on iPad and full screen on iPhone, with the font (a page of its own, with fonts added from Files), the font size (a stepper), and Machines, where each machine connects with a tap and can be edited, deleted or added, beside the machines the connected core relays and this device's key to copy.
+
+- [#141](https://github.com/eli0shin/herdr-frontend/pull/141) [`125f1f3`](https://github.com/eli0shin/herdr-frontend/commit/125f1f3141b443d5d0fc9fe3069ad531cf43aa91) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad, a three-line button at the tab strip's start and a swipe in from the left edge open the Agents sidebar, and a swipe to the left across it closes it. On iPhone and in iPad portrait it's a drawer over the terminal, which keeps its size, closed by a tap or a swipe beside or across it or by opening an agent; iPad landscape keeps pushing the terminal aside. A short tap on a terminal clears a selection before its click, as the pointer's does, and `just ios-sim` and `just ios-install` take a name with spaces.
+
+- [#140](https://github.com/eli0shin/herdr-frontend/pull/140) [`aebb7f8`](https://github.com/eli0shin/herdr-frontend/commit/aebb7f8a6a005d4b37f022bf77ff32abcb064694) Thanks [@eli0shin](https://github.com/eli0shin)! - The working spinners no longer stutter or jump back a step when a popup, menu, dialog, copy mode's bar or the peek opens or closes. Those now draw in a surface of their own above the spinners, so the spinners keep turning in their own layers the whole time instead of being handed to the window and back, and the window no longer redraws for each step while a popup with no spinner of its own is open. The spinners also read the same clock as everything else the window animates, so a spinner the window draws (the picker's) and the sidebar's always show the same step.
+
+- [#143](https://github.com/eli0shin/herdr-frontend/pull/143) [`2a013ac`](https://github.com/eli0shin/herdr-frontend/commit/2a013ac722340d2290c1ce4e5cdaccac68d9247a) Thanks [@eli0shin](https://github.com/eli0shin)! - A narrow sidebar row (the iPhone's drawer) truncates its ticket instead of drawing it under the workers chip.
+
+- [#136](https://github.com/eli0shin/herdr-frontend/pull/136) [`c73d505`](https://github.com/eli0shin/herdr-frontend/commit/c73d5053c4b14952aa283a981240df62956c5c20) Thanks [@eli0shin](https://github.com/eli0shin)! - The update check, `herdr-frontend update` and `install.sh` read the latest release with the GitHub CLI's token when `gh` is installed and logged in, so they get GitHub's 5000 requests an hour instead of the 60 an address gets without one. The token goes to `curl` on its stdin, never in its arguments or on disk; without `gh`, or logged out, the check works as before.
+
 ## 0.3.3
 
 ### Patch Changes
