@@ -21,6 +21,9 @@ pub const SHOW_AFTER: f64 = 0.5;
 pub struct Sends {
     next: u64,
     batches: BTreeMap<u64, Batch>,
+    /// Batches ended with no answer, their failures for the next pump to show: the app may not
+    /// draw again until it's back in front, and a toast shown before then would have run out.
+    ended: Vec<(String, Vec<PutFailed>)>,
 }
 
 /// One [`Link::put`] under way.
@@ -148,7 +151,7 @@ impl State {
                     why: why.to_owned(),
                 })
                 .collect();
-            self.sent_failures(&batch.address, &failed);
+            self.sends.ended.push((batch.address, failed));
         }
     }
 
@@ -161,7 +164,11 @@ impl State {
     }
 
     /// Shows the toast of each upload that has gone on for [`SHOW_AFTER`]; on each pump.
+    /// The failures of batches that ended with no answer show now, for their full time.
     pub(super) fn show_sends(&mut self) {
+        for (address, failed) in std::mem::take(&mut self.sends.ended) {
+            self.sent_failures(&address, &failed);
+        }
         let now = self.now;
         let due: Vec<u64> = self
             .sends

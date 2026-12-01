@@ -68,6 +68,15 @@ pub struct Host {
     /// Which state the app is on: one more each time it connects to another machine, so items
     /// read for a terminal on the last one aren't sent to the same address on this one.
     era: u64,
+    /// What items read in the background brought, for when the app is back and connected:
+    /// sent then, not into the core let go meanwhile.
+    waiting: Vec<Waiting>,
+}
+
+/// What [`Host::waiting`] holds.
+enum Waiting {
+    Files(u64, String, Vec<herdr_frontend::link::Upload>),
+    Toast(u64, String, String),
 }
 
 /// Whether touch `id` lifting at `x`, `y` is a tap: it lifts near where it `landed`.
@@ -266,6 +275,14 @@ impl Host {
                 rt.state.connect(connection.link());
             }
             self.layout();
+            for waiting in std::mem::take(&mut self.waiting) {
+                match waiting {
+                    Waiting::Files(era, address, uploads) => {
+                        self.send_files(era, &address, uploads)
+                    }
+                    Waiting::Toast(era, title, body) => self.toast_error(era, &title, &body),
+                }
+            }
         }
     }
 
@@ -567,6 +584,11 @@ impl Host {
         if era != self.era {
             return;
         }
+        if self.background {
+            self.waiting
+                .push(Waiting::Files(era, address.to_owned(), uploads));
+            return;
+        }
         self.layer
             .runtime_mut()
             .update(|s, tx| s.ios_send(address, uploads, tx));
@@ -576,6 +598,11 @@ impl Host {
     /// An in-app error toast (what the host couldn't do).
     pub fn toast_error(&mut self, era: u64, title: &str, body: &str) {
         if era != self.era {
+            return;
+        }
+        if self.background {
+            self.waiting
+                .push(Waiting::Toast(era, title.to_owned(), body.to_owned()));
             return;
         }
         self.layer.runtime_mut().state.ios_error(title, body);
@@ -1003,6 +1030,7 @@ impl MetalView {
             landed: None,
             status_seen: String::new(),
             era: 0,
+            waiting: Vec::new(),
         });
         super::with_host(Host::layout);
         // `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at

@@ -1419,6 +1419,10 @@ fn going_to_the_background_ends_an_upload_under_way_and_says_so() {
     // The core is let go, so no answer will come: the sending toast goes, and the file is
     // reported as not sent.
     rt.state.disconnect("in the background");
+    // Nothing draws in the background: the next frame comes once the app is back, well after
+    // a toast's 8 s, and the failure still shows then.
+    rt.invalidate();
+    rt.frame(30.0);
     frames(&mut rt, 2);
     assert_eq!(
         titles(&rt),
