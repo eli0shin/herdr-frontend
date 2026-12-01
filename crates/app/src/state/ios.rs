@@ -176,7 +176,8 @@ impl State {
     /// A finger dragging on a terminal: it scrolls the terminal as the desktop's trackpad does
     /// (into history, or to a program that takes the wheel), and a flick coasts on with iOS's
     /// momentum, faster with each flick that catches it ([`crate::ios::Coast`]). A tap that didn't
-    /// move brings up the keyboard. False when the drag is the pointer's, for the desktop's
+    /// move brings up the keyboard and, for a program that takes the mouse, is a click at that
+    /// cell ([`State::tap_click`]). False when the drag is the pointer's, for the desktop's
     /// selection.
     pub(crate) fn finger_drag(&mut self, pane: &str, d: &rune::Drag, tx: &mut rune::Tx) -> bool {
         /// A finger moving less than this is a tap.
@@ -253,6 +254,9 @@ impl State {
         let Some(viewer) = self.viewers.get(&address).filter(|v| v.tracks_mouse()) else {
             return;
         };
+        // The program took the click: an old selection can't be copied again, as for the
+        // pointer's.
+        viewer.terminal.clear_selection();
         for action in [MouseAction::Press, MouseAction::Release] {
             viewer.terminal.mouse(MouseEvent {
                 action,
@@ -491,6 +495,39 @@ impl State {
                 || focused.is_some_and(|f| f.starts_with("find-")));
         let terminal = ios.keyboard && self.keyboard_surface().is_some();
         field || terminal
+    }
+
+    /// Whether the Agents sidebar is a drawer over the terminal ([`crate::ios::drawer`]).
+    pub fn ios_drawer(&self) -> bool {
+        self.ios
+            .as_ref()
+            .is_some_and(|ios| crate::ios::drawer(ios.device, self.window_points))
+    }
+
+    /// Shows or hides the Agents sidebar, as ctrl-b does (the sidebar button, the edge swipe,
+    /// a tap beside the drawer).
+    pub fn ios_sidebar(&mut self, shown: bool, tx: &mut rune::Tx) {
+        if self.sidebar.shown().is_some() != shown {
+            self.act(model::Action::App(model::AppCommand::ToggleSidebar), tx);
+        }
+    }
+
+    /// The host saw a finger swipe to the left, starting `x` window points right of the safe
+    /// area's left edge: over an open drawer, it closes the drawer.
+    pub fn ios_swiped_left(&mut self, x: f32, tx: &mut rune::Tx) {
+        let Some(w) = self.sidebar.shown().filter(|_| self.ios_drawer()) else {
+            return;
+        };
+        if x / self.zoom() <= crate::ios::view::drawer_width(self, w) {
+            self.ios_sidebar(false, tx);
+        }
+    }
+
+    /// An agent was opened (a row, a jump key): the drawer gets out of its way.
+    pub(crate) fn ios_opened(&mut self) {
+        if self.ios_drawer() && self.sidebar.shown().is_some() {
+            self.app_command(model::AppCommand::ToggleSidebar);
+        }
     }
 
     /// The key bar's paste, and the edit menu's: the clipboard into the focused terminal.

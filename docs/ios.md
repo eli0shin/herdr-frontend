@@ -24,13 +24,23 @@ timer wakes it.
 
 ## Screens
 
-The screens (navigation, the machines, adding one, the settings, the key bar's look) wait for a
-spec Eli signs off. What's decided: the terminal and the Agents list look as on the desktop, and
-everything else follows Apple's iOS and iPadOS design with standard elements. Until then the app
-draws the desktop's shell inside the safe area and above the on-screen keyboard, and **the
-keyboard resizes the terminal**, as in any app. It never shows "This computer": nothing runs on
-the device, so the core's own machine goes by the name it was added under
-(`Model::set_local_name`).
+The terminal and the Agents list look as on the desktop; the rest follows in later PRs from
+Eli's design decision (ticket 075, "Eli's design decision after reviewing PR #113's
+prototype"). The app draws the desktop's shell inside the safe area and above the on-screen
+keyboard, and **the keyboard resizes the terminal**, as in any app. It never shows "This
+computer": nothing runs on the device, so the core's own machine goes by the name it was added
+under (`Model::set_local_name`).
+
+**The Agents sidebar** (`ios::view::sidebar_button`, `ios::view::drawer`):
+- **The sidebar button**, at the tab strip's start, opens and closes it, as ctrl-b does: a
+  terminal-style button in the theme's blue, three lines, the top one longest.
+- **A swipe in from the screen's left edge** opens it (`El::on_edge_drag`).
+- **iPad landscape** keeps the desktop's layout: the sidebar pushes the terminal aside.
+- **iPhone, in every orientation, and iPad portrait**: the sidebar is a drawer over the
+  terminal, which keeps its size (`ios::drawer`). A tap or a swipe to the left beside it closes
+  it, and so does a swipe to the left across it (a `UISwipeGestureRecognizer`, as the list takes
+  the finger's drags for scrolling) and opening an agent from it (a row, a jump key). It opens
+  and closes in one frame.
 
 ## Keys
 

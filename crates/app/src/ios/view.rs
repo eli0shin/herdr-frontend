@@ -20,6 +20,12 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
         .key("ios-root")
         .w_full()
         .h_full()
+        // A swipe in from the screen's left edge opens the Agents sidebar.
+        .on_edge_drag(rune::SwipeEdge::Left, 24.0, |s: &mut State, d, tx| {
+            if d.phase == rune::Phase::Move && d.dx > SWIPE && s.sidebar.shown().is_none() {
+                s.ios_sidebar(true, tx);
+            }
+        })
         .fill(s.chrome.chrome)
         .pt(top)
         .pl(left)
@@ -210,4 +216,70 @@ pub fn selection(s: &State, pane: &str, w: f32) -> Option<El> {
             .child(handle(Handle::End, e.end, e.height));
     }
     Some(layer.child(menu))
+}
+
+/// The sidebar button at the tab strip's start: opens and closes the Agents sidebar, as ctrl-b
+/// does. Terminal-style, in the theme's blue: three lines, the top one longest and the bottom
+/// one shortest. A finger's target (44 pt wide, the strip's height).
+pub fn sidebar_button(s: &State) -> El {
+    use rune::col;
+    let blue = s.chrome.working;
+    let line = |w: f32| el().size(w, 2.0).radius(1.0).fill(blue);
+    el().key("ios-sidebar-button")
+        .min_w(44.0)
+        .h_full()
+        .center()
+        .label("Agents sidebar")
+        .on_press_tx(|s: &mut State, tx| {
+            let shown = s.sidebar.shown().is_some();
+            s.ios_sidebar(!shown, tx);
+        })
+        .child(
+            col()
+                .gap(3.5)
+                .child(line(16.0))
+                .child(line(12.0))
+                .child(line(8.0)),
+        )
+}
+
+/// The drawer's width: the sidebar's, but leaving a strip of the terminal beside it to tap.
+pub fn drawer_width(s: &State, w: f32) -> f32 {
+    let (vw, _) = s.view_size();
+    w.min((vw - 56.0).max(200.0))
+}
+
+/// How far a swipe goes before it opens or closes the sidebar (points).
+pub const SWIPE: f32 = 40.0;
+
+/// The Agents sidebar as a drawer over the terminal (iPhone, iPad portrait): the desktop's
+/// sidebar, `w` wide (no wider than leaves a strip of the terminal to tap), and beside it the
+/// rest of the screen, where a tap or a swipe to the left closes it. A swipe to the left across
+/// the drawer itself closes it too: the host's swipe recognizer (`State::ios_swiped_left`), as
+/// the list under the finger takes the touch's drags for its scrolling. It opens and closes in one
+/// frame, as everything in the app does.
+pub fn drawer(s: &State, w: f32, cx: &mut Cx<State>) -> El {
+    use rune::row;
+    let w = drawer_width(s, w);
+    let close = |s: &mut State, tx: &mut rune::Tx| s.ios_sidebar(false, tx);
+    row()
+        .key("ios-drawer")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .child(crate::view::sidebar::view(s, w, cx))
+        .child(
+            el().key("ios-drawer-beside")
+                .grow(1.0)
+                .h_full()
+                .fill(rune::Color::BLACK.alpha(0.3))
+                .on_press_tx(close)
+                .touch_drags_at_once()
+                .on_drag(move |s: &mut State, d, tx| {
+                    let tap = d.dx.abs() < 8.0 && d.dy.abs() < 8.0;
+                    if d.phase == rune::Phase::Up && !d.cancelled() && (tap || d.dx < -SWIPE) {
+                        close(s, tx);
+                    }
+                }),
+        )
 }

@@ -33,9 +33,31 @@ fn runtime(name: &str) -> (Runtime<State>, PathBuf) {
 
 /// [`runtime`], with the fake core, to read what the app sent it.
 fn runtime_with_core(name: &str) -> (Runtime<State>, herdr_frontend::link::Fake, PathBuf) {
+    runtime_at(name, PAD)
+}
+
+/// [`runtime_with_core`] on a screen `size` points (an iPad in portrait, say).
+fn runtime_at(
+    name: &str,
+    size: (f32, f32),
+) -> (Runtime<State>, herdr_frontend::link::Fake, PathBuf) {
+    runtime_on(name, size, fixtures::demo_core())
+}
+
+/// [`runtime_at`] on the core `fake`.
+fn runtime_on(
+    name: &str,
+    size: (f32, f32),
+    fake: herdr_frontend::link::Fake,
+) -> (Runtime<State>, herdr_frontend::link::Fake, PathBuf) {
+    // An iPad, unless it's narrower than the narrowest iPad.
+    let device = if size.0.min(size.1) < 700.0 {
+        Device::Phone
+    } else {
+        Device::Pad
+    };
     let dir = scratch(name);
-    let fake = fixtures::demo_core();
-    let mut rt = app().headless_runtime(PAD, Env::new(true, 2.0));
+    let mut rt = app().headless_runtime(size, Env::new(true, 2.0));
     rt.state = State::new(
         Box::new(Offline),
         Some(Home::at(dir.join("home"))),
@@ -47,8 +69,8 @@ fn runtime_with_core(name: &str) -> (Runtime<State>, herdr_frontend::link::Fake,
     machines.add("MacBook", "eli@macbook.local").unwrap();
     machines.last = Some("MacBook".into());
     rt.state
-        .set_ios(Ios::new(Device::Pad, machines, AppKey::default()));
-    rt.state.window_sized(PAD.0, PAD.1);
+        .set_ios(Ios::new(device, machines, AppKey::default()));
+    rt.state.window_sized(size.0, size.1);
     rt.state.connect(Box::new(fake.clone()));
     rt.state.settle();
     frames(&mut rt, 3);
@@ -371,5 +393,146 @@ fn a_short_tap_on_a_terminal_tracking_the_mouse_is_a_click_at_that_cell() {
             .all(|o| !matches!(o, Out::Input(_))),
         "{:?}",
         &fake.sent_to("t1")[from..]
+    );
+}
+
+/// The iPad mini in portrait.
+const PAD_PORTRAIT: (f32, f32) = (744.0, 1133.0);
+
+fn width(rt: &Runtime<State>, key: &str) -> f32 {
+    rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[2]
+}
+
+#[test]
+fn in_ipad_landscape_the_sidebar_button_pushes_the_terminal_aside_as_ctrl_b_does() {
+    let (mut rt, _, _) = runtime_at("push", PAD);
+    let key = focused_pane_key(&rt);
+    assert!(rt.find("sidebar").is_some());
+    assert!(
+        rt.find("ios-sidebar-button").is_some(),
+        "the three-line button"
+    );
+    let beside = width(&rt, &key);
+    tap(&mut rt, "ios-sidebar-button");
+    assert!(rt.find("sidebar").is_none());
+    assert!(
+        width(&rt, &key) > beside,
+        "the terminal takes the sidebar's room back"
+    );
+    tap(&mut rt, "ios-sidebar-button");
+    assert!(rt.find("sidebar").is_some());
+    assert!(
+        rt.find("ios-drawer").is_none(),
+        "pushed aside, not a drawer"
+    );
+}
+
+#[test]
+fn in_ipad_portrait_the_sidebar_is_a_drawer_over_the_terminal_which_keeps_its_size() {
+    let (mut rt, _, _) = runtime_at("drawer", PAD_PORTRAIT);
+    let key = focused_pane_key(&rt);
+    // Start with it closed (the drawer lies over the button).
+    rt.update(|s, tx| s.ios_sidebar(false, tx));
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_none());
+    let alone = width(&rt, &key);
+
+    tap(&mut rt, "ios-sidebar-button");
+    assert!(rt.find("ios-drawer").is_some() && rt.find("sidebar").is_some());
+    assert_eq!(
+        width(&rt, &key),
+        alone,
+        "the terminal's size doesn't change"
+    );
+
+    // A tap beside it closes it.
+    tap(&mut rt, "ios-drawer-beside");
+    assert!(rt.find("sidebar").is_none());
+    assert_eq!(width(&rt, &key), alone);
+
+    // A swipe in from the left edge opens it, and a swipe to the left beside it closes it.
+    let (_, y) = rt.find(&key).unwrap();
+    rt.touch(3, TouchPhase::Started, 4.0, y, 0.0);
+    for i in 1..=6 {
+        rt.touch(
+            3,
+            TouchPhase::Moved,
+            4.0 + 15.0 * i as f32,
+            y,
+            0.02 * i as f64,
+        );
+        frames(&mut rt, 1);
+    }
+    rt.touch(3, TouchPhase::Ended, 94.0, y, 0.2);
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_some(), "the edge swipe opened it");
+    let (bx, by) = rt.find("ios-drawer-beside").unwrap();
+    rt.touch(4, TouchPhase::Started, bx, by, 1.0);
+    for i in 1..=6 {
+        rt.touch(
+            4,
+            TouchPhase::Moved,
+            bx - 15.0 * i as f32,
+            by,
+            1.0 + 0.02 * i as f64,
+        );
+        frames(&mut rt, 1);
+    }
+    rt.touch(4, TouchPhase::Ended, bx - 90.0, by, 1.2);
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_none(), "the swipe away closed it");
+}
+
+fn swipe(rt: &mut Runtime<State>, id: u64, from: (f32, f32), by: (f32, f32)) {
+    rt.touch(id, TouchPhase::Started, from.0, from.1, 0.0);
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        rt.touch(
+            id,
+            TouchPhase::Moved,
+            from.0 + by.0 * t,
+            from.1 + by.1 * t,
+            0.02 * f64::from(i),
+        );
+        frames(rt, 1);
+    }
+    rt.touch(id, TouchPhase::Ended, from.0 + by.0, from.1 + by.1, 0.2);
+    frames(rt, 2);
+}
+
+#[test]
+fn on_iphone_the_drawer_scrolls_and_opens_agents_and_a_swipe_across_it_closes_it() {
+    let (mut rt, _, _) = runtime_on("drawer-list", (402.0, 520.0), fixtures::agents_core());
+    rt.update(|s, tx| s.ios_sidebar(true, tx));
+    frames(&mut rt, 3);
+    assert!(rt.find("ios-drawer").is_some(), "a drawer on the iPhone");
+    // Up and down scroll the list and leave the drawer open.
+    let (x, y) = rt.find("ag-list").unwrap();
+    swipe(&mut rt, 5, (x, y + 100.0), (0.0, -120.0));
+    assert!(
+        rt.find("sidebar").is_some(),
+        "a vertical drag doesn't close it"
+    );
+    // A swipe to the left across it (the host's recognizer) closes it; one beside it on the
+    // terminal, when there's no drawer, does nothing.
+    rt.update(|s, tx| s.ios_swiped_left(120.0, tx));
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_none(), "the swipe across closed it");
+    rt.update(|s, tx| s.ios_swiped_left(120.0, tx));
+    assert!(rt.find("sidebar").is_none());
+
+    // An agent opened from the drawer: the drawer gets out of its way.
+    rt.update(|s, tx| s.ios_sidebar(true, tx));
+    frames(&mut rt, 2);
+    let row = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|k| k.starts_with("ag-t"))
+        .expect("an agent row");
+    tap(&mut rt, &row);
+    assert!(
+        rt.find("sidebar").is_none(),
+        "opening an agent closes the drawer"
     );
 }
