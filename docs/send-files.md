@@ -52,8 +52,8 @@ Every terminal is on another machine, so a paste or a pick always sends.
 - The items of one paste go as one batch, in order, through `State::ios_send`. Items still
   being read when the app connects to another machine are dropped, never sent to the same
   address there. Going to the background lets the core go, so an upload under way ends: its
-  toast goes, and each of its files says it wasn't sent once the app is back. Items still being
-  read then go once the app is back and connected again.
+  toast goes, and each of its files says it wasn't sent once the app is back. Items read then, or
+  before the core has connected, go once the app is in front and connected.
 
 ## How a file gets there
 

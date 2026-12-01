@@ -31,6 +31,7 @@ use rune::{GesturePhase, PhysicalInput, TouchPhase, WheelEvent};
 
 use herdr_frontend::State;
 use herdr_frontend::ios::{Device, Machine, Press, Request};
+use herdr_frontend::state::Status;
 
 use crate::app::{Boot, Connection};
 use crate::keys;
@@ -68,8 +69,8 @@ pub struct Host {
     /// Which state the app is on: one more each time it connects to another machine, so items
     /// read for a terminal on the last one aren't sent to the same address on this one.
     era: u64,
-    /// What items read in the background brought, for when the app is back and connected:
-    /// sent then, not into the core let go meanwhile.
+    /// What items read in the background, or before the core connected, brought: sent once the
+    /// app is in front and connected ([`Host::unwait`]), not into a core that was let go.
     waiting: Vec<Waiting>,
 }
 
@@ -99,6 +100,7 @@ impl Host {
     fn tick(&mut self) {
         let frame = self.layer.frame();
         let asked = self.serve();
+        self.unwait();
         // An open settings page follows the connection's news (Connecting…, Connected).
         let status = format!("{:?}", self.layer.runtime().state.status);
         if status != self.status_seen {
@@ -275,14 +277,6 @@ impl Host {
                 rt.state.connect(connection.link());
             }
             self.layout();
-            for waiting in std::mem::take(&mut self.waiting) {
-                match waiting {
-                    Waiting::Files(era, address, uploads) => {
-                        self.send_files(era, &address, uploads)
-                    }
-                    Waiting::Toast(era, title, body) => self.toast_error(era, &title, &body),
-                }
-            }
         }
     }
 
@@ -573,8 +567,32 @@ impl Host {
         true
     }
 
+    /// Whether what [`Host::waiting`] holds can go: the app is in front and its core connected,
+    /// or failing to connect (the files then say so, rather than wait with no sign).
+    fn can_send(&self) -> bool {
+        !self.background
+            && matches!(
+                self.layer.runtime().state.status,
+                Status::Connected | Status::Down(_)
+            )
+    }
+
+    /// Sends what waited, once it can go; after a frame, so a toast's time starts now.
+    fn unwait(&mut self) {
+        if self.waiting.is_empty() || !self.can_send() {
+            return;
+        }
+        for waiting in std::mem::take(&mut self.waiting) {
+            match waiting {
+                Waiting::Files(era, address, uploads) => self.send_files(era, &address, uploads),
+                Waiting::Toast(era, title, body) => self.toast_error(era, &title, &body),
+            }
+        }
+    }
+
     /// Files read for `address`'s terminal (`super::send`) in `era`: sent to its machine, unless
-    /// the app has connected to another one since.
+    /// the app has connected to another one since. While the app is in the background, or its
+    /// core is still connecting, they wait ([`Host::unwait`]).
     pub fn send_files(
         &mut self,
         era: u64,
@@ -584,9 +602,10 @@ impl Host {
         if era != self.era {
             return;
         }
-        if self.background {
+        if !self.can_send() {
             self.waiting
                 .push(Waiting::Files(era, address.to_owned(), uploads));
+            self.wake();
             return;
         }
         self.layer
