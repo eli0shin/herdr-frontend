@@ -11,7 +11,7 @@ use herdr_frontend::ios::{AppKey, Device, FONT_MAX, Ios, Machines};
 use herdr_frontend::link::Offline;
 use herdr_frontend::window::Keeper;
 use herdr_frontend::{State, app};
-use rune::{Env, Runtime, TouchPhase};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 const PAD: (f32, f32) = (1133.0, 744.0);
 
@@ -584,4 +584,48 @@ fn on_iphone_the_drawer_scrolls_and_opens_agents_and_a_swipe_across_it_closes_it
         rt.find("sidebar").is_none(),
         "opening an agent closes the drawer"
     );
+}
+
+#[test]
+fn the_drawer_closes_on_any_jump_pick_and_on_a_peek() {
+    let (mut rt, _, _) = runtime_on("drawer-jump", (402.0, 520.0), fixtures::agents_core());
+    // A peek (a sub-agent's row) closes it.
+    rt.update(|s, tx| s.ios_sidebar(true, tx));
+    frames(&mut rt, 2);
+    assert!(rt.find("ios-drawer").is_some());
+    rt.update(|s, tx| s.act(model::Action::Peek("t11".into()), tx));
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_none(), "a peek closed it");
+    rt.update(|s, tx| s.act(model::Action::ClosePeek, tx));
+
+    // A jump key's pick closes it, whichever agent it picks.
+    rt.update(|s, tx| s.ios_sidebar(true, tx));
+    frames(&mut rt, 2);
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    rt.key_with(
+        KeyEvent {
+            key: Key::Text(";".into()),
+            mods: ctrl,
+        },
+        rune::PhysicalKeyCode::Semicolon,
+        Some(';'),
+    );
+    frames(&mut rt, 2);
+    assert!(matches!(
+        rt.state.model.mode(),
+        model::Mode::Popup(model::mode::PopupState::Jump(_))
+    ));
+    rt.key_with(
+        KeyEvent {
+            key: Key::Text("1".into()),
+            mods: Mods::default(),
+        },
+        rune::PhysicalKeyCode::Digit1,
+        Some('1'),
+    );
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_none(), "the jump pick closed it");
 }

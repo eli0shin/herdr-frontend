@@ -3354,7 +3354,7 @@ impl State {
 
     /// An action from the window (a click, the popup's field), stepped and carried out.
     pub fn act(&mut self, action: Action, tx: &mut Tx) {
-        let opened = matches!(action, Action::FocusAgent(_));
+        let opened = matches!(action, Action::FocusAgent(_) | Action::Peek(_));
         self.step(tx.clock(), action);
         self.pump(tx.clock());
         if opened {
@@ -3369,11 +3369,24 @@ impl State {
         let Some(press) = chord::press(ev, tx.key_base()) else {
             return false;
         };
-        let before = self.model.focused_pane();
+        let before = (
+            self.model.focused_pane(),
+            self.model.peeked().map(str::to_owned),
+        );
+        // Escape leaves the jump bar without a pick.
+        let jumping = matches!(self.model.mode(), model::Mode::Popup(PopupState::Jump(_)))
+            && ev.key != rune::Key::Escape;
         let handled = self.step(tx.clock(), Event::Key { press, terminal });
         self.pump(tx.clock());
-        // A jump key opened an agent: an iOS drawer gets out of its way.
-        if self.model.focused_pane() != before {
+        // A jump key picked an agent (focused or peeked, even the one already focused): an iOS
+        // drawer gets out of its way.
+        let after = (
+            self.model.focused_pane(),
+            self.model.peeked().map(str::to_owned),
+        );
+        let picked =
+            jumping && !matches!(self.model.mode(), model::Mode::Popup(PopupState::Jump(_)));
+        if after != before || picked {
             self.ios_opened();
         }
         self.apply_ui(tx);

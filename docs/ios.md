@@ -41,7 +41,8 @@ under (`Model::set_local_name`).
 - **iPad landscape** keeps the desktop's layout: the sidebar pushes the terminal aside.
 - **iPhone, in every orientation, and iPad portrait**: the sidebar is a drawer over the
   terminal, which keeps its size (`ios::drawer`). A tap or a swipe to the left beside it closes
-  it too, and so does opening an agent from it (a row, a jump key). It opens and closes in one
+  it too, and so does opening an agent from it: a row, a sub-agent's row (its peek), or any
+  jump key's pick, the agent already focused included. It opens and closes in one
   frame.
 
 ## Keys
