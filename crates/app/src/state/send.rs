@@ -118,9 +118,9 @@ impl State {
         if !paths.is_empty() {
             self.paste_text(address, &quote_paths(paths));
         }
-        if !failed.is_empty() {
-            let machine = self.machine_name(address);
-            self.toast(failed_toast(failed, &machine));
+        let machine = self.machine_name(address);
+        for failure in failed {
+            self.toast(failed_toast(failure, &machine));
         }
     }
 
@@ -169,23 +169,13 @@ pub fn progress(sent: u64, total: u64) -> String {
     }
 }
 
-/// The toast for the files of one batch that couldn't be sent.
-fn failed_toast(failed: &[PutFailed], machine: &str) -> Toast {
-    match failed {
-        [one] => Toast::new(
-            Level::Error,
-            format!("Couldn't send {} to {machine}", one.name),
-            capitalized(&one.why),
-        ),
-        many => Toast::new(
-            Level::Error,
-            format!("Couldn't send {} files to {machine}", many.len()),
-            many.iter()
-                .map(|f| format!("{}: {}", f.name, f.why))
-                .collect::<Vec<_>>()
-                .join(", "),
-        ),
-    }
+/// The toast for a file that couldn't be sent: one each, as a toast shows one line of its body.
+fn failed_toast(failed: &PutFailed, machine: &str) -> Toast {
+    Toast::new(
+        Level::Error,
+        format!("Couldn't send {} to {machine}", failed.name),
+        capitalized(&failed.why),
+    )
 }
 
 fn capitalized(text: &str) -> String {
@@ -211,29 +201,14 @@ mod tests {
     #[test]
     fn failures_say_which_file_and_why() {
         let one = failed_toast(
-            &[PutFailed {
+            &PutFailed {
                 name: "big.mov".into(),
                 why: "it's over 8 MB".into(),
-            }],
+            },
             "devbox",
         );
         assert_eq!(one.level, Level::Error);
         assert_eq!(one.title, "Couldn't send big.mov to devbox");
         assert_eq!(one.body, "It's over 8 MB");
-        let two = failed_toast(
-            &[
-                PutFailed {
-                    name: "a".into(),
-                    why: "x".into(),
-                },
-                PutFailed {
-                    name: "b".into(),
-                    why: "y".into(),
-                },
-            ],
-            "MacBook",
-        );
-        assert_eq!(two.title, "Couldn't send 2 files to MacBook");
-        assert_eq!(two.body, "a: x, b: y");
     }
 }

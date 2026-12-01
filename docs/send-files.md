@@ -58,6 +58,5 @@ The folder goes when the terminal is removed: it outlives a killed program and g
   goes on.
 - A file that can't be sent says why in an error toast ("Couldn't send big.mov to devbox" over
   "It's over 8 MB"; or a folder, a file that can't be read, the core's reason, a dropped
-  connection). Several in one batch share one toast that lists each. The files that did land
-  are still pasted.
+  connection), one toast for each file. The files that did land are still pasted.
 - No native notification and no sound, as everywhere (`AGENTS.md`).

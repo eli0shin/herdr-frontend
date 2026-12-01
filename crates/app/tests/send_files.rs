@@ -107,21 +107,32 @@ fn a_terminal_on_another_machine_gets_the_paths_where_its_files_landed() {
 #[test]
 fn a_file_that_cant_go_says_why_and_the_others_are_still_pasted() {
     let (mut rt, fake) = runtime();
-    fake.core()
-        .put_fails
-        .insert("big.mov".into(), "it's over 8 MB".into());
+    {
+        let mut core = fake.core();
+        core.put_fails
+            .insert("big.mov".into(), "it's over 8 MB".into());
+        core.put_fails
+            .insert("photos".into(), "it's a folder".into());
+    }
     let from = fake.sent_to(THERE).len();
-    rt.update(|s: &mut State, _| s.paste_content(THERE, &files(&["a.png", "big.mov"])));
+    rt.update(|s: &mut State, _| s.paste_content(THERE, &files(&["a.png", "big.mov", "photos"])));
     frames(&mut rt, 3);
     let pasted = typed(&fake, THERE, from);
     assert!(pasted.contains("/there/a.png "), "{pasted:?}");
     assert!(!pasted.contains("big.mov"), "{pasted:?}");
+    // One toast each: a toast shows one line of its body.
     assert_eq!(
         toasts(&rt),
-        [(
-            "Couldn't send big.mov to devbox".to_owned(),
-            "It's over 8 MB".to_owned()
-        )]
+        [
+            (
+                "Couldn't send big.mov to devbox".to_owned(),
+                "It's over 8 MB".to_owned()
+            ),
+            (
+                "Couldn't send photos to devbox".to_owned(),
+                "It's a folder".to_owned()
+            ),
+        ]
     );
 }
 
