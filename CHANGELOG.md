@@ -1,5 +1,13 @@
 # herdr-frontend
 
+## 0.3.6
+
+### Patch Changes
+
+- [#156](https://github.com/eli0shin/herdr-frontend/pull/156) [`fef3a8d`](https://github.com/eli0shin/herdr-frontend/commit/fef3a8dfb905d43b989b35be2a5fe1d43a7deb84) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad the connection to a core holds up better on mobile networks: the SSH session is compressed, so a reconnect on a slow link takes a fraction of the time; a quick switch to another app and back keeps the connection, so the panes come back at once; and a move from Wi-Fi to cellular, or the network coming back, tests or replaces the connection straight away instead of after up to a minute.
+
+- [#158](https://github.com/eli0shin/herdr-frontend/pull/158) [`e72f952`](https://github.com/eli0shin/herdr-frontend/commit/e72f952fa0b6f2afde4a772ce1c4a0c662b9180a) Thanks [@eli0shin](https://github.com/eli0shin)! - The terminal no longer comes out a sliver short of another row. When the space left above the panes' last whole row is close to a full row, the tab bar and the sidebar's top row give up up to 6 pt of their padding (the tabs keep their size) and the panes get the extra row, so rows round to the nearest count instead of down. It follows splits, zooming a pane, the zoom, the font and window resizes, in the same frame, on the desktop and on iOS.
+
 ## 0.3.5
 
 ### Patch Changes
