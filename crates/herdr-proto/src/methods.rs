@@ -4,8 +4,7 @@
 //! their default are not sent. `extra` sends params this crate doesn't know yet; results keep
 //! fields it doesn't know in `extra`.
 //!
-//! Left out on purpose: `server.stop` and `server.restart` (never sent to a person's core), and
-//! `terminal.put_begin/chunk/finish/abort` (core-to-core transfers).
+//! Left out on purpose: `server.stop` and `server.restart` (never sent to a person's core).
 
 use std::collections::BTreeMap;
 
@@ -354,6 +353,75 @@ pub struct PutResult {
     #[serde(flatten)]
     pub extra: Extra,
 }
+
+/// `terminal.put_begin`: a put that comes in pieces, framed mode only. The schema calls it
+/// "between cores", but a client's framed connection may use it too, for a terminal on the core
+/// it's connected to (`t7`, never `machine/t7`): each piece is its own call, so a big file never
+/// holds up the line, and each answer says how far it got.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalPutBegin {
+    /// `t7` or a name, on this core.
+    pub terminal: String,
+    pub name: String,
+    /// Its whole size in raw bytes; at most 8 MB.
+    pub bytes: u64,
+    /// 16 to 64 hex digits the sender picks.
+    pub transfer: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+call!(TerminalPutBegin, "terminal.put_begin", PutBeginResult);
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PutBeginResult {
+    pub transfer: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// `terminal.put_chunk`: the next piece, at exactly the bytes received so far.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalPutChunk {
+    pub transfer: String,
+    pub offset: u64,
+    /// The bytes, base64; at most 1 MB raw.
+    pub data: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+call!(TerminalPutChunk, "terminal.put_chunk", PutPieceResult);
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PutPieceResult {
+    /// Bytes received so far.
+    pub bytes: u64,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// `terminal.put_finish`: the put is whole, and lands as `terminal.put` lands it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalPutFinish {
+    pub transfer: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+call!(TerminalPutFinish, "terminal.put_finish", PutResult);
+
+/// `terminal.put_abort`: gives a put up; what came is removed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalPutAbort {
+    pub transfer: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+call!(TerminalPutAbort, "terminal.put_abort", Value);
 
 // Agents.
 

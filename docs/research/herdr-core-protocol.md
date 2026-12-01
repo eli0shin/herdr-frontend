@@ -216,7 +216,7 @@ doc.get, doc.set, events.subscribe` (`app:src/hc.rs:209` `USES`).
 | | `terminal.label {terminal, labels}` | Set `k=v`; `k=` removes the label. Labels are free-form and the core never interprets them (§3.4). |
 | | `terminal.read {terminal, lines?}` | The screen plus history as text, without attaching: previews, search, or a launch-failure toast (`app:src/window.rs` `notify_launch_failure`). |
 | | `terminal.attach {terminal, cols, rows, history?, display?, observe?, resize_notifications?, resumed?, caller?}` | Framed mode only. Returns `{channel, terminal, resize_notifications, automatic_input}`. The first paint (screen, history, latest status and title, and `CSI ?9001h/l`) is followed by raw output. herdr-app asks for `history: 2000`. See §4. |
-| | `terminal.put {terminal, name, data}` | A dropped image or file lands beside the terminal on its machine (up to 8 MB) and returns its path. It types nothing, so the client pastes the path. `put_begin/chunk/finish/abort` are for core-to-core transfers. |
+| | `terminal.put {terminal, name, data}` | A dropped image or file lands beside the terminal on its machine (up to 8 MB) and returns its path. It types nothing, so the client pastes the path. `put_begin/chunk/finish/abort` are documented as core-to-core transfers, but a client's framed connection may use them too, for a terminal on the core it's connected to (`t7`, not `devbox/t7`): herdr-frontend does, for progress (`docs/send-files.md`). |
 | Agents | `terminal.send {terminal, text, force?, if?, wait?, timeout?, caller?}` | Agent-to-agent messaging: it pastes, then presses Enter after the person's draft is sent or cleared, otherwise after about 3 s of quiet, and refuses `blocked` unless `force`. **Not** for human typing, which goes as DATA on the stream. |
 | | `terminal.keys`, `terminal.interrupt` | Named keys, and the stop key. A UI's "stop agent" button maps to `interrupt`. |
 | | `terminal.wait {terminal?, children?: any\|all, output?, timeout?, caller?}` | For agents and scripts. A UI watches events instead (§5). |
@@ -728,8 +728,10 @@ pub enum Intent { NewSpace{..}, NewTab{..}, Split{..}, ClosePane{..}, MoveSpace{
   16 MiB. `LineSplitter::into_rest` hands the bytes after the plain-mode `hello` line to the
   `Decoder`.
 - One params struct per method, named after it (`TerminalAttach`, `DocSet`, …), each a `Call` with
-  its `METHOD` and `Result`. Optional params left at their default aren't sent. `server.stop`,
-  `server.restart` and `terminal.put_begin/chunk/finish/abort` have no types on purpose.
+  its `METHOD` and `Result`. Optional params left at their default aren't sent. `server.stop` and
+  `server.restart` have no types on purpose. `terminal.put_begin/chunk/finish/abort` are typed for
+  a client's own puts in pieces to a terminal on the core it's connected to
+  (`docs/send-files.md`).
 - Records mirror the core's serialization: a recorded record decodes and encodes back to the same
   JSON. Unknown words (`ErrorKind`, `Reason`, `StatusState`, `EventKind`, …) decode as `Other`.
 - `Notification` is `Event`, `Heartbeat`, `Missed(Snapshot)` or `Other`; `Event.data` is typed per

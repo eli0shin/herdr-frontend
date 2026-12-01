@@ -13,9 +13,11 @@
 
 mod fake;
 mod live;
+mod put;
 
 pub use fake::{Fake, FakeCore, printed};
 pub use live::Live;
+pub use put::MAX_BYTES as PUT_MAX_BYTES;
 
 use herdr_proto::methods::TerminalAttach;
 use herdr_proto::{CloseReason, Display, ErrorKind, Hello, RpcError, StreamCaps, Terminal};
@@ -50,9 +52,16 @@ pub enum News {
         address: String,
         reason: Option<CloseReason>,
     },
-    /// Files from [`Link::put`] landed beside a terminal: where, on its machine. Files that
-    /// couldn't be sent are left out.
-    Put { address: String, paths: Vec<String> },
+    /// How far [`Link::put`]'s batch `id` has got: bytes sent of all its files'.
+    Sending { id: u64, sent: u64, total: u64 },
+    /// [`Link::put`]'s batch `id` is over: where its files landed beside the terminal, on its
+    /// machine, in order, and the ones that couldn't be sent.
+    Put {
+        id: u64,
+        address: String,
+        paths: Vec<String>,
+        failed: Vec<PutFailed>,
+    },
     /// A [`Link::machine`] call answered.
     Machine {
         call: MachineCall,
@@ -113,9 +122,9 @@ pub trait Link {
     /// Detaches a terminal.
     fn detach(&mut self, address: &str);
 
-    /// Sends files beside a terminal on its machine (`terminal.put`), off the UI thread; the
-    /// answer is [`News::Put`].
-    fn put(&mut self, address: &str, uploads: Vec<Upload>);
+    /// Sends files beside a terminal on its machine (`terminal.put`), off the UI thread, as
+    /// batch `id`: [`News::Sending`] while it goes, then [`News::Put`].
+    fn put(&mut self, id: u64, address: &str, uploads: Vec<Upload>);
 
     /// Adds, dials, renames or forgets a machine; the answer is [`News::Machine`], and the
     /// machine list is read again right after.
@@ -153,6 +162,13 @@ impl Upload {
     }
 }
 
+/// A file [`Link::put`] couldn't send, and why, in a few words ("over 8 MB").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PutFailed {
+    pub name: String,
+    pub why: String,
+}
+
 /// A link that never connects: what scenes and tests start with until they put a core in.
 #[derive(Default)]
 pub struct Offline;
@@ -165,7 +181,7 @@ impl Link for Offline {
     fn attach(&mut self, _params: TerminalAttach, _writer: terminal::Writer, _fresh: bool) {}
     fn send(&mut self, _address: &str, _out: Out) {}
     fn detach(&mut self, _address: &str) {}
-    fn put(&mut self, _address: &str, _uploads: Vec<Upload>) {}
+    fn put(&mut self, _id: u64, _address: &str, _uploads: Vec<Upload>) {}
     fn machine(&mut self, _call: MachineCall) {}
 }
 

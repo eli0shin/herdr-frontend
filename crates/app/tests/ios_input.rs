@@ -1327,3 +1327,30 @@ fn a_swipe_flings_the_strip_on_alike_from_a_pill_or_between_two() {
     touch_now(&mut rt, 4, TouchPhase::Ended, cx, cy);
     frames(&mut rt, 2);
 }
+
+#[test]
+fn every_terminal_is_on_another_machine_so_a_pasted_file_is_sent_there() {
+    use herdr_frontend::link::Upload;
+    let (mut rt, fake, _) = runtime_with_core("send");
+    let content = rune::ClipboardContent::default().with_files([PathBuf::from("/tmp/shot.png")]);
+    rt.update(|s: &mut State, _| {
+        // The core's own terminals too: they run on the Mac, not on this iPad.
+        assert!(!s.on_this_device("t1"));
+        s.paste_content("t1", &content);
+    });
+    frames(&mut rt, 3);
+    assert_eq!(
+        fake.core().puts,
+        [(
+            "t1".to_owned(),
+            vec![Upload::File(PathBuf::from("/tmp/shot.png"))]
+        )]
+    );
+    // An image alone goes as a PNG of its own, never as Ctrl+V for the Mac's clipboard.
+    let png = rune::ClipboardImage::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap();
+    rt.update(|s: &mut State, _| {
+        s.paste_content("t1", &rune::ClipboardContent::default().with_image(png))
+    });
+    frames(&mut rt, 3);
+    assert_eq!(fake.core().puts.len(), 2);
+}

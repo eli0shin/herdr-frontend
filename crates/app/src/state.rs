@@ -104,6 +104,7 @@ use crate::window::Keeper;
 use crate::{chord, keys};
 
 mod ios;
+mod send;
 
 /// Ghostty's and Herdr app's default terminal font size, 14 pt: the renderer's fixtures and the
 /// Ghostty pixel diff draw at it ([`Settings::fixture`]).
@@ -522,6 +523,8 @@ pub struct State {
     now: f64,
     /// The in-app toasts on screen.
     pub toasts: Toasts,
+    /// Files on their way to the machines terminals run on.
+    sends: send::Sends,
     /// The checks for a newer release, and an update under way (`crate::update`).
     pub updates: Updates,
     /// The key file's thread, once the app is set up with a home.
@@ -741,6 +744,7 @@ impl State {
             tick_at: None,
             now: 0.0,
             toasts,
+            sends: Default::default(),
             updates: Updates::default(),
             keys: None,
             keys_read,
@@ -1983,6 +1987,7 @@ impl State {
         if self.toasts.expire(now) {
             self.redraw = true;
         }
+        self.show_sends();
         if let Some(due) = self.toasts.next_due() {
             self.wake_at(due);
         }
@@ -2229,7 +2234,13 @@ impl State {
             News::Machine { call, result } => self.machine_answered(call, result),
             News::Lost(why) => self.lost(why),
             News::Unavailable(why) => self.status = Status::Down(why),
-            News::Put { address, paths } => self.paste_text(&address, &quote_paths(&paths)),
+            News::Sending { id, sent, total } => self.sending(id, sent, total),
+            News::Put {
+                id,
+                address,
+                paths,
+                failed,
+            } => self.sent(id, &address, &paths, &failed),
             News::Sizes(sizes) => {
                 for (address, cols, rows) in sizes {
                     if let Some(viewer) = self.viewers.get_mut(&address) {
@@ -3926,21 +3937,21 @@ impl State {
     /// clipboard, so the image is sent beside it as a PNG and its path pasted; a local program
     /// reads the clipboard itself when it hears Ctrl+V (Herdr app's `paste_image`).
     fn paste_image(&mut self, address: &str, image: Option<&rune::ClipboardImage>) {
-        if address.contains('/') {
-            if let Some(image) = image {
-                let stamp = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_nanos());
-                self.link.put(
-                    address,
-                    vec![Upload::Bytes {
-                        name: format!("herdr-paste-{stamp}.png"),
-                        data: image.png().into(),
-                    }],
-                );
+        if self.on_this_device(address) {
+            if let Some(viewer) = self.viewers.get(address) {
+                viewer.terminal.key(ctrl_v());
             }
-        } else if let Some(viewer) = self.viewers.get(address) {
-            viewer.terminal.key(ctrl_v());
+        } else if let Some(image) = image {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            self.send(
+                address,
+                vec![Upload::Bytes {
+                    name: format!("herdr-paste-{stamp}.png"),
+                    data: image.png().into(),
+                }],
+            );
         }
     }
 
@@ -3950,24 +3961,6 @@ impl State {
     fn paste_text(&mut self, address: &str, text: &str) {
         if let Some(viewer) = self.viewers.get(address) {
             viewer.terminal.paste(text, true);
-        }
-    }
-
-    /// Files for a terminal: their paths, quoted, as a paste. A terminal on another machine
-    /// gets each file copied beside it first (`terminal.put`), and its path there.
-    fn drop_files(&mut self, address: &str, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
-        }
-        if address.contains('/') {
-            self.link
-                .put(address, paths.into_iter().map(Upload::File).collect());
-        } else {
-            let paths: Vec<String> = paths
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            self.paste_text(address, &quote_paths(&paths));
         }
     }
 
