@@ -697,8 +697,17 @@ fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
     );
 
     let (mut rt, _, _) = runtime_at("spaces-phone", (402.0, 874.0));
+    // The iPhone's status bar and home indicator.
+    rt.set_safe_area([62.0, 0.0, 34.0, 0.0]);
     rt.update(|s, tx| s.act(model::Action::Open(model::Popup::SpacePicker), tx));
     frames(&mut rt, 3);
     let r = boxed(&rt);
     assert!(r[2] >= 400.0, "the iPhone's width: {r:?}");
+    assert!(
+        r[1] >= 62.0 && r[1] + r[3] <= 874.0 - 34.0,
+        "inside the safe area: {r:?}"
+    );
+    // Done closes it: there may be no Esc to press and nothing beside it to tap.
+    tap(&mut rt, "popup-done");
+    assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
 }

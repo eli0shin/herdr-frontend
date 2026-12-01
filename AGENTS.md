@@ -27,6 +27,8 @@ core: never break the shared layout documents, labels, or terminal state that He
   crossfades, expand or collapse, or animated resizing, anywhere in the app: popups, menus,
   lists, sidebar, panes, tabs, switching. The only motion allowed is a status indicator that
   loops while something is working (the working spinner Eli's mods draw).
+  One exception, on iOS: native UIKit screens (the settings and their pages) keep the system's
+  own transitions, the sheet's and a page's push. Everything Rune draws stays instant.
 - No native OS notifications and no sounds, ever. Attention shows in the app only (sidebar,
   markers, in-app toasts).
 - When you need "the latest" version of anything, look it up live without putting a version or

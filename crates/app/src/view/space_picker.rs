@@ -87,7 +87,10 @@ pub fn view(s: &State, list: &ListPopup) -> El {
             s,
             "space-picker-title",
             "Spaces",
-            Some(overlay::note(s, "↑/↓ · Enter · Esc")),
+            Some(match s.ios() {
+                Some(_) => crate::ios::view::close_button(s),
+                None => overlay::note(s, "↑/↓ · Enter · Esc"),
+            }),
         ))
         .child(overlay::field(s, "Go to space…", None, None))
         .child(list::view(s, ROWS, items, Some(LIST_H)))

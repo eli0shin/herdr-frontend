@@ -187,7 +187,8 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
             Popup::Palette => (palette::PLACE, palette::view(s, list)),
             Popup::Picker => (picker::PLACE, picker::view(s, list)),
             Popup::SpacePicker => (
-                crate::ios::view::window_place(s).unwrap_or(space_picker::PLACE),
+                crate::ios::view::window_place(s, cx.safe_area(), cx.keyboard_inset())
+                    .unwrap_or(space_picker::PLACE),
                 space_picker::view(s, list),
             ),
             Popup::NewSpace => (new_space::PLACE, new_space::view(s, list)),

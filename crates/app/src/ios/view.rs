@@ -325,18 +325,43 @@ pub fn sidebar_header(s: &State, machines: El, sorter: El) -> El {
 }
 
 /// Where a window-like popup (Spaces) goes on iOS: floating in the middle on iPad, filling the
-/// screen on iPhone. `None` on the desktop, where it keeps its own place.
-pub fn window_place(s: &State) -> Option<crate::view::overlay::Place> {
+/// screen on iPhone inside the safe area (`[top, right, bottom, left]`) and above the keyboard.
+/// `None` on the desktop, where it keeps its own place.
+pub fn window_place(
+    s: &State,
+    [top, right, bottom, left]: [f32; 4],
+    keyboard: f32,
+) -> Option<crate::view::overlay::Place> {
     use crate::view::overlay::Place;
     let ios = s.ios()?;
+    let (vw, vh) = s.view_size();
     Some(match ios.device {
         super::Device::Pad => Place::Dialog {
             width: 560.0,
             height: Some(0.7),
         },
+        // The box is centered: the larger inset on both sides keeps it clear of each.
         super::Device::Phone => Place::Dialog {
-            width: s.view_size().0,
-            height: Some(1.0),
+            width: (vw - 2.0 * left.max(right)).max(200.0),
+            height: Some((vh - 2.0 * top.max(bottom.max(keyboard))).max(200.0)),
         },
     })
+}
+
+/// A window-like popup's close button on iOS (Spaces), where there may be no keyboard for Esc
+/// and nothing outside it to tap: Done, in the theme's blue, a finger's target.
+pub fn close_button(s: &State) -> El {
+    use rune::text;
+    el().key("popup-done")
+        .min_w(44.0)
+        .h(32.0)
+        .px(8.0)
+        .center()
+        .label("Done")
+        .on_press_tx(|s: &mut State, tx| s.act(model::Action::Popup(model::PopupAction::Close), tx))
+        .child(
+            text("Done")
+                .font(s.ui_font(14.0, 600.0))
+                .color(s.chrome.working),
+        )
 }
