@@ -143,6 +143,7 @@ impl HcCommand {
             write: Box::new(stdin),
             closer: Box::new(ChildCloser(Some(child))),
             stderr: Some(stderr),
+            local: None,
         })
     }
 }
@@ -176,6 +177,7 @@ impl Transport {
                     write: Box::new(write),
                     closer: Box::new(SocketCloser(stream)),
                     stderr: None,
+                    local: None,
                 })
             }
         }
@@ -188,6 +190,9 @@ pub(crate) struct Opened {
     pub write: Box<dyn Write + Send>,
     pub closer: Box<dyn Closer>,
     pub stderr: Option<StderrLog>,
+    /// This device's address the connection leaves from, for one over the network (an SSH
+    /// dial's TCP socket).
+    pub local: Option<std::net::IpAddr>,
 }
 
 /// Ends a transport so its reader sees the end of the stream.

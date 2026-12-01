@@ -130,7 +130,7 @@ impl State {
             self.redraw = true;
         }
         if !paths.is_empty() {
-            self.paste_text(address, &quote_paths(paths));
+            self.paste_when_attached(address, quote_paths(paths));
         }
         self.sent_failures(address, failed);
     }

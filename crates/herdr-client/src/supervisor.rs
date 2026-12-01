@@ -2,6 +2,9 @@
 //! into a [`TerminalSet`], and reconnects with backoff when the connection drops
 //! (`herdr-core-protocol.md` §1 "Reconnect").
 //!
+//! When the device's network changes, [`SupervisorHandle::network_changed`] replaces a connection
+//! that can't carry on, or tests one that may, instead of waiting for it to time out.
+//!
 //! Each connection gets the next generation. Every [`Update`], [`Connection`] and stream carries
 //! it, so answers from an older connection can be told apart and ignored.
 
@@ -10,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use herdr_proto::methods::EventsSubscribe;
+use herdr_proto::methods::{EventsSubscribe, ServerStatus};
 use herdr_proto::{Changes, Hello, TerminalSet};
 
 use crate::connection::{Canceller, ConnectOptions, Connection};
@@ -21,6 +24,10 @@ use crate::{Wake, no_wake};
 
 /// How long the events pump waits before checking whether to stop.
 const PUMP_TICK: Duration = Duration::from_millis(250);
+
+/// How long a connection tested after a network change has to answer before it's replaced: a
+/// few round trips on a slow link, and a VPN finding its new path (WireGuard's handshake).
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Delays between connect attempts: `first`, doubling up to `max` (herdr-app retries about once a
 /// second).
@@ -54,6 +61,8 @@ pub struct SupervisorOptions {
     /// The handshake checks and call timeout. `generation` and `wake` are the supervisor's.
     pub connect: ConnectOptions,
     pub backoff: Backoff,
+    /// How long a connection tested after a network change has to answer ([`PROBE_TIMEOUT`]).
+    pub probe_timeout: Duration,
 }
 
 impl SupervisorOptions {
@@ -62,6 +71,7 @@ impl SupervisorOptions {
             transport,
             connect: ConnectOptions::default(),
             backoff: Backoff::default(),
+            probe_timeout: PROBE_TIMEOUT,
         }
     }
 }
@@ -103,6 +113,7 @@ struct Shared {
     changed: Condvar,
     wake: Wake,
     pokes: Mutex<Vec<Weak<dyn Fn() + Send + Sync>>>,
+    probe_timeout: Duration,
 }
 
 #[derive(Default)]
@@ -113,6 +124,9 @@ struct State {
     /// The connection being opened, until it is subscribed: stopping ends its handshake or
     /// subscribe wait at once instead of waiting out their timeouts.
     opening: Option<Canceller>,
+    /// The network changed under the connection: the one up or under way is abandoned and the
+    /// next connect starts at once, without a backoff. Cleared when it starts.
+    renew: bool,
     terminals: TerminalSet,
 }
 
@@ -129,6 +143,7 @@ impl Supervisor {
             changed: Condvar::new(),
             wake,
             pokes: Mutex::new(Vec::new()),
+            probe_timeout: options.probe_timeout,
         });
         let (tx, updates) = mpsc::channel();
         let thread = {
@@ -176,6 +191,11 @@ impl Supervisor {
         self.handle().with_terminals(f)
     }
 
+    /// See [`SupervisorHandle::network_changed`].
+    pub fn network_changed(&self) {
+        self.handle().network_changed();
+    }
+
     /// Stops the thread and closes the connection.
     pub fn stop(mut self) {
         self.shutdown();
@@ -219,6 +239,41 @@ impl SupervisorHandle {
         f(&lock(&self.shared.state).terminals)
     }
 
+    /// The device's network changed (another interface, or back after none). A connection that
+    /// left from an address the device no longer has is replaced at once. Any other is tested
+    /// with a cheap call (`server.status`), and replaced if it doesn't answer within the
+    /// options' `probe_timeout`: over a VPN it usually rides out the change. A connect under
+    /// way, or waiting out a backoff, starts again now, over the new network. Returns at once.
+    pub fn network_changed(&self) {
+        let Some(connection) = self.connection() else {
+            self.shared.renew(None);
+            return;
+        };
+        if connection
+            .local_ip()
+            .is_some_and(|ip| !crate::net::has_address(ip))
+        {
+            self.shared.renew(Some(connection.generation()));
+            return;
+        }
+        let (shared, generation) = (self.shared.clone(), connection.generation());
+        let timeout = shared.probe_timeout;
+        let spawned = std::thread::Builder::new()
+            .name("hc-probe".into())
+            .spawn(move || {
+                let answer = connection
+                    .call_timeout(ServerStatus::default(), Some(timeout))
+                    .wait();
+                // Any answer, an error included, came over the connection.
+                if !matches!(answer, Ok(_) | Err(Error::Rpc(_))) {
+                    shared.renew(Some(generation));
+                }
+            });
+        if spawned.is_err() {
+            self.shared.renew(Some(generation));
+        }
+    }
+
     /// Calls `poke` on every new connection and whenever terminals come or go. It is dropped when
     /// the last strong reference to it goes.
     pub(crate) fn on_poke(&self, poke: &Poke) {
@@ -233,6 +288,27 @@ impl Shared {
         lock(&self.state).stop
     }
 
+    /// Abandons the connection, if it's still generation `only` (any, if `None`), or the
+    /// connect under way, and has the next one start now.
+    fn renew(&self, only: Option<u64>) {
+        let (connection, opening) = {
+            let mut state = lock(&self.state);
+            let current = state.connection.as_ref().map(Connection::generation);
+            if state.stop || only.is_some_and(|g| current != Some(g)) {
+                return;
+            }
+            state.renew = true;
+            (state.connection.clone(), state.opening.clone())
+        };
+        self.changed.notify_all();
+        if let Some(opening) = opening {
+            opening.cancel();
+        }
+        if let Some(connection) = connection {
+            connection.close();
+        }
+    }
+
     fn poke(&self) {
         let pokes: Vec<_> = lock(&self.pokes).iter().filter_map(Weak::upgrade).collect();
         for poke in pokes {
@@ -240,12 +316,12 @@ impl Shared {
         }
     }
 
-    /// Sleeps `delay` unless stopped meanwhile; true if stopped.
+    /// Sleeps `delay` unless stopped or renewed meanwhile; true if stopped.
     fn sleep(&self, delay: Duration) -> bool {
         let state = lock(&self.state);
         let (state, _) = self
             .changed
-            .wait_timeout_while(state, delay, |s| !s.stop)
+            .wait_timeout_while(state, delay, |s| !s.stop && !s.renew)
             .unwrap_or_else(PoisonError::into_inner);
         state.stop
     }
@@ -268,7 +344,7 @@ fn run(shared: &Shared, options: &SupervisorOptions, updates: &mpsc::Sender<Upda
                 });
                 shared.poke();
                 let error = pump(shared, events, generation, &post);
-                {
+                let renewed = {
                     let mut state = lock(&shared.state);
                     if state
                         .connection
@@ -277,13 +353,17 @@ fn run(shared: &Shared, options: &SupervisorOptions, updates: &mpsc::Sender<Upda
                     {
                         state.connection = None;
                     }
-                }
+                    state.renew
+                };
                 connection.close();
                 if shared.stopped() {
                     return;
                 }
+                let error = if renewed { network_changed() } else { error };
                 post(Update::Lost { generation, error });
             }
+            // Abandoned for a network change: the next connect starts now.
+            Err(_) if lock(&shared.state).renew => failures = 0,
             Err(error) => {
                 let retry_in = options.backoff.delay(failures);
                 failures = failures.saturating_add(1);
@@ -305,7 +385,11 @@ fn connect(
     shared: &Shared,
     options: &SupervisorOptions,
 ) -> Result<(Connection, EventStream), Error> {
-    let generation = lock(&shared.state).generation + 1;
+    let generation = {
+        let mut state = lock(&shared.state);
+        state.renew = false;
+        state.generation + 1
+    };
     let connect = ConnectOptions {
         generation,
         wake: shared.wake.clone(),
@@ -315,9 +399,12 @@ fn connect(
     let opening = |canceller: Canceller| {
         let mut state = lock(&shared.state);
         state.opening = Some(canceller);
-        !state.stop
+        !state.stop && !state.renew
     };
-    let stopped = || lock(&shared.state).stop;
+    let stopped = || {
+        let state = lock(&shared.state);
+        state.stop || state.renew
+    };
     let subscribed = Connection::open_cancellable(&options.transport, &connect, &opening, &stopped)
         .and_then(|connection| {
             connection
@@ -329,7 +416,7 @@ fn connect(
     let mut state = lock(&shared.state);
     state.opening = None;
     let (connection, (snapshot, events)) = subscribed?;
-    if state.stop {
+    if state.stop || state.renew {
         drop(state);
         connection.close();
         return Err(Error::Closed);
@@ -338,6 +425,11 @@ fn connect(
     state.terminals = TerminalSet::new(snapshot.seq, snapshot.terminals);
     state.connection = Some(connection.clone());
     Ok((connection, events))
+}
+
+/// Why a connection replaced for a network change ended, as the app shows it.
+fn network_changed() -> Error {
+    Error::from(std::io::Error::other("the network changed"))
 }
 
 /// Applies events until the stream ends. Each batch (what is ready at once) posts one `Changed`.
@@ -447,6 +539,106 @@ mod tests {
         assert!(supervisor.connection().is_none());
         let took = timed(|| drop(supervisor));
         assert!(took < PROMPT, "drop took {took:?}");
+    }
+
+    /// A core that answers hello and the subscribe, then answers `server.status` only if
+    /// `answers`, and nothing else; each connection's generation is counted in `connections`.
+    fn probed_core(answers: bool) -> (crate::test_core::FakeCore, Arc<Mutex<u32>>) {
+        let connections = Arc::new(Mutex::new(0));
+        let counted = connections.clone();
+        let core = crate::test_core::FakeCore::serve(move |mut peer| {
+            *lock(&counted) += 1;
+            peer.answer_hello();
+            let Some(subscribe) = peer.message() else {
+                return;
+            };
+            peer.reply(
+                &subscribe["id"],
+                serde_json::json!({"seq": 0, "terminals": [], "channel": 1}),
+            );
+            while let Some(message) = peer.message() {
+                if answers && message["method"] == "server.status" {
+                    peer.reply(&message["id"], serde_json::json!({"version": "0.1.22"}));
+                }
+            }
+        });
+        (core, connections)
+    }
+
+    fn quick_probe(transport: Transport) -> SupervisorOptions {
+        SupervisorOptions {
+            probe_timeout: Duration::from_millis(300),
+            ..SupervisorOptions::new(transport)
+        }
+    }
+
+    fn next_connected(supervisor: &Supervisor) -> u64 {
+        loop {
+            match supervisor.recv_timeout(Duration::from_secs(5)) {
+                Some(Update::Connected { generation, .. }) => return generation,
+                Some(Update::Changed { .. }) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_change_keeps_a_connection_that_answers() {
+        let (core, connections) = probed_core(true);
+        let supervisor = Supervisor::start(quick_probe(core.transport()), no_wake());
+        assert_eq!(next_connected(&supervisor), 1);
+        supervisor.network_changed();
+        assert!(
+            supervisor.recv_timeout(Duration::from_secs(1)).is_none(),
+            "the connection answered, so it stays"
+        );
+        assert_eq!(supervisor.generation(), 1);
+        assert_eq!(*lock(&connections), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_change_replaces_a_connection_that_doesnt_answer() {
+        let (core, connections) = probed_core(false);
+        let supervisor = Supervisor::start(quick_probe(core.transport()), no_wake());
+        assert_eq!(next_connected(&supervisor), 1);
+        let started = std::time::Instant::now();
+        supervisor.network_changed();
+        match supervisor.recv_timeout(Duration::from_secs(5)) {
+            Some(Update::Lost {
+                generation: 1,
+                error,
+            }) => {
+                assert_eq!(error.to_string(), "the network changed");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(next_connected(&supervisor), 2);
+        assert!(started.elapsed() < PROMPT, "took {:?}", started.elapsed());
+        assert_eq!(*lock(&connections), 2);
+    }
+
+    #[test]
+    fn a_network_change_ends_a_backoff_wait() {
+        let mut options =
+            SupervisorOptions::new(Transport::Hc(crate::HcCommand::new("/nonexistent/hc")));
+        options.backoff = Backoff {
+            first: Duration::from_secs(30),
+            max: Duration::from_secs(30),
+        };
+        let supervisor = Supervisor::start(options, no_wake());
+        assert!(matches!(
+            supervisor.recv_timeout(Duration::from_secs(5)),
+            Some(Update::Unavailable { .. })
+        ));
+        let started = std::time::Instant::now();
+        supervisor.network_changed();
+        assert!(matches!(
+            supervisor.recv_timeout(Duration::from_secs(5)),
+            Some(Update::Unavailable { .. })
+        ));
+        assert!(started.elapsed() < PROMPT, "took {:?}", started.elapsed());
     }
 
     #[test]

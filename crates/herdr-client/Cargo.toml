@@ -18,7 +18,9 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 # its connections.
 # The app's key is made from the system's random source. The version russh's tree uses.
 getrandom = { version = "0.4.3", optional = true }
-russh = { version = "0.65.4", default-features = false, features = ["ring"], optional = true }
+# `flate2`: zlib compression for the session (`docs/research/durable-transport.md` §1), on
+# flate2's pure-Rust backend.
+russh = { version = "0.65.4", default-features = false, features = ["flate2", "ring"], optional = true }
 tokio = { version = "1.54.1", default-features = false, features = ["net", "rt-multi-thread", "io-util", "macros", "sync", "time"], optional = true }
 
 [features]

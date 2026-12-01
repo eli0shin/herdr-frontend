@@ -161,17 +161,36 @@ desktop. The tab shown scrolls into view in the frame it shows.
   reachable while the machine that relays it sleeps: connect to its core instead. The app is
   connected to one core at a time, the last one picked, and reconnects to it at launch.
 - **Durable.** herdr-client's supervisor reconnects with backoff after any drop, and SSH
-  keepalives (every 15 s, gone after 3 unanswered) find a connection that went quiet, such as a
-  phone that left Wi-Fi. `docs/research/durable-transport.md` measures what a reconnect costs and
-  weighs mosh, QUIC and other transports against tuning this one.
-- **In the background** the app lets the core go (the SSH session ends), so the size goes back
-  to the desktop at once and nothing hangs on a suspended app. It never waits for that on the UI
-  thread: the old connection closes on a thread of its own (`Link::close_in_background`), and an
-  SSH dial under way gives up within 50 ms of being stopped, rather than waiting out its 15 s
-  timeout on a machine that sleeps (iOS ends an app that takes seconds to go to the
-  background). Back in the foreground it connects
-  again and every shown pane reattaches, as after any dropped connection
-  (`docs/research/ios.md` §1, §4).
+  keepalives (every 15 s, gone after 3 unanswered) find a connection that went quiet.
+  `docs/research/durable-transport.md` measures what a reconnect costs and weighs mosh, QUIC and
+  other transports against tuning this one; the app has that doc's three in-app changes:
+  - **Compressed.** The SSH session asks for `zlib@openssh.com`, then `zlib`, then none
+    (`ssh::COMPRESSION`), and OpenSSH's sshd compresses after login by default. The snapshot
+    and scrollback a reconnect downloads shrink several times over, which is most of a
+    reconnect on a slow link.
+  - **The network changing.** The host follows the device's network path with
+    Network.framework's path monitor (`host/path.rs`, the C API under `NWPathMonitor`). When
+    it goes over other interfaces (Wi-Fi to cellular, another Wi-Fi) or comes back after none
+    (`network::matters`), the connection is replaced at once if the device no longer has the
+    address it left from, and otherwise tested with a `server.status` call and replaced if that
+    doesn't answer within 5 s (`SupervisorHandle::network_changed`). Over Tailscale the
+    address inside the tunnel stays, so the test usually keeps the connection. A connect under
+    way, or waiting out its backoff, starts again over the new network. A path turning
+    expensive or constrained, or going away, changes nothing. It shows in the app only, as the
+    connection's status.
+- **In the background** every pane detaches at once, telling the core first it lost focus, so
+  the size goes back to the desktop at once (`State::pause`). The SSH session and the
+  subscription stay, under a `beginBackgroundTask` (Apple's TN2277: keep a costly socket through
+  a quick switch to another app and back). Back within the task's time, the panes reattach over
+  the same connection, with no handshake, snapshot or documents (`State::resume`). When the
+  task's time is up, its handler lets the core go (`Host::let_go`, `State::disconnect`): the SSH
+  session ends, and back in the foreground the app connects again and every shown pane
+  reattaches, as after any dropped connection. It never waits on the UI thread: the old
+  connection closes on a thread of its own (`Link::close_in_background`), and an SSH dial under
+  way gives up within 50 ms of being stopped, rather than waiting out its 15 s timeout on a
+  machine that sleeps (iOS ends an app that takes seconds to go to the background). If iOS
+  takes the socket while the app is suspended, the first read or write fails and the
+  supervisor reconnects, as after any drop.
 - No notifications, no sounds: attention shows in the app only.
 
 ## Fonts and settings
@@ -286,9 +305,17 @@ The one-time setup in App Store Connect, done once by the account holder:
 - `cargo test` covers the plain parts everywhere: the key mapping (`crates/ios/src/keys.rs`),
   the key bar, the machines and the state hooks (`crates/app/src/ios/`, `state/ios.rs`), the
   font files, input through Rune's runtime as the host drives it (`crates/app/tests/ios_input.rs`:
-  a finger on a terminal, the keyboard's height, a pinch, the font size), and the SSH transport against an SSH server in the test that bridges to a fake
-  core (`crates/herdr-client/src/ssh.rs`): `hc connect` runs, hello comes back, an unknown key
-  and a changed host key are refused.
+  a finger on a terminal, the keyboard's height, a pinch, the font size, a quick switch to
+  another app and back, an upload through one, the background task running out), which network
+  changes matter (`crates/ios/src/network.rs`), the supervisor's answer to a network change
+  (`crates/herdr-client/src/supervisor.rs`), and the SSH transport against an SSH server in the
+  test that bridges to a fake core (`crates/herdr-client/src/ssh.rs`): `hc connect` runs, hello
+  comes back, the session is compressed wherever the server offers it, an unknown key and a
+  changed host key are refused.
+- `HERDR_FRONTEND_IOS_TRACE=1` in the app's environment (`xcrun devicectl device process launch
+  --console --environment-variables '{"HERDR_FRONTEND_IOS_TRACE":"1"}' dev.herdr.frontend`)
+  prints, on stderr, the times from a return to the app or a network change to the core
+  connecting, every shown pane attaching and each repaint (`host/trace.rs`).
 - By hand in the simulator, against an isolated core, never Eli's: run a private sshd on a
   local port (its own host key and `AuthorizedKeysFile` in a scratch folder, `UsePAM no`), put
   the app's public key there, and give the machine in the simulator's `machines.json` a

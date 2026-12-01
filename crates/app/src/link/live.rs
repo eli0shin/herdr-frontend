@@ -126,6 +126,12 @@ impl Link for Live {
         }
     }
 
+    fn network_changed(&mut self) {
+        if let Some(supervisor) = &self.supervisor {
+            supervisor.network_changed();
+        }
+    }
+
     fn start(&mut self, wake: rune::Waker) {
         if self.supervisor.is_some() {
             return;

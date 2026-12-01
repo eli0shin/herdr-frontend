@@ -4,9 +4,11 @@
 //! UIKit calls in on the main thread only. The runtime lives in [`HOST`], a main-thread slot that
 //! the view and the scene delegate borrow for each call, never across one.
 
+mod path;
 mod send;
 mod settings;
 mod share;
+mod trace;
 mod ui;
 mod view;
 
@@ -176,7 +178,9 @@ define_class!(
     }
 );
 
-/// Installs the running app once the view has a layer to draw into.
+/// Installs the running app once the view has a layer to draw into, and starts following the
+/// network for it.
 pub(crate) fn install(host: Host) {
     HOST.with(|slot| *slot.borrow_mut() = Some(host));
+    path::watch();
 }

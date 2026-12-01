@@ -1440,3 +1440,179 @@ fn going_to_the_background_ends_an_upload_under_way_and_says_so() {
         )]
     );
 }
+
+/// What `address`'s terminal was sent since `from`: its typed input as text, and its FOCUS frames.
+fn typed_and_focus(
+    fake: &herdr_frontend::link::Fake,
+    address: &str,
+    from: usize,
+) -> (String, Vec<bool>) {
+    use herdr_frontend::link::Out;
+    let mut typed = Vec::new();
+    let mut focus = Vec::new();
+    for out in &fake.sent_to(address)[from..] {
+        match out {
+            Out::Input(bytes) => typed.extend_from_slice(bytes),
+            Out::Focus(gained) => focus.push(*gained),
+            _ => {}
+        }
+    }
+    (String::from_utf8_lossy(&typed).into_owned(), focus)
+}
+
+/// A quick app switch keeps the core (`docs/ios.md` "In the background"): every pane detaches at
+/// once, the one in use telling the core it lost focus first, so the size goes back to the
+/// desktop; none attaches while the app is away, however often the state is pumped; back, they
+/// attach again over the same connection, with no new handshake or snapshot.
+#[test]
+fn a_quick_switch_detaches_the_panes_and_reattaches_them_over_the_same_core() {
+    let (mut rt, fake, _) = runtime_with_core("quick-switch");
+    rt.update(|s: &mut State, tx| State::on_focus(s, true, tx));
+    frames(&mut rt, 3);
+    rt.state.settle();
+    let attached: Vec<String> = rt
+        .state
+        .viewers
+        .iter()
+        .filter(|(_, v)| v.attach == herdr_frontend::state::Attach::Attached)
+        .map(|(a, _)| a.clone())
+        .collect();
+    assert!(attached.contains(&"t1".to_owned()), "{attached:?}");
+    let (_, focus) = typed_and_focus(&fake, "t1", 0);
+    assert_eq!(focus.last(), Some(&true));
+    let sent_before = fake.sent_to("t1").len();
+    let attaches_before = fake.core().attaches.len();
+
+    rt.update(|s: &mut State, tx| State::on_focus(s, false, tx));
+    rt.state.pause();
+    let mut detached = fake.core().detached.clone();
+    detached.sort();
+    let mut want = attached.clone();
+    want.sort();
+    assert_eq!(detached, want);
+    let (_, focus) = typed_and_focus(&fake, "t1", sent_before);
+    assert_eq!(focus, [false]);
+    frames(&mut rt, 5);
+    assert_eq!(
+        fake.core().attaches.len(),
+        attaches_before,
+        "none attaches while away"
+    );
+
+    rt.state.resume();
+    rt.update(|s: &mut State, tx| State::on_focus(s, true, tx));
+    frames(&mut rt, 3);
+    rt.state.settle();
+    let core = fake.core();
+    let again: Vec<&str> = core.attaches[attaches_before..]
+        .iter()
+        .map(|a| a.terminal.as_str())
+        .collect();
+    assert_eq!(again.len(), attached.len(), "{again:?}");
+    assert!(core.attaches[attaches_before..].iter().all(|a| a.resumed));
+    drop(core);
+    assert_eq!(rt.state.status, herdr_frontend::state::Status::Connected);
+    let (_, focus) = typed_and_focus(&fake, "t1", sent_before);
+    assert_eq!(focus.last(), Some(&true), "the pane in use has focus again");
+}
+
+/// An upload under way when the app goes away carries on over the kept core. Its paths land
+/// while the pane is detached, so the paste waits for the pane to attach again, rather than go
+/// to a stream that isn't up. It's bracketed as the program asked before the switch, though
+/// attaching again resets the terminal and this repaint doesn't bring the mode back.
+#[test]
+fn an_upload_carries_on_through_a_quick_switch_and_its_paths_paste_once_back() {
+    use herdr_frontend::link::Upload;
+    let (mut rt, fake, _) = runtime_with_core("quick-switch-send");
+    // The shell in `t1` has bracketed paste on; the repaint on attaching again leaves it out,
+    // as a repaint that hasn't got to the modes yet.
+    fake.output("t1", b"\x1b[?2004h");
+    frames(&mut rt, 3);
+    rt.state.settle();
+    let repaint = String::from_utf8_lossy(&fake.core().screens["t1"]).replace("\x1b[?2004h", "");
+    fake.core()
+        .screens
+        .insert("t1".into(), repaint.into_bytes());
+    fake.core().hold_puts = true;
+    let upload = Upload::Bytes {
+        name: "shot.png".into(),
+        data: vec![7u8; 2 << 20].into(),
+    };
+    rt.update(|s: &mut State, tx| s.ios_send("t1", vec![upload], tx));
+    frames(&mut rt, 40);
+    let from = fake.sent_to("t1").len();
+    rt.state.pause();
+    fake.core().finish_puts();
+    // Pumped while away: the upload is over, and its paste waits.
+    frames(&mut rt, 3);
+    rt.state.settle();
+    assert_eq!(typed_and_focus(&fake, "t1", from).0, "");
+    rt.state.resume();
+    frames(&mut rt, 3);
+    rt.state.settle();
+    frames(&mut rt, 2);
+    let (typed, _) = typed_and_focus(&fake, "t1", from);
+    assert!(
+        typed.contains("\x1b[200~/there/shot.png \x1b[201~"),
+        "{typed:?}"
+    );
+    // Whereas a paste made now, after attaching again reset the terminal, isn't bracketed.
+    let from = fake.sent_to("t1").len();
+    rt.update(|s: &mut State, tx| s.ios_pasted("t1", "later", tx));
+    frames(&mut rt, 3);
+    rt.state.settle();
+    frames(&mut rt, 2);
+    assert_eq!(typed_and_focus(&fake, "t1", from).0, "later");
+    assert!(
+        rt.state.toasts.shown.is_empty(),
+        "{:?}",
+        rt.state
+            .toasts
+            .shown
+            .iter()
+            .map(|t| &t.toast.title)
+            .collect::<Vec<_>>()
+    );
+}
+
+/// The background task running out lets the kept core go, as today: an upload under way ends
+/// as not sent, and back in front a new core connects and the panes attach to it.
+#[test]
+fn the_background_task_running_out_lets_the_kept_core_go() {
+    use herdr_frontend::link::Upload;
+    let (mut rt, fake, _) = runtime_with_core("quick-switch-expire");
+    fake.core().hold_puts = true;
+    let upload = Upload::Bytes {
+        name: "shot.png".into(),
+        data: vec![7u8; 2 << 20].into(),
+    };
+    rt.update(|s: &mut State, tx| s.ios_send("t1", vec![upload], tx));
+    frames(&mut rt, 40);
+    rt.state.pause();
+    rt.state.disconnect("in the background");
+    let attaches_before = fake.core().attaches.len();
+    let again = fixtures::demo_core();
+    rt.state.connect(Box::new(again.clone()));
+    rt.state.resume();
+    rt.invalidate();
+    rt.frame(30.0);
+    frames(&mut rt, 3);
+    rt.state.settle();
+    assert_eq!(fake.core().attaches.len(), attaches_before);
+    assert!(again.core().attaches.iter().any(|a| a.terminal == "t1"));
+    let titles: Vec<String> = rt
+        .state
+        .toasts
+        .shown
+        .iter()
+        .map(|t| t.toast.title.clone())
+        .collect();
+    assert_eq!(titles, ["Couldn't send shot.png to MacBook"]);
+}
+
+#[test]
+fn a_network_change_goes_to_the_core_link() {
+    let (mut rt, fake, _) = runtime_with_core("network-change");
+    rt.state.network_changed();
+    assert_eq!(fake.core().network_changes, 1);
+}

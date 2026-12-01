@@ -19,6 +19,7 @@ use std::sync::Arc;
 mod connection;
 mod error;
 mod machines;
+mod net;
 mod pending;
 pub mod process;
 #[cfg(all(feature = "ssh", unix))]
@@ -34,7 +35,9 @@ pub use error::{Error, StartupError};
 pub use machines::{MachineStatus, MachineUpdate, MachineWatcher, Machines, POLL_EVERY};
 pub use pending::Pending;
 pub use stream::{AttachStream, EventItem, EventStream, StreamControl, StreamItem};
-pub use supervisor::{Backoff, Supervisor, SupervisorHandle, SupervisorOptions, Update};
+pub use supervisor::{
+    Backoff, PROBE_TIMEOUT, Supervisor, SupervisorHandle, SupervisorOptions, Update,
+};
 #[cfg(unix)]
 pub use transport::socket_path;
 pub use transport::{HcCommand, Transport, find_hc, hc_version, usual_dirs};

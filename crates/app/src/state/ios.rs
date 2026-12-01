@@ -2,14 +2,14 @@
 
 use rune::{Key, KeyEvent};
 
-use super::State;
+use super::{Attach, State};
 use crate::config::fonts::files::SF_MONO_NAME;
 use crate::config::{Config, SETTINGS};
 use crate::ios::{Edit, Ends, Handle, Ios, Machine, Modifier, Press, Request, machines};
 use terminal::{MouseAction, MouseButton, MouseEvent, SelectAction, SelectEvent};
 
 use super::TerminalCommand;
-use crate::link::Offline;
+use crate::link::{Offline, Out};
 
 /// What the core's own machine is called on iOS before any machine is connected: there's no core
 /// then, but a list that names it never says "This computer".
@@ -727,6 +727,44 @@ impl State {
     /// (the host replaces the state to connect to another machine).
     pub fn release_link(&mut self) {
         std::mem::replace(&mut self.link, Box::new(Offline)).close_in_background();
+    }
+
+    /// The app went to the background, keeping its core for a quick return (`docs/ios.md` "In
+    /// the background"): every pane detaches, telling the core first it lost focus, so the size
+    /// goes back to the other viewers at once. That only queues frames; nothing waits on the
+    /// network. The connection, the subscription and uploads under way carry on, and the panes
+    /// stay detached until [`State::resume`].
+    pub fn pause(&mut self) {
+        self.paused = true;
+        self.in_use = None;
+        for (address, viewer) in &mut self.viewers {
+            if matches!(viewer.attach, Attach::Attaching | Attach::Attached) {
+                if viewer.focus_sent && viewer.attach == Attach::Attached {
+                    self.link.send(address, Out::Focus(false));
+                }
+                self.link.detach(address);
+                viewer.attach = Attach::Want { fresh: true };
+            }
+            viewer.focus_sent = false;
+            viewer.told_grid = None;
+            viewer.told_facts = None;
+            viewer.taken.clear();
+            viewer.sized = false;
+        }
+    }
+
+    /// Back in front: the panes attach again, over the core kept since [`State::pause`] or the
+    /// one [`State::connect`] put back.
+    pub fn resume(&mut self) {
+        self.paused = false;
+        self.redraw = true;
+    }
+
+    /// The device's network changed in a way that matters to the connection (another
+    /// interface, or back after none): the core's connection is tested, or replaced at once
+    /// if it can't carry on ([`crate::link::Link::network_changed`]).
+    pub fn network_changed(&mut self) {
+        self.link.network_changed();
     }
 
     /// Lets the core go: the app went to the background. Every pane reattaches when

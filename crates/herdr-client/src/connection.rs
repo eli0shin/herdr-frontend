@@ -139,6 +139,7 @@ pub(crate) struct Inner {
     closer: Mutex<Option<Box<dyn Closer>>>,
     closing: AtomicBool,
     stderr: Option<StderrLog>,
+    local: Option<std::net::IpAddr>,
 }
 
 #[derive(Default)]
@@ -216,6 +217,7 @@ impl Connection {
             mut write,
             closer,
             stderr,
+            local,
         } = opened;
         let (out_tx, out_rx) = mpsc::channel::<Vec<u8>>();
         let inner = Arc::new(Inner {
@@ -233,6 +235,7 @@ impl Connection {
             closer: Mutex::new(Some(closer)),
             closing: AtomicBool::new(false),
             stderr,
+            local,
         });
         let connection = Connection {
             handle: Arc::new(Handle {
@@ -334,6 +337,12 @@ impl Connection {
             .wait_timeout_while(routes, timeout, |r| r.dead.is_none())
             .unwrap_or_else(PoisonError::into_inner);
         routes.dead.is_some()
+    }
+
+    /// This device's address the connection leaves from, for one over the network (SSH): it
+    /// can't carry on once the device no longer has that address.
+    pub fn local_ip(&self) -> Option<std::net::IpAddr> {
+        self.inner().local
     }
 
     /// What `hc connect` wrote on stderr so far.
@@ -898,6 +907,7 @@ mod tests {
             write: Box::new(client_write),
             closer: Box::new(FakeCloser(write.clone())),
             stderr: None,
+            local: None,
         };
         let core = FakeCore {
             read: core_read,

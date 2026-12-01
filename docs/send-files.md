@@ -60,9 +60,12 @@ the machine's.
   (`crates/ios/src/files.rs`); an image made a JPEG ends in `.jpg`.
 - The items of one paste go as one batch, in order, through `State::ios_send`. Items still
   being read when the app connects to another machine are dropped, never sent to the same
-  address there. Going to the background lets the core go, so an upload under way ends: its
-  toast goes, and each of its files says it wasn't sent once the app is back. Items read then, or
-  before the core has connected, go once the app is in front and connected.
+  address there. An upload under way when the app goes to the background carries on while the
+  app keeps its core (`docs/ios.md` "Machines and connections"): back in time, its toast is
+  still there, and paths that landed meanwhile are pasted once the pane has attached again.
+  When the app lets the core go, an upload under way ends: its toast goes, and each of its files
+  says it wasn't sent once the app is back. Items read in the background, or before the core
+  has connected, go once the app is in front and connected.
 
 ## How a file gets there
 
