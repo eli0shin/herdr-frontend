@@ -686,6 +686,18 @@ impl State {
         self.after_input(tx);
     }
 
+    /// Files the host read from the clipboard (or a picker) for `address`'s terminal: sent to
+    /// its machine, and their paths there pasted (`docs/send-files.md`).
+    pub fn ios_send(
+        &mut self,
+        address: &str,
+        uploads: Vec<crate::link::Upload>,
+        tx: &mut rune::Tx,
+    ) {
+        self.send(address, uploads);
+        self.after_input(tx);
+    }
+
     /// What the app asked the host to do since the last call.
     pub fn take_ios_requests(&mut self) -> Vec<Request> {
         self.ios

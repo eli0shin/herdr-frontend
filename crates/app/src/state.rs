@@ -1916,7 +1916,9 @@ impl State {
             if let Some(text) = self.ui.copy.take() {
                 ios.requests.push(crate::ios::Request::Copy(text));
             }
-            self.ui.paste_image.clear();
+            for address in std::mem::take(&mut self.ui.paste_image) {
+                ios.requests.push(crate::ios::Request::PasteImage(address));
+            }
             for address in std::mem::take(&mut self.ui.paste) {
                 ios.requests.push(crate::ios::Request::Paste(address));
             }

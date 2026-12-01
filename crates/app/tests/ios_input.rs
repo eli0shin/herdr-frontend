@@ -1354,3 +1354,38 @@ fn every_terminal_is_on_another_machine_so_a_pasted_file_is_sent_there() {
     frames(&mut rt, 3);
     assert_eq!(fake.core().puts.len(), 2);
 }
+
+#[test]
+fn what_the_host_read_from_the_clipboard_is_sent_and_its_paths_pasted() {
+    use herdr_frontend::ios::Request;
+    use herdr_frontend::link::Upload;
+    use model::{Action, TerminalAction};
+    let (mut rt, fake, _) = runtime_with_core("ios-send");
+    // "Paste an image" asks the host for the clipboard's image, not its text.
+    rt.update(|s: &mut State, tx| {
+        s.step(tx.clock(), Action::Terminal(TerminalAction::PasteImage));
+    });
+    frames(&mut rt, 1);
+    let address = match &rt.state.take_ios_requests()[..] {
+        [Request::PasteImage(address)] => address.clone(),
+        other => panic!("{other:?}"),
+    };
+    let photo = Upload::Bytes {
+        name: "IMG_0042.jpg".into(),
+        data: vec![1, 2, 3].into(),
+    };
+    rt.update(|s: &mut State, tx| s.ios_send(&address, vec![photo.clone()], tx));
+    frames(&mut rt, 3);
+    assert_eq!(fake.core().puts, [(address.clone(), vec![photo])]);
+    let typed: Vec<u8> = fake
+        .sent_to(&address)
+        .iter()
+        .filter_map(|o| match o {
+            herdr_frontend::link::Out::Input(bytes) => Some(bytes.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let typed = String::from_utf8(typed).unwrap();
+    assert!(typed.contains("/there/IMG_0042.jpg "), "{typed:?}");
+}

@@ -6,8 +6,8 @@ as on this one.
 
 The rules live in `crates/app/src/state/send.rs` (what goes where, the toasts) and
 `crates/app/src/link/put.rs` (the calls). Tests: `crates/app/tests/send_files.rs` (the fake core
-and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this computer) and
-`crates/app/tests/ios_input.rs`.
+and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this computer),
+`crates/app/tests/ios_input.rs` and `crates/ios/src/files.rs`.
 
 ## Where a terminal runs
 
@@ -27,6 +27,24 @@ and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this
 - **A terminal on another machine:** each file is sent beside it first (below) and the paths it
   landed at there are pasted, in order, as one paste. An image alone goes as
   `herdr-paste-<nanoseconds>.png`, since the program there can't read this clipboard.
+
+## On iOS
+
+Every terminal is on another machine, so a paste or a pick always sends.
+
+- **Paste** (the key bar's, the edit menu's, ⌘V on a hardware keyboard): the clipboard's text
+  pastes as text, as before. A clipboard with no text sends its items: a copied photo, an image
+  from a web page, files copied in Files. "Paste an image" (Ctrl+Shift+V) sends only an image,
+  even when there's text too.
+- The host (`crates/ios/src/host/send.rs`) reads each item off the main thread
+  (`NSItemProvider`'s file representation). An image is read as PNG, JPEG, GIF or WebP when the
+  item has one; else (HEIC, TIFF) it's made into a JPEG, since agents can't read the others. Any
+  other file goes as it is.
+- An image over 8 MB is made a JPEG at lower qualities, then smaller, until it fits; agents
+  scale images down anyway. A file over 8 MB isn't sent, and says so.
+- A file keeps its name, with its type's extension when the name has none
+  (`crates/ios/src/files.rs`); an image with no name goes as `herdr-paste-<nanoseconds>`.
+- The items of one paste go as one batch, in order, through `State::ios_send`.
 
 ## How a file gets there
 

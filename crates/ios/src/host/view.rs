@@ -115,14 +115,8 @@ impl Host {
                     more = true;
                 }
                 Request::Copy(text) => super::ui::copy(&text),
-                Request::Paste(address) => {
-                    if let Some(text) = super::ui::pasted() {
-                        self.layer
-                            .runtime_mut()
-                            .update(|s, tx| s.ios_pasted(&address, &text, tx));
-                        more = true;
-                    }
-                }
+                Request::Paste(address) => more |= self.paste(address, false),
+                Request::PasteImage(address) => more |= self.paste(address, true),
                 Request::ImportFont => {
                     super::ui::pick_fonts(&self.view, crate::app::fonts(&self.boot.home));
                 }
@@ -543,6 +537,26 @@ impl Host {
             }
             _ => {}
         }
+        self.wake();
+    }
+
+    /// The clipboard into `address`'s terminal: its text pasted now (true), else its images and
+    /// files read and sent there ([`super::send::paste`]).
+    fn paste(&mut self, address: String, image_only: bool) -> bool {
+        let Some(text) = super::send::paste(address.clone(), image_only) else {
+            return false;
+        };
+        self.layer
+            .runtime_mut()
+            .update(|s, tx| s.ios_pasted(&address, &text, tx));
+        true
+    }
+
+    /// Files read for `address`'s terminal (`super::send`): sent to its machine.
+    pub fn send_files(&mut self, address: &str, uploads: Vec<herdr_frontend::link::Upload>) {
+        self.layer
+            .runtime_mut()
+            .update(|s, tx| s.ios_send(address, uploads, tx));
         self.wake();
     }
 
