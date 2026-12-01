@@ -535,6 +535,10 @@ pub struct State {
     /// The open list's cursor when its row was last revealed: a cursor that moves brings its
     /// row into view, and the wheel's scrolling stays until it does.
     list_cursor: Option<usize>,
+    /// The shown tab when the tab strip last scrolled it into view: another tab shown, by any
+    /// means (a key, a click, the picker, a new tab, another space), is scrolled into view in
+    /// the frame it shows, and the strip stays where the wheel left it until then.
+    tab_revealed: Option<String>,
     /// The picker's quiet spaces are unfolded ("earlier").
     pub picker_earlier: bool,
     /// Where the last right-click was, in view points: where a menu opens.
@@ -743,6 +747,7 @@ impl State {
             keys_every: keyfile::EVERY,
             popup_field: TextEdit::default(),
             list_cursor: None,
+            tab_revealed: None,
             picker_earlier: false,
             menu_at: None,
             hello: None,
@@ -1933,6 +1938,16 @@ impl State {
         if let Some((list, row)) = self.ui.reveal.take() {
             tx.scroll_into_view_in(list, row);
         }
+        let shown = self.model.shown_tab().map(|t| t.id.clone());
+        if shown != self.tab_revealed {
+            if let Some(ios) = self.ios.as_mut() {
+                ios.strip_coast = None;
+            }
+            if let Some(tab) = &shown {
+                tx.scroll_into_view_in(crate::view::tabs::SCROLL, tab_key(tab));
+            }
+            self.tab_revealed = shown;
+        }
         for key in self.ui.keys.drain(..) {
             tx.send_key(key);
         }
@@ -2906,6 +2921,9 @@ impl State {
         if s.ios.as_ref().is_some_and(|ios| ios.coast.is_some()) {
             s.ios_coast(tx);
             changed = true;
+        }
+        if s.ios.as_ref().is_some_and(|ios| ios.strip_coast.is_some()) {
+            s.ios_strip_coast(tx);
         }
         s.apply_ui(tx);
         changed

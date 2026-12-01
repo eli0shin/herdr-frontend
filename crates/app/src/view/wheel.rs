@@ -1,5 +1,5 @@
 //! A mouse wheel's notches move Rune's own scroll viewports (the Agents list, the popup lists,
-//! the keys help, the tab strip's pills) in the frame they come (no animations, `AGENTS.md`).
+//! the keys help, the tab strip's pills, sideways for a vertical notch too) in the frame they come (no animations, `AGENTS.md`).
 //! Rune eases each notch there over 100 to 200 ms, as Chromium does, and the one switch for
 //! that, `Runtime::set_wheel_glide`, is out of an `App`'s reach at the pinned rev
 //! (`docs/research/rune.md` "No animations"). So each viewport takes its notches itself, before
@@ -70,15 +70,30 @@ impl Offsets {
         if !e.notch || e.precise || e.touch || delta == 0.0 {
             return false;
         }
+        // A positive delta moves the content right or down: towards the start.
+        self.offset(key, axis)
+            .is_some_and(|at| self.scroll_to(key, axis, at - delta, tx))
+    }
+
+    /// Where the viewport keyed `key` last reported being scrolled to along `axis`.
+    pub fn offset(&self, key: &'static str, axis: Axis) -> Option<f32> {
+        let i = usize::from(axis == Axis::Y);
+        self.at.borrow().get(key).map(|at| at.offset[i])
+    }
+
+    /// Scrolls the viewport keyed `key` to `offset` along `axis` now, within its ends: a notch,
+    /// or a drag the app follows itself (a finger on a tab pill). False until it has reported
+    /// where it is.
+    pub fn scroll_to(&self, key: &'static str, axis: Axis, offset: f32, tx: &mut Tx) -> bool {
         let mut offsets = self.at.borrow_mut();
         let Some(at) = offsets.get_mut(key) else {
             return false;
         };
-        // A positive delta moves the content right or down: towards the start.
         let i = usize::from(axis == Axis::Y);
-        at.offset[i] = (at.offset[i] - delta).clamp(0.0, at.max[i].max(0.0));
+        at.offset[i] = offset.clamp(0.0, at.max[i].max(0.0));
         let [x, y] = at.offset;
         tx.scroll_to_instant(key, x, y);
+        self.moves();
         true
     }
 }

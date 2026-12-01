@@ -1,6 +1,7 @@
 //! The tab strip through Rune's real runtime with no window, on a fake core
 //! (`fixtures::tab_strip_core`): its pills, and what clicks, double-clicks, drags, right-clicks,
-//! the × and the wheel do to the shared document and the shown tab.
+//! the × and the wheel do to the shared document and the shown tab, and how the strip scrolls
+//! tabs that don't fit (`fixtures::many_tabs_core`).
 
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::tab_strip_core;
@@ -281,20 +282,216 @@ fn the_close_button_closes_its_tab_and_eli_shows_the_one_to_its_left() {
     assert_eq!(shown(&rt), "tb-pi");
 }
 
+/// The app on `fixtures::many_tabs_core`, its 20 tabs more than a `size` window's strip fits.
+fn many_at(size: (f32, f32)) -> Runtime<State> {
+    let mut rt = app().headless_runtime(size, Env::new(true, 2.0));
+    rt.state.with_settings(Settings::fixture());
+    rt.state
+        .connect(Box::new(herdr_frontend::fixtures::many_tabs_core()));
+    rt.state.settle();
+    frames(&mut rt, 3);
+    rt
+}
+
+fn many() -> Runtime<State> {
+    many_at(SIZE)
+}
+
+/// How far the strip has scrolled its pills to the left.
+fn scrolled(rt: &Runtime<State>) -> f32 {
+    element(rt, "tab-pills").expect("the pills").scrolled[0]
+}
+
+/// The strip's viewport: where pills show.
+fn strip(rt: &Runtime<State>) -> [f32; 4] {
+    element(rt, "tab-scroll").expect("the strip").rect
+}
+
+/// Whether the pill of tab `id` shows whole in the strip.
+fn whole(rt: &Runtime<State>, id: &str) -> bool {
+    let [x, _, w, _] = element(rt, &format!("tab-{id}")).expect("the pill").rect;
+    let [sx, _, sw, _] = strip(rt);
+    x >= sx - 0.5 && x + w <= sx + sw + 0.5
+}
+
+/// The width of each pill.
+fn widths(rt: &Runtime<State>) -> Vec<f32> {
+    (1..=20)
+        .map(|i| element(rt, &format!("tab-tb-{i:02}")).unwrap().rect[2])
+        .collect()
+}
+
 #[test]
-fn the_wheel_steps_through_the_shown_tabs() {
-    let (mut rt, _) = runtime();
-    let (x, y) = rt.find("tab-tb-pi").unwrap();
-    let wheel = |rt: &mut Runtime<State>, dy: f32| {
-        rt.wheel_event(WheelEvent::new(0.0, dy).at(x, y));
-        frames(rt, 2);
+fn tabs_that_dont_fit_keep_their_width_and_the_strip_scrolls_them() {
+    let rt = many();
+    let pills = element(&rt, "tab-pills").unwrap().rect;
+    let [sx, _, sw, _] = strip(&rt);
+    assert!(pills[2] > sw, "the pills overflow: {pills:?}, strip {sw}");
+    // As wide as where they all fit.
+    let wide = many_at((4000.0, 800.0));
+    assert!(element(&wide, "tab-pills").unwrap().rect[2] <= strip(&wide)[2]);
+    assert_eq!(widths(&rt), widths(&wide), "no pill is squeezed");
+    // The machine stays at the strip's end, and the strip starts where it did.
+    let end = element(&rt, "tab-machine").unwrap();
+    let tabs = element(&rt, "tabs").unwrap();
+    assert_eq!(
+        end.rect[0] + end.rect[2],
+        tabs.rect[0] + tabs.rect[2] - 10.0
+    );
+    assert_eq!(sx, 366.0 + 10.0);
+    assert_eq!(scrolled(&rt), 0.0);
+    assert!(whole(&rt, "tb-01"));
+    assert!(!whole(&rt, "tb-20"));
+}
+
+#[test]
+fn a_sideways_swipe_scrolls_the_strip_as_the_fingers_go() {
+    use rune::GesturePhase;
+    let mut rt = many();
+    let (x, y) = rt.find("tab-tb-02").unwrap();
+    let swipe = |phase, dx| WheelEvent::new(dx, 0.0).at(x, y).precise(true).phase(phase);
+    rt.wheel_event(swipe(GesturePhase::Began, -10.0));
+    rt.frame(1.0 / 60.0);
+    rt.wheel_event(swipe(GesturePhase::Moved, -30.0));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(scrolled(&rt), 40.0, "1:1, in its frame");
+    rt.wheel_event(swipe(GesturePhase::Ended, 0.0));
+    frames(&mut rt, 2);
+    assert_eq!(scrolled(&rt), 40.0);
+    assert_eq!(shown(&rt), "tb-01", "scrolling switches no tab");
+}
+
+/// A notch of the wheel: `dy` down or up, `dx` sideways (macOS turns Shift + the wheel into one).
+fn notch(rt: &mut Runtime<State>, dx: f32, dy: f32, shift: bool) {
+    let [x, y, w, h] = strip(rt);
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    let mods = rune::Mods {
+        shift,
+        ..rune::Mods::default()
     };
-    wheel(&mut rt, -10.0);
-    assert_eq!(shown(&rt), "tb-pi", "down: the next tab");
-    wheel(&mut rt, -10.0);
-    assert_eq!(shown(&rt), "tb-shell", "over the agent's tab");
-    wheel(&mut rt, 10.0);
-    assert_eq!(shown(&rt), "tb-pi", "up: the previous");
-    wheel(&mut rt, 0.5);
-    assert_eq!(shown(&rt), "tb-pi", "less than a point moves nothing");
+    rt.wheel_event(WheelEvent::new(dx, dy).at(x, y).notch(true).mods(mods));
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn a_wheel_notch_down_or_up_scrolls_the_strip_sideways_one_step_in_its_frame() {
+    let mut rt = many();
+    notch(&mut rt, 0.0, -40.0, false);
+    assert_eq!(
+        scrolled(&rt),
+        40.0,
+        "down: towards the end, the whole notch at once"
+    );
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+        assert_eq!(scrolled(&rt), 40.0, "and no further");
+    }
+    notch(&mut rt, 0.0, -40.0, false);
+    notch(&mut rt, 0.0, 20.0, false);
+    assert_eq!(scrolled(&rt), 60.0, "up: back towards the start");
+    assert_eq!(shown(&rt), "tb-01", "the wheel switches no tab");
+    notch(&mut rt, 0.0, 400.0, false);
+    assert_eq!(scrolled(&rt), 0.0, "no further than the start");
+    notch(&mut rt, 0.0, -4000.0, false);
+    let pills = element(&rt, "tab-pills").unwrap().rect;
+    let [sx, _, sw, _] = strip(&rt);
+    assert_eq!(pills[0] + pills[2], sx + sw, "no further than the end");
+    assert!(whole(&rt, "tb-20"));
+}
+
+#[test]
+fn shift_and_the_wheel_or_a_sideways_notch_scroll_the_strip_in_its_frame() {
+    let mut rt = many();
+    notch(&mut rt, 0.0, -40.0, true);
+    assert_eq!(scrolled(&rt), 40.0, "Shift and the wheel (Linux)");
+    notch(&mut rt, -40.0, 0.0, false);
+    assert_eq!(
+        scrolled(&rt),
+        80.0,
+        "a sideways notch (Shift and the wheel on macOS)"
+    );
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+        assert_eq!(scrolled(&rt), 80.0);
+    }
+}
+
+/// Runs `action` as a key, a click or the picker would, then draws one frame.
+fn act(rt: &mut Runtime<State>, action: model::Action) {
+    rt.update(move |s: &mut State, tx| s.act(action.clone(), tx));
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn switching_to_a_tab_out_of_view_scrolls_it_into_view_in_that_frame() {
+    let mut rt = many();
+    // The picker, a jump or a click on a tab's agent: the last tab.
+    act(&mut rt, model::Action::ShowTab("tb-20".into()));
+    assert_eq!(shown(&rt), "tb-20");
+    assert!(whole(&rt, "tb-20"), "in the frame it's shown");
+    assert!(inside(&rt, "tab-tb-20/tab-close").is_some());
+    // The next tab, by key, wraps to the first.
+    act(&mut rt, model::Action::TabNext);
+    assert_eq!(shown(&rt), "tb-01");
+    assert!(whole(&rt, "tb-01"));
+    assert_eq!(scrolled(&rt), 0.0);
+    // And back: the previous wraps to the last.
+    act(&mut rt, model::Action::TabPrev);
+    assert!(whole(&rt, "tb-20"));
+    // A tab already in view stays where it is, as does the strip.
+    let at = scrolled(&rt);
+    act(&mut rt, model::Action::TabPrev);
+    assert_eq!(shown(&rt), "tb-19");
+    assert_eq!(scrolled(&rt), at, "tb-19 showed already");
+}
+
+#[test]
+fn a_tab_scrolled_out_of_view_stays_there_until_another_is_shown() {
+    let mut rt = many();
+    notch(&mut rt, 0.0, -4000.0, false);
+    frames(&mut rt, 3);
+    assert!(
+        !whole(&rt, "tb-01"),
+        "scrolled away from the shown tab, it stays away"
+    );
+    // A click on a pill cut off at the strip's start shows it whole.
+    let cut = (1..=20)
+        .map(|i| format!("tb-{i:02}"))
+        .find(|id| {
+            let [x, _, w, _] = element(&rt, &format!("tab-{id}")).unwrap().rect;
+            x < strip(&rt)[0] && x + w > strip(&rt)[0] + 10.0
+        })
+        .expect("a pill cut off at the start");
+    let [_, y, _, h] = element(&rt, &format!("tab-{cut}")).unwrap().rect;
+    let (x, y) = (strip(&rt)[0] + 5.0, y + h / 2.0);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(shown(&rt), cut);
+    assert!(whole(&rt, &cut), "{x}");
+}
+
+#[test]
+fn a_new_tab_scrolls_into_view_when_it_shows() {
+    let mut rt = many();
+    // The last tab shown, and the strip scrolled back to its start: the new tab, after the last,
+    // lands out of view.
+    act(&mut rt, model::Action::ShowTab("tb-20".into()));
+    notch(&mut rt, 0.0, 4000.0, false);
+    assert_eq!(scrolled(&rt), 0.0);
+    act(&mut rt, model::Action::TabNew);
+    for _ in 0..10 {
+        rt.state.settle();
+        rt.frame(1.0 / 60.0);
+        if shown(&rt) != "tb-20" {
+            break;
+        }
+    }
+    let new = shown(&rt);
+    assert_ne!(new, "tb-20", "the new tab shows");
+    assert!(whole(&rt, &new), "and whole, at the strip's end");
+    let pills = element(&rt, "tab-pills").unwrap().rect;
+    let new_pill = element(&rt, &format!("tab-{new}")).unwrap().rect;
+    assert_eq!(new_pill[0] + new_pill[2], pills[0] + pills[2], "the last");
 }

@@ -741,9 +741,21 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   `on_drag` renames on the second press of a double-click (`Drag::clicks`); on release it picks
   the pill under the pointer (`Tx::element_at_in` reading the pill's `El::data`) and shows its
   own tab or moves to the other's place (`Action::MoveTab`, by id). `on_secondary_press` opens
-  the tab menu, the × runs `Action::CloseTabOf`, and the strip's `on_wheel` steps
-  `tab.next`/`tab.prev` for a vertical delta of a point or more, leaving sideways scrolls to the
-  pills. Glyphs (spinner, ×, monitor, server) are `rune::Icon`s (`view::icons`); the spinner
+  the tab menu, and the × runs `Action::CloseTabOf`. Pills keep their width when they don't
+  fit, and the strip scrolls: a trackpad's sideways swipe goes to Rune, which follows it 1:1; a
+  sideways notch, and the strip's own `on_wheel` for a vertical one (Shift and the wheel off
+  macOS too), move the pills by the notch in its frame (`view::wheel`). The tab shown, whichever
+  way it was (a key, a click, the picker, a new tab, another space), is scrolled into view in
+  the frame it shows (`Tx::scroll_into_view_in`, from `State::apply_ui` when the shown tab
+  changes). On iOS Rune gives a finger's drag on an `on_drag` pill to the pill, never to the
+  strip, and its long press would cut the drag short, so a pill there is
+  `El::touch_drags_at_once` and tells the gestures apart itself (`ios::TabTouch`): moved off
+  within half a second, it scrolls the strip with the finger (`Offsets::scroll_to`), and let go
+  while moving it coasts on with Rune's touch fling, stepped from `poll` (`ios::StripCoast`:
+  Rune's `SCROLL_DECAY`, `FLING_HOLD` and top speed; Rune's coast isn't reachable from a
+  handler); held, then
+  moved, it drags the tab as the mouse does; held and let go, it opens the tab menu. The strip
+  doesn't drag the window there. Glyphs (spinner, ×, monitor, server) are `rune::Icon`s (`view::icons`); the spinner
   is `view::spinner`'s, which every spinner shares (**No animations** above).
 - **Overlays.** The key file reloads live from the home. The tab strip shows the prefix
   indicator. Toasts sit at the bottom right (the model's toasts, and "not yet" for unbuilt

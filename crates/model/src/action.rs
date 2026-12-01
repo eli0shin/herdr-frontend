@@ -407,7 +407,7 @@ pub enum Action {
     Copy(CopyAction),
 
     // The mouse (§22 "Mouse"), on what it points at. Ids are qualified.
-    /// Click a tab pill (or scroll the bar: `TabNext`/`TabPrev`).
+    /// Click (or on iOS tap) a tab pill.
     ShowTab(String),
     /// Double-click a tab pill.
     RenameTabOf(String),

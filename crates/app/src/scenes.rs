@@ -33,6 +33,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("shell-keys-help", shell_keys_help),
     ("shell-not-yet", shell_not_yet),
     ("shell-tabs", shell_tabs),
+    ("shell-many-tabs", shell_many_tabs),
     ("shell-spaces", busy),
     ("shell-agents", shell_agents),
     ("shell-agents-grouped", shell_agents_grouped),
@@ -133,6 +134,15 @@ fn shell_tabs(s: &mut State) {
     s.connect(Box::new(fixtures::tab_strip_core()));
     s.settle();
     s.step(0.0, model::Action::PaneZoom);
+    s.settle();
+}
+
+/// More tabs than the strip fits ([`fixtures::many_tabs_core`]), the last one shown: the strip
+/// scrolled to its end, the pills as wide as ever.
+fn shell_many_tabs(s: &mut State) {
+    s.connect(Box::new(fixtures::many_tabs_core()));
+    s.settle();
+    s.step(0.0, model::Action::ShowTab("tb-20".into()));
     s.settle();
 }
 

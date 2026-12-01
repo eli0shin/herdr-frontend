@@ -116,11 +116,11 @@ cursor under popups (§1), `cmd-shift-l` (§1), the picker's spinner and the key
 
 | Item | Verdict | Evidence |
 | --- | --- | --- |
-| Tab bar: 29 px pills, radius 7, 12.8 px, ≤ 170 px, icon, spinner, dot, " Z", × on the active one, scrolls | Pass | `app/tabs.rs::the_strip_shows_the_shown_tabs_as_eli_tabs_draws_them`, `::a_zoomed_tab_reads_z`; [`05-panes--05-zoom`](images/parity/05-panes--05-zoom.jpg) |
+| Tab bar: 29 px pills, radius 7, 12.8 px, ≤ 170 px, icon, spinner, dot, " Z", × on the active one, scrolls | Pass | `app/tabs.rs::the_strip_shows_the_shown_tabs_as_eli_tabs_draws_them`, `::a_zoomed_tab_reads_z`, `::tabs_that_dont_fit_keep_their_width_and_the_strip_scrolls_them`, `::switching_to_a_tab_out_of_view_scrolls_it_into_view_in_that_frame`, `::a_new_tab_scrolls_into_view_when_it_shows`; `app/ios_input.rs::a_finger_swipe_scrolls_the_tab_strip_and_the_sidebar_button_stays`, `::a_hold_then_a_drag_on_a_pill_moves_the_tab`, `::the_ipad_pointer_drags_a_tab_to_another_place_as_on_the_desktop`; [`05-panes--05-zoom`](images/parity/05-panes--05-zoom.jpg) |
 | Agents' tabs stay out of the bar (the review's too) | Pass | `model/tabs.rs::unnamed_tabs_are_numbered_among_the_shown_tabs_and_pi_tabs_take_their_session`; `model/layout.rs::tab_keys_count_and_step_over_only_shown_unsettled_tabs`; [`06-agents-list--03-pi-needs-you`](images/parity/06-agents-list--03-pi-needs-you.jpg) |
 | Unnamed tabs numbered among the shown tabs | Pass | same |
 | Tab names from Pi | Pass | same, and `model/tabs.rs::a_suffix_someone_already_used_gets_a_further_one` |
-| Mouse on tabs | Pass | `app/tabs.rs::a_click_shows_the_tab_and_its_panes_take_the_keyboard`, `::a_press_released_on_another_pill_moves_the_tab_there`, `::a_double_click_renames_and_a_right_click_opens_the_tab_menu`, `::the_wheel_steps_through_the_shown_tabs` |
+| Mouse on tabs | Pass | `app/tabs.rs::a_click_shows_the_tab_and_its_panes_take_the_keyboard`, `::a_press_released_on_another_pill_moves_the_tab_there`, `::a_double_click_renames_and_a_right_click_opens_the_tab_menu`. The wheel scrolls the bar sideways instead of stepping tabs (Eli's call): `::a_wheel_notch_down_or_up_scrolls_the_strip_sideways_one_step_in_its_frame`, `::shift_and_the_wheel_or_a_sideways_notch_scroll_the_strip_in_its_frame`, `::a_sideways_swipe_scrolls_the_strip_as_the_fingers_go` |
 | Machine label at the bar's end | Pass | every screenshot ("This computer"); `app/machines.rs::another_machines_spaces_and_agents_show_beside_this_ones` |
 | No Files/Changes buttons | Pass | none exist |
 | Window buttons where the OS draws none | Out of scope | macOS only (`AGENTS.md`) |
@@ -315,7 +315,7 @@ copy of each rule, and its default key file is Eli's.
 | --- | --- |
 | `herdr-app-navigation.mjs` (+ `.lua`) | `model/layout.rs::neovim_*`, `::a_labeled_neovim_that_is_gone_loses_its_label_and_the_pane_moves`, `::nvim_that_cant_run_says_so_and_nothing_moves`, `::a_remote_neovim_gets_its_keys_on_its_own_machine`; the numbered-agent fallback sort is unnecessary (the list is built whether or not the sidebar shows, `docs/sidebar.md`). The Lua half is Neovim's own and unchanged: herdr-frontend reads and writes the same labels |
 | `herdr-app-jump-list.mjs` | `src/view.rs` jump-list tests (back and forward, Neovim's ordering, the 1 s dwell, closed tabs skipped, 100 entries) |
-| `herdr-app-agent-tabs.mjs`, `herdr-app-tab-close-focus.mjs` | `model/tabs.rs`, `model/layout.rs::tab_keys_*`, `::closing_*`; `app/tabs.rs::the_wheel_steps_through_the_shown_tabs` |
+| `herdr-app-agent-tabs.mjs`, `herdr-app-tab-close-focus.mjs` | `model/tabs.rs`, `model/layout.rs::tab_keys_*`, `::closing_*`; `model/tabs.rs::tab_next_and_prev_step_over_hidden_tabs_and_wrap` |
 | `herdr-app-tab-icons.mjs` | `app/look.rs::tabs_show_their_programs_icon` |
 | `herdr-app-session-names.mjs` | `src/agents.rs::pi_session_names_come_from_the_title`, `model/tabs.rs::unnamed_tabs_are_numbered_among_the_shown_tabs_and_pi_tabs_take_their_session`, `::a_suffix_someone_already_used_gets_a_further_one` |
 | `herdr-app-agent-jump.mjs` | `src/mode.rs` jump-label tests, `model/agents.rs::rows_past_thirty_six_get_two_letter_labels`; the minute-old stamp has no counterpart (the list reads the open bar directly) |
