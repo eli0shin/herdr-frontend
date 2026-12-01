@@ -97,7 +97,7 @@ pub fn view(s: &State, list: &ListPopup) -> El {
             }),
         ))
         .child(overlay::field(s, "Go to space…", None, None))
-        .child(list.grow(if fill { 1.0 } else { 0.0 }))
+        .child(list.grow(if fill && empty.is_none() { 1.0 } else { 0.0 }))
         .children(empty);
     // On iPhone it fills the screen: the list grows into it, uncapped.
     if fill { body.grow(1.0) } else { body }
