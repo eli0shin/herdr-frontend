@@ -775,3 +775,27 @@ fn a_narrow_drawer_row_keeps_its_ticket_off_the_workers_chip() {
         "the ticket {ticket:?} stays in its place {place:?}, off the workers {workers:?}"
     );
 }
+
+#[test]
+fn a_tap_outside_the_sidebars_menus_closes_them() {
+    let (mut rt, _, _) = runtime_on("menus-tap-away", PAD, fixtures::agents_core());
+    for (button, popup) in [
+        ("ag-sort", model::Popup::SortMenu),
+        ("ag-machines", model::Popup::AgentMachines),
+    ] {
+        tap(&mut rt, button);
+        assert!(
+            matches!(rt.state.model.mode(), model::Mode::Popup(p) if p.popup() == Some(popup)),
+            "{button} opens its menu: {:?}",
+            rt.state.model.mode()
+        );
+        // Over the terminal, far from the menu.
+        rt.touch(9, TouchPhase::Started, PAD.0 - 60.0, PAD.1 - 120.0, 0.0);
+        rt.touch(9, TouchPhase::Ended, PAD.0 - 60.0, PAD.1 - 120.0, 0.05);
+        frames(&mut rt, 2);
+        assert!(
+            !matches!(rt.state.model.mode(), model::Mode::Popup(_)),
+            "a tap away closes {button}'s menu"
+        );
+    }
+}
