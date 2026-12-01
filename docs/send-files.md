@@ -40,8 +40,8 @@ the machine's.
 - **Share** (the key bar's box with an arrow out of it) opens a menu by the key, Photos or Files,
   then that picker (`crates/ios/src/host/share.rs`), each presented with no animation:
   - Photos (`PHPickerViewController`, run outside the app, so it needs no access to the
-    library): images, as many as are picked, in the order picked, as JPEG where they're HEIC
-    (its compatible representation).
+    library): images, as many as are picked, numbered as they're picked and sent in that
+    order (its ordered selection), as JPEG where they're HEIC (its compatible representation).
   - Files (`UIDocumentPickerViewController`, import mode): any files, as many as are picked,
     under their own names; Files' copies in the app are removed once read. An image among them
     goes by its extension, as a paste's image goes by its type.

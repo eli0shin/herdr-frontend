@@ -12,8 +12,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSItemProvider, NSObject, NSObjectProtocol, NSString, NSURL};
 use objc2_photos_ui::{
-    PHPickerConfiguration, PHPickerConfigurationAssetRepresentationMode, PHPickerFilter,
-    PHPickerResult,
+    PHPickerConfiguration, PHPickerConfigurationAssetRepresentationMode,
+    PHPickerConfigurationSelection, PHPickerFilter, PHPickerResult,
 };
 use objc2_ui_kit::{
     UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle,
@@ -95,6 +95,8 @@ fn pick_photos(root: &UIViewController, target: Target) {
     let config = unsafe {
         let config = PHPickerConfiguration::new();
         config.setSelectionLimit(0);
+        // Numbered as they're picked, and handed over in that order: the default promises none.
+        config.setSelection(PHPickerConfigurationSelection::Ordered);
         config.setFilter(Some(&PHPickerFilter::imagesFilter()));
         config.setPreferredAssetRepresentationMode(
             PHPickerConfigurationAssetRepresentationMode::Compatible,
