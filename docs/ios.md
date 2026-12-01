@@ -34,13 +34,15 @@ under (`Model::set_local_name`).
 **The Agents sidebar** (`ios::view::sidebar_button`, `ios::view::drawer`):
 - **The sidebar button**, at the tab strip's start, opens and closes it, as ctrl-b does: a
   terminal-style button in the theme's blue, three lines, the top one longest.
-- **A swipe in from the screen's left edge** opens it (`El::on_edge_drag`).
+- **A swipe in from the screen's left edge** opens it (`El::on_edge_drag`, only while it's
+  closed and no touch selection is up, so a selection's handle at the edge still drags).
+- **A swipe to the left across it** closes it, in every layout (a `UISwipeGestureRecognizer`,
+  as the list takes the finger's drags for scrolling).
 - **iPad landscape** keeps the desktop's layout: the sidebar pushes the terminal aside.
 - **iPhone, in every orientation, and iPad portrait**: the sidebar is a drawer over the
   terminal, which keeps its size (`ios::drawer`). A tap or a swipe to the left beside it closes
-  it, and so does a swipe to the left across it (a `UISwipeGestureRecognizer`, as the list takes
-  the finger's drags for scrolling) and opening an agent from it (a row, a jump key). It opens
-  and closes in one frame.
+  it too, and so does opening an agent from it (a row, a jump key). It opens and closes in one
+  frame.
 
 ## Keys
 

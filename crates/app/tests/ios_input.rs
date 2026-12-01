@@ -425,6 +425,55 @@ fn in_ipad_landscape_the_sidebar_button_pushes_the_terminal_aside_as_ctrl_b_does
         rt.find("ios-drawer").is_none(),
         "pushed aside, not a drawer"
     );
+    // A swipe to the left across it (the host's recognizer) closes it here too; one on the
+    // terminal beside it doesn't.
+    rt.update(|s, tx| s.ios_swiped_left(900.0, tx));
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_some());
+    rt.update(|s, tx| s.ios_swiped_left(100.0, tx));
+    frames(&mut rt, 2);
+    assert!(rt.find("sidebar").is_none());
+}
+
+#[test]
+fn a_selection_handle_at_the_left_edge_drags_rather_than_opening_the_sidebar() {
+    let (mut rt, fake, _) = runtime_at("edge-handle", PAD_PORTRAIT);
+    rt.update(|s, tx| s.ios_sidebar(false, tx));
+    fake.output("t1", b"\x1bchello world");
+    frames(&mut rt, 3);
+    let key = focused_pane_key(&rt);
+    let grid = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("screen") && e.path.contains("pane-pn-1/"))
+        .expect("t1's grid");
+    let (w, h) = rt.state.face(2.0).cell_pt();
+    // A long press on "hello", at the screen's left edge.
+    let (x, y) = (grid.rect[0] + 1.5 * w, grid.rect[1] + 0.5 * h);
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for _ in 0..50 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y, 0.9);
+    rt.state.settle();
+    frames(&mut rt, 3);
+    let pane = pane_of(&key);
+    let before = rt.state.ios_selection_ends(&pane).expect("a selection");
+    // Its start handle, dragged right by three cells.
+    let (hx, hy) = rt.find("ios-handle-start").unwrap();
+    swipe(&mut rt, 7, (hx, hy), (3.0 * w, 0.0));
+    rt.state.settle();
+    frames(&mut rt, 3);
+    assert!(
+        rt.find("sidebar").is_none(),
+        "no edge swipe while a selection is up"
+    );
+    let after = rt
+        .state
+        .ios_selection_ends(&pane)
+        .expect("still a selection");
+    assert!(after.start.0 > before.start.0, "{before:?} -> {after:?}");
 }
 
 #[test]

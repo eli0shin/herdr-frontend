@@ -106,7 +106,7 @@ ios-check:
 
 # docs/ios.md: the iPad mini simulator unless you name another (`just ios-sim "iPhone 17"`).
 # Build the iOS app for the simulator and open it there.
-ios-sim simulator="iPad mini (A17 Pro)":
+ios-sim simulator="":
     scripts/ios-sim {{quote(simulator)}}
 
 # docs/ios.md: signed for development under the team, Xcode making the profile; name a device for one.

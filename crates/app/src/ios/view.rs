@@ -16,17 +16,21 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
         .ios()
         .filter(|ios| keyboard > 0.0 && ios.keyboard && s.keyboard_surface().is_some())
         .map(|ios| keybar(s, ios));
-    col()
-        .key("ios-root")
-        .w_full()
-        .h_full()
-        // A swipe in from the screen's left edge opens the Agents sidebar.
-        .on_edge_drag(rune::SwipeEdge::Left, 24.0, |s: &mut State, d, tx| {
+    let root = col().key("ios-root").w_full().h_full();
+    // A swipe in from the screen's left edge opens the Agents sidebar. Only while it's closed and
+    // no touch selection is up: an edge swipe wins over what's under the finger, and a
+    // selection's start handle at the left edge drags with the finger.
+    let edge = s.sidebar.shown().is_none() && s.ios().is_some_and(|i| i.selection.is_none());
+    let root = if edge {
+        root.on_edge_drag(rune::SwipeEdge::Left, 24.0, |s: &mut State, d, tx| {
             if d.phase == rune::Phase::Move && d.dx > SWIPE && s.sidebar.shown().is_none() {
                 s.ios_sidebar(true, tx);
             }
         })
-        .fill(s.chrome.chrome)
+    } else {
+        root
+    };
+    root.fill(s.chrome.chrome)
         .pt(top)
         .pl(left)
         .pr(right)

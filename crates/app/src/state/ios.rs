@@ -513,12 +513,18 @@ impl State {
     }
 
     /// The host saw a finger swipe to the left, starting `x` window points right of the safe
-    /// area's left edge: over an open drawer, it closes the drawer.
+    /// area's left edge: across the open sidebar, a drawer or pushing the terminal aside, it
+    /// closes it.
     pub fn ios_swiped_left(&mut self, x: f32, tx: &mut rune::Tx) {
-        let Some(w) = self.sidebar.shown().filter(|_| self.ios_drawer()) else {
+        let Some(w) = self.sidebar.shown() else {
             return;
         };
-        if x / self.zoom() <= crate::ios::view::drawer_width(self, w) {
+        let wide = if self.ios_drawer() {
+            crate::ios::view::drawer_width(self, w)
+        } else {
+            w
+        };
+        if x / self.zoom() <= wide {
             self.ios_sidebar(false, tx);
         }
     }
