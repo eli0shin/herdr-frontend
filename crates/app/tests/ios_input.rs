@@ -718,6 +718,8 @@ fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
         r[1] > 40.0,
         "in the middle, not hanging from the top: {r:?}"
     );
+    let rows = rt.presented("space-rows").expect("the spaces' list").0;
+    assert!(rows[3] > 0.0, "the list shows its rows: {rows:?}");
 
     let (mut rt, _, _) = runtime_at("spaces-phone", (402.0, 874.0));
     // The iPhone's status bar and home indicator.

@@ -501,6 +501,12 @@ fn the_space_picker_ranks_and_goes_to_a_terminal_tab() {
     frames(&mut rt, 2);
     let picker = element(&rt, "space-picker").expect("the space picker");
     assert_eq!((picker.rect[1], picker.rect[2]), (40.0, 520.0));
+    let rows = element(&rt, "space-rows").expect("the spaces' list");
+    assert!(
+        rows.rect[3] > 0.0,
+        "the list shows its rows: {:?}",
+        rows.rect
+    );
     assert_eq!(list(&rt).rows, 4);
     assert_eq!(list(&rt).cursor, 0, "on the shown space");
     assert_eq!(text_of(&rt, "space-name-1"), "dotfiles");
