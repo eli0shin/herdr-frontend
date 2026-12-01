@@ -201,13 +201,77 @@ Both recipes need macOS with Xcode and its iOS SDK, and the Rust targets `aarch6
   development profile of the team (`GY6L5GL2Z7`, or `HERDR_IOS_TEAM`) that `scripts/ios-profile`
   finds, or asks Xcode to make (`xcodebuild -allowProvisioningUpdates`, with the Apple ID in
   Xcode's Settings › Accounts) from a stub project in `target/ios/provision/`. A device that isn't
-  in the profile yet gets in once it's connected and the recipe runs again. No TestFlight yet.
+  in the profile yet gets in once it's connected and the recipe runs again.
+- `just testflight` builds the same release app, signs it for the App Store and uploads it to
+  App Store Connect as a TestFlight build ([TestFlight](#testflight)). `just testflight --export`
+  signs it into `target/ios/testflight/export/herdr-frontend.ipa` and uploads nothing.
 
 The app's icon is the desktop's (`assets/icon/herdr-frontend.icon`), compiled by `actool` for
 iPhone and iPad into the bundle's `Assets.car`, with `CFBundleIconName` and `CFBundleIcons`.
 The app is `dev.herdr.frontend`, one window scene, full screen, every orientation, iOS 18 and
 later. `NSLocalNetworkUsageDescription` explains the local network prompt the first SSH
 connection on Wi-Fi brings.
+
+## TestFlight
+
+Eli's iPhone and iPad get the app from TestFlight, as an internal tester of the team
+(`GY6L5GL2Z7`): App Store Connect's app record for `dev.herdr.frontend`, internal testing only,
+with no App Review. Every release uploads a build (`docs/release.md` "TestFlight"), and
+`just testflight` uploads one from this Mac.
+
+`scripts/ios-testflight` signs and uploads the way Xcode's Organizer does (Product › Archive, then
+Distribute App › App Store Connect), which is how Eli's MyGoLinks app reached TestFlight. With no
+Xcode project, it writes the archive itself around the bundle `scripts/bundle-ios device --release`
+makes: `target/ios/testflight/herdr-frontend.xcarchive`, holding the app (signed ad hoc, so it has
+a signature to replace) under `Products/Applications/` and the `Info.plist` the Organizer reads.
+Then `xcodebuild -exportArchive -allowProvisioningUpdates` with automatic signing:
+
+- registers the App ID `dev.herdr.frontend` if it's missing, and makes or reuses the App Store
+  profile "iOS Team Store Provisioning Profile: dev.herdr.frontend";
+- signs with the team's **cloud-managed** Apple Distribution certificate, whose private key stays
+  with Apple. No distribution certificate or profile lives on the Mac or in CI, and Apple renews
+  the certificate itself;
+- uploads to App Store Connect (`destination` `upload`), internal testing only
+  (`testFlightInternalTestingOnly`), so a build can't reach external testers or the App Store
+  by accident. It keeps the bundle's version and build number (`manageAppVersionAndBuildNumber`
+  off).
+
+Xcode signs in with the Apple ID in its Settings › Accounts, or with an App Store Connect API key
+when `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_ISSUER_ID` and
+`APP_STORE_CONNECT_API_KEY_P8` (the `.p8` file's contents) are all set, as the release job sets
+them. The script writes the key to a file of its own in a private temporary folder for
+`xcodebuild -authenticationKeyPath`, and removes it on exit. Cloud signing with an API key needs
+the key's **Admin** access: App Manager or Developer fails with "Cloud signing permission error".
+
+Xcode copies the payload with `/usr/bin/rsync` (openrsync), which runs the `rsync` on `PATH` as
+its other end; Homebrew's rsync rejects its options ("Copy failed"), so the script puts
+`/usr/bin` first for `xcodebuild`. `target/ios/testflight/xcodebuild.log` has its output, and the
+`.xcdistributionlogs` folder it names has the details.
+
+- **Version and build number.** `CFBundleShortVersionString` is the release version from
+  `Cargo.toml`. `CFBundleVersion` is the build's UTC time, `YYYYMMDD.HHMMSS`
+  (`scripts/bundle-ios`), so every upload's is higher than the last, from any Mac or runner.
+- **Export compliance.** The app's only encryption is SSH to Eli's machines (russh on `ring`:
+  standard algorithms), and `Info.plist` declares `ITSAppUsesNonExemptEncryption` false, so App
+  Store Connect asks no encryption questions per build.
+- **No symbols.** The release build has no debug info, so the archive has no dSYM and nothing is
+  uploaded for crash reports (`uploadSymbols` off).
+- **Fonts.** The bundle is the same as `just ios-install`'s: SF Mono, no Operator Mono. A font
+  Eli picks in the app's settings is copied into the app's container on the device, never into
+  the bundle.
+
+Once App Store Connect has processed a build (a few minutes to an hour), TestFlight offers it to
+the internal testers: install TestFlight on the iPhone or iPad, signed in with an Apple ID that is
+an internal tester (App Store Connect › the app › TestFlight › Internal Testing), and install
+herdr-frontend there. Later builds update it from TestFlight. Internal builds expire after 90 days.
+
+The one-time setup in App Store Connect, done once by the account holder:
+
+1. The app record: Apps › + › New App, iOS, bundle ID `dev.herdr.frontend` (Xcode registered it
+   on the first `just testflight --export`), SKU `herdr-frontend`.
+2. An internal testing group with Eli's Apple ID, under the app's TestFlight tab.
+3. For the release job: the App Store Connect API team key, with Admin access, in the
+   `signed-release` environment (`docs/release.md` "TestFlight").
 
 ## Testing
 

@@ -4,8 +4,9 @@ herdr-frontend is versioned with [Changesets](https://changesets.dev), as Eli's 
 (eli0shin/repos, eli0shin/code-review-tui) are: each user-visible PR adds a changeset, a bot PR
 gathers them into a version bump and changelog, and merging that PR tags the version and creates
 its GitHub Release, and one macOS job builds, signs, notarizes and uploads the release's .dmg.
-Everything else runs on `ubuntu-latest`. All of it is free: standard GitHub-hosted runners,
-macOS included, cost nothing in a public repository.
+Another uploads the iOS and iPadOS app to TestFlight. Everything else runs on `ubuntu-latest`.
+All of it is free: standard GitHub-hosted runners, macOS included, cost nothing in a public
+repository.
 
 ## The version
 
@@ -93,6 +94,9 @@ the release:
 - `herdr-frontend-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it);
 - `herdr-frontend-<version>-linux-x86_64.tar.gz` and its `.sha256`, from the `linux` job
   ([Linux](#linux)).
+
+Its `ios` job uploads the release's iOS and iPadOS app to TestFlight instead
+([TestFlight](#testflight)); nothing of it goes on the release.
 
 It takes the release's `tag` and runs:
 
@@ -292,6 +296,8 @@ notarization and stapling, and `spctl`'s verdict.
 2. Merge the version PR. The release's artifacts job builds, notarizes and uploads the .dmg; its
    summary says whether it was notarized. A release made before the secrets were set can be
    redone with `gh workflow run release-artifacts.yml -f tag=v<version>`.
+3. For TestFlight: make an App Store Connect API team key with Admin access and run
+   `scripts/bootstrap-testflight-secrets` with its `.p8` ([TestFlight](#testflight)).
 
 No Actions budget is needed while the repository is public.
 
@@ -339,6 +345,52 @@ says so.
 A release is the only time that job runs, so `package-linux.yml` runs the same script on every PR
 that changes what goes into the tarball (the script, the justfile, these two workflows, the Cargo
 files, `assets/` and the license files), and uploads nothing.
+
+### TestFlight
+
+`release-artifacts.yml`'s `ios` job uploads every release's iOS and iPadOS app to TestFlight,
+for the team's internal testers (`docs/ios.md` "TestFlight"). After the `check` job, on an
+`xcode-27` runner, it adds the `aarch64-apple-ios` target and runs `scripts/ios-testflight`, the
+script `just testflight` runs on a Mac: the release build of the app, an archive around it, and
+`xcodebuild -exportArchive`, which signs it with the team's cloud-managed Apple Distribution
+certificate and uploads it to App Store Connect. The build is the tag's version, its build
+number the UTC time of the build. The job summary gives both. On failure the job keeps
+`target/ios/testflight/xcodebuild.log` as the `testflight-xcodebuild-log` artifact.
+
+On the runner, Xcode signs in with an App Store Connect API key, three more secrets of the
+`signed-release` environment, which `version.yml` passes by name like the others:
+
+| Secret | What |
+| --- | --- |
+| `APP_STORE_CONNECT_API_KEY_ID` | The key's 10-character ID |
+| `APP_STORE_CONNECT_API_ISSUER_ID` | The team's issuer ID, a UUID |
+| `APP_STORE_CONNECT_API_KEY_P8` | The `.p8` file's contents |
+
+The key is a team key with **Admin** access (App Store Connect > Users and Access > Integrations >
+App Store Connect API > Team Keys): signing with the cloud-managed distribution certificate
+through an API key needs Admin, and App Manager fails with "Cloud signing permission error". No
+certificate or profile is a secret: Xcode makes or reuses the App Store profile and Apple keeps
+the certificate's key. `scripts/ios-testflight` writes the `.p8` to a file in a private temporary
+folder for `xcodebuild`, never on a command line, and removes it on exit.
+
+- **All three set:** it builds, signs and uploads. A failed signing or upload fails the job.
+- **None set:** the job builds nothing and uploads nothing. Its summary and a warning
+  annotation say the secrets are missing; the release's other downloads still ship.
+- **Some set:** the job fails and names them.
+
+A tag from before `scripts/ios-testflight`, run again by hand, has no TestFlight build, and its
+summary says so. Running the workflow again for a tag uploads a new build of the same version
+with a later build number.
+
+`scripts/bootstrap-testflight-secrets <AuthKey_XXXXXXXXXX.p8>` sets the three. It checks the
+`.p8` holds a private key, asks for the key ID (from the file name by default) and the issuer ID
+(above the list of team keys), checks that `signed-release` exists and lets only `main` deploy
+(`scripts/bootstrap-release-secrets` makes it so), and asks before setting them with
+`gh secret set --env signed-release`, the values on stdin. Delete the `.p8` afterwards: App Store
+Connect lets it be downloaded once, and revoking the key there cuts off the job.
+
+The App Store Connect app record for `dev.herdr.frontend` must exist before the first upload;
+`docs/ios.md` "TestFlight" lists the one-time setup.
 
 ## Installing and updating
 
