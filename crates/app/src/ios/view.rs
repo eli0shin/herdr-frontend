@@ -324,8 +324,9 @@ pub fn sidebar_header(s: &State, machines: El, sorter: El) -> El {
         )
 }
 
-/// Where a window-like popup (Spaces) goes on iOS: floating in the middle on iPad, filling the
-/// screen on iPhone inside the safe area (`[top, right, bottom, left]`) and above the keyboard.
+/// Where a window-like popup (Spaces) goes on iOS: floating in the middle on iPad; on iPhone,
+/// across the screen inside the safe area (`[top, right, bottom, left]`), from its top down to
+/// the keyboard at most.
 /// `None` on the desktop, where it keeps its own place.
 pub fn window_place(
     s: &State,
@@ -340,10 +341,13 @@ pub fn window_place(
             width: 560.0,
             height: Some(0.7),
         },
-        // The box is centered: the larger inset on both sides keeps it clear of each.
-        super::Device::Phone => Place::Dialog {
-            width: (vw - 2.0 * left.max(right)).max(200.0),
-            height: Some((vh - 2.0 * top.max(bottom.max(keyboard))).max(200.0)),
+        // From the top of the safe area down to the keyboard (or the home indicator), across
+        // the safe area: never behind the keyboard, in landscape too.
+        super::Device::Phone => Place::At {
+            x: left,
+            y: top,
+            width: (vw - left - right).max(200.0),
+            height: (vh - top - bottom.max(keyboard)).max(120.0),
         },
     })
 }

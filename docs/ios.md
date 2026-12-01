@@ -34,7 +34,8 @@ under (`Model::set_local_name`).
 **The Agents sidebar's header** (`ios::view::sidebar_header`) has no "Agents" title: the
 desktop's machine filter and sort buttons, then Spaces and Settings, each a finger's target, in
 the desktop's terminal icon style. Spaces is the desktop's space picker, floating in the middle
-on iPad and filling the screen on iPhone (`ios::view::window_place`).
+on iPad, and on iPhone across the screen inside the safe area, never behind the keyboard, with
+a Done button (`ios::view::window_place`).
 
 **Settings** (`crates/ios/src/host/settings.rs`, pages built by `crates/ios/src/settings.rs`)
 are native UIKit, dark, a floating window in the middle of the screen on iPad (a form sheet) and
