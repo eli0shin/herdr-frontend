@@ -7,9 +7,10 @@ links)? This doc covers what mosh is, the alternatives, what a reconnect costs t
 recommendation, for discussion before anything is built. No app code changes.
 
 **Since then:** ticket 081 built §4.1's three in-app changes (compression, keeping the connection
-through a quick switch, `NWPathMonitor`), and checked Tailscale names on the devices. §10 has
-what was built and the numbers measured with it, on the Mac and on Eli's iPhone and iPad. §1 to
-§9 describe the app as it was before.
+through a quick switch, `NWPathMonitor`). §10 has what was built and the numbers measured with
+it on the Mac and in the simulator; the measurements on Eli's iPhone and iPad, and whether a
+Tailscale connection survives a Wi-Fi to cellular handoff, are still to come. §1 to §9 describe
+the app as it was before.
 
 ## Sources
 
