@@ -1094,9 +1094,14 @@ impl State {
     /// The top bar over a work column `column` points tall at display scale `scale`: what it
     /// lends the shown tab's panes for the row their height is nearest ([`TopBar::over`]).
     pub fn top_bar(&self, column: f32, scale: f32) -> TopBar {
+        self.top_bar_with(column, scale, self.model.column_gaps())
+    }
+
+    /// [`State::top_bar`] over a tab with `gaps` split gaps down its column.
+    fn top_bar_with(&self, column: f32, scale: f32, gaps: usize) -> TopBar {
         TopBar::over(
             column,
-            self.model.column_gaps() as f32 * SPLIT_GAP,
+            gaps as f32 * SPLIT_GAP,
             self.face(scale).metrics.cell_height,
             scale,
         )
@@ -1105,8 +1110,14 @@ impl State {
     /// The tab area in a work column `column` points wide and tall at display scale `scale`:
     /// the column under the top bar.
     pub fn tab_area(&self, column: [f32; 2], scale: f32) -> model::Rect {
+        self.tab_area_with(column, scale, self.model.column_gaps())
+    }
+
+    /// [`State::tab_area`] for a tab with `gaps` split gaps down its column.
+    fn tab_area_with(&self, column: [f32; 2], scale: f32, gaps: usize) -> model::Rect {
         let [w, h] = column;
-        model::Rect::new(0.0, 0.0, w, (h - self.top_bar(h, scale).height).max(0.0))
+        let bar = self.top_bar_with(h, scale, gaps);
+        model::Rect::new(0.0, 0.0, w, (h - bar.height).max(0.0))
     }
 
     /// The tab area as the model lays panes out in it.
@@ -1595,11 +1606,14 @@ impl State {
     /// query at 200×120 (`docs/interop.md`). Before the window is laid out there is no grid to
     /// give: the terminal starts headless and its pane's first RESIZE sizes it.
     fn size_run(&self, token: Token, run: &mut TerminalRun) {
-        if self.area.is_none() {
+        let Some(column) = self.column.filter(|_| self.area.is_some()) else {
             return;
-        }
+        };
+        // The tab area the launched tab will have: the top bar lends by its splits, not by the
+        // shown tab's.
+        let area = |gaps| self.tab_area_with([column.w, column.h], self.scale, gaps);
         if run.size.is_none()
-            && let Some(rect) = self.model.launch_rect(token)
+            && let Some(rect) = self.model.launch_rect(token, area)
         {
             let grid = self.grid_for(rect);
             run.size = Some(InitialSize {

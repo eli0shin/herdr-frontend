@@ -319,3 +319,72 @@ fn the_zoom_and_the_font_keep_the_bar_and_the_rows_in_step() {
     }
     assert!(lent > 0, "some zoom or font lends");
 }
+
+fn press(rt: &mut Runtime<State>, key: &str, shift: bool) {
+    rt.key(KeyEvent {
+        key: Key::Text(key.into()),
+        mods: Mods {
+            cmd: true,
+            shift,
+            ..Mods::default()
+        },
+    });
+}
+
+/// The last `terminal.run` the app made.
+fn last_run(fake: &Fake) -> herdr_proto::methods::TerminalRun {
+    fake.core()
+        .calls
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            model::Request::Run(r) => Some((**r).clone()),
+            _ => None,
+        })
+        .expect("a terminal.run")
+}
+
+#[test]
+fn a_new_terminal_starts_at_the_rows_its_tab_lends_for() {
+    let (probe, _) = runtime(SIZE.1);
+    // The split tab's column, less its gap, is 13 px short of a row: more than the bar lends. A
+    // tab of one pane is 11 px short, which it lends.
+    let (mut rt, fake) = runtime(height(&probe, 20, 13, 1.0));
+    assert_eq!(consistent(&rt), BAR);
+    // A new tab of one pane lends the row; splitting it down puts the gap back, and it doesn't.
+    for (what, key, shift, lends) in [
+        ("a new tab", "t", false, true),
+        ("a split down", "d", true, false),
+    ] {
+        press(&mut rt, key, shift);
+        settle(&mut rt);
+        assert_eq!(consistent(&rt) < BAR, lends, "{what}");
+        let run = last_run(&fake);
+        let pane = rt.state.model.focused_pane().expect("the new pane");
+        let address = rt
+            .state
+            .model
+            .focused_terminal()
+            .expect("its terminal")
+            .to_owned();
+        let (_, _, rect, _) = panes(&rt)
+            .into_iter()
+            .find(|(p, ..)| *p == pane)
+            .expect("the new pane shown");
+        let grid = rt.state.grid_for(rect);
+        assert_eq!(
+            run.size,
+            Some(herdr_proto::methods::InitialSize {
+                cols: grid.columns,
+                rows: grid.rows
+            }),
+            "{what}: it starts at the grid its pane holds"
+        );
+        // So nothing resizes it to another grid once it shows.
+        for told in fake.sent_to(&address) {
+            if let Out::Resize { cols, rows } = told {
+                assert_eq!((cols, rows), (grid.columns, grid.rows), "{what}");
+            }
+        }
+    }
+}
