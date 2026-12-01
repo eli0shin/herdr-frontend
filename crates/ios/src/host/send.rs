@@ -1,7 +1,8 @@
 //! Images and files for a terminal on another machine (`docs/send-files.md` "On iOS"): the
-//! clipboard's items (and, in time, a picker's), read off the main thread, an image made into a
-//! JPEG an agent can read when it isn't one and made smaller when it's too big, then handed to
-//! the app, which sends them and pastes their paths there (`State::ios_send`).
+//! clipboard's items and what the key bar's share picks (`super::share`), read off the main
+//! thread, an image made into a JPEG an agent can read when it isn't one and made smaller when
+//! it's too big, then handed to the app, which sends them and pastes their paths there
+//! (`State::ios_send`).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
