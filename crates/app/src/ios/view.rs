@@ -14,10 +14,9 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
     // On iPad the key bar comes and goes with the keyboard the person asked for, and Hide takes
     // both. On iPhone it stays under a terminal, its keyboard button bringing the keyboard up or
     // putting it away.
-    let up = s.ios().is_some_and(|ios| keyboard > 0.0 && ios.keyboard);
     let bar = s
         .ios()
-        .filter(|ios| s.keyboard_surface().is_some() && (up || ios.device == super::Device::Phone))
+        .filter(|_| bar_shown(s, keyboard))
         .map(|ios| keybar(s, ios))
         // With the keyboard down, the bar's tray runs into the bottom inset and its keys stay
         // above the home indicator.
@@ -62,6 +61,26 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
                 .child(shell(s, cx)),
         )
         .children(bar)
+}
+
+/// Whether the key bar shows, with the on-screen keyboard `keyboard` points tall (0 when down).
+fn bar_shown(s: &State, keyboard: f32) -> bool {
+    s.ios().is_some_and(|ios| {
+        s.keyboard_surface().is_some()
+            && ((keyboard > 0.0 && ios.keyboard) || ios.device == super::Device::Phone)
+    })
+}
+
+/// How far in from the window's right and bottom edges the toasts stand on iOS: clear of the
+/// safe area, the keyboard and the key bar, so they never cover a key. Nothing on the desktop.
+pub fn toast_lift(s: &State, cx: &Cx<State>) -> (f32, f32) {
+    if s.ios().is_none() {
+        return (0.0, 0.0);
+    }
+    let [_, right, bottom, _] = cx.safe_area();
+    let keyboard = cx.keyboard_inset();
+    let bar = if bar_shown(s, keyboard) { KEYBAR } else { 0.0 };
+    (right, bottom.max(keyboard) + bar)
 }
 
 /// The key bar's height.

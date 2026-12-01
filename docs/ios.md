@@ -100,7 +100,8 @@ the desktop's popups:
   nothing), and a keyboard button pinned on the right, outside the scroll, puts the keyboard away
   (a down arrow) or brings it up (a keyboard). The bar stays under a terminal either way, its
   keys working without the keyboard, and with the keyboard down its tray runs into the bottom
-  inset, its keys above the home indicator.
+  inset, its keys above the home indicator. Toasts stand above the key bar, the keyboard and the safe area
+  (`ios::view::toast_lift`), so they never cover a key.
 - **The keyboard's own dismiss key** puts it away for good: the app stops asking for it until a
   terminal is tapped again, and a text field that had the focus keeps it away until the next
   tap or another focus (scrolling the list behind it leaves it away).

@@ -961,3 +961,26 @@ fn a_long_press_selection_leaves_the_keyboard_up() {
     );
     assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
 }
+
+#[test]
+fn on_iphone_a_toast_stands_above_the_key_bar() {
+    use model::{Level, Toast};
+    let phone = (402.0, 874.0);
+    let (mut rt, _, _) = runtime_at("toast-phone", phone);
+    rt.set_safe_area([62.0, 0.0, 34.0, 0.0]);
+    rt.update(|s, _| s.toast(Toast::new(Level::Success, "Copied", "hello")));
+    frames(&mut rt, 2);
+    let toasts = rt.presented("toasts").expect("the toast").0;
+    let bar = rt.presented("keybar").unwrap().0;
+    assert!(
+        toasts[1] + toasts[3] <= bar[1],
+        "the toast {toasts:?} clears the key bar {bar:?}"
+    );
+    // And with the keyboard up, it clears the bar on the keyboard.
+    tap(&mut rt, "keybar-keyboard");
+    rt.set_keyboard_inset(336.0);
+    frames(&mut rt, 2);
+    let toasts = rt.presented("toasts").unwrap().0;
+    let bar = rt.presented("keybar").unwrap().0;
+    assert!(toasts[1] + toasts[3] <= bar[1], "{toasts:?} over {bar:?}");
+}
