@@ -528,17 +528,28 @@ impl Model {
             .unwrap_or_default()
     }
 
+    /// The split gaps down the column of the shown tab's panes that has the most of them, as
+    /// laid out (only the zoomed pane's when zoomed): its panes but the top one are whole rows,
+    /// and the top one takes what the gaps and their rows leave ([`geometry::gaps_along`]).
+    pub fn column_gaps(&self) -> usize {
+        self.shown_tab().map_or(0, |tab| {
+            geometry::gaps_along(self.view.shown_root(tab), herdr_shared::Axis::Column)
+        })
+    }
+
     /// Where the pane the launch made by call `token` places will sit in the tab area, so its
     /// terminal can start at that pane's grid: a new space's or tab's one pane fills the area,
     /// and a split's new pane takes the place the split gives it, laid out as
-    /// [`Model::pane_rects`] will lay it out (the split shows its tab unzoomed). `None` for any
-    /// other call, or a split whose target has gone.
-    pub fn launch_rect(&self, token: Token) -> Option<Rect> {
+    /// [`Model::pane_rects`] will lay it out (the split shows its tab unzoomed). `area` is the
+    /// tab area a tab with that many split gaps down its column ([`Model::column_gaps`]) has:
+    /// the window lends the tab's panes a row by it. `None` for any other call, or a split
+    /// whose target has gone.
+    pub fn launch_rect(&self, token: Token, area: impl Fn(usize) -> Rect) -> Option<Rect> {
         let Some(Pending::Launch { launch, .. }) = self.pending.get(&token) else {
             return None;
         };
         match launch {
-            Launch::Space { .. } | Launch::Tab { .. } => Some(self.geometry.area),
+            Launch::Space { .. } | Launch::Tab { .. } => Some(area(0)),
             Launch::Split {
                 target,
                 axis,
@@ -550,7 +561,11 @@ impl Model {
                 if !root.split(target, *axis, block, container.clone()) {
                     return None;
                 }
-                geometry::blocks(&root, &self.geometry)
+                let geometry = Geometry {
+                    area: area(geometry::gaps_along(&root, herdr_shared::Axis::Column)),
+                    ..self.geometry
+                };
+                geometry::blocks(&root, &geometry)
                     .into_iter()
                     .find(|(id, _)| id == pane)
                     .map(|(_, rect)| rect)

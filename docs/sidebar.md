@@ -12,7 +12,8 @@ state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the `shell
 
 ## What it shows
 
-- **Top row** (38 pt, drags the window): "Agents", the machine filter button (a monitor; "N
+- **Top row** (38 pt, drags the window; the tab strip's height and padding, so it shrinks with
+  the strip when that lends the terminals a row, `view::top_bar`): "Agents", the machine filter button (a monitor; "N
   hidden" in the working blue while machines are hidden), and the sort button (a clock for
   priority, layers for grouped). The machine filter button opens the machine filter
   (`docs/machines.md`).

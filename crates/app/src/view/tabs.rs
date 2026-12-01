@@ -7,7 +7,8 @@
 //! `cfg/mods/eli-tabs/main.js`):
 //!
 //! ```text
-//! tabs  38 pt, drags the window (not on iOS): 10 pt in, 6 above the 29 pt pills and 3 below
+//! tabs  38 pt, drags the window (not on iOS): 10 pt in, 6 above the 29 pt pills and 3 below,
+//! │     less the padding it lends the panes for a row (`view::top_bar`)
 //! ├─ tab-scroll   the shown space's shown tabs, scrolling sideways when they overflow; a tab
 //! │  │            shown (a key, a click, the picker, a new tab) scrolls into view in its frame
 //! │  └─ tab-pills its pills, each its own width, never squeezed; the selected one's colors
@@ -40,7 +41,7 @@ use crate::config::programs::Program;
 use crate::ios::{TabGesture, TabTouch};
 use crate::state::tab_key;
 use crate::view::icons::{CLOSE, MONITOR, SERVER};
-use crate::view::shell::{BAR, program_icon};
+use crate::view::shell::{program_icon, top_bar};
 use crate::view::spinner;
 use crate::view::wheel::{self, Axis};
 
@@ -96,12 +97,13 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
                 .collect()
         })
         .unwrap_or_default();
+    let bar = top_bar(s, cx);
     let strip = row()
         .key("tabs")
         .w_full()
-        .h(BAR)
-        .pt(6.0)
-        .pb(3.0)
+        .h(bar.height)
+        .pt(bar.top)
+        .pb(bar.bottom)
         .px(10.0)
         .gap(3.0)
         .items_center()

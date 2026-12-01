@@ -27,8 +27,9 @@ use crate::config::theme::{Chrome, Rgba};
 use crate::view::icons::{
     CHECK, CHEVRON_DOWN, CHEVRON_RIGHT, CLOCK, GIT_PULL_REQUEST, LAYERS, MONITOR,
 };
-use crate::view::shell::{BAR, program_icon};
+use crate::view::shell::{program_icon, top_bar};
 use crate::view::spinner;
+use crate::view::top_bar::TopBar;
 use crate::view::wheel::{self, Axis};
 use herdr_shared::Displayed;
 
@@ -83,15 +84,15 @@ pub fn view(s: &State, width: f32, cx: &Cx<State>) -> El {
         // What doesn't fit stays inside: a line too long for it (the empty list's message) would
         // run on over the tab area, which draws no fill to cover it.
         .clip_soft(0.0)
-        .child(brand(s))
+        .child(brand(s, top_bar(s, cx)))
         .child(agents(s, list, cx))
         .children(update(s))
         .child(edge())
 }
 
-/// The top row: "Agents", the machine filter and the sort button (`eli-chrome`). Same 6 pt over
-/// and 3 pt under as the tab strip, so the label lines up with the tabs.
-fn brand(s: &State) -> El {
+/// The top row: "Agents", the machine filter and the sort button (`eli-chrome`). The tab strip's
+/// height and padding, `bar`, so the label lines up with the tabs.
+fn brand(s: &State, bar: TopBar) -> El {
     let c = &s.chrome;
     let hidden = s.shared.hidden_machines().len();
     let sort = s.shared.sort();
@@ -127,14 +128,14 @@ fn brand(s: &State) -> El {
         .on_press_tx(|s: &mut State, tx| s.act(Action::Open(Popup::SortMenu), tx))
         .child(glyph(sort_icon(sort), 14.0, c.dim));
     if s.ios().is_some() {
-        return crate::ios::view::sidebar_header(s, machines, sorter);
+        return crate::ios::view::sidebar_header(s, bar, machines, sorter);
     }
     row()
         .key("brand")
         .w_full()
-        .h(BAR)
-        .pt(6.0)
-        .pb(3.0)
+        .h(bar.height)
+        .pt(bar.top)
+        .pb(bar.bottom)
         .pl(16.0)
         .pr(14.0)
         .gap(10.0)
