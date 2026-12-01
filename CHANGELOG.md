@@ -1,5 +1,23 @@
 # herdr-frontend
 
+## 0.3.5
+
+### Patch Changes
+
+- [#145](https://github.com/eli0shin/herdr-frontend/pull/145) [`7057c0b`](https://github.com/eli0shin/herdr-frontend/commit/7057c0b48d32ccbcf7cbf4fcb325f41230ba1937) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone the key bar's keys scroll sideways and a pinned keyboard button shows or hides the keyboard; paste and hide are icons; the terminal runs into the bottom inset with the keyboard down; a long-press selection keeps the keyboard up.
+
+- [#151](https://github.com/eli0shin/herdr-frontend/pull/151) [`30e46b3`](https://github.com/eli0shin/herdr-frontend/commit/30e46b3584805836395de1024c76be96767012e3) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad, pasting an image or files (a copied photo, files copied in Files) into a terminal sends them to the machine the terminal runs on and pastes their paths there; HEIC images go as JPEG, and an image over 8 MB is made smaller to fit.
+
+- [#153](https://github.com/eli0shin/herdr-frontend/pull/153) [`1c9e608`](https://github.com/eli0shin/herdr-frontend/commit/1c9e608b77a030f5b36edf27c5dd29d92dd0ab61) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad the key bar has a share button: it offers Photos or Files, and what's picked is sent to the machine the terminal runs on, with its paths there pasted into the terminal.
+
+- [#149](https://github.com/eli0shin/herdr-frontend/pull/149) [`98db7d7`](https://github.com/eli0shin/herdr-frontend/commit/98db7d75cbbc1a709c0eca60858493d974704a96) Thanks [@eli0shin](https://github.com/eli0shin)! - The iOS and iPadOS app is on TestFlight: every release uploads a build for the team's internal testers, and `just testflight` uploads one from a Mac.
+
+- [#154](https://github.com/eli0shin/herdr-frontend/pull/154) [`0994d76`](https://github.com/eli0shin/herdr-frontend/commit/0994d76582c882b377909cda534d86a8173af507) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad the share button's Photos picker numbers photos as they're picked and sends them in that order.
+
+- [#150](https://github.com/eli0shin/herdr-frontend/pull/150) [`3ab65df`](https://github.com/eli0shin/herdr-frontend/commit/3ab65df6b61e1636dba4c1ced7bb2134d01784b7) Thanks [@eli0shin](https://github.com/eli0shin)! - Files and images pasted or dropped into a terminal on another machine show a toast with how far the upload got while it takes a while, and a file that can't be sent (over 8 MB, unreadable, refused) says why instead of being left out silently.
+
+- [#146](https://github.com/eli0shin/herdr-frontend/pull/146) [`80d379f`](https://github.com/eli0shin/herdr-frontend/commit/80d379f25de05cffa1a618e7f4c2a6bfb965357e) Thanks [@eli0shin](https://github.com/eli0shin)! - The tab strip scrolls sideways when its tabs don't fit, and they keep their width. On the desktop a trackpad's sideways swipe, Shift and the wheel, or the plain wheel scrolls it (one notch, one step, landing in its frame; the wheel no longer steps through tabs). On iPhone and iPad a finger's swipe across the tabs scrolls them, and the sidebar button stays put; a tab held for half a second drags to a new place when moved, or opens its menu when let go. Showing a tab by any means (a key, a click, the picker, a new tab) scrolls it into view at once.
+
 ## 0.3.4
 
 ### Patch Changes
