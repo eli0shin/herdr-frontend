@@ -27,7 +27,8 @@ timer wakes it.
 The terminal and the Agents list look as on the desktop; the rest follows in later PRs from
 Eli's design decision (ticket 075, "Eli's design decision after reviewing PR #113's
 prototype"). The app draws the desktop's shell inside the safe area and above the on-screen
-keyboard, and **the keyboard resizes the terminal**, as in any app. It never shows "This
+keyboard, and **the keyboard resizes the terminal**, as in any app. With the keyboard down the
+terminal runs into the bottom inset, to the screen's rounded corners. It never shows "This
 computer": nothing runs on the device, so the core's own machine goes by the name it was added
 under (`Model::set_local_name`).
 
@@ -89,12 +90,17 @@ the desktop's popups:
   no repeats), as on the desktop.
 - **The key bar** (`ios::keybar`, `ios::view::keybar`) sits on the on-screen keyboard while it's
   up for a terminal, in the keyboard's own dark look: esc, ctrl, opt, cmd, the prefix (⌃G), tab,
-  the arrows, paste and hide. A single tap on a modifier applies it to the next key, and the key
+  the arrows, paste and hide (paste and hide are Lucide icons: a clipboard, a down arrow). A single tap on a modifier applies it to the next key, and the key
   stays lit in system blue until that key is sent; a double tap latches it, filled blue, until
   it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a ctrl-s ctrl-t). The prefix
   sends ctrl-g before its key. Esc, tab, the arrows and what the keyboard types carry them.
-  Paste pastes the clipboard into the terminal. Hide puts the keyboard and the key bar away and
-  gives their rows back to the terminal.
+  Paste pastes the clipboard into the terminal. On iPad, Hide puts the keyboard and the key bar
+  away and gives their rows back to the terminal.
+- **On iPhone the keys don't fit across**: they scroll sideways under a swipe (a swipe presses
+  nothing), and a keyboard button pinned on the right, outside the scroll, puts the keyboard away
+  (a down arrow) or brings it up (a keyboard). The bar stays under a terminal either way, its
+  keys working without the keyboard, and with the keyboard down its tray runs into the bottom
+  inset, its keys above the home indicator.
 - **The keyboard's own dismiss key** puts it away for good: the app stops asking for it until a
   terminal is tapped again, and a text field that had the focus keeps it away until the next
   tap or another focus (scrolling the list behind it leaves it away).
@@ -112,7 +118,9 @@ the desktop's popups:
   same. Lists scroll under the finger.
 - **A long press on a terminal selects** the word under the finger, with iOS's blue handles at
   its ends to drag, and the edit menu over it: Copy (to the clipboard), Paste, Select All, and
-  More…, which opens the terminal's own menu (rename, split, zoom). A tap puts it away.
+  More…, which opens the terminal's own menu (rename, split, zoom). A tap puts it away. The
+  keyboard stays as it was: putting it away would move the terminal and the selection with it,
+  so only its hide key does.
 - The iPad's pointer (trackpad or mouse) is a mouse, as on the desktop: a drag on a terminal
   selects, a right-click opens the terminal's menu, and the trackpad's two fingers and a mouse
   wheel scroll (a pan recognizer with scroll types, as those come with no touches).
