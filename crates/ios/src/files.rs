@@ -9,15 +9,25 @@ pub const MAX_BYTES: u64 = herdr_frontend::link::PUT_MAX_BYTES;
 
 /// Types an item may have that aren't a file to send: where it came from, or text, which a paste
 /// pastes as text.
-const NOT_FILES: [&str; 8] = [
+const NOT_FILES: [&str; 9] = [
     "public.url",
     "public.file-url",
     "public.text",
     "public.plain-text",
     "public.utf8-plain-text",
     "public.utf16-plain-text",
+    "com.apple.traditional-mac-plain-text",
     "public.html",
     "public.rtf",
+];
+
+/// Type prefixes that aren't the file either: what Photos (its id in the library) and Files
+/// (its node for the file) add to an item, and unregistered types.
+const NOT_FILE_PREFIXES: [&str; 4] = [
+    "dyn.",
+    "com.apple.mobileslideshow.",
+    "com.apple.DocumentManager.",
+    "com.apple.coredevice.",
 ];
 
 /// Image types agents read as they are (Claude's: PNG, JPEG, GIF, WebP), by type and extension.
@@ -35,9 +45,9 @@ pub fn type_to_read(types: &[String], image: bool) -> Option<&str> {
         .iter()
         .find_map(|(t, _)| types.iter().find(|have| have == t));
     let file = || {
-        types
-            .iter()
-            .find(|t| !NOT_FILES.contains(&t.as_str()) && !t.starts_with("dyn."))
+        types.iter().find(|t| {
+            !NOT_FILES.contains(&t.as_str()) && !NOT_FILE_PREFIXES.iter().any(|p| t.starts_with(p))
+        })
     };
     if image {
         readable.or_else(file)
@@ -128,6 +138,31 @@ mod tests {
         let text = types(&["public.utf8-plain-text", "public.html"]);
         assert_eq!(type_to_read(&text, false), None);
         assert_eq!(type_to_read(&types(&["dyn.ah62d4rv4ge80"]), false), None);
+    }
+
+    #[test]
+    fn what_photos_and_files_add_to_an_item_is_not_the_file() {
+        let photo = types(&[
+            "public.jpeg",
+            "com.apple.mobileslideshow.asset.localidentifier",
+        ]);
+        assert_eq!(type_to_read(&photo, true), Some("public.jpeg"));
+        let id_first = types(&[
+            "com.apple.mobileslideshow.asset.localidentifier",
+            "public.heic",
+        ]);
+        assert_eq!(type_to_read(&id_first, false), Some("public.heic"));
+        // A file copied in Files: its node in Files comes first, then the file's own type.
+        let copied = types(&[
+            "com.apple.DocumentManager.FINode.File",
+            "com.apple.macbinary-archive",
+        ]);
+        assert_eq!(
+            type_to_read(&copied, false),
+            Some("com.apple.macbinary-archive")
+        );
+        let synced = types(&["com.apple.coredevice.dtpasteboardd.sync"]);
+        assert_eq!(type_to_read(&synced, false), None);
     }
 
     #[test]

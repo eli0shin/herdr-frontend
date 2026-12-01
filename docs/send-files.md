@@ -36,8 +36,12 @@ Every terminal is on another machine, so a paste or a pick always sends.
   pastes as text, as before. A clipboard with no text sends its items: a copied photo, an image
   from a web page, files copied in Files. "Paste an image" (Ctrl+Shift+V) sends only an image,
   even when there's text too.
-- The host (`crates/ios/src/host/send.rs`) reads each item off the main thread
-  (`NSItemProvider`'s file representation). An image is read as PNG, JPEG, GIF or WebP when the
+- The host (`crates/ios/src/host/send.rs`) reads each item off the main thread, as a file
+  (`NSItemProvider`'s file representation), of the item's own type: not what Photos (its id in
+  the library) or Files (its node for the file) add beside it.
+- Pasting from another app needs the person's leave: iOS asks each time ("Allow Paste") unless
+  Settings › Apps › herdr-frontend › Paste from Other Apps allows it. When iOS refuses, a toast
+  says so ("Pasting from other apps isn't allowed") and where to allow it. An image is read as PNG, JPEG, GIF or WebP when the
   item has one; else (HEIC, TIFF) it's made into a JPEG, since agents can't read the others. Any
   other file goes as it is.
 - An image over 8 MB is made a JPEG at lower qualities, then smaller, until it fits; agents

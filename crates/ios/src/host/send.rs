@@ -37,7 +37,7 @@ pub fn paste(address: String, image_only: bool) -> Option<String> {
 }
 
 /// Reads each item in `providers` off the main thread, in order, then sends what could be read
-/// to `address`'s terminal in one batch.
+/// to `address`'s terminal in one batch. When nothing could be, a toast says why.
 pub fn load(address: String, providers: Vec<Retained<NSItemProvider>>) {
     if providers.is_empty() {
         return;
@@ -46,6 +46,7 @@ pub fn load(address: String, providers: Vec<Retained<NSItemProvider>>) {
         address,
         uploads: Mutex::new(vec![None; providers.len()]),
         left: Mutex::new(providers.len()),
+        refused: Mutex::new(None),
     });
     let image = NSString::from_str("public.image");
     for (at, provider) in providers.iter().enumerate() {
@@ -59,13 +60,19 @@ pub fn load(address: String, providers: Vec<Retained<NSItemProvider>>) {
             batch.done(at, None);
             continue;
         };
-        let suggested = provider.suggestedName().map(|n| n.to_string());
+        let item = Item {
+            suggested: provider.suggestedName().map(|n| n.to_string()),
+            image: is_image,
+        };
         let batch = batch.clone();
-        let handler = RcBlock::new(move |url: *mut NSURL, _error: *mut NSError| {
-            // SAFETY: the URL the handler is given, valid for its call; null on an error.
-            let url = unsafe { url.as_ref() };
-            let upload = url.and_then(|url| read(url, suggested.as_deref(), is_image));
-            batch.done(at, upload);
+        let handler = RcBlock::new(move |url: *mut NSURL, error: *mut NSError| {
+            // SAFETY: the URL and error the handler is given, valid for its call; null when
+            // absent.
+            let (url, error) = unsafe { (url.as_ref(), error.as_ref()) };
+            if let Some(error) = error {
+                batch.refused(error);
+            }
+            batch.done(at, url.and_then(|url| from_file(url, &item)));
         });
         // SAFETY: the handler is `Send` (it holds only `Send` data) and copies what it needs
         // from the file before it returns, as the file goes after.
@@ -78,17 +85,51 @@ pub fn load(address: String, providers: Vec<Retained<NSItemProvider>>) {
     }
 }
 
+/// How one item goes.
+struct Item {
+    /// What it calls itself.
+    suggested: Option<String>,
+    image: bool,
+}
+
 /// One paste's items, as they're read.
 struct Batch {
     address: String,
     uploads: Mutex<Vec<Option<Upload>>>,
     left: Mutex<usize>,
+    /// Why iOS wouldn't hand an item over (a toast's title and body), for when none could be
+    /// read.
+    refused: Mutex<Option<(String, String)>>,
 }
 
 impl Batch {
+    /// iOS wouldn't hand an item over. Pasting from another app needs the person's leave:
+    /// iOS asks each time, unless Settings allows it; "Don't Allow" fails every read.
+    fn refused(&self, error: &NSError) {
+        // `PBErrorDomain` 13, "Operation not authorized", under the item provider's own.
+        let unauthorized =
+            |e: &NSError| e.domain().to_string() == "PBErrorDomain" && e.code() == 13;
+        let why =
+            if unauthorized(error) || error.underlyingErrors().iter().any(|e| unauthorized(&e)) {
+                (
+                    "Pasting from other apps isn't allowed".to_owned(),
+                    "Allow it in Settings › Apps › herdr-frontend".to_owned(),
+                )
+            } else {
+                (
+                    "Couldn't paste".to_owned(),
+                    error.localizedDescription().to_string(),
+                )
+            };
+        self.refused
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert(why);
+    }
+
     /// Item `at` was read, or couldn't be. Once every item has been, what could be read goes to
     /// the app, on the main thread.
-    fn done(self: &Arc<Self>, at: usize, upload: Option<Upload>) {
+    fn done(&self, at: usize, upload: Option<Upload>) {
         self.uploads.lock().unwrap_or_else(PoisonError::into_inner)[at] = upload;
         let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
         *left -= 1;
@@ -100,50 +141,58 @@ impl Batch {
                 .into_iter()
                 .flatten()
                 .collect();
-        if uploads.is_empty() {
-            return;
-        }
+        let refused = self
+            .refused
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         let address = self.address.clone();
         dispatch2::DispatchQueue::main().exec_async(move || {
-            super::with_host(|host| host.send_files(&address, uploads));
+            super::with_host(|host| match (uploads.is_empty(), refused) {
+                (false, _) => host.send_files(&address, uploads),
+                (true, Some((title, body))) => host.toast_error(&title, &body),
+                (true, None) => {}
+            });
         });
     }
 }
 
-/// The file at `url` (the copy an item was read into), as it goes: under its own name, an image
-/// agents can't read as a JPEG, and one too big made smaller.
-fn read(url: &NSURL, suggested: Option<&str>, image: bool) -> Option<Upload> {
+/// The file at `url`, the copy `item` was read into, as it goes: under its own name, an image
+/// agents can't read as a JPEG, and one too big made smaller. Any other file over the limit is
+/// read just far enough to be refused for it, which the app then says.
+fn from_file(url: &NSURL, item: &Item) -> Option<Upload> {
     let path = url.to_file_path()?;
-    let data = if image {
-        // Decoded whole, to be made a JPEG or smaller.
-        std::fs::read(&path).ok()?
+    let file = std::fs::File::open(&path).ok()?;
+    let mut data = Vec::new();
+    file.take(if item.image {
+        u64::MAX
     } else {
-        // Enough to know it's too big, which the app then says, without holding all of it.
-        let mut data = Vec::new();
-        std::fs::File::open(&path)
-            .ok()?
-            .take(files::MAX_BYTES + 1)
-            .read_to_end(&mut data)
-            .ok()?;
-        data
-    };
-    let file = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        files::MAX_BYTES + 1
+    })
+    .read_to_end(&mut data)
+    .ok()?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
     let extension = path
         .extension()
         .map(|e| e.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let too_big = data.len() as u64 > files::MAX_BYTES;
+    let jpeg = (item.image && (!files::readable_image(&extension) || too_big))
+        .then(|| jpeg_that_fits(&data))
+        .flatten();
+    let (mut data, extension) = match jpeg {
+        Some(jpeg) => (jpeg, Some("jpg")),
+        None => (data, None),
+    };
+    data.truncate(files::MAX_BYTES as usize + 1);
     let fallback = format!("herdr-paste-{}", stamp());
-    let (data, extension) =
-        if image && (!files::readable_image(&extension) || data.len() as u64 > files::MAX_BYTES) {
-            match jpeg_that_fits(&data) {
-                Some(jpeg) => (jpeg, Some("jpg")),
-                None => (data, None),
-            }
-        } else {
-            (data, None)
-        };
     Some(Upload::Bytes {
-        name: files::file_name(suggested, file.as_deref(), &fallback, extension),
+        name: files::file_name(
+            item.suggested.as_deref(),
+            name.as_deref(),
+            &fallback,
+            extension,
+        ),
         data: data.into(),
     })
 }

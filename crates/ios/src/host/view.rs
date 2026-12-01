@@ -560,6 +560,12 @@ impl Host {
         self.wake();
     }
 
+    /// An in-app error toast (what the host couldn't do).
+    pub fn toast_error(&mut self, title: &str, body: &str) {
+        self.layer.runtime_mut().state.ios_error(title, body);
+        self.wake();
+    }
+
     /// Font files were picked in Files and copied in: the first one's family draws the
     /// terminals.
     pub fn fonts_imported(&mut self, family: String) {

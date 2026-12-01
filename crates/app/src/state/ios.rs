@@ -698,6 +698,11 @@ impl State {
         self.after_input(tx);
     }
 
+    /// An error toast for something the host couldn't do (a paste iOS refused).
+    pub fn ios_error(&mut self, title: &str, body: &str) {
+        self.toast(model::Toast::new(model::Level::Error, title, body));
+    }
+
     /// What the app asked the host to do since the last call.
     pub fn take_ios_requests(&mut self) -> Vec<Request> {
         self.ios
