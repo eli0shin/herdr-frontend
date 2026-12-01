@@ -754,3 +754,48 @@ fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
         "down to the keyboard, not behind it: {r:?}"
     );
 }
+
+#[test]
+fn a_narrow_drawer_row_keeps_its_ticket_off_the_workers_chip() {
+    let (mut rt, _, _) = runtime_on("drawer-chips", (300.0, 874.0), fixtures::agents_core());
+    rt.update(|s, tx| s.ios_sidebar(true, tx));
+    frames(&mut rt, 3);
+    let at = |rt: &Runtime<State>, end: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.path.ends_with(end) && !e.exiting)
+            .unwrap_or_else(|| panic!("{end}"))
+            .rect
+    };
+    let place = at(&rt, "ag-t12/body/line2/where");
+    let ticket = at(&rt, "ag-t12/body/line2/where/ticket");
+    let workers = at(&rt, "ag-t12/body/line2/workers");
+    assert!(
+        ticket[0] + ticket[2] <= workers[0] && ticket[0] + ticket[2] <= place[0] + place[2] + 0.5,
+        "the ticket {ticket:?} stays in its place {place:?}, off the workers {workers:?}"
+    );
+}
+
+#[test]
+fn a_tap_outside_the_sidebars_menus_closes_them() {
+    let (mut rt, _, _) = runtime_on("menus-tap-away", PAD, fixtures::agents_core());
+    for (button, popup) in [
+        ("ag-sort", model::Popup::SortMenu),
+        ("ag-machines", model::Popup::AgentMachines),
+    ] {
+        tap(&mut rt, button);
+        assert!(
+            matches!(rt.state.model.mode(), model::Mode::Popup(p) if p.popup() == Some(popup)),
+            "{button} opens its menu: {:?}",
+            rt.state.model.mode()
+        );
+        // Over the terminal, far from the menu.
+        rt.touch(9, TouchPhase::Started, PAD.0 - 60.0, PAD.1 - 120.0, 0.0);
+        rt.touch(9, TouchPhase::Ended, PAD.0 - 60.0, PAD.1 - 120.0, 0.05);
+        frames(&mut rt, 2);
+        assert!(
+            !matches!(rt.state.model.mode(), model::Mode::Popup(_)),
+            "a tap away closes {button}'s menu"
+        );
+    }
+}
