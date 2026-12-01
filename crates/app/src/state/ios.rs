@@ -686,6 +686,23 @@ impl State {
         self.after_input(tx);
     }
 
+    /// Files the host read from the clipboard (or a picker) for `address`'s terminal: sent to
+    /// its machine, and their paths there pasted (`docs/send-files.md`).
+    pub fn ios_send(
+        &mut self,
+        address: &str,
+        uploads: Vec<crate::link::Upload>,
+        tx: &mut rune::Tx,
+    ) {
+        self.send(address, uploads);
+        self.after_input(tx);
+    }
+
+    /// An error toast for something the host couldn't do (a paste iOS refused).
+    pub fn ios_error(&mut self, title: &str, body: &str) {
+        self.toast(model::Toast::new(model::Level::Error, title, body));
+    }
+
     /// What the app asked the host to do since the last call.
     pub fn take_ios_requests(&mut self) -> Vec<Request> {
         self.ios
@@ -704,6 +721,7 @@ impl State {
     /// [`State::connect`] puts a core back, as after a dropped connection.
     pub fn disconnect(&mut self, why: &str) {
         std::mem::replace(&mut self.link, Box::new(Offline)).close_in_background();
+        self.end_sends("the app went to the background before it was sent");
         self.started = false;
         self.lost(why.to_owned());
     }

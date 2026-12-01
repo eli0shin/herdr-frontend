@@ -1354,3 +1354,81 @@ fn every_terminal_is_on_another_machine_so_a_pasted_file_is_sent_there() {
     frames(&mut rt, 3);
     assert_eq!(fake.core().puts.len(), 2);
 }
+
+#[test]
+fn what_the_host_read_from_the_clipboard_is_sent_and_its_paths_pasted() {
+    use herdr_frontend::ios::Request;
+    use herdr_frontend::link::Upload;
+    use model::{Action, TerminalAction};
+    let (mut rt, fake, _) = runtime_with_core("ios-send");
+    // "Paste an image" asks the host for the clipboard's image, not its text.
+    rt.update(|s: &mut State, tx| {
+        s.step(tx.clock(), Action::Terminal(TerminalAction::PasteImage));
+    });
+    frames(&mut rt, 1);
+    let address = match &rt.state.take_ios_requests()[..] {
+        [Request::PasteImage(address)] => address.clone(),
+        other => panic!("{other:?}"),
+    };
+    let photo = Upload::Bytes {
+        name: "IMG_0042.jpg".into(),
+        data: vec![1, 2, 3].into(),
+    };
+    rt.update(|s: &mut State, tx| s.ios_send(&address, vec![photo.clone()], tx));
+    frames(&mut rt, 3);
+    assert_eq!(fake.core().puts, [(address.clone(), vec![photo])]);
+    let typed: Vec<u8> = fake
+        .sent_to(&address)
+        .iter()
+        .filter_map(|o| match o {
+            herdr_frontend::link::Out::Input(bytes) => Some(bytes.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let typed = String::from_utf8(typed).unwrap();
+    assert!(typed.contains("/there/IMG_0042.jpg "), "{typed:?}");
+}
+
+#[test]
+fn going_to_the_background_ends_an_upload_under_way_and_says_so() {
+    use herdr_frontend::link::Upload;
+    let (mut rt, fake, _) = runtime_with_core("send-background");
+    fake.core().hold_puts = true;
+    let upload = Upload::Bytes {
+        name: "shot.png".into(),
+        data: vec![7u8; 2 << 20].into(),
+    };
+    rt.update(|s: &mut State, tx| s.ios_send("t1", vec![upload], tx));
+    frames(&mut rt, 40);
+    let titles = |rt: &Runtime<State>| -> Vec<(String, String)> {
+        rt.state
+            .toasts
+            .shown
+            .iter()
+            .map(|t| (t.toast.title.clone(), t.toast.body.clone()))
+            .collect()
+    };
+    assert_eq!(
+        titles(&rt),
+        [(
+            "Sending shot.png to MacBook".to_owned(),
+            "1.0 of 2.0 MB".to_owned()
+        )]
+    );
+    // The core is let go, so no answer will come: the sending toast goes, and the file is
+    // reported as not sent.
+    rt.state.disconnect("in the background");
+    // Nothing draws in the background: the next frame comes once the app is back, well after
+    // a toast's 8 s, and the failure still shows then.
+    rt.invalidate();
+    rt.frame(30.0);
+    frames(&mut rt, 2);
+    assert_eq!(
+        titles(&rt),
+        [(
+            "Couldn't send shot.png to MacBook".to_owned(),
+            "The app went to the background before it was sent".to_owned()
+        )]
+    );
+}

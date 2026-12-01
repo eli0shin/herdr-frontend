@@ -21,6 +21,9 @@ pub const SHOW_AFTER: f64 = 0.5;
 pub struct Sends {
     next: u64,
     batches: BTreeMap<u64, Batch>,
+    /// Batches ended with no answer, their failures for the next pump to show: the app may not
+    /// draw again until it's back in front, and a toast shown before then would have run out.
+    ended: Vec<(String, Vec<PutFailed>)>,
 }
 
 /// One [`Link::put`] under way.
@@ -29,6 +32,8 @@ struct Batch {
     address: String,
     /// The file's name, or "3 files".
     what: String,
+    /// Each file's name, for the toasts if the batch never ends.
+    names: Vec<String>,
     started: f64,
     sent: u64,
     total: u64,
@@ -73,6 +78,10 @@ impl State {
         if uploads.is_empty() {
             return;
         }
+        let names: Vec<String> = uploads
+            .iter()
+            .map(|u| u.name().unwrap_or_else(|| "a file".into()))
+            .collect();
         let what = match uploads.as_slice() {
             [one] => one.name().unwrap_or_else(|| "a file".into()),
             many => format!("{} files", many.len()),
@@ -84,6 +93,7 @@ impl State {
             Batch {
                 address: address.to_owned(),
                 what,
+                names,
                 started: self.now,
                 sent: 0,
                 total: 0,
@@ -110,14 +120,43 @@ impl State {
     }
 
     /// Batch `id` is over: its paths are pasted, in order, and what failed says why.
+    /// An answer for a batch already ended ([`State::end_sends`]) is dropped.
     pub(super) fn sent(&mut self, id: u64, address: &str, paths: &[String], failed: &[PutFailed]) {
-        if let Some(toast) = self.sends.batches.remove(&id).and_then(|b| b.toast) {
+        let Some(batch) = self.sends.batches.remove(&id) else {
+            return;
+        };
+        if let Some(toast) = batch.toast {
             self.toasts.release(toast);
             self.redraw = true;
         }
         if !paths.is_empty() {
             self.paste_text(address, &quote_paths(paths));
         }
+        self.sent_failures(address, failed);
+    }
+
+    /// Ends every batch under way, as failed for `why`: the core they went to was let go (the
+    /// iOS app went to the background), so no answer will come, and their toasts would stay.
+    pub(super) fn end_sends(&mut self, why: &str) {
+        for (_, batch) in std::mem::take(&mut self.sends.batches) {
+            if let Some(toast) = batch.toast {
+                self.toasts.release(toast);
+                self.redraw = true;
+            }
+            let failed: Vec<PutFailed> = batch
+                .names
+                .into_iter()
+                .map(|name| PutFailed {
+                    name,
+                    why: why.to_owned(),
+                })
+                .collect();
+            self.sends.ended.push((batch.address, failed));
+        }
+    }
+
+    /// One error toast for each file that couldn't be sent to `address`'s machine.
+    fn sent_failures(&mut self, address: &str, failed: &[PutFailed]) {
         let machine = self.machine_name(address);
         for failure in failed {
             self.toast(failed_toast(failure, &machine));
@@ -125,7 +164,11 @@ impl State {
     }
 
     /// Shows the toast of each upload that has gone on for [`SHOW_AFTER`]; on each pump.
+    /// The failures of batches that ended with no answer show now, for their full time.
     pub(super) fn show_sends(&mut self) {
+        for (address, failed) in std::mem::take(&mut self.sends.ended) {
+            self.sent_failures(&address, &failed);
+        }
         let now = self.now;
         let due: Vec<u64> = self
             .sends

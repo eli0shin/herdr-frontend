@@ -6,8 +6,8 @@ as on this one.
 
 The rules live in `crates/app/src/state/send.rs` (what goes where, the toasts) and
 `crates/app/src/link/put.rs` (the calls). Tests: `crates/app/tests/send_files.rs` (the fake core
-and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this computer) and
-`crates/app/tests/ios_input.rs`.
+and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this computer),
+`crates/app/tests/ios_input.rs` and `crates/ios/src/files.rs`.
 
 ## Where a terminal runs
 
@@ -27,6 +27,33 @@ and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this
 - **A terminal on another machine:** each file is sent beside it first (below) and the paths it
   landed at there are pasted, in order, as one paste. An image alone goes as
   `herdr-paste-<nanoseconds>.png`, since the program there can't read this clipboard.
+
+## On iOS
+
+Every terminal is on another machine, so a paste or a pick always sends.
+
+- **Paste** (the key bar's, the edit menu's, ⌘V on a hardware keyboard): the clipboard's text
+  pastes as text, as before. A clipboard with no text sends its items: a copied photo, an image
+  from a web page, files copied in Files. "Paste an image" (Ctrl+Shift+V) sends only an image,
+  even when there's text too.
+- The host (`crates/ios/src/host/send.rs`) reads each item off the main thread, as a file
+  (`NSItemProvider`'s file representation), of the item's own type: not what Photos (its id in
+  the library) or Files (its node for the file) add beside it. An image is read as PNG, JPEG,
+  GIF or WebP when the item has one; else (HEIC, TIFF) it's made into a JPEG, since agents
+  can't read the others. Any other file goes as it is.
+- Pasting from another app needs the person's leave: iOS asks each time ("Allow Paste") unless
+  Settings › Apps › herdr-frontend › Paste from Other Apps allows it. When iOS refuses, a toast
+  says so ("Pasting from other apps isn't allowed") and where to allow it.
+- An image over 8 MB is made a JPEG at lower qualities, then smaller, until it fits; agents
+  scale images down anyway. A file over 8 MB isn't sent, and says so.
+- A file goes under the item's own name, else the name of the copy iOS hands over, with the
+  copy's extension when the name has none, and `herdr-paste-<nanoseconds>` with neither
+  (`crates/ios/src/files.rs`); an image made a JPEG ends in `.jpg`.
+- The items of one paste go as one batch, in order, through `State::ios_send`. Items still
+  being read when the app connects to another machine are dropped, never sent to the same
+  address there. Going to the background lets the core go, so an upload under way ends: its
+  toast goes, and each of its files says it wasn't sent once the app is back. Items read then, or
+  before the core has connected, go once the app is in front and connected.
 
 ## How a file gets there
 

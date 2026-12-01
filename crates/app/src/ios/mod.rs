@@ -151,8 +151,11 @@ pub enum Request {
     Connect(Machine),
     /// Put this text on the clipboard.
     Copy(String),
-    /// Read the clipboard's text and paste it into this terminal (`State::ios_pasted`).
+    /// Paste the clipboard into this terminal: its text (`State::ios_pasted`), else its images
+    /// and files, sent to the terminal's machine (`State::ios_send`).
     Paste(String),
+    /// Send the clipboard's image to this terminal's machine, even when it has text too.
+    PasteImage(String),
     /// Let the person pick font files in Files, and import them.
     ImportFont,
     /// Send these keys, as if typed (the key bar's).

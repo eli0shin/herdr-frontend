@@ -31,6 +31,7 @@ use rune::{GesturePhase, PhysicalInput, TouchPhase, WheelEvent};
 
 use herdr_frontend::State;
 use herdr_frontend::ios::{Device, Machine, Press, Request};
+use herdr_frontend::state::Status;
 
 use crate::app::{Boot, Connection};
 use crate::keys;
@@ -65,6 +66,18 @@ pub struct Host {
     landed: Option<(u64, f32, f32)>,
     /// The connection's status as an open settings page last showed it.
     status_seen: String,
+    /// Which state the app is on: one more each time it connects to another machine, so items
+    /// read for a terminal on the last one aren't sent to the same address on this one.
+    era: u64,
+    /// What items read in the background, or before the core connected, brought: sent once the
+    /// app is in front and connected ([`Host::unwait`]), not into a core that was let go.
+    waiting: Vec<Waiting>,
+}
+
+/// What [`Host::waiting`] holds.
+enum Waiting {
+    Files(u64, String, Vec<herdr_frontend::link::Upload>),
+    Toast(u64, String, String),
 }
 
 /// Whether touch `id` lifting at `x`, `y` is a tap: it lifts near where it `landed`.
@@ -87,6 +100,7 @@ impl Host {
     fn tick(&mut self) {
         let frame = self.layer.frame();
         let asked = self.serve();
+        self.unwait();
         // An open settings page follows the connection's news (Connecting…, Connected).
         let status = format!("{:?}", self.layer.runtime().state.status);
         if status != self.status_seen {
@@ -115,14 +129,8 @@ impl Host {
                     more = true;
                 }
                 Request::Copy(text) => super::ui::copy(&text),
-                Request::Paste(address) => {
-                    if let Some(text) = super::ui::pasted() {
-                        self.layer
-                            .runtime_mut()
-                            .update(|s, tx| s.ios_pasted(&address, &text, tx));
-                        more = true;
-                    }
-                }
+                Request::Paste(address) => more |= self.paste(address, false),
+                Request::PasteImage(address) => more |= self.paste(address, true),
                 Request::ImportFont => {
                     super::ui::pick_fonts(&self.view, crate::app::fonts(&self.boot.home));
                 }
@@ -168,6 +176,7 @@ impl Host {
         rt.state = state;
         State::setup(&mut rt.state, super::waker());
         self.connection = connection;
+        self.era += 1;
         self.layout();
         super::settings::refresh_soon();
     }
@@ -543,6 +552,79 @@ impl Host {
             }
             _ => {}
         }
+        self.wake();
+    }
+
+    /// The clipboard into `address`'s terminal: its text pasted now (true), else its images and
+    /// files read and sent there ([`super::send::paste`]).
+    fn paste(&mut self, address: String, image_only: bool) -> bool {
+        let Some(text) = super::send::paste(address.clone(), image_only, self.era) else {
+            return false;
+        };
+        self.layer
+            .runtime_mut()
+            .update(|s, tx| s.ios_pasted(&address, &text, tx));
+        true
+    }
+
+    /// Whether what [`Host::waiting`] holds can go: the app is in front and its core connected,
+    /// or failing to connect (the files then say so, rather than wait with no sign).
+    fn can_send(&self) -> bool {
+        !self.background
+            && matches!(
+                self.layer.runtime().state.status,
+                Status::Connected | Status::Down(_)
+            )
+    }
+
+    /// Sends what waited, once it can go; after a frame, so a toast's time starts now.
+    fn unwait(&mut self) {
+        if self.waiting.is_empty() || !self.can_send() {
+            return;
+        }
+        for waiting in std::mem::take(&mut self.waiting) {
+            match waiting {
+                Waiting::Files(era, address, uploads) => self.send_files(era, &address, uploads),
+                Waiting::Toast(era, title, body) => self.toast_error(era, &title, &body),
+            }
+        }
+    }
+
+    /// Files read for `address`'s terminal (`super::send`) in `era`: sent to its machine, unless
+    /// the app has connected to another one since. While the app is in the background, or its
+    /// core is still connecting, they wait ([`Host::unwait`]).
+    pub fn send_files(
+        &mut self,
+        era: u64,
+        address: &str,
+        uploads: Vec<herdr_frontend::link::Upload>,
+    ) {
+        if era != self.era {
+            return;
+        }
+        if !self.can_send() {
+            self.waiting
+                .push(Waiting::Files(era, address.to_owned(), uploads));
+            self.wake();
+            return;
+        }
+        self.layer
+            .runtime_mut()
+            .update(|s, tx| s.ios_send(address, uploads, tx));
+        self.wake();
+    }
+
+    /// An in-app error toast (what the host couldn't do).
+    pub fn toast_error(&mut self, era: u64, title: &str, body: &str) {
+        if era != self.era {
+            return;
+        }
+        if self.background {
+            self.waiting
+                .push(Waiting::Toast(era, title.to_owned(), body.to_owned()));
+            return;
+        }
+        self.layer.runtime_mut().state.ios_error(title, body);
         self.wake();
     }
 
@@ -966,6 +1048,8 @@ impl MetalView {
             scrolled: (0.0, 0.0),
             landed: None,
             status_seen: String::new(),
+            era: 0,
+            waiting: Vec::new(),
         });
         super::with_host(Host::layout);
         // `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at
