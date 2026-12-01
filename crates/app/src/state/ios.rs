@@ -680,6 +680,18 @@ impl State {
         }
     }
 
+    /// The key bar's share: photos or files picked for the focused terminal, sent to its
+    /// machine.
+    pub fn ios_share(&mut self) {
+        let Some(address) = self
+            .keyboard_surface()
+            .and_then(|pane| self.surface_address(&pane))
+        else {
+            return;
+        };
+        self.ios_request(Request::Share(address));
+    }
+
     /// The clipboard's text, read by the host for a paste into `address`'s terminal.
     pub fn ios_pasted(&mut self, address: &str, text: &str, tx: &mut rune::Tx) {
         self.paste_text(address, text);

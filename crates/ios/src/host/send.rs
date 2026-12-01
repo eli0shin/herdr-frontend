@@ -1,9 +1,11 @@
 //! Images and files for a terminal on another machine (`docs/send-files.md` "On iOS"): the
-//! clipboard's items (and, in time, a picker's), read off the main thread, an image made into a
-//! JPEG an agent can read when it isn't one and made smaller when it's too big, then handed to
-//! the app, which sends them and pastes their paths there (`State::ios_send`).
+//! clipboard's items and what the key bar's share picks (`super::share`), read off the main
+//! thread, an image made into a JPEG an agent can read when it isn't one and made smaller when
+//! it's too big, then handed to the app, which sends them and pastes their paths there
+//! (`State::ios_send`).
 
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use block2::RcBlock;
@@ -161,12 +163,54 @@ impl Batch {
     }
 }
 
-/// The file at `url`, the copy `item` was read into, as it goes: under its own name, an image
-/// agents can't read as a JPEG, and one too big made smaller. Any other file over the limit is
-/// read just far enough to be refused for it, which the app then says.
+/// The file at `url`, the copy `item` was read into.
 fn from_file(url: &NSURL, item: &Item) -> Option<Upload> {
-    let path = url.to_file_path()?;
-    let file = std::fs::File::open(&path).ok()?;
+    from_path(&url.to_file_path()?, item)
+}
+
+/// Sends the files at `paths` (copies a picker made, which go once read) to `address`'s
+/// terminal, read off the main thread, if the host is still in `era`.
+pub fn send_paths(address: String, era: u64, paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("ios-picked".into())
+        .spawn(move || {
+            let uploads: Vec<Upload> = paths
+                .iter()
+                .filter_map(|path| {
+                    let image = path
+                        .extension()
+                        .is_some_and(|e| files::image_extension(&e.to_string_lossy()));
+                    let upload = from_path(
+                        path,
+                        &Item {
+                            suggested: None,
+                            image,
+                        },
+                    );
+                    let _ = std::fs::remove_file(path);
+                    upload
+                })
+                .collect();
+            if uploads.is_empty() {
+                return;
+            }
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                super::with_host(|host| host.send_files(era, &address, uploads));
+            });
+        });
+    if let Err(e) = spawned {
+        eprintln!("herdr-frontend-ios: can't read the picked files: {e}");
+    }
+}
+
+/// The file at `path`, as it goes: under its own name, an image agents can't read as a JPEG,
+/// and one too big made smaller. Any other file over the limit is read just far enough to be
+/// refused for it, which the app then says.
+fn from_path(path: &Path, item: &Item) -> Option<Upload> {
+    let file = std::fs::File::open(path).ok()?;
     let mut data = Vec::new();
     file.take(if item.image {
         u64::MAX

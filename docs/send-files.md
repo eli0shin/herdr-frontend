@@ -30,12 +30,21 @@ and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this
 
 ## On iOS
 
-Every terminal is on another machine, so a paste or a pick always sends.
+Every terminal is on another machine, so a paste or a pick always sends; the paths it pastes are
+the machine's.
 
 - **Paste** (the key bar's, the edit menu's, ⌘V on a hardware keyboard): the clipboard's text
   pastes as text, as before. A clipboard with no text sends its items: a copied photo, an image
   from a web page, files copied in Files. "Paste an image" (Ctrl+Shift+V) sends only an image,
   even when there's text too.
+- **Share** (the key bar's box with an arrow out of it) opens a menu by the key, Photos or Files,
+  then that picker (`crates/ios/src/host/share.rs`), each presented with no animation:
+  - Photos (`PHPickerViewController`, run outside the app, so it needs no access to the
+    library): images, as many as are picked, in the order picked, as JPEG where they're HEIC
+    (its compatible representation).
+  - Files (`UIDocumentPickerViewController`, import mode): any files, as many as are picked,
+    under their own names; Files' copies in the app are removed once read. An image among them
+    goes by its extension, as a paste's image goes by its type.
 - The host (`crates/ios/src/host/send.rs`) reads each item off the main thread, as a file
   (`NSItemProvider`'s file representation), of the item's own type: not what Photos (its id in
   the library) or Files (its node for the file) add beside it. An image is read as PNG, JPEG,

@@ -57,6 +57,14 @@ pub fn type_to_read(types: &[String], image: bool) -> Option<&str> {
     .map(String::as_str)
 }
 
+/// Whether a file with this extension is an image, made a JPEG when agents can't read it as it
+/// is or when it's too big (a picked file has its extension, not its item's types).
+pub fn image_extension(extension: &str) -> bool {
+    const OTHERS: [&str; 5] = ["heic", "heif", "tif", "tiff", "bmp"];
+    let extension = extension.to_ascii_lowercase();
+    readable_image(&extension) || OTHERS.contains(&extension.as_str())
+}
+
 /// Whether an image with this extension goes as it is: agents can't read the others (HEIC,
 /// TIFF), which go as JPEG.
 pub fn readable_image(extension: &str) -> bool {
@@ -163,6 +171,16 @@ mod tests {
         );
         let synced = types(&["com.apple.coredevice.dtpasteboardd.sync"]);
         assert_eq!(type_to_read(&synced, false), None);
+    }
+
+    #[test]
+    fn a_picked_files_extension_says_whether_its_an_image() {
+        for image in ["png", "JPG", "jpeg", "heic", "HEIF", "tiff", "webp"] {
+            assert!(image_extension(image), "{image}");
+        }
+        for not in ["pdf", "md", "mov", ""] {
+            assert!(!image_extension(not), "{not}");
+        }
     }
 
     #[test]
