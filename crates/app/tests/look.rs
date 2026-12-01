@@ -83,11 +83,14 @@ fn with_no_settings_file_the_window_is_elis_arctic_at_zoom_1_1() {
         "{:?}",
         root.rect
     );
-    // (Rune snaps them to the zoomed scale's device pixels.)
+    // (Rune snaps them to the zoomed scale's device pixels.) The top row is 38 pt less what it
+    // lends the panes for a row, which depends on the font this machine has.
     let brand = element(&rt, "brand");
+    let column = element(&rt, "work").rect[3];
+    let bar = rt.state.top_bar(column, 2.0 * 1.1).height;
     assert!(
-        near(brand.rect[2], 366.0) && near(brand.rect[3], 38.0),
-        "{:?}",
+        near(brand.rect[2], 366.0) && near(brand.rect[3], bar) && bar > 38.0 - 6.01,
+        "{:?}, the bar {bar}",
         brand.rect
     );
 
