@@ -721,6 +721,7 @@ impl State {
     /// [`State::connect`] puts a core back, as after a dropped connection.
     pub fn disconnect(&mut self, why: &str) {
         std::mem::replace(&mut self.link, Box::new(Offline)).close_in_background();
+        self.end_sends("the app went to the background before it was sent");
         self.started = false;
         self.lost(why.to_owned());
     }

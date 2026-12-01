@@ -46,9 +46,13 @@ Every terminal is on another machine, so a paste or a pick always sends.
   says so ("Pasting from other apps isn't allowed") and where to allow it.
 - An image over 8 MB is made a JPEG at lower qualities, then smaller, until it fits; agents
   scale images down anyway. A file over 8 MB isn't sent, and says so.
-- A file keeps its name, with its type's extension when the name has none
-  (`crates/ios/src/files.rs`); an image with no name goes as `herdr-paste-<nanoseconds>`.
-- The items of one paste go as one batch, in order, through `State::ios_send`.
+- A file goes under the item's own name, else the name of the copy iOS hands over, with the
+  copy's extension when the name has none, and `herdr-paste-<nanoseconds>` with neither
+  (`crates/ios/src/files.rs`); an image made a JPEG ends in `.jpg`.
+- The items of one paste go as one batch, in order, through `State::ios_send`. Items still
+  being read when the app connects to another machine are dropped, never sent to the same
+  address there. Going to the background lets the core go, so an upload under way ends: its
+  toast goes, and each of its files says it wasn't sent.
 
 ## How a file gets there
 

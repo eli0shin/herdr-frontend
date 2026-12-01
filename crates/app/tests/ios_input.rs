@@ -1389,3 +1389,42 @@ fn what_the_host_read_from_the_clipboard_is_sent_and_its_paths_pasted() {
     let typed = String::from_utf8(typed).unwrap();
     assert!(typed.contains("/there/IMG_0042.jpg "), "{typed:?}");
 }
+
+#[test]
+fn going_to_the_background_ends_an_upload_under_way_and_says_so() {
+    use herdr_frontend::link::Upload;
+    let (mut rt, fake, _) = runtime_with_core("send-background");
+    fake.core().hold_puts = true;
+    let upload = Upload::Bytes {
+        name: "shot.png".into(),
+        data: vec![7u8; 2 << 20].into(),
+    };
+    rt.update(|s: &mut State, tx| s.ios_send("t1", vec![upload], tx));
+    frames(&mut rt, 40);
+    let titles = |rt: &Runtime<State>| -> Vec<(String, String)> {
+        rt.state
+            .toasts
+            .shown
+            .iter()
+            .map(|t| (t.toast.title.clone(), t.toast.body.clone()))
+            .collect()
+    };
+    assert_eq!(
+        titles(&rt),
+        [(
+            "Sending shot.png to MacBook".to_owned(),
+            "1.0 of 2.0 MB".to_owned()
+        )]
+    );
+    // The core is let go, so no answer will come: the sending toast goes, and the file is
+    // reported as not sent.
+    rt.state.disconnect("in the background");
+    frames(&mut rt, 2);
+    assert_eq!(
+        titles(&rt),
+        [(
+            "Couldn't send shot.png to MacBook".to_owned(),
+            "The app went to the background before it was sent".to_owned()
+        )]
+    );
+}

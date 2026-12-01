@@ -18,8 +18,8 @@ use crate::files;
 
 /// Pastes the clipboard into `address`'s terminal: the text it holds, which the caller pastes,
 /// else its images and files, read and sent there. With `image_only` (the "paste an image" key)
-/// only an image, never the text.
-pub fn paste(address: String, image_only: bool) -> Option<String> {
+/// only an image, never the text. `era` is the host's, which the files are sent in.
+pub fn paste(address: String, image_only: bool, era: u64) -> Option<String> {
     if !image_only && let Some(text) = super::ui::pasted().filter(|t| !t.is_empty()) {
         return Some(text);
     }
@@ -32,18 +32,20 @@ pub fn paste(address: String, image_only: bool) -> Option<String> {
         .into_iter()
         .filter(|p| !image_only || p.hasItemConformingToTypeIdentifier(&image))
         .collect();
-    load(address, providers);
+    load(address, era, providers);
     None
 }
 
 /// Reads each item in `providers` off the main thread, in order, then sends what could be read
-/// to `address`'s terminal in one batch. When nothing could be, a toast says why.
-pub fn load(address: String, providers: Vec<Retained<NSItemProvider>>) {
+/// to `address`'s terminal in one batch, if the host is still in `era`. When nothing could be, a
+/// toast says why.
+pub fn load(address: String, era: u64, providers: Vec<Retained<NSItemProvider>>) {
     if providers.is_empty() {
         return;
     }
     let batch = Arc::new(Batch {
         address,
+        era,
         uploads: Mutex::new(vec![None; providers.len()]),
         left: Mutex::new(providers.len()),
         refused: Mutex::new(None),
@@ -95,6 +97,8 @@ struct Item {
 /// One paste's items, as they're read.
 struct Batch {
     address: String,
+    /// The host's era when it was pasted.
+    era: u64,
     uploads: Mutex<Vec<Option<Upload>>>,
     left: Mutex<usize>,
     /// Why iOS wouldn't hand an item over (a toast's title and body), for when none could be
@@ -146,11 +150,11 @@ impl Batch {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let address = self.address.clone();
+        let (address, era) = (self.address.clone(), self.era);
         dispatch2::DispatchQueue::main().exec_async(move || {
             super::with_host(|host| match (uploads.is_empty(), refused) {
-                (false, _) => host.send_files(&address, uploads),
-                (true, Some((title, body))) => host.toast_error(&title, &body),
+                (false, _) => host.send_files(era, &address, uploads),
+                (true, Some((title, body))) => host.toast_error(era, &title, &body),
                 (true, None) => {}
             });
         });
@@ -203,8 +207,14 @@ fn jpeg_that_fits(data: &[u8]) -> Option<Vec<u8>> {
     let mut image = UIImage::imageWithData(&NSData::with_bytes(data))?;
     let mut jpeg = Vec::new();
     // Each pass makes it 10 % smaller at least; the bound only guards a codec that won't shrink.
-    for _ in 0..20 {
-        for quality in files::QUALITIES {
+    for pass in 0..20 {
+        // Every quality at its own size, then only the last at each smaller one.
+        let qualities = if pass == 0 {
+            &files::QUALITIES[..]
+        } else {
+            &files::QUALITIES[files::QUALITIES.len() - 1..]
+        };
+        for &quality in qualities {
             jpeg = image.jpeg_representation(quality)?.to_vec();
             if jpeg.len() as u64 <= files::MAX_BYTES {
                 return Some(jpeg);

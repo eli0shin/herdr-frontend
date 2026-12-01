@@ -65,6 +65,9 @@ pub struct Host {
     landed: Option<(u64, f32, f32)>,
     /// The connection's status as an open settings page last showed it.
     status_seen: String,
+    /// Which state the app is on: one more each time it connects to another machine, so items
+    /// read for a terminal on the last one aren't sent to the same address on this one.
+    era: u64,
 }
 
 /// Whether touch `id` lifting at `x`, `y` is a tap: it lifts near where it `landed`.
@@ -162,6 +165,7 @@ impl Host {
         rt.state = state;
         State::setup(&mut rt.state, super::waker());
         self.connection = connection;
+        self.era += 1;
         self.layout();
         super::settings::refresh_soon();
     }
@@ -543,7 +547,7 @@ impl Host {
     /// The clipboard into `address`'s terminal: its text pasted now (true), else its images and
     /// files read and sent there ([`super::send::paste`]).
     fn paste(&mut self, address: String, image_only: bool) -> bool {
-        let Some(text) = super::send::paste(address.clone(), image_only) else {
+        let Some(text) = super::send::paste(address.clone(), image_only, self.era) else {
             return false;
         };
         self.layer
@@ -552,8 +556,17 @@ impl Host {
         true
     }
 
-    /// Files read for `address`'s terminal (`super::send`): sent to its machine.
-    pub fn send_files(&mut self, address: &str, uploads: Vec<herdr_frontend::link::Upload>) {
+    /// Files read for `address`'s terminal (`super::send`) in `era`: sent to its machine, unless
+    /// the app has connected to another one since.
+    pub fn send_files(
+        &mut self,
+        era: u64,
+        address: &str,
+        uploads: Vec<herdr_frontend::link::Upload>,
+    ) {
+        if era != self.era {
+            return;
+        }
         self.layer
             .runtime_mut()
             .update(|s, tx| s.ios_send(address, uploads, tx));
@@ -561,7 +574,10 @@ impl Host {
     }
 
     /// An in-app error toast (what the host couldn't do).
-    pub fn toast_error(&mut self, title: &str, body: &str) {
+    pub fn toast_error(&mut self, era: u64, title: &str, body: &str) {
+        if era != self.era {
+            return;
+        }
         self.layer.runtime_mut().state.ios_error(title, body);
         self.wake();
     }
@@ -986,6 +1002,7 @@ impl MetalView {
             scrolled: (0.0, 0.0),
             landed: None,
             status_seen: String::new(),
+            era: 0,
         });
         super::with_host(Host::layout);
         // `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at
