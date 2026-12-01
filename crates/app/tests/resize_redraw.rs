@@ -28,6 +28,9 @@ use support::IsolatedCore;
 
 const WAIT: Duration = Duration::from_secs(30);
 
+/// The grid the terminal starts at, which isn't the pane's at any of the window sizes below.
+const START: (u16, u16) = (90, 20);
+
 /// Draws every row of the screen, `row N of COLSxROWS` padded to the last column, which holds
 /// `|`, on the alternate screen; again on every SIGWINCH, as fast as a shell can (`printf` is a
 /// builtin, so nothing forks but `stty`). Output parsed at a narrower grid than the one it was
@@ -116,9 +119,20 @@ fn frames(rt: &mut Runtime<State>, d: Duration) {
     }
 }
 
-/// Frames until the app shows the core's screen at the core's grid, failing with the first rows
-/// that differ.
-fn shows_the_core(rt: &mut Runtime<State>, conn: &Connection, terminal: &str, why: &str) {
+/// Frames until the app's grid is no longer `old` and the app shows the core's screen at the
+/// core's grid, failing with the first rows that differ.
+///
+/// Until the app has laid out its new size and sent RESIZE, the app and the core still agree at
+/// `old`, so agreeing alone proves nothing. Rune reports the new layout a frame after the
+/// viewport changes, and one frame on GitHub's macOS VM can take longer than a batch of
+/// frames, so a fixed number of frames isn't enough.
+fn shows_the_core(
+    rt: &mut Runtime<State>,
+    conn: &Connection,
+    terminal: &str,
+    old: (u16, u16),
+    why: &str,
+) {
     let deadline = Instant::now() + WAIT;
     loop {
         frames(rt, Duration::from_millis(300));
@@ -127,12 +141,13 @@ fn shows_the_core(rt: &mut Runtime<State>, conn: &Connection, terminal: &str, wh
         let app = app_screen(rt, terminal);
         if app
             .as_ref()
-            .is_some_and(|(rows, at)| *rows == core && *at == grid)
+            .is_some_and(|(rows, at)| *at != old && *rows == core && *at == grid)
         {
             return;
         }
         if Instant::now() > deadline {
             let (rows, at) = app.unwrap_or_default();
+            assert_ne!(at, old, "{why}: the app's grid didn't change");
             let diff: Vec<String> = rows
                 .iter()
                 .zip(&core)
@@ -159,7 +174,10 @@ fn a_redraw_for_a_new_grid_lands_whole() {
         .call(TerminalRun {
             argv: vec!["/bin/sh".into(), "-c".into(), REDRAWER.into()],
             cwd: Some(core.folder().display().to_string()),
-            size: Some(InitialSize { cols: 90, rows: 20 }),
+            size: Some(InitialSize {
+                cols: START.0,
+                rows: START.1,
+            }),
             ..Default::default()
         })
         .wait()
@@ -189,7 +207,8 @@ fn a_redraw_for_a_new_grid_lands_whole() {
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     rt.state.with_settings(Settings::fixture());
     rt.state.connect(Box::new(Live::new(core.transport())));
-    shows_the_core(&mut rt, &conn, &t, "the first paint");
+    // The first paint is at the pane's grid, not the one the terminal started at.
+    shows_the_core(&mut rt, &conn, &t, START, "the first paint");
 
     // Wider and taller, narrower, back: a grid that grows is the one a late resize tore.
     let (w, h) = SIZE;
@@ -202,14 +221,10 @@ fn a_redraw_for_a_new_grid_lands_whole() {
     .into_iter()
     .enumerate()
     {
-        let before = app_screen(&rt, &t).map(|(_, grid)| grid);
+        let (_, before) = app_screen(&rt, &t).expect("the app shows the terminal");
         rt.set_viewport(size, 2.0);
-        shows_the_core(&mut rt, &conn, &t, &format!("resize {step} to {size:?}"));
-        assert_ne!(
-            app_screen(&rt, &t).map(|(_, grid)| grid),
-            before,
-            "resize {step} didn't change the grid"
-        );
+        let why = format!("resize {step} to {size:?}");
+        shows_the_core(&mut rt, &conn, &t, before, &why);
     }
     drop(rt);
 }
