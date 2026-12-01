@@ -413,10 +413,13 @@ fn agent(s: &State, list: &List, r: &AgentRow, jumping: bool, cx: &Cx<State>) ->
     });
     let ticket = r.ticket.as_ref().map(|t| {
         let lead = if r.space.is_some() { " · " } else { "" };
+        // It shrinks with the space when the row is narrow (a drawer), never over the chips.
         text(format!("{lead}{t}"))
             .key("ticket")
             .font(small(12.5))
             .color(c.dim)
+            .min_w(0.0)
+            .truncate()
     });
     let workers = (r.workers > 0).then(|| {
         chip("workers").child(
