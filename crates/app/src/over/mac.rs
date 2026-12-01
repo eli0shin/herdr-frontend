@@ -1,23 +1,28 @@
-//! The upper surface on macOS: a CAMetalLayer in a host layer of its own in the content view's
-//! layer, over the rings' host (`spinners::mac`, at z 10). It presents in Core Animation's
-//! transaction, so its drawable lands with the window's frame; its place and whether it shows
-//! change in that transaction too, after the frame ([`frame_drawn`]), as the rings' layers do.
+//! The upper surface on macOS: a CAMetalLayer of its own in the content view's layer, over the
+//! rings' host (`spinners::mac`, at z 10). It presents in Core Animation's transaction, so its
+//! drawable lands with the window's frame; its place and whether it shows change in that
+//! transaction too, after the frame ([`frame_drawn`]), as the rings' layers do.
+//!
+//! The surface is made on the CAMetalLayer itself: Rune's native Metal backend would make one
+//! inside any CALayer it's given, but its wgpu fallback (macOS before 13, a native backend that
+//! can't start, `RUNE_GPU_BACKEND=wgpu`) takes only a CAMetalLayer.
 
 use std::cell::RefCell;
 
 use objc2::msg_send;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2_quartz_core::{CALayer, CATransaction};
 
 use crate::State;
-use crate::spinners::{content_layer, metal_layer};
+use crate::spinners::content_layer;
 
 /// Over the rings' host, which is at 10.
 const Z: f64 = 20.0;
 
-/// The host layer, the content view's, and what the next drawn frame does with the host.
+/// The CAMetalLayer, the content view's layer, and what the next drawn frame does with it.
 struct Layer {
+    /// The CAMetalLayer the surface presents into.
     host: Retained<CALayer>,
     root: Retained<CALayer>,
     /// Shows it (`true`) or hides it (`false`) in the next drawn frame's transaction.
@@ -30,19 +35,27 @@ thread_local! {
     static LAYER: RefCell<Option<Layer>> = const { RefCell::new(None) };
 }
 
-/// The upper surface's host layer, for as long as the surface lives.
+/// The upper surface's CAMetalLayer, for as long as the surface lives.
 pub(super) struct Host;
 
+/// A new CAMetalLayer.
+fn metal_layer() -> Option<Retained<CALayer>> {
+    let class = AnyClass::get(c"CAMetalLayer")?;
+    // SAFETY: `+new` on a CALayer subclass returns a retained layer, or nil.
+    unsafe { msg_send![class, new] }
+}
+
 impl Host {
-    /// The host layer in `rt`'s window, hidden, and a surface on a CAMetalLayer in it that
-    /// presents in Core Animation's transaction.
+    /// A CAMetalLayer in `rt`'s window, hidden, that presents in Core Animation's transaction,
+    /// and a surface on it.
     pub(super) fn make(
         rt: &rune::Runtime<State>,
         instance: &wgpu::Instance,
     ) -> Option<(Host, wgpu::Surface<'static>)> {
         let handle = rt.state.window.handle()?;
         let root = content_layer(&handle)?;
-        let host = CALayer::new();
+        let host = metal_layer()?;
+        present_with_transaction(host.as_ref());
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         host.setHidden(true);
@@ -53,8 +66,8 @@ impl Host {
         CATransaction::commit();
         let target =
             wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(Retained::as_ptr(&host) as *mut _);
-        // SAFETY: a live CALayer, which `Layer` keeps until the surface is dropped (`Host`'s drop
-        // comes after the surface's in `Upper`); the surface makes a CAMetalLayer in it.
+        // SAFETY: a live CAMetalLayer, which `Layer` keeps until the surface is dropped (`Host`'s
+        // drop comes after the surface's in `Upper`).
         let surface = match unsafe { instance.create_surface_unsafe(target) } {
             Ok(s) => s,
             Err(_) => {
@@ -62,8 +75,6 @@ impl Host {
                 return None;
             }
         };
-        let metal = metal_layer(&host)?;
-        present_with_transaction(&metal);
         LAYER.set(Some(Layer {
             host,
             root,

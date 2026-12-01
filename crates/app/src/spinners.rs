@@ -211,7 +211,7 @@ pub fn frame_drawn(rt: &Runtime<State>) {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use mac::{content_layer, metal_layer};
+pub(crate) use mac::content_layer;
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -388,7 +388,7 @@ mod mac {
     }
 
     /// The CAMetalLayer in `root` that wgpu draws into.
-    pub(crate) fn metal_layer(root: &CALayer) -> Option<Retained<AnyObject>> {
+    fn metal_layer(root: &CALayer) -> Option<Retained<AnyObject>> {
         let class = AnyClass::get(c"CAMetalLayer")?;
         // SAFETY: the sublayers are CALayers, read on the UI thread.
         let sublayers = unsafe { root.sublayers() }?;
