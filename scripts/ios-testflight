@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# ios-testflight [--export]: builds the release herdr-frontend.app for iPhone and iPad, signs it
+# for the App Store and uploads it to App Store Connect, where it becomes a TestFlight build for
+# the team's internal testers. `--export` signs it into target/ios/testflight/export/ and uploads
+# nothing. See docs/ios.md "TestFlight".
+#
+# Xcode signs and uploads, as its Organizer does (Distribute App > App Store Connect), from an
+# archive this writes by hand around the bundle (there's no Xcode project): `xcodebuild
+# -exportArchive` with automatic signing makes or reuses the App Store profile for
+# dev.herdr.frontend and signs with the team's cloud-managed Apple Distribution certificate, so no
+# certificate or profile lives on the Mac or in CI.
+#
+# Xcode signs in with one of:
+#   - an App Store Connect API key (Admin access, which cloud signing needs), from the environment:
+#     APP_STORE_CONNECT_API_KEY_ID, APP_STORE_CONNECT_API_ISSUER_ID and
+#     APP_STORE_CONNECT_API_KEY_P8 (the .p8 file's contents). The release workflow uses this.
+#   - with none of them set, the Apple ID in Xcode's Settings > Accounts, a member of the team.
+set -euo pipefail
+
+[[ $(uname -s) == Darwin ]] || { echo 'ios-testflight needs macOS with Xcode.' >&2; exit 1; }
+cd "$(dirname "$0")/.."
+
+destination=upload
+case ${1:-} in
+    '') ;;
+    --export) destination='export' ;;
+    *) echo 'usage: scripts/ios-testflight [--export]' >&2; exit 2 ;;
+esac
+(($# <= 1)) || { echo 'usage: scripts/ios-testflight [--export]' >&2; exit 2; }
+
+team=${HERDR_IOS_TEAM:-GY6L5GL2Z7}
+bundle_id=dev.herdr.frontend
+work=target/ios/testflight
+rm -rf "$work"
+mkdir -p "$work"
+
+# The API key, all three or none. The .p8 goes to a file of its own in a private temporary folder
+# for xcodebuild to read, never on a command line, and is removed on exit.
+auth=()
+key_vars=(APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_ISSUER_ID APP_STORE_CONNECT_API_KEY_P8)
+missing=()
+for v in "${key_vars[@]}"; do [[ -n ${!v:-} ]] || missing+=("$v"); done
+if ((${#missing[@]} == 0)); then
+    secrets=$(mktemp -d)
+    trap 'rm -rf "$secrets"' EXIT
+    key=$secrets/AuthKey_$APP_STORE_CONNECT_API_KEY_ID.p8
+    (umask 077 && printf '%s\n' "$APP_STORE_CONNECT_API_KEY_P8" >"$key")
+    auth=(-authenticationKeyPath "$key" -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID"
+        -authenticationKeyIssuerID "$APP_STORE_CONNECT_API_ISSUER_ID")
+    echo 'ios-testflight: signing in with the App Store Connect API key' >&2
+elif ((${#missing[@]} == ${#key_vars[@]})); then
+    echo "ios-testflight: signing in with Xcode's account (Settings > Accounts)" >&2
+else
+    echo "ios-testflight: ${missing[*]} not set: set all three API key variables, or none to use Xcode's account" >&2
+    exit 1
+fi
+
+app=$(scripts/bundle-ios device --release)
+plist=$app/Info.plist
+version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
+build=$(plutil -extract CFBundleVersion raw -o - "$plist")
+
+# The archive Xcode's Product > Archive would write: the app under Products/Applications and the
+# Info.plist the Organizer reads. No dSYMs: the release build has no debug info. The app is
+# signed ad hoc so it has a signature to replace.
+archive=$work/herdr-frontend.xcarchive
+mkdir -p "$archive/Products/Applications"
+cp -R "$app" "$archive/Products/Applications/"
+codesign --force --sign - --timestamp=none "$archive/Products/Applications/herdr-frontend.app" >&2
+cat >"$archive/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>ApplicationProperties</key>
+    <dict>
+        <key>ApplicationPath</key><string>Applications/herdr-frontend.app</string>
+        <key>Architectures</key><array><string>arm64</string></array>
+        <key>CFBundleIdentifier</key><string>$bundle_id</string>
+        <key>CFBundleShortVersionString</key><string>$version</string>
+        <key>CFBundleVersion</key><string>$build</string>
+        <key>Team</key><string>$team</string>
+    </dict>
+    <key>ArchiveVersion</key><integer>2</integer>
+    <key>CreationDate</key><date>$(date -u +%Y-%m-%dT%H:%M:%SZ)</date>
+    <key>Name</key><string>herdr-frontend</string>
+    <key>SchemeName</key><string>herdr-frontend</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$archive/Info.plist" >&2
+
+# Internal testers only: the build can't go to external testers or the App Store, which would
+# need App Review. The version and build number are the bundle's own (bundle-ios), not Xcode's.
+cat >"$work/ExportOptions.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>method</key><string>app-store-connect</string>
+    <key>destination</key><string>$destination</string>
+    <key>teamID</key><string>$team</string>
+    <key>signingStyle</key><string>automatic</string>
+    <key>manageAppVersionAndBuildNumber</key><false/>
+    <key>testFlightInternalTestingOnly</key><true/>
+    <key>uploadSymbols</key><false/>
+</dict>
+</plist>
+PLIST
+
+echo "ios-testflight: $( [[ $destination == upload ]] && echo 'signing and uploading' || echo 'signing' ) herdr-frontend $version ($build)" >&2
+# The system's tools first: Xcode copies the payload with /usr/bin/rsync (openrsync), which runs
+# the `rsync` on PATH as its other end, and Homebrew's rsync rejects its options.
+if ! PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -exportArchive -archivePath "$archive" -exportPath "$work/export" \
+    -exportOptionsPlist "$work/ExportOptions.plist" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} \
+    >"$work/xcodebuild.log" 2>&1; then
+    grep -E 'error|Error|failed' "$work/xcodebuild.log" | tail -30 >&2 || tail -30 "$work/xcodebuild.log" >&2
+    echo "ios-testflight: xcodebuild -exportArchive failed (log: $work/xcodebuild.log)" >&2
+    exit 1
+fi
+if [[ $destination == upload ]]; then
+    echo "ios-testflight: uploaded herdr-frontend $version ($build); TestFlight shows it once App Store Connect has processed it" >&2
+else
+    echo "ios-testflight: signed into $work/export" >&2
+fi
+echo "version=$version"
+echo "build=$build"

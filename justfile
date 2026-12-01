@@ -114,6 +114,12 @@ ios-sim simulator="":
 ios-install device="":
     scripts/ios-install {{quote(device)}}
 
+# docs/ios.md "TestFlight": Xcode signs with the team's cloud-managed distribution certificate, as
+# its account (or an App Store Connect API key) allows; `--export` signs into target/ios/testflight/.
+# Build the release iOS app, sign it for the App Store and upload it to TestFlight.
+testflight *args:
+    scripts/ios-testflight {{args}}
+
 # Serve the throwaway iOS/iPadOS UI prototype (ticket 073, prototypes/ios/) to this Mac and to a
 # phone or iPad on the same network. `prototypes/ios/shots.sh` re-renders its screenshots.
 prototype-ios port="8073":

@@ -60,8 +60,9 @@ jobs:
         if: steps.changesets.outputs.published == 'true'
         run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
-  # The release's macOS and Linux builds and uploads. A release created with GITHUB_TOKEN starts no `release`
-  # workflow, so the run that created it calls the artifacts workflow itself.
+  # The release's macOS and Linux builds and uploads, and its TestFlight upload. A release created
+  # with GITHUB_TOKEN starts no `release` workflow, so the run that created it calls the artifacts
+  # workflow itself.
   artifacts:
     needs: version
     if: needs.version.outputs.published == 'true'
@@ -71,6 +72,7 @@ jobs:
     # Signing and notarization (docs/release.md "Signing"). They're secrets of the signed-release
     # environment, which the called workflow's macos job names and so receives; a called workflow
     # still only gets the secrets its caller passes by name. Without them the build is signed ad hoc.
+    # The App Store Connect API key is for the TestFlight upload; without it there's none.
     secrets:
       DEVELOPMENT_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_BASE64 }}
       DEVELOPMENT_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_PASSWORD }}
@@ -78,5 +80,8 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
       NOTARY_APP_SPECIFIC_PASSWORD: ${{ secrets.NOTARY_APP_SPECIFIC_PASSWORD }}
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
     permissions:
       contents: write # uploading to the release and editing its notes

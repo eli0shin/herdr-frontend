@@ -2,8 +2,10 @@ name: release artifacts
 
 # Builds a GitHub Release's downloads and uploads them to the release: herdr-frontend.app for
 # Apple silicon in a .dmg, signed with the Developer ID, notarized and stapled, and the Linux
-# x86_64 tarball, each with a SHA-256 file (docs/release.md "Artifacts"). version.yml calls it right after changesets tags a release; run it
-# by hand (Actions > release artifacts > Run workflow) to redo a release's.
+# x86_64 tarball, each with a SHA-256 file (docs/release.md "Artifacts"). It also uploads the
+# iOS and iPadOS app to TestFlight (docs/release.md "TestFlight"). version.yml calls it right
+# after changesets tags a release; run it by hand (Actions > release artifacts > Run workflow) to
+# redo a release's.
 on:
   workflow_call:
     inputs:
@@ -26,6 +28,14 @@ on:
       NOTARY_APPLE_ID:
         required: false
       NOTARY_APP_SPECIFIC_PASSWORD:
+        required: false
+      # The App Store Connect API key the ios job uploads to TestFlight with. Without them it
+      # uploads nothing and says so.
+      APP_STORE_CONNECT_API_KEY_ID:
+        required: false
+      APP_STORE_CONNECT_API_ISSUER_ID:
+        required: false
+      APP_STORE_CONNECT_API_KEY_P8:
         required: false
   workflow_dispatch:
     inputs:
@@ -154,6 +164,70 @@ jobs:
             echo
             echo "Uploaded \`$dmg\` and \`$dmg.sha256\` to $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The iOS and iPadOS app on TestFlight, for the team's internal testers (docs/release.md
+  # "TestFlight"): the same script `just testflight` runs, signing in with the App Store Connect
+  # API key instead of Xcode's account. Nothing goes on the GitHub Release.
+  ios:
+    needs: check
+    # Xcode 27 with the iOS SDK, as ci.yml's macos job builds the iOS app on.
+    runs-on: xcode-27
+    # The API key is this environment's, which only main can deploy to (docs/release.md "Signing").
+    environment: signed-release
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - name: toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+          rustup show
+      - name: build, sign, upload
+        id: testflight
+        # With the three secrets it builds, signs and uploads; with none it skips, with a notice
+        # (the release still ships); with some, scripts/ios-testflight fails. A tag from before the
+        # script has no TestFlight build.
+        env:
+          TAG: ${{ inputs.tag }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [[ ! -x scripts/ios-testflight ]]; then
+            echo "::notice title=No TestFlight build::$TAG predates scripts/ios-testflight, so it has no TestFlight build."
+            echo "$TAG predates the TestFlight upload: no TestFlight build." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ -z $APP_STORE_CONNECT_API_KEY_ID && -z $APP_STORE_CONNECT_API_ISSUER_ID && -z $APP_STORE_CONNECT_API_KEY_P8 ]]; then
+            echo "::warning title=No TestFlight build::$TAG wasn't uploaded to TestFlight: the App Store Connect API key secrets are missing (scripts/bootstrap-testflight-secrets sets them)."
+            echo "$TAG wasn't uploaded to TestFlight: the App Store Connect API key secrets are missing." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/ios-testflight | tee -a "$GITHUB_OUTPUT"
+      - name: summary
+        if: steps.testflight.outputs.build != ''
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.testflight.outputs.version }}
+          BUILD: ${{ steps.testflight.outputs.build }}
+        run: |
+          {
+            echo "## $TAG: TestFlight"
+            echo
+            echo "Uploaded herdr-frontend $VERSION ($BUILD) for iPhone and iPad to App Store Connect. TestFlight offers it to the internal testers once Apple has processed it."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: xcodebuild log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testflight-xcodebuild-log
+          path: target/ios/testflight/xcodebuild.log
+          if-no-files-found: ignore
 
   # The Linux x86_64 tarball (docs/release.md "Linux"). No secrets: nothing on Linux is signed.
   linux:
