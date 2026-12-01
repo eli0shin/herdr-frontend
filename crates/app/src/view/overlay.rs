@@ -47,6 +47,13 @@ pub enum Place {
         width: f32,
         height: f32,
     },
+    /// Filling a rectangle of the window, exactly `height` tall: a full-screen popup on iPhone.
+    Fill {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    },
 }
 
 /// `body` in the popup frame at `place`. `key` is the box's: the focus goes there when the
@@ -61,9 +68,10 @@ pub fn frame_closing(s: &State, key: &str, place: Place, body: El, close: Action
     let (vw, vh) = s.view_size();
     let span = |v: f32, full: f32| if v <= 1.0 { full * v } else { v };
     let width = match place {
-        Place::Dialog { width, .. } | Place::Top { width, .. } | Place::At { width, .. } => {
-            width.min(vw)
-        }
+        Place::Dialog { width, .. }
+        | Place::Top { width, .. }
+        | Place::At { width, .. }
+        | Place::Fill { width, .. } => width.min(vw),
     };
     let boxed = col()
         .key(key)
@@ -104,6 +112,10 @@ pub fn frame_closing(s: &State, key: &str, place: Place, body: El, close: Action
             let x = x.min(vw - width).max(0.0);
             let y = y.min(vh - height).max(0.0);
             scrim.child(boxed.max_h(height).absolute(x, y))
+        }
+        Place::Fill { x, y, height, .. } => {
+            let height = height.min(vh);
+            scrim.child(boxed.h(height).absolute(x, y))
         }
     }
 }

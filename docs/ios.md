@@ -52,8 +52,9 @@ the desktop's popups:
   The machines the connected core relays, listed under "Through MacBook" (they're added on that
   machine, never here). This device's setup command and public key, to copy.
 - **A machine's form**: Name, User, Host and Port, with Cancel and Add, or Save and Delete
-  Machine when editing. A machine moved to another host or port forgets its pinned host key;
-  editing the machine connected to reconnects to where it is now.
+  Machine when editing. A machine moved to another host or port forgets its pinned host key.
+  The machine connected to reconnects when its user, host or port changes (a rename keeps the
+  session), and deleting it disconnects.
 - `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine` (in the simulator,
   `SIMCTL_CHILD_HERDR_FRONTEND_IOS_OPEN`) opens that page at launch, for screenshots.
 

@@ -727,14 +727,20 @@ fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
     let r = boxed(&rt);
     assert!(r[2] >= 400.0, "the iPhone's width: {r:?}");
     assert!(
-        r[1] >= 62.0 && r[1] + r[3] <= 874.0 - 34.0,
-        "inside the safe area: {r:?}"
+        r[1] >= 62.0 && (r[1] + r[3] - (874.0 - 34.0)).abs() < 0.5,
+        "inside the safe area, down to its bottom: {r:?}"
+    );
+    // The list grows into the box, uncapped.
+    let list = rt.presented("space-rows").expect("the spaces' list").0;
+    assert!(
+        list[1] + list[3] > r[1] + r[3] - 30.0,
+        "the list fills the box: {list:?} in {r:?}"
     );
     // Done closes it: there may be no Esc to press and nothing beside it to tap.
     tap(&mut rt, "popup-done");
     assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
 
-    // In landscape with the keyboard up, it stays above the keyboard.
+    // In landscape with the keyboard up, it reaches down to the keyboard, not behind it.
     let (mut rt, _, _) = runtime_at("spaces-landscape", (874.0, 402.0));
     rt.set_safe_area([0.0, 62.0, 21.0, 62.0]);
     rt.set_keyboard_inset(250.0);
@@ -742,7 +748,7 @@ fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
     frames(&mut rt, 3);
     let r = boxed(&rt);
     assert!(
-        r[1] + r[3] <= 402.0 - 250.0 + 0.5,
-        "above the keyboard: {r:?}"
+        (r[1] + r[3] - (402.0 - 250.0)).abs() < 0.5,
+        "down to the keyboard, not behind it: {r:?}"
     );
 }

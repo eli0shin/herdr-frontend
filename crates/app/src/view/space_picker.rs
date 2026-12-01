@@ -78,7 +78,11 @@ pub fn view(s: &State, list: &ListPopup) -> El {
             .px(14.0)
             .h(20.0)
     });
-    col()
+    let fill = s
+        .ios()
+        .is_some_and(|ios| ios.device == crate::ios::Device::Phone);
+    let list = list::view(s, ROWS, items, (!fill).then_some(LIST_H));
+    let body = col()
         .w_full()
         .min_h(0.0)
         .padding(14.0)
@@ -93,6 +97,8 @@ pub fn view(s: &State, list: &ListPopup) -> El {
             }),
         ))
         .child(overlay::field(s, "Go to space…", None, None))
-        .child(list::view(s, ROWS, items, Some(LIST_H)))
-        .children(empty)
+        .child(list.grow(if fill { 1.0 } else { 0.0 }))
+        .children(empty);
+    // On iPhone it fills the screen: the list grows into it, uncapped.
+    if fill { body.grow(1.0) } else { body }
 }

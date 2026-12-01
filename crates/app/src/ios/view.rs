@@ -343,7 +343,7 @@ pub fn window_place(
         },
         // From the top of the safe area down to the keyboard (or the home indicator), across
         // the safe area: never behind the keyboard, in landscape too.
-        super::Device::Phone => Place::At {
+        super::Device::Phone => Place::Fill {
             x: left,
             y: top,
             width: (vw - left - right).max(200.0),

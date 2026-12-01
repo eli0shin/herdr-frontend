@@ -478,13 +478,19 @@ impl Host {
             None => s.ios_add_machine(name, destination),
             Some(old) => s.ios_edit_machine(old, name, destination),
         }?;
-        // A machine edited while connected to it reconnects to where it is now.
-        if self
+        // The machine connected to, edited: a new address reconnects there; a rename alone
+        // (or nothing changed) keeps the session and only follows the name.
+        if let Some(c) = self
             .connection
-            .as_ref()
-            .is_some_and(|c| Some(c.machine.name.as_str()) == old)
+            .as_mut()
+            .filter(|c| Some(c.machine.name.as_str()) == old)
         {
-            self.switch(Some(saved));
+            let m = &c.machine;
+            if (&m.user, &m.host, m.port) == (&saved.user, &saved.host, saved.port) {
+                c.machine.name = saved.name;
+            } else {
+                self.switch(Some(saved));
+            }
         }
         self.wake();
         Ok(())
@@ -492,6 +498,14 @@ impl Host {
 
     pub fn delete_machine(&mut self, name: &str) {
         self.layer.runtime_mut().state.ios_remove_machine(name);
+        // The machine connected to, deleted: its session ends with it.
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.machine.name == name)
+        {
+            self.switch(None);
+        }
         self.wake();
     }
 
