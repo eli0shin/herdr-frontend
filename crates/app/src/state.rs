@@ -1045,10 +1045,15 @@ impl State {
     /// The tab area a `w` × `h` window leaves at zoom `k`: the view lays out in `1 / k` as many
     /// points.
     fn window_sized_points(&mut self, w: f32, h: f32, k: f32) {
+        let beside = if self.ios_drawer() {
+            0.0
+        } else {
+            self.sidebar.shown().unwrap_or(0.0)
+        };
         let area = model::Rect::new(
             0.0,
             0.0,
-            (w / k - self.sidebar.shown().unwrap_or(0.0)).max(0.0),
+            (w / k - beside).max(0.0),
             (h / k - crate::view::shell::BAR).max(0.0),
         );
         self.set_geometry(self.now, area);
@@ -2932,6 +2937,10 @@ impl State {
     /// the room between (no animations, `AGENTS.md`). That report then finds the area as it
     /// is.
     fn sidebar_resized(&mut self, before: Option<f32>) {
+        // A drawer lies over the tab area, which keeps its size.
+        if self.ios_drawer() {
+            return;
+        }
         let after = self.sidebar.shown();
         let Some(area) = self.area.filter(|_| before != after) else {
             return;
@@ -3345,8 +3354,12 @@ impl State {
 
     /// An action from the window (a click, the popup's field), stepped and carried out.
     pub fn act(&mut self, action: Action, tx: &mut Tx) {
+        let opened = matches!(action, Action::FocusAgent(_) | Action::Peek(_));
         self.step(tx.clock(), action);
         self.pump(tx.clock());
+        if opened {
+            self.ios_opened();
+        }
         self.apply_ui(tx);
     }
 
@@ -3356,8 +3369,26 @@ impl State {
         let Some(press) = chord::press(ev, tx.key_base()) else {
             return false;
         };
+        let before = (
+            self.model.focused_pane(),
+            self.model.peeked().map(str::to_owned),
+        );
+        // Escape leaves the jump bar without a pick.
+        let jumping = matches!(self.model.mode(), model::Mode::Popup(PopupState::Jump(_)))
+            && ev.key != rune::Key::Escape;
         let handled = self.step(tx.clock(), Event::Key { press, terminal });
         self.pump(tx.clock());
+        // A jump key picked an agent (focused or peeked, even the one already focused): an iOS
+        // drawer gets out of its way.
+        let after = (
+            self.model.focused_pane(),
+            self.model.peeked().map(str::to_owned),
+        );
+        let picked =
+            jumping && !matches!(self.model.mode(), model::Mode::Popup(PopupState::Jump(_)));
+        if after != before || picked {
+            self.ios_opened();
+        }
         self.apply_ui(tx);
         handled
     }

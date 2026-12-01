@@ -30,6 +30,13 @@ pub fn fix_default_keys(config: &std::path::Path) {
     }
 }
 
+/// Whether the Agents sidebar is a drawer over the terminal, which keeps its size, rather than
+/// pushing it aside: always on iPhone, and on iPad in portrait (a `w` × `h` window taller than
+/// wide). iPad landscape keeps the desktop's push layout.
+pub fn drawer(device: Device, (w, h): (f32, f32)) -> bool {
+    device == Device::Phone || h > w
+}
+
 /// The terminal font sizes the app sets (points), as a pinch or the settings step through them.
 pub const FONT_MIN: f32 = 8.0;
 pub const FONT_MAX: f32 = 32.0;
@@ -312,6 +319,14 @@ mod tests {
         fix_default_keys(&dir);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"mine\": true}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_sidebar_is_a_drawer_on_iphone_and_in_ipad_portrait() {
+        assert!(drawer(Device::Phone, (402.0, 874.0)));
+        assert!(drawer(Device::Phone, (874.0, 402.0)));
+        assert!(drawer(Device::Pad, (744.0, 1133.0)));
+        assert!(!drawer(Device::Pad, (1133.0, 744.0)));
     }
 
     #[test]

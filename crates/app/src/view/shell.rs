@@ -64,6 +64,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(main(s, cx));
     // No fill: the sidebar and the tab area cover it whole, so one would be drawn and hidden in
     // every frame, a layer of the window's pixels for the GPU each time.
+    // On iPhone and in iPad portrait the sidebar is a drawer over the terminal, which keeps its
+    // size (`crate::ios::view::drawer`).
+    if s.ios_drawer() {
+        let drawer = s
+            .sidebar
+            .shown()
+            .map(|w| crate::ios::view::drawer(s, w, cx));
+        return row()
+            .key("root")
+            .w_full()
+            .h_full()
+            .child(work)
+            .children(drawer);
+    }
     row()
         .key("root")
         .w_full()

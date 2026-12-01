@@ -20,7 +20,8 @@ use objc2_ui_kit::{
     UICoordinateSpace, UIDevice, UIEvent, UIGestureRecognizerState, UIKeyInput,
     UIKeyboardAppearance, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification,
     UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress, UIPressesEvent, UIResponder,
-    UIScrollTypeMask, UITextAutocapitalizationType, UITextAutocorrectionType, UITextInputTraits,
+    UIScrollTypeMask, UISwipeGestureRecognizer, UISwipeGestureRecognizerDirection,
+    UITextAutocapitalizationType, UITextAutocorrectionType, UITextInputTraits,
     UITextSmartDashesType, UITextSmartInsertDeleteType, UITextSmartQuotesType,
     UITextSpellCheckingType, UITouch, UITouchType, UITraitEnvironment, UIUserInterfaceIdiom,
     UIUserInterfaceStyle, UIView, UIViewController,
@@ -562,6 +563,18 @@ define_class!(
             });
         }
 
+        #[unsafe(method(swipeLeft:))]
+        fn swipe_left(&self, recognizer: &UISwipeGestureRecognizer) {
+            let at = recognizer.locationInView(Some(self));
+            let x = (at.x - self.safeAreaInsets().left) as f32;
+            super::with_host(|host| {
+                host.layer
+                    .runtime_mut()
+                    .update(|s, tx| s.ios_swiped_left(x, tx));
+                host.wake();
+            });
+        }
+
         #[unsafe(method(keyboardWillChange:))]
         fn keyboard_will_change(&self, note: &NSNotification) {
             let inset = self.keyboard_overlap(note);
@@ -802,6 +815,19 @@ impl MetalView {
         scroll.setAllowedScrollTypesMask(UIScrollTypeMask::All);
         scroll.setAllowedTouchTypes(&NSArray::new());
         self.addGestureRecognizer(&scroll);
+        // A swipe to the left across the Agents drawer closes it (`State::ios_swiped_left`). The
+        // touches still reach Rune, so the list under the finger scrolls as it would.
+        // SAFETY: `swipeLeft:` is this class's method taking the recognizer.
+        let swipe = unsafe {
+            UISwipeGestureRecognizer::initWithTarget_action(
+                UISwipeGestureRecognizer::alloc(mtm),
+                Some(self.as_ref()),
+                Some(sel!(swipeLeft:)),
+            )
+        };
+        swipe.setDirection(UISwipeGestureRecognizerDirection::Left);
+        swipe.setCancelsTouchesInView(false);
+        self.addGestureRecognizer(&swipe);
         super::install(Host {
             layer: layer_host,
             view: self.retain(),

@@ -97,6 +97,7 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
         .fill(c.chrome)
         .window_drag()
         .on_wheel(wheel)
+        .children(s.ios().map(|_| crate::ios::view::sidebar_button(s)))
         .child(wheel::notches_at_once(
             row()
                 .key("tab-scroll")
