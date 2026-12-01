@@ -63,6 +63,8 @@ pub struct Host {
     scrolled: (f32, f32),
     /// Where the finger (by its touch) or the pointer (0) went down, to tell a tap from a drag.
     landed: Option<(u64, f32, f32)>,
+    /// The connection's status as an open settings page last showed it.
+    status_seen: String,
 }
 
 /// Whether touch `id` lifting at `x`, `y` is a tap: it lifts near where it `landed`.
@@ -85,6 +87,12 @@ impl Host {
     fn tick(&mut self) {
         let frame = self.layer.frame();
         let asked = self.serve();
+        // An open settings page follows the connection's news (Connecting…, Connected).
+        let status = format!("{:?}", self.layer.runtime().state.status);
+        if status != self.status_seen {
+            self.status_seen = status;
+            super::settings::refresh_soon();
+        }
         self.keyboard();
         self.pinned();
         let busy = asked || frame.animating || self.layer.runtime().has_pending_input();
@@ -118,6 +126,25 @@ impl Host {
                 Request::ImportFont => {
                     super::ui::pick_fonts(&self.view, crate::app::fonts(&self.boot.home));
                 }
+                Request::OpenSettings | Request::OpenMachines => {
+                    // Opened once the frame is over: its pages read the state as they build.
+                    let pad = self.boot.device == Device::Pad;
+                    let machines = request == Request::OpenMachines;
+                    dispatch2::DispatchQueue::main().exec_async(move || {
+                        let root = super::with_host(|host| {
+                            host.view.window().and_then(|w| w.rootViewController())
+                        })
+                        .flatten();
+                        let pages = if machines {
+                            vec![crate::settings::Page::Machines]
+                        } else {
+                            Vec::new()
+                        };
+                        if let Some(root) = root {
+                            super::settings::open_at(&root, pad, &pages);
+                        }
+                    });
+                }
                 Request::Keys(presses) => {
                     for press in presses {
                         self.send(press);
@@ -142,6 +169,7 @@ impl Host {
         State::setup(&mut rt.state, super::waker());
         self.connection = connection;
         self.layout();
+        super::settings::refresh_soon();
     }
 
     /// The first connect pinned the machine's host key: saved with the machine.
@@ -418,6 +446,102 @@ impl Host {
             for press in presses {
                 self.send(press);
             }
+        }
+        self.wake();
+    }
+
+    /// What the native settings show.
+    pub fn settings(&self) -> Option<herdr_frontend::ios::Settings> {
+        self.layer.runtime().state.ios_settings()
+    }
+
+    /// A saved machine, for its form.
+    pub fn machine(&self, name: &str) -> Option<Machine> {
+        self.layer
+            .runtime()
+            .state
+            .ios()?
+            .machines
+            .get(name)
+            .cloned()
+    }
+
+    /// The machine form's Add (`old` is `None`) or Save.
+    pub fn save_machine(
+        &mut self,
+        old: Option<&str>,
+        name: &str,
+        destination: &str,
+    ) -> Result<(), String> {
+        let s = &mut self.layer.runtime_mut().state;
+        let saved = match old {
+            None => s.ios_add_machine(name, destination),
+            Some(old) => s.ios_edit_machine(old, name, destination),
+        }?;
+        // The machine connected to, edited: a new address reconnects there; a rename alone
+        // (or nothing changed) keeps the session and only follows the name.
+        if let Some(c) = self
+            .connection
+            .as_mut()
+            .filter(|c| Some(c.machine.name.as_str()) == old)
+        {
+            let m = &c.machine;
+            if (&m.user, &m.host, m.port) == (&saved.user, &saved.host, saved.port) {
+                c.machine.name = saved.name;
+            } else {
+                self.switch(Some(saved));
+            }
+        }
+        self.wake();
+        Ok(())
+    }
+
+    pub fn delete_machine(&mut self, name: &str) {
+        self.layer.runtime_mut().state.ios_remove_machine(name);
+        // The machine connected to, deleted: its session ends with it.
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.machine.name == name)
+        {
+            self.switch(None);
+        }
+        self.wake();
+    }
+
+    /// The terminal font size, from the settings' stepper.
+    pub fn font_size(&mut self, size: f32) {
+        self.layer.runtime_mut().state.ios_font_size(size);
+        self.wake();
+    }
+
+    /// Opens Files over the settings page `page`, to add font files.
+    pub fn pick_fonts_from(&self, page: &objc2_ui_kit::UIViewController) {
+        super::ui::pick_fonts_over(page, crate::app::fonts(&self.boot.home));
+    }
+
+    /// The rest of what a settings row does.
+    pub fn settings_act(&mut self, act: &crate::settings::Act) {
+        use crate::settings::Act;
+        let s = &mut self.layer.runtime_mut().state;
+        match act {
+            Act::PickFont(family) => s.ios_font(Some(family.clone())),
+            Act::CopyKey => {
+                if let Some(ios) = s.ios() {
+                    super::ui::copy(&ios.key.public);
+                }
+            }
+            Act::CopySetup => {
+                if let Some(ios) = s.ios() {
+                    super::ui::copy(&ios.key.authorize);
+                }
+            }
+            Act::Connect(name) => {
+                if let Some(ios) = s.ios.as_mut() {
+                    ios.connect(name);
+                }
+            }
+            _ => {}
         }
         self.wake();
     }
@@ -841,8 +965,35 @@ impl MetalView {
             held: None,
             scrolled: (0.0, 0.0),
             landed: None,
+            status_seen: String::new(),
         });
         super::with_host(Host::layout);
+        // `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at
+        // launch, for screenshots of the simulator, which has no touch to drive.
+        let open = std::env::var("HERDR_FRONTEND_IOS_OPEN").unwrap_or_default();
+        if let Some(pages) = {
+            use crate::settings::Page;
+            match open.as_str() {
+                "settings" => Some(vec![]),
+                "font" => Some(vec![Page::Font]),
+                "machines" => Some(vec![Page::Machines]),
+                "add-machine" => Some(vec![Page::Machines, Page::Form(None)]),
+                _ => None,
+            }
+        } {
+            let pad = kind == Device::Pad;
+            let when = dispatch2::DispatchTime::try_from(Duration::from_millis(800))
+                .unwrap_or(dispatch2::DispatchTime::NOW);
+            let _ = dispatch2::DispatchQueue::main().after(when, move || {
+                let root = super::with_host(|host| {
+                    host.view.window().and_then(|w| w.rootViewController())
+                })
+                .flatten();
+                if let Some(root) = root {
+                    super::settings::open_at(&root, pad, &pages);
+                }
+            });
+        }
     }
 
     fn layer(&self) -> Retained<CAMetalLayer> {

@@ -107,6 +107,42 @@ impl Coast {
     }
 }
 
+/// What the native settings show (`State::ios_settings`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// The terminal font's family, and its size in points.
+    pub font: String,
+    pub size: f32,
+    /// The families to pick from: SF Mono's and the files picked in Files.
+    pub fonts: Vec<String>,
+    pub machines: Vec<MachineRow>,
+    /// The machine connected to, and the machines its core has added (relayed by it), each with
+    /// whether it's up.
+    pub connected: Option<String>,
+    pub relayed: Vec<(String, bool)>,
+    pub key: AppKey,
+}
+
+/// One saved machine, as the native list shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MachineRow {
+    pub name: String,
+    pub destination: String,
+    /// It's the one connected to, and what that connection is doing, in words and as a state.
+    pub connected: bool,
+    pub status: String,
+    pub line: Line,
+}
+
+/// A machine's connection, for its status dot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Line {
+    Up,
+    Connecting,
+    #[default]
+    Down,
+}
+
 /// What the app asks the host to do, after a frame.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -120,6 +156,10 @@ pub enum Request {
     ImportFont,
     /// Send these keys, as if typed (the key bar's).
     Keys(Vec<Press>),
+    /// Open the settings, native: floating in the middle on iPad, full screen on iPhone.
+    OpenSettings,
+    /// Open the settings at their Machines page.
+    OpenMachines,
 }
 
 /// The app's SSH key, as a person adds it to a machine.

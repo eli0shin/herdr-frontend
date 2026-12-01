@@ -628,4 +628,129 @@ fn the_drawer_closes_on_any_jump_pick_and_on_a_peek() {
     );
     frames(&mut rt, 2);
     assert!(rt.find("sidebar").is_none(), "the jump pick closed it");
+
+    // ctrl-; twice opens the jump bar and leaves it without a pick: the drawer stays.
+    rt.update(|s, tx| s.ios_sidebar(true, tx));
+    frames(&mut rt, 2);
+    for _ in 0..2 {
+        rt.key_with(
+            KeyEvent {
+                key: Key::Text(";".into()),
+                mods: ctrl,
+            },
+            rune::PhysicalKeyCode::Semicolon,
+            Some(';'),
+        );
+        frames(&mut rt, 2);
+    }
+    assert!(!matches!(
+        rt.state.model.mode(),
+        model::Mode::Popup(model::mode::PopupState::Jump(_))
+    ));
+    assert!(
+        rt.find("sidebar").is_some(),
+        "leaving the jump bar isn't a pick"
+    );
+}
+
+#[test]
+fn the_sidebar_header_has_no_title_and_opens_spaces_and_the_native_settings() {
+    use herdr_frontend::ios::Request;
+    let (mut rt, _, _) = runtime_at("header", PAD);
+    assert!(rt.find("sidebar").is_some());
+    assert!(
+        rt.find("brand-title").is_none(),
+        "no \"Agents\" title on iOS"
+    );
+    for key in [
+        "ag-machines",
+        "ag-sort",
+        "ios-spaces-button",
+        "ios-settings-button",
+    ] {
+        let (rect, _) = rt.presented(key).unwrap_or_else(|| panic!("no {key}"));
+        assert!(rect[2] >= 44.0, "{key} is a finger's target: {rect:?}");
+    }
+    rt.state.take_ios_requests();
+    tap(&mut rt, "ios-settings-button");
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [Request::OpenSettings]
+    ));
+    tap(&mut rt, "ios-spaces-button");
+    assert!(
+        matches!(rt.state.model.mode(), model::Mode::Popup(_)),
+        "the spaces open"
+    );
+}
+
+#[test]
+fn the_desktops_settings_and_machines_popups_open_the_native_settings_on_ios() {
+    use herdr_frontend::ios::Request;
+    let (mut rt, _, _) = runtime_at("native-popups", PAD);
+    rt.state.take_ios_requests();
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::Settings), tx));
+    frames(&mut rt, 2);
+    assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [Request::OpenSettings]
+    ));
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::Machines), tx));
+    frames(&mut rt, 2);
+    assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
+    assert!(matches!(
+        &rt.state.take_ios_requests()[..],
+        [Request::OpenMachines]
+    ));
+}
+
+#[test]
+fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
+    let (mut rt, _, _) = runtime_at("spaces-pad", PAD);
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::SpacePicker), tx));
+    frames(&mut rt, 3);
+    let boxed = |rt: &Runtime<State>| rt.presented("space-picker").expect("the spaces' box").0;
+    let r = boxed(&rt);
+    let centre = r[0] + r[2] / 2.0;
+    assert!((centre - PAD.0 / 2.0).abs() < 2.0, "{r:?}");
+    assert!(
+        r[1] > 40.0,
+        "in the middle, not hanging from the top: {r:?}"
+    );
+    let rows = rt.presented("space-rows").expect("the spaces' list").0;
+    assert!(rows[3] > 0.0, "the list shows its rows: {rows:?}");
+
+    let (mut rt, _, _) = runtime_at("spaces-phone", (402.0, 874.0));
+    // The iPhone's status bar and home indicator.
+    rt.set_safe_area([62.0, 0.0, 34.0, 0.0]);
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::SpacePicker), tx));
+    frames(&mut rt, 3);
+    let r = boxed(&rt);
+    assert!(r[2] >= 400.0, "the iPhone's width: {r:?}");
+    assert!(
+        r[1] >= 62.0 && (r[1] + r[3] - (874.0 - 34.0)).abs() < 0.5,
+        "inside the safe area, down to its bottom: {r:?}"
+    );
+    // The list grows into the box, uncapped.
+    let list = rt.presented("space-rows").expect("the spaces' list").0;
+    assert!(
+        list[1] + list[3] > r[1] + r[3] - 30.0,
+        "the list fills the box: {list:?} in {r:?}"
+    );
+    // Done closes it: there may be no Esc to press and nothing beside it to tap.
+    tap(&mut rt, "popup-done");
+    assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
+
+    // In landscape with the keyboard up, it reaches down to the keyboard, not behind it.
+    let (mut rt, _, _) = runtime_at("spaces-landscape", (874.0, 402.0));
+    rt.set_safe_area([0.0, 62.0, 21.0, 62.0]);
+    rt.set_keyboard_inset(250.0);
+    rt.update(|s, tx| s.act(model::Action::Open(model::Popup::SpacePicker), tx));
+    frames(&mut rt, 3);
+    let r = boxed(&rt);
+    assert!(
+        (r[1] + r[3] - (402.0 - 250.0)).abs() < 0.5,
+        "down to the keyboard, not behind it: {r:?}"
+    );
 }

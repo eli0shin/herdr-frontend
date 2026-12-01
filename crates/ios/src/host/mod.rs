@@ -4,6 +4,7 @@
 //! UIKit calls in on the main thread only. The runtime lives in [`HOST`], a main-thread slot that
 //! the view and the scene delegate borrow for each call, never across one.
 
+mod settings;
 mod ui;
 mod view;
 

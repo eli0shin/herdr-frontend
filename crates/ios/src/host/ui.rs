@@ -66,6 +66,7 @@ define_class!(
             if let Some(family) = family {
                 super::with_host(|host| host.fonts_imported(family));
             }
+            super::settings::refresh();
             PICKER.with(|p| p.borrow_mut().take());
         }
 
@@ -95,10 +96,14 @@ fn import(from: &std::path::Path, folder: &std::path::Path) -> Option<PathBuf> {
 /// Opens Files to pick font files; they're copied into `folder`, and the first one's family
 /// becomes the terminal font.
 pub fn pick_fonts(view: &UIView, folder: PathBuf) {
-    let mtm = view.mtm();
-    let Some(controller) = view.window().and_then(|w| w.rootViewController()) else {
-        return;
-    };
+    if let Some(controller) = view.window().and_then(|w| w.rootViewController()) {
+        pick_fonts_over(&controller, folder);
+    }
+}
+
+/// [`pick_fonts`], presented over `controller` (the settings, while they're open).
+pub fn pick_fonts_over(controller: &objc2_ui_kit::UIViewController, folder: PathBuf) {
+    let mtm = controller.mtm();
     let types = NSArray::from_retained_slice(&[NSString::from_str("public.font")]);
     // SAFETY: `initWithDocumentTypes:inMode:` with UTIs, in import mode (0): Files hands over a
     // copy of each file.

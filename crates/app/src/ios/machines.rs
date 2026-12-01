@@ -93,6 +93,35 @@ impl Machines {
         Ok(self.get(&name).expect("just added"))
     }
 
+    /// Changes machine `old`: its name (empty keeps it) and where it is (`user@host[:port]`). A
+    /// machine moved to another host or port forgets its pinned host key, which belongs to the
+    /// old one; the last-connected mark follows a rename.
+    pub fn edit(&mut self, old: &str, name: &str, destination: &str) -> Result<&Machine, String> {
+        let (user, host, port) = parse_destination(destination)?;
+        let name = match name.trim() {
+            "" => old.to_owned(),
+            name => name.to_owned(),
+        };
+        if name != old && self.get(&name).is_some() {
+            return Err(format!("There's already a machine called {name}."));
+        }
+        let Some(m) = self.list.iter_mut().find(|m| m.name == old) else {
+            return Err(format!("There's no machine called {old}."));
+        };
+        if m.host != host || m.port != port {
+            m.host_key = None;
+        }
+        m.name = name.clone();
+        m.user = user;
+        m.host = host;
+        m.port = port;
+        if self.last.as_deref() == Some(old) {
+            self.last = Some(name.clone());
+        }
+        self.list.sort_by_key(|m| m.name.to_lowercase());
+        Ok(self.get(&name).expect("just edited"))
+    }
+
     /// Forgets `name`, and that it was the last one.
     pub fn remove(&mut self, name: &str) {
         self.list.retain(|m| m.name != name);
@@ -204,6 +233,33 @@ mod tests {
         // Sorted by name, whatever the case.
         let names: Vec<_> = machines.list.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["devbox", "MacBook"]);
+    }
+
+    #[test]
+    fn a_machine_is_edited_whole_and_a_new_address_forgets_the_host_key() {
+        let mut machines = Machines::default();
+        machines.add("MacBook", "eli@macbok.local").unwrap();
+        machines.add("devbox", "eli@devbox").unwrap();
+        machines.pin("MacBook", "ssh-ed25519 AAAA");
+        machines.last = Some("MacBook".into());
+        // A typo in the host: fixed, and the old host's key goes.
+        let m = machines
+            .edit("MacBook", "", "eli@macbook.local:2222")
+            .unwrap();
+        assert_eq!(
+            (m.host.as_str(), m.port, m.host_key.clone()),
+            ("macbook.local", 2222, None)
+        );
+        // A rename keeps the address and the key, and the last mark follows.
+        machines.pin("MacBook", "ssh-ed25519 BBBB");
+        let m = machines
+            .edit("MacBook", "Laptop", "eli@macbook.local:2222")
+            .unwrap();
+        assert_eq!(m.host_key.as_deref(), Some("ssh-ed25519 BBBB"));
+        assert_eq!(machines.last.as_deref(), Some("Laptop"));
+        assert!(machines.edit("Laptop", "devbox", "eli@x").is_err());
+        assert!(machines.edit("nobody", "", "eli@x").is_err());
+        assert!(machines.edit("Laptop", "", "nohost").is_err());
     }
 
     #[test]

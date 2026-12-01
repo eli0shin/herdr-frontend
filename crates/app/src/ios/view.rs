@@ -287,3 +287,85 @@ pub fn drawer(s: &State, w: f32, cx: &mut Cx<State>) -> El {
                 }),
         )
 }
+
+/// The Agents sidebar's top row on iOS: no "Agents" title, the desktop's machine filter and sort
+/// buttons, then Spaces and Settings, each a finger's target (44 pt wide) in the desktop's
+/// terminal icon style.
+pub fn sidebar_header(s: &State, machines: El, sorter: El) -> El {
+    use rune::{icon, row};
+
+    use crate::view::icons::{GEAR, GRID};
+    let c = &s.chrome;
+    let target = |b: El| b.min_w(44.0).h_full().justify_center().items_center();
+    let button = |key: &str, glyph: &'static rune::Icon, label: &str| {
+        target(el())
+            .key(key.to_owned())
+            .label(label.to_owned())
+            .child(icon(glyph, 15.0).color(c.dim))
+    };
+    row()
+        .key("brand")
+        .w_full()
+        .h(crate::view::shell::BAR)
+        .pl(6.0)
+        .pr(2.0)
+        .items_center()
+        .child(target(machines))
+        .child(target(sorter))
+        .child(el().grow(1.0))
+        .child(
+            button("ios-spaces-button", &GRID, "Spaces").on_press_tx(|s: &mut State, tx| {
+                s.act(model::Action::Open(model::Popup::SpacePicker), tx)
+            }),
+        )
+        .child(
+            button("ios-settings-button", &GEAR, "Settings")
+                .on_press(|s: &mut State| s.ios_request(super::Request::OpenSettings)),
+        )
+}
+
+/// Where a window-like popup (Spaces) goes on iOS: floating in the middle on iPad; on iPhone,
+/// across the screen inside the safe area (`[top, right, bottom, left]`), from its top down to
+/// the keyboard at most.
+/// `None` on the desktop, where it keeps its own place.
+pub fn window_place(
+    s: &State,
+    [top, right, bottom, left]: [f32; 4],
+    keyboard: f32,
+) -> Option<crate::view::overlay::Place> {
+    use crate::view::overlay::Place;
+    let ios = s.ios()?;
+    let (vw, vh) = s.view_size();
+    Some(match ios.device {
+        super::Device::Pad => Place::Dialog {
+            width: 560.0,
+            height: Some(0.7),
+        },
+        // From the top of the safe area down to the keyboard (or the home indicator), across
+        // the safe area: never behind the keyboard, in landscape too.
+        super::Device::Phone => Place::Fill {
+            x: left,
+            y: top,
+            width: (vw - left - right).max(200.0),
+            height: (vh - top - bottom.max(keyboard)).max(120.0),
+        },
+    })
+}
+
+/// A window-like popup's close button on iOS (Spaces), where there may be no keyboard for Esc
+/// and nothing outside it to tap: Done, in the theme's blue, a finger's target.
+pub fn close_button(s: &State) -> El {
+    use rune::text;
+    el().key("popup-done")
+        .min_w(44.0)
+        .h(32.0)
+        .px(8.0)
+        .center()
+        .label("Done")
+        .on_press_tx(|s: &mut State, tx| s.act(model::Action::Popup(model::PopupAction::Close), tx))
+        .child(
+            text("Done")
+                .font(s.ui_font(14.0, 600.0))
+                .color(s.chrome.working),
+        )
+}

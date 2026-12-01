@@ -161,6 +161,15 @@ fn pick(faces: &[Face], family: &str, style: Option<&str>, slot: Slot) -> Option
     Some((face.path.clone(), face.data.clone(), face.index))
 }
 
+/// The families of the known font files ([`add_folder`]'s, and SF Mono's on iOS), sorted, each
+/// once: what the iOS settings offer.
+pub fn families() -> Vec<String> {
+    let mut families: Vec<String> = known().into_iter().map(|f| f.family).collect();
+    families.sort_by_key(|f| f.to_lowercase());
+    families.dedup();
+    families
+}
+
 /// The family of the font file at `path`: what the settings name once it's picked.
 pub fn family_of(path: &Path) -> Option<String> {
     faces(path).into_iter().next().map(|f| f.family)
