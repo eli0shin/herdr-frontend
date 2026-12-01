@@ -304,8 +304,8 @@ impl Host {
         if background {
             self.held = None;
             self.link.setPaused(true);
+            self.trace.start("background", &self.layer.runtime().state);
             self.keep_core(mtm);
-            self.trace.note("background");
         } else {
             end_keeping(mtm);
             let let_go = std::mem::take(&mut self.let_go);

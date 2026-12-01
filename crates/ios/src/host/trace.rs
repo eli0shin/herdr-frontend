@@ -2,8 +2,9 @@
 //! takes to come back after a return to the app or a network change, to measure on a device
 //! (`docs/research/durable-transport.md` §10). Each line is `trace <ms> <what>`, `ms` from the
 //! moment the measurement started: the core connected, every shown pane attached, and each pane
-//! repainted (a new screen from the core), for a few seconds after. Off, it costs a branch a
-//! frame.
+//! repainted (a new screen from the core), for a few seconds after. Going to the background
+//! starts one too, so the core being let go shows how long the background task lasted. Off, it
+//! costs a branch a frame.
 
 use std::sync::OnceLock;
 use std::time::Instant;
