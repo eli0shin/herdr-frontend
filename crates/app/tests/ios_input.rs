@@ -628,6 +628,29 @@ fn the_drawer_closes_on_any_jump_pick_and_on_a_peek() {
     );
     frames(&mut rt, 2);
     assert!(rt.find("sidebar").is_none(), "the jump pick closed it");
+
+    // ctrl-; twice opens the jump bar and leaves it without a pick: the drawer stays.
+    rt.update(|s, tx| s.ios_sidebar(true, tx));
+    frames(&mut rt, 2);
+    for _ in 0..2 {
+        rt.key_with(
+            KeyEvent {
+                key: Key::Text(";".into()),
+                mods: ctrl,
+            },
+            rune::PhysicalKeyCode::Semicolon,
+            Some(';'),
+        );
+        frames(&mut rt, 2);
+    }
+    assert!(!matches!(
+        rt.state.model.mode(),
+        model::Mode::Popup(model::mode::PopupState::Jump(_))
+    ));
+    assert!(
+        rt.find("sidebar").is_some(),
+        "leaving the jump bar isn't a pick"
+    );
 }
 
 #[test]

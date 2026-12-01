@@ -3374,9 +3374,11 @@ impl State {
             self.model.focused_pane(),
             self.model.peeked().map(str::to_owned),
         );
-        // Escape leaves the jump bar without a pick.
+        // A pick is a plain key: Escape and a chord (ctrl-; again) leave the jump bar without one.
+        let plain = !(ev.mods.ctrl || ev.mods.alt || chord::command(ev.mods));
         let jumping = matches!(self.model.mode(), model::Mode::Popup(PopupState::Jump(_)))
-            && ev.key != rune::Key::Escape;
+            && ev.key != rune::Key::Escape
+            && plain;
         let handled = self.step(tx.clock(), Event::Key { press, terminal });
         self.pump(tx.clock());
         // A jump key picked an agent (focused or peeked, even the one already focused): an iOS
