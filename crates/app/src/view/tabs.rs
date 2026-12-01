@@ -20,9 +20,10 @@
 //!
 //! The mouse, on a pill: a click selects on release, a double-click renames, a press released
 //! on another pill moves the tab to that one's place among all the space's tabs (by id, as the
-//! shown set can change mid-drag), a right-click opens the tab menu and × closes it. On iOS a
-//! finger's drag across the pills scrolls them instead: a tap selects, a double tap renames and
-//! a long press opens the menu.
+//! shown set can change mid-drag), a right-click opens the tab menu and × closes it. The iPad's
+//! pointer does the same. A finger (iOS): a tap selects and a double tap renames; a swipe
+//! scrolls the strip; a hold then a move drags the tab, released over another pill to move it
+//! there; a hold released where it landed opens the tab menu.
 //!
 //! The strip scrolls sideways under a trackpad's sideways swipe (Rune follows it 1:1), Shift and
 //! the wheel, and the plain wheel too: a notch down or up moves the pills one notch sideways, in
@@ -36,6 +37,7 @@ use rune::{Cx, Drag, El, Phase, Tx, WheelEvent, el, icon, row, text};
 
 use crate::State;
 use crate::config::programs::Program;
+use crate::ios::{TabGesture, TabTouch};
 use crate::state::tab_key;
 use crate::view::icons::{CLOSE, MONITOR, SERVER};
 use crate::view::shell::{BAR, program_icon};
@@ -197,17 +199,15 @@ fn pill(s: &State, tab: &Tab, p: TabPill, cx: &Cx<State>) -> El {
         .border_layout()
         .fill(if p.active { c.raised } else { c.chrome })
         .hover(c.hover);
-    // Rune gives a finger's drag to an element that drags rather than scrolling the strip under
-    // it, so on iOS a pill is only pressed: a long press is the secondary press.
+    let drag = p.tab.clone();
+    let pill = pill.on_drag(move |s: &mut State, d: &mut Drag, tx| pressed(s, &drag, d, tx));
+    // A finger on a pill is the pill's from where it lands, with no long press of Rune's: Rune
+    // would give a finger's drag on it to the pill anyway, never to the strip, so the pill tells
+    // a swipe from a hold itself (`fingered`).
     let pill = if s.ios().is_some() {
-        let (show, rename) = (p.tab.clone(), p.tab.clone());
-        pill.on_press_tx(move |s: &mut State, tx| s.act(Action::ShowTab(show.clone()), tx))
-            .on_double_press_tx(move |s: &mut State, tx| {
-                s.act(Action::RenameTabOf(rename.clone()), tx)
-            })
+        pill.touch_drags_at_once()
     } else {
-        let drag = p.tab.clone();
-        pill.on_drag(move |s: &mut State, d: &mut Drag, tx| pressed(s, &drag, d, tx))
+        pill
     };
     pill.focusable(false)
         .on_secondary_press(move |s: &mut State, _, tx| s.act(Action::TabMenu(menu.clone()), tx))
@@ -219,32 +219,91 @@ fn pill(s: &State, tab: &Tab, p: TabPill, cx: &Cx<State>) -> El {
 
 /// A press on the pill of `tab`: the second of a double-click renames it; let go over a pill,
 /// it shows that tab (its own) or moves there (another's); let go anywhere else, nothing.
+/// The iPad's pointer does the same; a finger is [`fingered`].
 fn pressed(s: &mut State, tab: &str, d: &mut Drag, tx: &mut Tx) {
+    if s.ios().is_some_and(|ios| ios.finger) {
+        fingered(s, tab, d, tx);
+        return;
+    }
     match d.phase {
         Phase::Down if d.clicks == 2 => s.act(Action::RenameTabOf(tab.to_owned()), tx),
-        Phase::Up if !d.cancelled() => {
-            let [x, y] = d.window_point();
-            let from = tab.to_owned();
-            tx.element_at_in("tabs", x, y, move |s: &mut State, picked, tx| {
-                let Some(onto) = picked.and_then(|p| p.data::<PillOf>().map(|o| o.0.clone()))
-                else {
-                    return;
-                };
-                if onto == from {
-                    s.act(Action::ShowTab(from), tx);
-                    return;
-                }
-                let to = s
-                    .model
-                    .world()
-                    .space_of(&onto)
-                    .and_then(|space| space.tabs.iter().position(|t| t.id == onto));
-                if let Some(to) = to {
-                    s.act(Action::MoveTab { tab: from, to }, tx);
-                }
-            });
-        }
+        Phase::Up if !d.cancelled() => dropped(tab, d, tx),
         _ => {}
+    }
+}
+
+/// A press on the pill of `tab` let go where `d` is: over its own pill it shows the tab, over
+/// another's it moves there, anywhere else nothing.
+fn dropped(tab: &str, d: &Drag, tx: &mut Tx) {
+    let [x, y] = d.window_point();
+    let from = tab.to_owned();
+    tx.element_at_in("tabs", x, y, move |s: &mut State, picked, tx| {
+        let Some(onto) = picked.and_then(|p| p.data::<PillOf>().map(|o| o.0.clone())) else {
+            return;
+        };
+        if onto == from {
+            s.act(Action::ShowTab(from), tx);
+            return;
+        }
+        let to = s
+            .model
+            .world()
+            .space_of(&onto)
+            .and_then(|space| space.tabs.iter().position(|t| t.id == onto));
+        if let Some(to) = to {
+            s.act(Action::MoveTab { tab: from, to }, tx);
+        }
+    });
+}
+
+/// A finger on the pill of `tab` (iOS, [`TabTouch`]): a tap shows the tab and a double tap
+/// renames it; moved off before the hold, it scrolls the strip with the finger; held, then moved,
+/// it drags the tab, let go over another pill to move it there; held and let go where it landed,
+/// it opens the tab's menu there.
+fn fingered(s: &mut State, tab: &str, d: &mut Drag, tx: &mut Tx) {
+    let now = tx.clock();
+    let from = s.wheel.offset(SCROLL, Axis::X).unwrap_or(0.0);
+    let Some(ios) = s.ios.as_mut() else {
+        return;
+    };
+    match d.phase {
+        Phase::Down => {
+            ios.tab_touch = (d.clicks < 2).then(|| TabTouch {
+                tab: tab.to_owned(),
+                at: now,
+                from,
+                gesture: TabGesture::Pending,
+            });
+            if d.clicks == 2 {
+                s.act(Action::RenameTabOf(tab.to_owned()), tx);
+            }
+        }
+        Phase::Move => {
+            let Some(touch) = ios.tab_touch.as_mut() else {
+                return;
+            };
+            if touch.moved(d.dx, d.dy, now) == TabGesture::Scroll {
+                let to = touch.from - d.dx;
+                s.wheel.scroll_to(SCROLL, Axis::X, to, tx);
+            }
+        }
+        Phase::Up => {
+            let Some(touch) = ios.tab_touch.take() else {
+                return;
+            };
+            match touch.gesture {
+                _ if d.cancelled() => {}
+                TabGesture::Scroll => {}
+                TabGesture::Drag => dropped(tab, d, tx),
+                TabGesture::Pending if touch.held(now) => {
+                    let [x, y] = d.window_point();
+                    let zoom = s.zoom();
+                    s.menu_at = Some((x / zoom, y / zoom));
+                    s.act(Action::TabMenu(tab.to_owned()), tx);
+                }
+                TabGesture::Pending => s.act(Action::ShowTab(tab.to_owned()), tx),
+            }
+        }
     }
 }
 

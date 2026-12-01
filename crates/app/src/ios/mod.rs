@@ -5,7 +5,8 @@
 //! - The machines ([`machines`]), the app's SSH key, and connecting to one machine's core.
 //! - The settings the app writes: the terminal font and its size (`State::ios_font`).
 //! - The key bar's modifiers ([`keybar`]), which apply to what the on-screen keyboard types.
-//! - Touch on terminals (`State::finger_drag`) and when the on-screen keyboard is up.
+//! - Touch on terminals (`State::finger_drag`), on tab pills ([`TabTouch`]) and when the
+//!   on-screen keyboard is up.
 //!
 //! The screens are to come from an approved spec; until then the app shows the desktop's shell
 //! inside the safe area ([`view`]). It never shows "This computer": nothing runs on the device,
@@ -203,7 +204,58 @@ pub struct Ios {
     /// A selection handle being dragged: which, and where its tip was when the drag began
     /// (points in the pane).
     pub handle: Option<(Handle, (f32, f32))>,
+    /// A finger on a tab pill (`view::tabs`).
+    pub tab_touch: Option<TabTouch>,
     pub requests: Vec<Request>,
+}
+
+/// A finger on a tab pill, from when it landed (`view::tabs`): a swipe scrolls the strip, a hold
+/// then a move drags the tab to another pill's place, a hold let go where it landed opens the
+/// tab's menu, and a tap shows the tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabTouch {
+    pub tab: String,
+    /// When it landed (the runtime's clock, seconds).
+    pub at: f64,
+    /// Where the strip was scrolled to then.
+    pub from: f32,
+    pub gesture: TabGesture,
+}
+
+impl TabTouch {
+    /// A finger held this long without moving holds the tab: a move drags it, letting go opens
+    /// its menu (seconds; Rune's and UIKit's long press).
+    pub const HOLD: f64 = 0.5;
+    /// How far a finger moves before it's no longer a tap or a hold (points).
+    pub const SLOP: f32 = 8.0;
+
+    /// The finger moved `(dx, dy)` from where it landed, at `now`: what the touch is from here.
+    pub fn moved(&mut self, dx: f32, dy: f32, now: f64) -> TabGesture {
+        if self.gesture == TabGesture::Pending && dx.hypot(dy) > Self::SLOP {
+            self.gesture = if now - self.at >= Self::HOLD {
+                TabGesture::Drag
+            } else {
+                TabGesture::Scroll
+            };
+        }
+        self.gesture
+    }
+
+    /// Whether a finger let go at `now` without moving held long enough for the menu.
+    pub fn held(&self, now: f64) -> bool {
+        now - self.at >= Self::HOLD
+    }
+}
+
+/// What a finger on a tab pill turned out to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabGesture {
+    /// Still where it landed: a tap, or a hold.
+    Pending,
+    /// It moved off before the hold: it scrolls the strip.
+    Scroll,
+    /// It moved off after the hold: it drags the tab.
+    Drag,
 }
 
 impl Ios {
@@ -225,6 +277,7 @@ impl Ios {
             coast: None,
             selection: None,
             handle: None,
+            tab_touch: None,
             requests: Vec::new(),
         }
     }
@@ -294,6 +347,32 @@ impl Ios {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A finger on a pill that moves off within the hold scrolls; one that moves after it drags;
+    /// a jitter within the slop is neither; and what it became, it stays.
+    #[test]
+    fn a_finger_on_a_tab_scrolls_before_the_hold_and_drags_after_it() {
+        let touch = |at| TabTouch {
+            tab: "tb-1".into(),
+            at,
+            from: 0.0,
+            gesture: TabGesture::Pending,
+        };
+        let mut quick = touch(1.0);
+        assert_eq!(
+            quick.moved(3.0, 4.0, 1.1),
+            TabGesture::Pending,
+            "within the slop"
+        );
+        assert_eq!(quick.moved(-20.0, 0.0, 1.2), TabGesture::Scroll);
+        assert_eq!(quick.moved(-20.0, 0.0, 2.0), TabGesture::Scroll, "it stays");
+        let mut held = touch(1.0);
+        assert_eq!(held.moved(2.0, 0.0, 1.4), TabGesture::Pending);
+        assert!(!held.held(1.4));
+        assert!(held.held(1.5));
+        assert_eq!(held.moved(0.0, 30.0, 1.6), TabGesture::Drag);
+        assert_eq!(held.moved(0.0, 0.0, 1.7), TabGesture::Drag, "it stays");
+    }
 
     fn ios() -> Ios {
         let mut machines = Machines::default();

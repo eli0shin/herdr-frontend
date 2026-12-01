@@ -1080,10 +1080,27 @@ fn a_finger_swipe_scrolls_the_tab_strip_and_the_sidebar_button_stays() {
     }
 }
 
-/// On iOS a pill is pressed, not dragged: a double tap renames its tab and a long press opens
-/// its menu.
+/// The tabs of the first space in the core's document, in order.
+fn tab_order(fake: &herdr_frontend::link::Fake) -> Vec<String> {
+    let doc = fake.core().docs[&None].0.clone();
+    doc["spaces"][0]["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Frames for `seconds` of the runtime's clock, a finger held still meanwhile.
+fn hold(rt: &mut Runtime<State>, seconds: f32) {
+    for _ in 0..(seconds * 60.0).ceil() as usize {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// A double tap on a pill renames its tab; a hold let go where it landed opens its menu there.
 #[test]
-fn a_double_tap_on_a_pill_renames_and_a_long_press_opens_the_tab_menu() {
+fn a_double_tap_on_a_pill_renames_and_a_hold_let_go_opens_the_tab_menu() {
     let (mut rt, _, _) = runtime_on("pill-taps", PAD, fixtures::many_tabs_core());
     let (x, y) = rt.find("tab-tb-02").unwrap();
     for (i, t) in [(1, 0.0), (2, 0.15)] {
@@ -1102,9 +1119,12 @@ fn a_double_tap_on_a_pill_renames_and_a_long_press_opens_the_tab_menu() {
     frames(&mut rt, 1);
     let (x, y) = rt.find("tab-tb-03").unwrap();
     rt.touch(3, TouchPhase::Started, x, y, 2.0);
-    for _ in 0..45 {
-        rt.frame(1.0 / 60.0);
-    }
+    hold(&mut rt, 0.3);
+    assert!(
+        !matches!(rt.state.model.mode(), model::Mode::Popup(_)),
+        "not while it's held"
+    );
+    hold(&mut rt, 0.3);
     rt.touch(3, TouchPhase::Ended, x, y, 2.8);
     frames(&mut rt, 2);
     assert!(matches!(
@@ -1112,4 +1132,91 @@ fn a_double_tap_on_a_pill_renames_and_a_long_press_opens_the_tab_menu() {
         model::Mode::Popup(model::PopupState::Menu(m))
             if m.target == model::MenuTarget::Tab("tb-03".into())
     ));
+    assert_eq!(rt.state.menu_at, Some((x, y)), "where the finger was");
+    assert_eq!(
+        shown_tab(&rt),
+        "tb-02",
+        "the double tap's; a hold shows none"
+    );
+}
+
+/// A hold on a pill, then a move, drags the tab: let go over another pill, it takes that one's
+/// place, and the strip doesn't scroll. Let go where no pill is, nothing moves.
+#[test]
+fn a_hold_then_a_drag_on_a_pill_moves_the_tab() {
+    let (mut rt, fake, _) = runtime_on("pill-drag", PAD, fixtures::many_tabs_core());
+    let (x0, y0) = rt.find("tab-tb-02").unwrap();
+    let (x1, y1) = rt.find("tab-tb-04").unwrap();
+    rt.touch(1, TouchPhase::Started, x0, y0, 0.0);
+    hold(&mut rt, 0.6);
+    for i in 1..=6 {
+        let t = i as f32 / 6.0;
+        rt.touch(
+            1,
+            TouchPhase::Moved,
+            x0 + (x1 - x0) * t,
+            y0 + (y1 - y0) * t,
+            0.6 + 0.02 * f64::from(i),
+        );
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        strip_scrolled(&rt),
+        0.0,
+        "a held tab drags, the strip stays"
+    );
+    rt.touch(1, TouchPhase::Ended, x1, y1, 0.8);
+    frames(&mut rt, 3);
+    rt.state.settle();
+    let order = tab_order(&fake);
+    assert_eq!(
+        &order[..4],
+        ["tb-01", "tb-03", "tb-04", "tb-02"],
+        "tb-04's place"
+    );
+    assert_eq!(shown_tab(&rt), "tb-01", "moving shows nothing new");
+    assert!(
+        !matches!(rt.state.model.mode(), model::Mode::Popup(_)),
+        "and opens no menu"
+    );
+    // Dragged off the strip and let go there: nothing moves.
+    let (x, y) = rt.find("tab-tb-03").unwrap();
+    rt.touch(2, TouchPhase::Started, x, y, 2.0);
+    hold(&mut rt, 0.6);
+    rt.touch(2, TouchPhase::Moved, x, y + 300.0, 2.7);
+    rt.frame(1.0 / 60.0);
+    rt.touch(2, TouchPhase::Ended, x, y + 300.0, 2.8);
+    frames(&mut rt, 3);
+    rt.state.settle();
+    assert_eq!(tab_order(&fake), order);
+}
+
+/// The iPad's pointer (a trackpad or a mouse) drags a tab to another pill's place at once, as
+/// on the desktop, and a click shows one.
+#[test]
+fn the_ipad_pointer_drags_a_tab_to_another_place_as_on_the_desktop() {
+    let (mut rt, fake, _) = runtime_on("pill-pointer", PAD, fixtures::many_tabs_core());
+    let (x0, y0) = rt.find("tab-tb-02").unwrap();
+    let (x1, y1) = rt.find("tab-tb-04").unwrap();
+    // As the host does for the pointer's touches.
+    rt.state.ios_finger(false);
+    rt.pointer_move(x0, y0);
+    rt.pointer_down(x0, y0);
+    rt.frame(1.0 / 60.0);
+    for i in 1..=6 {
+        let t = i as f32 / 6.0;
+        rt.pointer_move(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_up(x1, y1);
+    frames(&mut rt, 3);
+    rt.state.settle();
+    assert_eq!(&tab_order(&fake)[..4], ["tb-01", "tb-03", "tb-04", "tb-02"]);
+    let (x, y) = rt.find("tab-tb-05").unwrap();
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    frames(&mut rt, 2);
+    assert_eq!(shown_tab(&rt), "tb-05");
 }

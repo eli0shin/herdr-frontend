@@ -747,9 +747,12 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   macOS too), move the pills by the notch in its frame (`view::wheel`). The tab shown, whichever
   way it was (a key, a click, the picker, a new tab, another space), is scrolled into view in
   the frame it shows (`Tx::scroll_into_view_in`, from `State::apply_ui` when the shown tab
-  changes). On iOS a finger's drag would go to an `on_drag` pill rather than scroll the strip
-  (Rune's touch model), so there a pill takes `on_press`, `on_double_press` (rename) and the
-  long press as its secondary press, and the strip doesn't drag the window. Glyphs (spinner, ×, monitor, server) are `rune::Icon`s (`view::icons`); the spinner
+  changes). On iOS Rune gives a finger's drag on an `on_drag` pill to the pill, never to the
+  strip, and its long press would cut the drag short, so a pill there is
+  `El::touch_drags_at_once` and tells the gestures apart itself (`ios::TabTouch`): moved off
+  within half a second, it scrolls the strip with the finger (`Offsets::scroll_to`); held, then
+  moved, it drags the tab as the mouse does; held and let go, it opens the tab menu. The strip
+  doesn't drag the window there. Glyphs (spinner, ×, monitor, server) are `rune::Icon`s (`view::icons`); the spinner
   is `view::spinner`'s, which every spinner shares (**No animations** above).
 - **Overlays.** The key file reloads live from the home. The tab strip shows the prefix
   indicator. Toasts sit at the bottom right (the model's toasts, and "not yet" for unbuilt
