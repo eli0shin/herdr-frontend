@@ -268,12 +268,9 @@ fn fingered(s: &mut State, tab: &str, d: &mut Drag, tx: &mut Tx) {
     };
     match d.phase {
         Phase::Down => {
-            ios.tab_touch = (d.clicks < 2).then(|| TabTouch {
-                tab: tab.to_owned(),
-                at: now,
-                from,
-                gesture: TabGesture::Pending,
-            });
+            // A finger on the strip catches its coast, as on a UIScrollView.
+            ios.strip_coast = None;
+            ios.tab_touch = (d.clicks < 2).then(|| TabTouch::new(tab, now, from));
             if d.clicks == 2 {
                 s.act(Action::RenameTabOf(tab.to_owned()), tx);
             }
@@ -293,7 +290,7 @@ fn fingered(s: &mut State, tab: &str, d: &mut Drag, tx: &mut Tx) {
             };
             match touch.gesture {
                 _ if d.cancelled() => {}
-                TabGesture::Scroll => {}
+                TabGesture::Scroll => s.ios_strip_fling(touch.fling(now)),
                 TabGesture::Drag => dropped(tab, d, tx),
                 TabGesture::Pending if touch.held(now) => {
                     let [x, y] = d.window_point();

@@ -224,11 +224,47 @@ impl State {
         }
     }
 
-    /// The host saw a finger (`true`) or the pointer (`false`) touch the screen.
+    /// The host saw a finger (`true`) or the pointer (`false`) touch the screen. Either catches
+    /// the tab strip's coast, wherever it lands, as a touch on a UIScrollView does.
     pub fn ios_finger(&mut self, finger: bool) {
         if let Some(ios) = self.ios.as_mut() {
             ios.finger = finger;
+            ios.strip_coast = None;
         }
+    }
+
+    /// A swipe on a tab pill let go: the strip coasts on with `coast`, if it was still moving
+    /// (`ios::StripCoast`).
+    pub(crate) fn ios_strip_fling(&mut self, coast: Option<crate::ios::StripCoast>) {
+        let Some(ios) = self.ios.as_mut() else {
+            return;
+        };
+        ios.strip_coast = coast;
+        if let Some(at) = ios.strip_coast.as_ref().map(|c| c.at) {
+            self.wake_at(at);
+        }
+    }
+
+    /// A frame of the tab strip's coast: it moves on, until it stops or reaches an end.
+    pub(crate) fn ios_strip_coast(&mut self, tx: &mut rune::Tx) {
+        use crate::view::{tabs::SCROLL, wheel::Axis};
+        let now = tx.clock();
+        let Some(ios) = self.ios.as_mut() else {
+            return;
+        };
+        let step = ios.strip_coast.as_mut().and_then(|c| c.step(now));
+        let at = self.wheel.offset(SCROLL, Axis::X);
+        let (Some(d), Some(at)) = (step, at) else {
+            ios.strip_coast = None;
+            return;
+        };
+        self.wheel.scroll_to(SCROLL, Axis::X, at + d, tx);
+        if self.wheel.offset(SCROLL, Axis::X) != Some(at + d) {
+            // It reached an end.
+            ios.strip_coast = None;
+            return;
+        }
+        self.wake_at(now + 1.0 / 120.0);
     }
 
     /// A finger or the pointer tapped (it lifted where it landed): what it focuses gets the

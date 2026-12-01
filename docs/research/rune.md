@@ -750,7 +750,10 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   changes). On iOS Rune gives a finger's drag on an `on_drag` pill to the pill, never to the
   strip, and its long press would cut the drag short, so a pill there is
   `El::touch_drags_at_once` and tells the gestures apart itself (`ios::TabTouch`): moved off
-  within half a second, it scrolls the strip with the finger (`Offsets::scroll_to`); held, then
+  within half a second, it scrolls the strip with the finger (`Offsets::scroll_to`), and let go
+  while moving it coasts on with Rune's touch fling, stepped from `poll` (`ios::StripCoast`:
+  Rune's `SCROLL_DECAY`, `FLING_HOLD` and top speed; Rune's coast isn't reachable from a
+  handler); held, then
   moved, it drags the tab as the mouse does; held and let go, it opens the tab menu. The strip
   doesn't drag the window there. Glyphs (spinner, ×, monitor, server) are `rune::Icon`s (`view::icons`); the spinner
   is `view::spinner`'s, which every spinner shares (**No animations** above).

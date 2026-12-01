@@ -75,11 +75,12 @@ the desktop's popups:
   frame.
 
 **The tab strip** (`view::tabs`): tabs that don't fit keep their width, and a finger's swipe
-across them, from a pill or between two, scrolls them. A tap shows a tab and a double tap
-renames it. A press held half a second holds the tab (`ios::TabTouch`): moved, it drags the
-tab, let go over another pill to move it to that one's place; let go where it landed, it opens
-the tab's menu there. The iPad's pointer drags and right-clicks as on the desktop. The tab
-shown scrolls into view in the frame it shows.
+across them, from a pill or between two, scrolls them and flings them on with Rune's touch
+momentum, the same wherever it starts; a finger landing on the strip stops it. A tap shows a
+tab and a double tap renames it. A press held half a second holds the tab (`ios::TabTouch`):
+moved, it drags the tab, let go over another pill to move it to that one's place; let go where
+it landed, it opens the tab's menu there. The iPad's pointer drags and right-clicks as on the
+desktop. The tab shown scrolls into view in the frame it shows.
 
 ## Keys
 

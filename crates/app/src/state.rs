@@ -1940,6 +1940,9 @@ impl State {
         }
         let shown = self.model.shown_tab().map(|t| t.id.clone());
         if shown != self.tab_revealed {
+            if let Some(ios) = self.ios.as_mut() {
+                ios.strip_coast = None;
+            }
             if let Some(tab) = &shown {
                 tx.scroll_into_view_in(crate::view::tabs::SCROLL, tab_key(tab));
             }
@@ -2918,6 +2921,9 @@ impl State {
         if s.ios.as_ref().is_some_and(|ios| ios.coast.is_some()) {
             s.ios_coast(tx);
             changed = true;
+        }
+        if s.ios.as_ref().is_some_and(|ios| ios.strip_coast.is_some()) {
+            s.ios_strip_coast(tx);
         }
         s.apply_ui(tx);
         changed

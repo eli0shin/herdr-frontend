@@ -206,6 +206,8 @@ pub struct Ios {
     pub handle: Option<(Handle, (f32, f32))>,
     /// A finger on a tab pill (`view::tabs`).
     pub tab_touch: Option<TabTouch>,
+    /// A swipe on a tab pill coasting on.
+    pub strip_coast: Option<StripCoast>,
     pub requests: Vec<Request>,
 }
 
@@ -220,6 +222,16 @@ pub struct TabTouch {
     /// Where the strip was scrolled to then.
     pub from: f32,
     pub gesture: TabGesture,
+    /// The finger's sideways travel when it last moved, when that was, and its speed then
+    /// (points a second), for the fling a swipe ends in.
+    pub last: f32,
+    pub moved_at: f64,
+    pub velocity: f32,
+    /// Its travel as of an earlier frame, and that frame's time: the speed's start. The
+    /// handlers of a frame's moves all see that frame's clock, so a move in the same frame as
+    /// the last one measures from the frame before, not from it.
+    pub prev: f32,
+    pub prev_at: f64,
 }
 
 impl TabTouch {
@@ -229,8 +241,35 @@ impl TabTouch {
     /// How far a finger moves before it's no longer a tap or a hold (points).
     pub const SLOP: f32 = 8.0;
 
+    /// A finger landing on the pill of `tab` at `now`, the strip scrolled to `from`.
+    pub fn new(tab: &str, now: f64, from: f32) -> TabTouch {
+        TabTouch {
+            tab: tab.to_owned(),
+            at: now,
+            from,
+            gesture: TabGesture::Pending,
+            last: 0.0,
+            moved_at: now,
+            velocity: 0.0,
+            prev: 0.0,
+            prev_at: now,
+        }
+    }
+
     /// The finger moved `(dx, dy)` from where it landed, at `now`: what the touch is from here.
     pub fn moved(&mut self, dx: f32, dy: f32, now: f64) -> TabGesture {
+        // As Rune's touch pan tracks a finger, from frame to frame, and only a move sideways
+        // counts: Rune repeats the last place as the finger lifts.
+        if dx != self.last {
+            if now > self.moved_at {
+                (self.prev, self.prev_at) = (self.last, self.moved_at);
+            }
+            let dt = (now - self.prev_at) as f32;
+            if dt > 0.0 {
+                self.velocity = (dx - self.prev) / dt;
+            }
+            (self.last, self.moved_at) = (dx, now);
+        }
         if self.gesture == TabGesture::Pending && dx.hypot(dy) > Self::SLOP {
             self.gesture = if now - self.at >= Self::HOLD {
                 TabGesture::Drag
@@ -244,6 +283,47 @@ impl TabTouch {
     /// Whether a finger let go at `now` without moving held long enough for the menu.
     pub fn held(&self, now: f64) -> bool {
         now - self.at >= Self::HOLD
+    }
+
+    /// The coast a swipe let go at `now` flings the strip on with, if it was still moving: the
+    /// finger's last speed, as Rune's touch pan throws one that starts between the pills.
+    pub fn fling(&self, now: f64) -> Option<StripCoast> {
+        let moving = self.gesture == TabGesture::Scroll && now - self.moved_at < StripCoast::HOLD;
+        // The finger moving left moves the strip's offset right.
+        let velocity = (-self.velocity).clamp(-StripCoast::MAX_SPEED, StripCoast::MAX_SPEED);
+        (moving && velocity.abs() > StripCoast::STOP).then_some(StripCoast { velocity, at: now })
+    }
+}
+
+/// A swipe on a tab pill coasting on after the finger let go, with the momentum of Rune's own
+/// touch pan, which a swipe between the pills gets (`runtime/scroll/touch.rs`): its speed decays
+/// as e^(−2.002 t) until it is under a point a second, or the strip reaches an end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StripCoast {
+    /// Points a second added to the strip's offset (positive towards its end).
+    pub velocity: f32,
+    /// When it last moved.
+    pub at: f64,
+}
+
+impl StripCoast {
+    /// Rune's `SCROLL_DECAY`, a second.
+    pub const DECAY: f32 = 2.002;
+    /// Rune's fastest fling, and the speed under which a coast stops.
+    pub const MAX_SPEED: f32 = 8000.0;
+    pub const STOP: f32 = 1.0;
+    /// A finger held this long after its last move before it lifts throws nothing (Rune's
+    /// `FLING_HOLD`).
+    pub const HOLD: f64 = 0.1;
+
+    /// How far the offset moves from the last step to `now`: `None` once it has stopped.
+    pub fn step(&mut self, now: f64) -> Option<f32> {
+        let dt = ((now - self.at) as f32).clamp(0.0, 0.1);
+        self.at = now;
+        let decay = (-Self::DECAY * dt).exp();
+        let d = self.velocity * (1.0 - decay) / Self::DECAY;
+        self.velocity *= decay;
+        (self.velocity.abs() > Self::STOP).then_some(d)
     }
 }
 
@@ -278,6 +358,7 @@ impl Ios {
             selection: None,
             handle: None,
             tab_touch: None,
+            strip_coast: None,
             requests: Vec::new(),
         }
     }
@@ -352,12 +433,7 @@ mod tests {
     /// a jitter within the slop is neither; and what it became, it stays.
     #[test]
     fn a_finger_on_a_tab_scrolls_before_the_hold_and_drags_after_it() {
-        let touch = |at| TabTouch {
-            tab: "tb-1".into(),
-            at,
-            from: 0.0,
-            gesture: TabGesture::Pending,
-        };
+        let touch = |at| TabTouch::new("tb-1", at, 0.0);
         let mut quick = touch(1.0);
         assert_eq!(
             quick.moved(3.0, 4.0, 1.1),
@@ -372,6 +448,49 @@ mod tests {
         assert!(held.held(1.5));
         assert_eq!(held.moved(0.0, 30.0, 1.6), TabGesture::Drag);
         assert_eq!(held.moved(0.0, 0.0, 1.7), TabGesture::Drag, "it stays");
+    }
+
+    /// A swipe let go while moving flings the strip on at the finger's last speed, the other
+    /// way round in offset; one held still first, or the last place repeated as it lifts, keeps
+    /// its speed or throws nothing as Rune's pan does; the coast decays as Rune's does and stops.
+    #[test]
+    fn a_swipe_on_a_tab_flings_the_strip_with_runes_momentum() {
+        let mut touch = TabTouch::new("tb-1", 0.0, 0.0);
+        touch.moved(-10.0, 0.0, 0.1);
+        touch.moved(-30.0, 0.0, 0.11);
+        touch.moved(-30.0, 0.0, 0.12);
+        assert_eq!(
+            touch.velocity, -2000.0,
+            "the repeat at the lift isn't a stop"
+        );
+        // Two moves handled in one frame count as one, from the frame before.
+        let mut batched = TabTouch::new("tb-1", 0.0, 0.0);
+        batched.moved(-10.0, 0.0, 0.1);
+        batched.moved(-20.0, 0.0, 0.11);
+        batched.moved(-30.0, 0.0, 0.11);
+        assert_eq!(
+            batched.velocity, -2000.0,
+            "20 points over the 10 ms since the frame before"
+        );
+        let mut coast = touch.fling(0.13).expect("a fling");
+        assert_eq!(coast.velocity, 2000.0, "towards the strip's end");
+        assert!(
+            touch.fling(0.25).is_none(),
+            "held still past Rune's FLING_HOLD"
+        );
+        let mut held = TabTouch::new("tb-1", 0.0, 0.0);
+        held.moved(0.0, 20.0, 0.6);
+        assert!(held.fling(0.61).is_none(), "a drag throws nothing");
+        // Rune's: e^(-2.002 t) of the speed, the distance its integral.
+        let d = coast.step(0.13 + 0.1).unwrap();
+        let decay = (-StripCoast::DECAY * 0.1).exp();
+        assert!((coast.velocity - 2000.0 * decay).abs() < 0.01);
+        assert!((d - 2000.0 * (1.0 - decay) / StripCoast::DECAY).abs() < 0.01);
+        let mut t = 0.23;
+        while coast.step(t).is_some() {
+            t += 0.1;
+            assert!(t < 10.0, "it stops");
+        }
     }
 
     fn ios() -> Ios {

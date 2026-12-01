@@ -1000,15 +1000,14 @@ fn shown_tab(rt: &Runtime<State>) -> String {
 
 /// A finger dragged `by` points sideways from `from`, held still, then lifted: no fling.
 fn drag_still(rt: &mut Runtime<State>, from: (f32, f32), by: f32) {
-    rt.touch(7, TouchPhase::Started, from.0, from.1, 0.0);
+    touch_now(rt, 7, TouchPhase::Started, from.0, from.1);
     for i in 1..=4 {
         let x = from.0 + by * i as f32 / 4.0;
-        rt.touch(7, TouchPhase::Moved, x, from.1, 0.02 * f64::from(i));
+        touch_now(rt, 7, TouchPhase::Moved, x, from.1);
     }
     frames(rt, 1);
-    rt.touch(7, TouchPhase::Moved, from.0 + by, from.1, 0.6);
-    frames(rt, 1);
-    rt.touch(7, TouchPhase::Ended, from.0 + by, from.1, 0.7);
+    hold(rt, 0.2);
+    touch_now(rt, 7, TouchPhase::Ended, from.0 + by, from.1);
     frames(rt, 2);
 }
 
@@ -1219,4 +1218,112 @@ fn the_ipad_pointer_drags_a_tab_to_another_place_as_on_the_desktop() {
     rt.pointer_up(x, y);
     frames(&mut rt, 2);
     assert_eq!(shown_tab(&rt), "tb-05");
+}
+
+/// The runtime's clock: the time a touch at this frame carries.
+fn clock(rt: &mut Runtime<State>) -> f64 {
+    let mut now = 0.0;
+    rt.update(|_, tx| now = tx.clock());
+    now
+}
+
+/// A touch now, on the runtime's clock.
+fn touch_now(rt: &mut Runtime<State>, id: u64, phase: TouchPhase, x: f32, y: f32) {
+    let t = clock(rt);
+    rt.touch(id, phase, x, y, t);
+}
+
+/// A quick swipe of `by` points from `from`, a move each frame, let go while still moving; then
+/// a second of frames for any coast. How far the strip scrolled when the finger let go, and
+/// once it came to rest.
+fn fling(rt: &mut Runtime<State>, id: u64, from: (f32, f32), by: f32) -> (f32, f32) {
+    let t = clock(rt);
+    rt.touch(id, TouchPhase::Started, from.0, from.1, t);
+    rt.frame(1.0 / 60.0);
+    for i in 1..=6 {
+        let x = from.0 + by * i as f32 / 6.0;
+        touch_now(rt, id, TouchPhase::Moved, x, from.1);
+        rt.frame(1.0 / 60.0);
+    }
+    let lifted = strip_scrolled(rt);
+    touch_now(rt, id, TouchPhase::Ended, from.0 + by, from.1);
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    (lifted, strip_scrolled(rt))
+}
+
+/// A swipe that starts on a pill flings the strip on after the finger lifts, as one that starts
+/// between two pills does with Rune's own touch pan, and to the same place; a finger landing
+/// on the coasting strip stops it.
+#[test]
+fn a_swipe_flings_the_strip_on_alike_from_a_pill_or_between_two() {
+    let (mut rt, _, _) = runtime_on("strip-fling", PAD, fixtures::many_tabs_core());
+    let strip = rt.presented("tab-scroll").expect("the strip").0;
+    let y = strip[1] + strip[3] / 2.0;
+    // Between tb-03 and tb-04, and on tb-04 itself, at the same place on the screen.
+    let gap = {
+        let a = rt.presented("tab-tb-03").unwrap().0;
+        a[0] + a[2] + 1.5
+    };
+    let (lifted, rest) = fling(&mut rt, 1, (gap, y), -120.0);
+    assert!(
+        rest > lifted + 20.0,
+        "between pills it coasts on: {lifted} then {rest}"
+    );
+    // Back to the start; the same swipe from a pill.
+    rt.update(|s, tx| {
+        s.wheel.scroll_to(
+            herdr_frontend::view::tabs::SCROLL,
+            herdr_frontend::view::wheel::Axis::X,
+            0.0,
+            tx,
+        );
+    });
+    frames(&mut rt, 2);
+    assert_eq!(strip_scrolled(&rt), 0.0);
+    let on = rt.presented("tab-tb-04").unwrap().0;
+    let (pill_lifted, pill_rest) = fling(&mut rt, 2, (on[0] + 6.0, y), -120.0);
+    assert!(
+        pill_rest > pill_lifted + 20.0,
+        "from a pill it coasts on too: {pill_lifted} then {pill_rest}"
+    );
+    assert!(
+        (pill_rest - rest).abs() <= 0.05 * rest,
+        "to the same place: {pill_rest} from a pill, {rest} between"
+    );
+    assert_eq!(shown_tab(&rt), "tb-01", "a swipe shows no tab");
+
+    // A finger landing on the strip as it coasts catches it.
+    rt.update(|s, tx| {
+        s.wheel.scroll_to(
+            herdr_frontend::view::tabs::SCROLL,
+            herdr_frontend::view::wheel::Axis::X,
+            0.0,
+            tx,
+        );
+    });
+    frames(&mut rt, 2);
+    let t = clock(&mut rt);
+    let x = on[0] + 6.0;
+    rt.touch(3, TouchPhase::Started, x, y, t);
+    rt.frame(1.0 / 60.0);
+    for i in 1..=6 {
+        touch_now(&mut rt, 3, TouchPhase::Moved, x - 20.0 * i as f32, y);
+        rt.frame(1.0 / 60.0);
+    }
+    touch_now(&mut rt, 3, TouchPhase::Ended, x - 120.0, y);
+    for _ in 0..5 {
+        rt.frame(1.0 / 60.0);
+    }
+    let (cx, cy) = rt.find("tab-scroll").unwrap();
+    touch_now(&mut rt, 4, TouchPhase::Started, cx, cy);
+    rt.frame(1.0 / 60.0);
+    let caught = strip_scrolled(&rt);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(strip_scrolled(&rt), caught, "caught where it was");
+    touch_now(&mut rt, 4, TouchPhase::Ended, cx, cy);
+    frames(&mut rt, 2);
 }
