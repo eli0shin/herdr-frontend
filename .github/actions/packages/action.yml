@@ -1,0 +1,44 @@
+name: packages
+description: >
+  Installs a Linux job's apt packages, keeping the downloaded .debs in the Actions cache, so a slow
+  Ubuntu mirror costs the download once instead of every run (one run's 21 MB took 5 minutes).
+
+inputs:
+  packages:
+    description: The apt packages, space-separated.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: key
+      # The runner image's version names the package versions an install picks; a new image's key
+      # misses, restores the last image's .debs and downloads only what changed.
+      id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        hash=$(printf '%s %s %s' "$ImageOS" "$ImageVersion" "$PACKAGES" | sha256sum | cut -c1-16)
+        echo "key=apt-$ImageOS-${{ runner.arch }}-$hash" >> "$GITHUB_OUTPUT"
+        echo "restore=apt-$ImageOS-${{ runner.arch }}-" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/apt-archives
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.restore }}
+    - name: install
+      # apt-get reuses a cached .deb whose version still matches and downloads the rest; autoclean
+      # drops the ones the archive no longer has, so the cache doesn't grow.
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        archives="$RUNNER_TEMP/apt-archives"
+        mkdir -p "$archives/partial"
+        apt=(-o "Dir::Cache::Archives=$archives" -o APT::Keep-Downloaded-Packages=true)
+        sudo apt-get update
+        # shellcheck disable=SC2086 # the package list splits into words on purpose
+        sudo apt-get install -y --no-install-recommends "${apt[@]}" $PACKAGES
+        sudo apt-get autoclean "${apt[@]}"
+        sudo chown -R "$(id -u):$(id -g)" "$archives"

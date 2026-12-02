@@ -18,10 +18,10 @@ jobs:
   # Everything runs here, on every PR: these jobs are the check, and nothing is run locally as a
   # gate. Standard GitHub-hosted runners, macOS included, are free on this public repository.
   # `check` is the Linux build and tests, `tagged-build` builds libghostty-vt on Linux at a release
-  # tag, and `e2e` runs the whole app through the scenarios on Linux (docs/e2e.md). `macos` does
-  # all of it that needs a Mac, on one runner: the same tests on Apple silicon, where the
-  # macOS-only code and tests run too (CoreText, the libghostty-vt xcframework link, the spinner
-  # layers, the centered fonts), the iOS app's build, and the scenarios.
+  # tag, and `e2e` runs the whole app through the scenarios on Linux (docs/e2e.md). `macos` runs
+  # the same tests and the scenarios on Apple silicon, where the macOS-only code and tests run too
+  # (CoreText, the libghostty-vt xcframework link, the spinner layers, the centered fonts), and
+  # `ios` builds the iOS app. docs/ci.md has the layout, the caches and the timings.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -32,10 +32,13 @@ jobs:
       - name: packages
         # Mesa's software Vulkan driver (lavapipe) for the headless Rune tests, libxkbcommon for
         # Rune's keyboard handling to link against, and libclang for the bindings check.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libclang-dev
+        uses: ./.github/actions/packages
+        with:
+          packages: mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libclang-dev
       - uses: ./.github/actions/setup
+        with:
+          # `e2e` restores this job's cache: `just e2e` builds a subset of what `just test` does.
+          cache: linux
       - name: just test
         # The same entry point used locally: rune pins, fmt, clippy, tests and the bindings check.
         run: just test
@@ -57,19 +60,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+        with:
+          cache: tagged-build
       - name: just tagged-build
         run: just tagged-build
 
   macos:
-    # Everything that needs a Mac, as one job on one runner: Apple silicon runners are scarce, and
-    # a job that waits too long for one is cancelled before it starts, so a run asks for one. Its
-    # parts are steps, each named for what it checks, and each runs even if one before it failed,
-    # so the job's failing steps name the parts that failed. They share the setup and one Cargo
-    # cache (`just test` and `just e2e` build the same debug app).
+    # The tests and the scenarios on Apple silicon, as one job: `just test` and `just e2e` build the
+    # same debug app (`just e2e` builds the workspace's tests, as `cargo test` does), so the e2e
+    # step builds nothing and runs on `just test`'s build. Each step runs even if the one before it
+    # failed, so the job's failing steps name the parts that failed. The iOS app is another target,
+    # with nothing to share with this build, so it's the `ios` job, in parallel.
     #
     # The newest macOS GitHub has: `xcode-27` is its macOS 27 image on Apple silicon (there is no
-    # macos-27 label), with Xcode 27 as its default. Xcode's actool compiles the Icon Composer
-    # icon for the iOS bundle; its SDKs link the macOS and iOS builds.
+    # macos-27 label), with Xcode 27 as its default. Its SDKs link the macOS build.
     runs-on: xcode-27
     # The runner is a virtual machine whose paravirtualized GPU loses glyphs Rune's Metal backend
     # uploaded by blit (`docs/research/rune.md` §7), which no real Mac does. The tests that
@@ -80,11 +84,13 @@ jobs:
       HERDR_NO_DRAWN_FRAMES: "1"
     # Each part has its own timeout, so one that hangs fails its step and the parts after it still
     # run; the job's is the cap on them all.
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - id: setup
         uses: ./.github/actions/setup
+        with:
+          cache: macos
       - name: macos (just test)
         # As `check`, on Apple silicon, where the macOS-only code and tests run too.
         timeout-minutes: 45
@@ -96,14 +102,6 @@ jobs:
           name: frames-failures-macos
           path: target/tmp/frames-failures
           if-no-files-found: ignore
-      - name: ios (just ios-check)
-        # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so no other
-        # step builds it. Clippy for an iPhone and the simulator, then the simulator's app bundle
-        # (the icon through actool). Its plain parts (the key mapping, the iOS state, the SSH
-        # transport) are tested by `just test`; running tests in a simulator adds nothing here.
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        timeout-minutes: 30
-        run: just ios-check
       - name: e2e (just e2e)
         # As the `e2e` job, in the runner's logged-in desktop: the window opens on its display.
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -122,6 +120,26 @@ jobs:
         if: always()
         run: rm -rf target/e2e
 
+  ios:
+    # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so no other job
+    # builds it, and nothing of the `macos` job's build serves an iOS target, so it runs beside it
+    # with its own cache. Clippy for an iPhone and the simulator, then the simulator's app bundle
+    # (the icon through actool). Its plain parts (the key mapping, the iOS state, the SSH
+    # transport) are tested by `just test`; running tests in a simulator adds nothing here.
+    #
+    # As `macos`, on `xcode-27`: Xcode 27's actool compiles the Icon Composer icon for the bundle,
+    # and its iOS SDKs link the build.
+    name: ios
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          cache: ios
+      - name: ios (just ios-check)
+        run: just ios-check
+
   e2e:
     # The whole app in a real window on isolated cores, through every scenario, Horde
     # alone: Herdr app isn't on the runners, and the side-by-side comparison is local only
@@ -135,10 +153,14 @@ jobs:
       - name: packages
         # As `check`, plus sway for a compositor to open the window on, grim for the
         # screenshots and jq for scripts/headless-wayland.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev sway grim jq
+        uses: ./.github/actions/packages
+        with:
+          packages: mesa-vulkan-drivers libvulkan1 libxkbcommon-dev sway grim jq
       - uses: ./.github/actions/setup
+        with:
+          # `check`'s cache, which holds every dependency this build needs; `check` saves it.
+          cache: linux
+          save-cache: "false"
       - name: just e2e
         run: scripts/headless-wayland just e2e --app frontend
       - name: report
@@ -150,6 +172,3 @@ jobs:
           path: target/e2e/
           if-no-files-found: ignore
           retention-days: 14
-      - name: leave the report out of the cache
-        if: always()
-        run: rm -rf target/e2e

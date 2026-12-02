@@ -34,9 +34,11 @@ snap scene="hello" *args: build
 
 # Run the full app through the scenarios on isolated cores, checking each step and screenshotting it
 # into target/e2e/<run>/, beside Herdr app where it's installed (opens windows on your display;
-# docs/e2e.md). CI runs `just e2e --app frontend`.
+# docs/e2e.md). CI runs `just e2e --app frontend`. It builds the workspace's tests, as `just test`'s
+# `cargo test` does, so it reuses that build: `-p herdr-frontend` would leave out the iOS crate's
+# features (herdr-client's `ssh`) and rebuild tokio, rune and the crates on them (docs/ci.md).
 e2e *args:
-    HERDR_E2E=1 cargo test -p herdr-frontend --test e2e -- {{args}}
+    HERDR_E2E=1 cargo test --workspace --test e2e -- {{args}}
 
 # Time keys from input to the screen in the release app on an isolated core, stage by stage, with the
 # frame pacing (opens a window on your display; docs/latency.md). `--idle <seconds>` measures the
@@ -97,7 +99,7 @@ bindings *args:
     cargo run --locked -p ghostty-vt-sys --features bindgen --bin ghostty-vt-bindgen -- {{args}}
 
 # docs/ios.md: clippy for an iPhone and the simulator, then the simulator's bundle with its icon.
-# Check that the iOS app builds, as CI's macos job does.
+# Check that the iOS app builds, as CI's ios job does.
 ios-check:
     rustup target add aarch64-apple-ios aarch64-apple-ios-sim
     cargo clippy --locked -p herdr-frontend-ios --target aarch64-apple-ios -- -D warnings

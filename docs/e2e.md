@@ -18,7 +18,9 @@ just e2e --settle 2.5                     # give Herdr app 2.5 s per step (defau
 just e2e --list                           # list the scenarios
 ```
 
-`just e2e` is `HERDR_E2E=1 cargo test -p Horde --test e2e -- <args>`. Without
+`just e2e` is `HERDR_E2E=1 cargo test --workspace --test e2e -- <args>`: the workspace's tests,
+as `just test` builds them, so it runs on that build instead of compiling again
+([`ci.md`](ci.md)). Without
 `HERDR_E2E`, `cargo test` only builds the harness and prints that it skipped, so CI and plain
 `cargo test` never open windows.
 
@@ -42,7 +44,7 @@ may tile the Herdr app window, so its screenshots can be a different size from H
 ## On CI
 
 `ci.yml` runs `just e2e --app frontend` on every PR, on a macOS 27 runner (Apple silicon, the
-`xcode-27` image, a step of the `macos` job) and on Linux (the `e2e (linux)` job), with the
+`xcode-27` image, a step of the `macos` job, after `just test`) and on Linux (the `e2e (linux)` job), with the
 pinned `hc` (`HERDR_TEST_HC`). Herdr app isn't on the runners, so CI never compares: it checks
 that Horde opens on each seeded core, does every step, captures every step, and shows
 what each `expect` asks for. Any of those failing fails the job.
