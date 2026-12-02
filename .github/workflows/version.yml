@@ -22,7 +22,7 @@ jobs:
     permissions:
       contents: write # the version branch, the tag and the release
       pull-requests: write # the version PR
-      actions: write # starting ci on the version PR
+      actions: write # starting the version check on the version PR
     outputs:
       published: ${{ steps.changesets.outputs.published }}
       tag: ${{ steps.release.outputs.tag }}
@@ -48,13 +48,14 @@ jobs:
           pr-title: "chore: version packages"
           commit-message: "chore: version packages"
           create-github-releases: true
-      - name: ci on the version PR
-        # A push or PR made with GITHUB_TOKEN starts no workflows, but a dispatch does: run ci on
-        # the version branch so the version PR's head commit gets its check.
+      - name: version check on the version PR
+        # A push or PR made with GITHUB_TOKEN starts no workflows, but a dispatch does: run the
+        # version check on the version branch so the version PR's head commit gets its check. It
+        # is that PR's only check: the PR changes no code, so ci.yml doesn't run there.
         if: steps.changesets.outputs.pr-number != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
+        run: gh workflow run version-check.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
       - name: release tag
         id: release
         if: steps.changesets.outputs.published == 'true'

@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # version.yml starts it on the version PR's branch, whose pushes start no workflow themselves.
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,7 +21,12 @@ jobs:
   # libghostty-vt xcframework link, the spinner layers, the centered fonts), then builds the iOS
   # app, and `e2e (macos)` runs the scenarios there. docs/ci.md has the layout, the caches and the
   # timings.
+  #
+  # Except on the version PR: it changes no code, and its only check is `version check`
+  # (version-check.yml). Its pull_request runs wait for an approval that never comes, since
+  # GITHUB_TOKEN opened it; each job's `if` keeps one approved by mistake from running anyway.
   check:
+    if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -56,6 +59,7 @@ jobs:
     # A release builds from its tag (release-artifacts.yml), and the Linux Zig build of
     # libghostty-vt once stopped on a tag that wasn't its own. PRs and main have no tag, and `check`
     # reuses the cached library, so this builds it afresh in a copy of the tree tagged v9.9.9.
+    if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -83,6 +87,7 @@ jobs:
     # The newest macOS GitHub has: `xcode-27` is its macOS 27 image on Apple silicon (there is no
     # macos-27 label), with Xcode 27 as its default. Its SDKs link the macOS and iOS builds, and its
     # actool compiles the Icon Composer icon for the bundle.
+    if: github.head_ref != 'changeset-release/main'
     runs-on: xcode-27
     # The runner is a virtual machine whose paravirtualized GPU loses glyphs Rune's Metal backend
     # uploaded by blit (`docs/research/rune.md` §7), which no real Mac does. The tests that
@@ -122,6 +127,7 @@ jobs:
     # display. Its own job, beside `macos`, so the scenarios run while the tests do; it builds what
     # they need from the `macos-ios` cache, which it restores and doesn't save.
     name: e2e (macos)
+    if: github.head_ref != 'changeset-release/main'
     runs-on: xcode-27
     env:
       # As `macos`: the build the cache holds, and the same app.
@@ -152,6 +158,7 @@ jobs:
     # (docs/e2e.md "On CI"). The window opens on a headless sway, drawn by lavapipe. The macOS
     # run is the `e2e (macos)` job.
     name: e2e (linux)
+    if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
