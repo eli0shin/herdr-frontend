@@ -11,7 +11,7 @@
 
 #![cfg(not(no_drawn_frames))]
 
-mod frames;
+use crate::frames;
 
 use frames::{AT, HOLD, assert_swaps, run, run_from};
 use herdr_frontend::config::settings::Settings;

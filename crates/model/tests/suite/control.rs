@@ -2,7 +2,7 @@
 //! against a fake core: herdr-app's `ls`/`status` shapes, its argument rules, and what each
 //! served `do` command writes, starts, kills and shows.
 
-mod support;
+use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
 use herdr_proto::{ErrorKind, StatusState};

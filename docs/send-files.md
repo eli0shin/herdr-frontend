@@ -6,8 +6,8 @@ as on this one.
 
 The rules live in `crates/app/src/state/send.rs` (what goes where, the toasts) and
 `crates/app/src/link/put.rs` (the calls). Tests: `crates/app/tests/send_files.rs` (the fake core
-and real, isolated cores), `crates/app/tests/input.rs` (drops and pastes on this computer),
-`crates/app/tests/ios_input.rs` and `crates/ios/src/files.rs`.
+and real, isolated cores), `crates/app/tests/suite/input.rs` (drops and pastes on this computer),
+`crates/app/tests/suite/ios_input.rs` and `crates/ios/src/files.rs`.
 
 ## Where a terminal runs
 

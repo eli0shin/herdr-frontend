@@ -1,7 +1,7 @@
 //! Attention through `Model::step` (`feature-inventory.md` §8): the `herdr.seen` this screen
 //! shares with every other Herdr client, and the in-app toasts alerts show.
 
-mod support;
+use crate::support;
 
 use herdr_proto::methods::TerminalLabel;
 use herdr_proto::{ErrorKind, StatusState};

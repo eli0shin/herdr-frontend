@@ -10,7 +10,7 @@
 
 #![cfg(not(no_drawn_frames))]
 
-mod frames;
+use crate::frames;
 
 use frames::{AT, FPS, HOLD, Pixels, START, assert_swaps, run};
 
@@ -106,7 +106,7 @@ fn resizing_a_pane_keeps_its_terminal_on_its_pane() {
     let script = serde_json::json!([
         { "t": AT, "type": "key", "name": "l", "alt": true, "shift": true },
     ]);
-    let run = run("resize", "shell", script, "main");
+    let run = run("resize-panes", "shell", script, "main");
     let count = |p: &Pixels| p.count(run.gap);
     let (before, after) = (&run.frames[0], &run.frames[run.frames.len() - 1]);
     assert!(before != after, "the panes resized");

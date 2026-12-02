@@ -498,7 +498,7 @@ max advance of 550. Ghostty's CoreText face is sized at the unrounded `points ×
 **Implemented** in `crates/terminal` (ticket 010): `face.rs` (`FaceMetrics::from_data`, the
 `getMetrics` port), `metrics.rs` (`Metrics::calc`, `Modifiers`), and `size.rs` (the §4 grid,
 `window-padding-*` and `Size::report`). skrifa reads the tables, and `hmtx` and the outlines give
-the advances and bounds. `tests/coretext.rs` makes Ghostty's CoreText calls on the same fonts:
+the advances and bounds. `tests/suite/coretext.rs` makes Ghostty's CoreText calls on the same fonts:
 JetBrains and Geist Mono, Operator Mono when present, and the system monospace fonts. It finds:
 
 - The pixel size, the ASCII bounding box and the advances match exactly. The one exception is a
@@ -509,8 +509,8 @@ JetBrains and Geist Mono, Operator Mono when present, and the system monospace f
   undocumented, but it matches every such font on macOS 27 that has those letters (35 of 49). The
   port does the same.
 
-`tests/golden.rs` pins the full cell (size, baseline, underline, strikethrough, box, cursor) for
-Operator Mono, JetBrains Mono, Geist Mono and Menlo at several sizes, at 1x, 1.5x and 2x.
+`tests/suite/golden.rs` pins the full cell (size, baseline, underline, strikethrough, box, cursor)
+for Operator Mono, JetBrains Mono, Geist Mono and Menlo at several sizes, at 1x, 1.5x and 2x.
 `adjust-*` modifiers apply in field order. Ghostty applies them in its hash map's order, which
 matters only when `adjust-cell-height` is combined with a percent modifier on a position.
 
@@ -722,7 +722,7 @@ is resized, so it scales each image by the face's cell over the terminal's.
   shows them as Display P3 values, so saturated images look more vivid there
   ([`renderer-gates.md`](renderer-gates.md) "Kitty graphics").
 
-`crates/terminal/tests/images.rs` replays `kitten icat` output (`streams/kitty-icat.bin`) and
+`crates/terminal/tests/suite/images.rs` replays `kitten icat` output (`streams/kitty-icat.bin`) and
 hand-written commands: placements in each layer, scaled, cropped, with offsets and as
 placeholders; formats; scrolling, deletion, both screens, render holds and animation. The
 `terminal-images` scene draws the same recording, and `just ghostty-diff images` compares it with

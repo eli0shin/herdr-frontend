@@ -39,9 +39,9 @@ with "Its folder no longer exists: <folder>" below.
 
 ## Tests
 
-- `crates/model/tests/dead_spaces.rs` runs the cases of Eli's `tests/herdr-app-dead-spaces.mjs`
-  through `Model::step` on a fake core and clock, plus the schedule, the launch-folder fallback, a
-  check still under way, and a reconnect.
+- `crates/model/tests/suite/dead_spaces.rs` runs the cases of Eli's
+  `tests/herdr-app-dead-spaces.mjs` through `Model::step` on a fake core and clock, plus the
+  schedule, the launch-folder fallback, a check still under way, and a reconnect.
 - `crates/model/src/dead_spaces.rs` tests the check itself under `sh` and how its answer is read.
 - The end-to-end scenario `03-spaces` adopts an idle worker into a space of its own, deletes its
   folder from another shell, and waits for both apps to close it: 15 s for Horde, on its 2 s

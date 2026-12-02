@@ -1,7 +1,7 @@
 //! Tabs, spaces and panes through `Model::step`, against a fake core: what is written to the
 //! shared document, which calls go to the core, and what this screen shows after.
 
-mod support;
+use crate::support;
 
 use herdr_proto::{CloseReason, ErrorKind, Reason, StatusState};
 use herdr_shared::{Axis, Kind, Layout, Node};

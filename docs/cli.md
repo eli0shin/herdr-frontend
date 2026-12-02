@@ -380,5 +380,5 @@ Tests:
   ([What each tool calls](#what-each-tool-calls)), one isolated core and home per tool.
 - Both share `crates/app/tests/window/`, which bounds every step and reports what a stuck one
   waited on (`docs/plan.md` "Testing rules").
-- `crates/app/tests/control.rs` and `crates/model/tests/control.rs` cover the socket, the client
-  and each command's rules against the model on a fake core.
+- `crates/app/tests/control.rs` and `crates/model/tests/suite/control.rs` cover the socket, the
+  client and each command's rules against the model on a fake core.

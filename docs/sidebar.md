@@ -3,10 +3,10 @@
 The sidebar is Eli's `eli-chrome` top row over his `eli-agents` list
 (`docs/research/feature-inventory.md` §1 and §6), built in Rust. The list itself is pure logic in
 `crates/model/src/agents.rs` (`Tracker::build` returns a `List`), covered by
-`crates/model/tests/agents.rs`. The app draws it in `crates/app/src/view/sidebar.rs` and keeps its
-state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the `shell-agents*` and
-`shell-sort-menu` scenes test it headless; `crates/app/tests/agent_jump.rs` and the
-`shell-agent-jump` scene test the jump bar.
+`crates/model/tests/suite/agents.rs`. The app draws it in `crates/app/src/view/sidebar.rs` and
+keeps its state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the
+`shell-agents*` and `shell-sort-menu` scenes test it headless;
+`crates/app/tests/suite/agent_jump.rs` and the `shell-agent-jump` scene test the jump bar.
 
 ![the shell-agents scene](images/agents-sidebar.png)
 
@@ -136,7 +136,7 @@ so the order is never stale.
 ## Agent navigation and the jump bar
 
 These follow the published orders (`feature-inventory.md` §7). The model's
-`crates/model/src/actions.rs` runs them, and `crates/model/tests/modes.rs` covers them.
+`crates/model/src/actions.rs` runs them, and `crates/model/tests/suite/modes.rs` covers them.
 
 - **`agent.next` / `agent.prev`** (`cmd-]` / `cmd-[`, `ctrl-g j` / `ctrl-g k`) step through the
   navigation order and wrap. Agents the list leaves out (on hidden machines) come after it. A

@@ -3,13 +3,13 @@
 //!
 //! The cell sizes for Operator Mono and JetBrains Mono are worked by hand in the research doc. The
 //! rest of each row (baseline, lines, box and cursor) follows from the font tables the same way;
-//! `tests/coretext.rs` checks the inputs against CoreText, which is where Ghostty gets them.
+//! `tests/suite/coretext.rs` checks the inputs against CoreText, which is where Ghostty gets them.
 //!
 //! The numbers are Ghostty's on macOS, so every size here is built at its 72 DPI
 //! ([`macos_size`]) and read as its CoreText face reads them, and they hold on any platform. Its
 //! Linux face, FreeType's, has goldens of its own ([`freetype_cells_are_ghosttys_on_linux`]).
 
-mod common;
+use crate::common;
 
 use common::FontFile;
 use terminal::{CellSize, DesiredSize, Engine, FaceMetrics, Metrics, Modifier, Modifiers};

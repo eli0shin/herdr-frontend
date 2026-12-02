@@ -2,7 +2,7 @@
 //! opener, paths are looked up on the pane's machine and open in Neovim beside the pane, or in
 //! the opener.
 
-mod support;
+use crate::support;
 
 use base64::Engine as _;
 use herdr_proto::ErrorKind;

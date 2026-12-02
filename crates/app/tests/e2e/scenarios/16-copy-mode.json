@@ -1,7 +1,7 @@
 {
   "title": "Copy mode",
   "inventory": "§16",
-  "notes": "Ctrl+G [ on a shell with history: Vim's motions over the scrollback (counts, gg, words, Ctrl+D), a / search, a visual line selection and a block, and leaving with Esc. Herdr app's copy-mode mod takes its keys through the overlay, which the harness can't type into; only herdr-frontend moves. Yanking to the clipboard is covered by the headless tests (crates/app/tests/copy_mode.rs), so the harness never touches Eli's clipboard.",
+  "notes": "Ctrl+G [ on a shell with history: Vim's motions over the scrollback (counts, gg, words, Ctrl+D), a / search, a visual line selection and a block, and leaving with Esc. Herdr app's copy-mode mod takes its keys through the overlay, which the harness can't type into; only herdr-frontend moves. Yanking to the clipboard is covered by the headless tests (crates/app/tests/suite/copy_mode.rs), so the harness never touches Eli's clipboard.",
   "steps": [
     {"name": "the split tab", "do": "space.select", "args": {"index": 1}},
     {"name": "some history", "send": {"terminal": "{{t:w1}}", "text": "seq 1 60"}, "wait": 0.5},

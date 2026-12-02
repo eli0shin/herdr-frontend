@@ -2,7 +2,7 @@
 //! terminal's machine, again only when the answer could have changed, and used for space names
 //! and the space picker's branch matching.
 
-mod support;
+use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
 use herdr_proto::{Foreground, Terminal};

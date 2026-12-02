@@ -716,10 +716,10 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   notch with `Tx::scroll_to_instant`, from the offset `El::on_scroll_offset` last reported
   (`view::wheel`). A trackpad's precise deltas and momentum still go to Rune, which follows
   them 1:1. Not covered: macOS's native `El::help` tooltips.
-  `tests/no_animations.rs` checks a sidebar toggle, the palette opening, paging and closing,
+  `tests/suite/no_animations.rs` checks a sidebar toggle, the palette opening, paging and closing,
   a menu opening and closing, a split, a resize, a toast coming and going and a wheel notch,
   and
-  `tests/switching.rs` agent, tab and space switches, frame by frame from `--frames` dumps:
+  `tests/suite/switching.rs` agent, tab and space switches, frame by frame from `--frames` dumps:
   every frame of the window is the look before the input or after it. A frame that is neither
   fails with where it differs from each look, and whether the run drawn again draws it and
   both looks again:

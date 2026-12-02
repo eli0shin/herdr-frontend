@@ -1,7 +1,7 @@
 //! Keys, modes, popups, copy mode, agents, attention, the jump list and the saved view through
 //! `Model::step`.
 
-mod support;
+use crate::support;
 
 use herdr_proto::{StatusState, Terminal};
 use herdr_shared::Displayed;

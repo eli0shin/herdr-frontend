@@ -2,7 +2,7 @@
 //! `cfg/mods/navigator-status/dead-spaces.js`, case by case as its regression check
 //! `tests/herdr-app-dead-spaces.mjs` runs it.
 
-mod support;
+use crate::support;
 
 use std::collections::BTreeSet;
 

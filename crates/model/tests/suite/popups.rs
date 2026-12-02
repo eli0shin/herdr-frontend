@@ -1,7 +1,7 @@
 //! The pickers, the palette, the prompt, the confirm dialog and the menus through `Model::step`
 //! and `model::popups` (`feature-inventory.md` §3, §10).
 
-mod support;
+use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
 use herdr_proto::{StatusState, Terminal};

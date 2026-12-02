@@ -4,11 +4,11 @@
 //! `cargo test` it only says it skipped.
 
 #[allow(dead_code, unused_imports)]
-#[path = "latency/gpu.rs"]
+#[path = "../latency/gpu.rs"]
 mod gpu;
-#[path = "latency/publish.rs"]
+#[path = "../latency/publish.rs"]
 mod publish;
-#[path = "latency/report.rs"]
+#[path = "../latency/report.rs"]
 mod report;
 
 use std::path::Path;

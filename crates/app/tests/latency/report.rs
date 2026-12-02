@@ -1,6 +1,6 @@
 //! What `just latency --idle` prints (`docs/latency.md` "At rest" and "While streaming"): each
-//! phase's cost as a table, then its frames. It needs no window, so `tests/latency_harness.rs`
-//! checks it on phases made up in memory.
+//! phase's cost as a table, then its frames. It needs no window, so
+//! `tests/suite/latency_harness.rs` checks it on phases made up in memory.
 
 use serde_json::Value;
 

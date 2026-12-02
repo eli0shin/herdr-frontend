@@ -49,7 +49,7 @@ pub const NVIM_CHECKLIST: Fixture = Fixture {
 
 /// `kitten icat` drawing test images in each layer, scaled by icat and as unicode placeholders,
 /// then a crop with an offset and zlib RGBA by hand, laid out for 17 × 37 px cells
-/// (`crates/terminal/tests/images.rs` has the command line).
+/// (`crates/terminal/tests/suite/images.rs` has the command line).
 pub const IMAGES: Fixture = Fixture {
     name: "images",
     bytes: include_bytes!("../../terminal/tests/streams/kitty-icat.bin"),

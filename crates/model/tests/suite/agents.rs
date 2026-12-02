@@ -1,7 +1,7 @@
 //! The Agents list (`model::agents`), as `eli-agents` builds it (`feature-inventory.md` §6), on a
 //! model connected to a fake core.
 
-mod support;
+use crate::support;
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -1,7 +1,7 @@
 //! The review view (`cmd-r`, `feature-inventory.md` §13) and the peek (§15) through
 //! `Model::step`, against a fake core.
 
-mod support;
+use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
 use herdr_proto::{Reason, StatusState, TerminalState};

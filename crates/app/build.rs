@@ -3,9 +3,9 @@
 //! (`icons/pi.svg`), for `src/config/programs.rs`.
 //!
 //! With `HERDR_NO_DRAWN_FRAMES` set (the macOS CI job), it sets `cfg(no_drawn_frames)`, which
-//! leaves out the tests that compare frames dumped frame by frame (`tests/switching.rs`,
-//! `tests/no_animations.rs`): GitHub's macOS runners draw on a virtual machine's GPU, where Rune's
-//! Metal backend loses glyphs a few frames in (`docs/research/rune.md` §7).
+//! leaves out the tests that compare frames dumped frame by frame (`tests/suite/switching.rs`,
+//! `tests/suite/no_animations.rs`): GitHub's macOS runners draw on a virtual machine's GPU, where
+//! Rune's Metal backend loses glyphs a few frames in (`docs/research/rune.md` §7).
 
 use std::path::Path;
 
