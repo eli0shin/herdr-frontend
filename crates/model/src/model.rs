@@ -443,6 +443,13 @@ impl Model {
         self.shell = shell.into();
     }
 
+    /// Seconds between dead-space sweeps, in place of [`dead_spaces::SWEEP_EVERY`]: the
+    /// end-to-end harness's, so a scenario sees a deleted folder's space close in seconds. A
+    /// space still closes only when found dead on two sweeps in a row.
+    pub fn set_dead_space_sweep(&mut self, every: f64) {
+        self.dead_spaces.every = every;
+    }
+
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.keymap = keymap;
     }
@@ -1379,7 +1386,7 @@ impl Model {
         );
     }
 
-    /// Every [`dead_spaces::SWEEP_EVERY`] seconds once listed, checks the folders of the spaces
+    /// Every [`dead_spaces::SWEEP_EVERY`] seconds ([`Model::set_dead_space_sweep`]) once listed, checks the folders of the spaces
     /// that qualify, one sweep at a time (`cfg/mods/navigator-status/dead-spaces.js` `sweep`).
     /// The first sweep is one interval after the first listing.
     fn sweep_dead_spaces(&mut self, fx: &mut Effects) {
@@ -1388,7 +1395,7 @@ impl Model {
             Some(_) => true,
             None => false,
         };
-        let next = self.now + dead_spaces::SWEEP_EVERY;
+        let next = self.now + self.dead_spaces.every;
         self.dead_spaces.due = Some(next);
         fx.push(Effect::WakeAt(next));
         let sweeping = self

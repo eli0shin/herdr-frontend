@@ -28,7 +28,9 @@ whose folders changed, that an agent started working in, or that was shown meanw
 from this sweep.
 
 A space must be found dead on two sweeps in a row with the same folders, so it closes 30–60 s
-after the folder goes, and a folder that is only briefly missing keeps its space. A failed or
+after the folder goes, and a folder that is only briefly missing keeps its space. The end-to-end
+harness's window sweeps every 2 s instead (`HORDE_E2E_SWEEP_EVERY`, read only with `HORDE_E2E=1`,
+`Model::set_dead_space_sweep`), still two in a row, so `03-spaces` waits seconds, not a minute. A failed or
 timed-out check closes nothing. Only one check runs at a time.
 
 Closing works like `space.close {confirmed: true}`: the space leaves the layout, its panes'
@@ -42,7 +44,8 @@ with "Its folder no longer exists: <folder>" below.
   check still under way, and a reconnect.
 - `crates/model/src/dead_spaces.rs` tests the check itself under `sh` and how its answer is read.
 - The end-to-end scenario `03-spaces` adopts an idle worker into a space of its own, deletes its
-  folder from another shell, and waits for both apps to close it.
+  folder from another shell, and waits for both apps to close it: 15 s for Horde, on its 2 s
+  sweep, and 75 s for Herdr app, on its 30 s one.
 
 ## Where it differs from Herdr app
 

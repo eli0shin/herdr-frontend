@@ -47,9 +47,10 @@
     },
     {
       "name": "its folder is deleted",
-      "note": "A shell elsewhere removes the folder, as gh pr merge --delete-branch would. Sweeps run every 30 s and a space must be found dead on two in a row, so stale-space closes 30 to 60 s after the folder goes, with the toast \"Closed space stale-space\" (gone again by the capture). An idle agent doesn't keep it.",
+      "note": "A shell elsewhere removes the folder, as gh pr merge --delete-branch would. A space must be found dead on two sweeps in a row. The harness's window sweeps every 2 s (HORDE_E2E_SWEEP_EVERY), so stale-space closes 2 to 4 s after the folder goes, with the toast \"Closed space stale-space\" for 5 s (gone again by the capture); a person's window sweeps every 30 s, as Herdr app does. An idle agent doesn't keep it.",
       "send": {"terminal": "{{t:w1}}", "text": "rm -rf {{folder:stale-space}}"},
-      "wait": 75,
+      "wait": 15,
+      "herdr-app": {"wait": 75},
       "expect": {"hides": ["stale-space"]}
     }
   ]

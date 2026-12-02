@@ -32,6 +32,24 @@ pub fn enabled() -> bool {
     std::env::var(VAR).is_ok_and(|v| v == "1")
 }
 
+/// Seconds between dead-space sweeps in a harness window, in place of the 30 s a person's has
+/// (`model::dead_spaces`), so `03-spaces` sees a deleted folder's space close in seconds. Read
+/// only with [`VAR`] set.
+pub const SWEEP_VAR: &str = "HORDE_E2E_SWEEP_EVERY";
+
+/// The harness's dead-space sweep interval ([`SWEEP_VAR`]): `None` outside the harness, or when
+/// it isn't a positive number of seconds.
+pub fn dead_space_sweep() -> Option<f64> {
+    if !enabled() {
+        return None;
+    }
+    std::env::var(SWEEP_VAR)
+        .ok()?
+        .parse::<f64>()
+        .ok()
+        .filter(|s| s.is_finite() && *s > 0.0)
+}
+
 /// Whether `cmd` is one of the harness requests.
 pub fn is_request(cmd: &Value) -> bool {
     REQUESTS.iter().any(|name| cmd.get(name).is_some())

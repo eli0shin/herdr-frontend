@@ -3,7 +3,8 @@
 //! `git worktree remove` or `rm -rf` take a worktree away without telling anyone, so its space
 //! lingers with terminals in a folder that no longer exists.
 //!
-//! Every [`SWEEP_EVERY`] seconds, a space on this computer that isn't the shown one qualifies when
+//! Every [`SWEEP_EVERY`] seconds (sooner under the end-to-end harness,
+//! [`crate::Model::set_dead_space_sweep`]), a space on this computer that isn't the shown one qualifies when
 //! it has live terminals, none of them reports a working agent, and its folder (home, for a
 //! space made without one) and each live terminal's folder are all gone. It must qualify on two
 //! sweeps in a row with the same folders before it closes, so a folder that is only briefly
@@ -135,12 +136,24 @@ pub(crate) fn existing(
 }
 
 /// The sweep's memory between sweeps.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DeadSpaces {
     /// Each space found dead on the last sweep, with its [`Candidate::key`] then.
     suspects: BTreeMap<String, String>,
     /// When the next sweep is due; `None` until the first listing.
     pub due: Option<f64>,
+    /// Seconds between sweeps: [`SWEEP_EVERY`].
+    pub every: f64,
+}
+
+impl Default for DeadSpaces {
+    fn default() -> DeadSpaces {
+        DeadSpaces {
+            suspects: BTreeMap::new(),
+            due: None,
+            every: SWEEP_EVERY,
+        }
+    }
 }
 
 impl DeadSpaces {

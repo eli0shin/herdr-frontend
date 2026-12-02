@@ -181,7 +181,8 @@ When a feature ticket adds behavior, it adds steps to its area's file, or a new 
 }
 ```
 
-A step does these in order, then waits `wait` more seconds, captures, and checks `expect`:
+A step does these in order, then waits `wait` more seconds (Herdr app waits the `herdr-app`
+part's `wait` when it gives one), captures, and checks `expect`:
 
 1. Changes the core both apps see:
    - `status {agent, to}` moves a fake agent to another OSC 7501 status;
@@ -199,7 +200,9 @@ A step does these in order, then waits `wait` more seconds, captures, and checks
    - `keys` (`keys.json` syntax, `ctrl-g s`) and `type` (text, `\n` is Return) go to
      Horde;
    - `herdr-app` replaces what Herdr app does: `{"do", "args"}` with the command its key runs in
-     Eli's `keys.json`, or `{"skip": "why"}`.
+     Eli's `keys.json`, or `{"skip": "why"}`. Its `wait` (alone, or beside `do`) is how long
+     Herdr app waits instead of the step's: Horde's harness window runs its dead-space sweep every
+     2 s (`HORDE_E2E_SWEEP_EVERY`), Herdr app every 30 s.
 4. Checks Horde's window: `expect {shows, hides}` lists texts that must, or must not,
    be in the text or label of an element of the frame it drew (`*.tree.json`). The match is a
    substring, so pick text only that state shows (a toast, a space's name), not what other

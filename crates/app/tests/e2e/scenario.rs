@@ -10,7 +10,8 @@
 //!   `{"skip": why}`); `restart` quits the app and opens it again on the same home;
 //!   `launch_from_exec` does too, the way `open` does from inside an `hc exec`, then ends the
 //!   exec, and herdr-frontend must keep running;
-//! - wait `wait` more seconds before the capture;
+//! - wait `wait` more seconds before the capture (Herdr app waits the `herdr-app` part's `wait`
+//!   instead, when it gives one: its timers aren't the harness's);
 //! - `expect` what herdr-frontend's window then shows (`shows`, `hides`), checked against the
 //!   element tree of the frame it drew.
 //!
@@ -133,8 +134,8 @@ pub fn load(dir: &Path) -> Result<Vec<Scenario>, String> {
 }
 
 impl Step {
-    /// What the format can't say: keys that read, a `herdr-app` part that is `do` or `skip`, and
-    /// `do` alone or keys alone for herdr-frontend.
+    /// What the format can't say: keys that read, a `herdr-app` part that is `do`, `skip` or
+    /// `wait`, and `do` alone or keys alone for herdr-frontend.
     fn check(&self) -> Result<(), String> {
         if let Some(keys) = &self.keys {
             herdr_frontend::e2e::key_events(&json!({ "keys": keys }))?;
@@ -163,12 +164,29 @@ impl Step {
         }
         if let Some(over) = &self.herdr_app {
             let valid = over.get("skip").is_some_and(Value::is_string)
-                || over.get("do").is_some_and(Value::is_string);
+                || over.get("do").is_some_and(Value::is_string)
+                || over.get("wait").is_some();
             if !valid {
-                return Err("herdr-app: expected {\"do\", \"args\"} or {\"skip\": why}".into());
+                return Err(
+                    "herdr-app: expected {\"do\", \"args\"}, {\"skip\": why} or {\"wait\": seconds}"
+                        .into(),
+                );
+            }
+            if over.get("wait").is_some_and(|w| w.as_f64().is_none()) {
+                return Err("herdr-app: wait is a number of seconds".into());
             }
         }
         Ok(())
+    }
+
+    /// The seconds `which` waits after the step: the `herdr-app` part's `wait` for Herdr app
+    /// when it gives one, else `wait`.
+    fn wait_for(&self, which: Which) -> f64 {
+        let own = match which {
+            Which::HerdrApp => self.herdr_app.as_ref().and_then(|o| o["wait"].as_f64()),
+            Which::Frontend => None,
+        };
+        own.unwrap_or(self.wait)
     }
 }
 
@@ -231,8 +249,9 @@ pub fn run(
                 ok = false;
             }
         }
-        if step.wait > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(step.wait));
+        let wait = step.wait_for(app.which);
+        if wait > 0.0 {
+            std::thread::sleep(Duration::from_secs_f64(wait));
         }
         if let Err(e) = app.running() {
             return (shots, Some(format!("after step {:?}: {e}", step.name)));
@@ -306,7 +325,8 @@ fn drive(
     let mut done = Vec::new();
     let mut ok = true;
     let (command, args) = match (app.which, &step.herdr_app) {
-        (Which::HerdrApp, Some(over)) => {
+        // A `herdr-app` part with only a `wait` leaves the step's own `do`.
+        (Which::HerdrApp, Some(over)) if over.get("skip").is_some() || over.get("do").is_some() => {
             if let Some(why) = over.get("skip") {
                 done.push(format!("skipped: {}", why.as_str().unwrap_or("")));
                 return Ok((done, true));
