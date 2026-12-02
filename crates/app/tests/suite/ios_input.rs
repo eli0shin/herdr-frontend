@@ -191,18 +191,17 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
-fn the_key_bar_comes_with_the_keyboard_lights_its_modifiers_and_hide_takes_both() {
+fn the_ipad_key_bar_lights_its_modifiers_and_its_keyboard_button_puts_the_keyboard_away() {
     use herdr_frontend::ios::{Hold, Modifier, Request};
     let (mut rt, _) = runtime("keybar");
     let key = focused_pane_key(&rt);
+    // Under the terminal before it asks for the keyboard, as on iPhone.
+    assert!(rt.find("keybar").is_some());
+    assert_eq!(label(&rt, "keybar-keyboard"), "show keyboard");
+    tap(&mut rt, &key);
     rt.set_keyboard_inset(300.0);
     frames(&mut rt, 2);
-    assert!(
-        rt.find("keybar").is_none(),
-        "not before the terminal asks for the keyboard"
-    );
-    tap(&mut rt, &key);
-    assert!(rt.find("keybar").is_some());
+    assert_eq!(label(&rt, "keybar-keyboard"), "hide keyboard");
 
     // Once: lit until the next key goes; twice: latched.
     tap(&mut rt, "keybar-ctrl");
@@ -247,13 +246,18 @@ fn the_key_bar_comes_with_the_keyboard_lights_its_modifiers_and_hide_takes_both(
     );
 
     let before = rt.presented(&key).unwrap().0;
-    tap(&mut rt, "keybar-hide");
+    assert!(rt.find("keybar-hide").is_none(), "no Hide key of its own");
+    tap(&mut rt, "keybar-keyboard");
     assert!(!rt.state.ios().unwrap().keyboard);
-    assert!(rt.find("keybar").is_none(), "Hide takes the key bar away");
-    // The host gives the keyboard's rows back once the app stops asking for it.
+    // The host gives the keyboard's rows back once the app stops asking for it; the bar stays.
     rt.set_keyboard_inset(0.0);
     frames(&mut rt, 3);
     assert!(rt.presented(&key).unwrap().0[3] > before[3]);
+    assert!(rt.find("keybar").is_some(), "the bar stays");
+    assert_eq!(label(&rt, "keybar-keyboard"), "show keyboard");
+    tap(&mut rt, "keybar-keyboard");
+    assert!(rt.state.ios().unwrap().keyboard);
+    assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
 }
 
 #[test]
@@ -272,7 +276,9 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     use herdr_frontend::ios::Request;
     let (mut rt, _) = runtime("select");
     let key = focused_pane_key(&rt);
+    // On a word of the Neovim fixture: the row at the pane's middle, above the key bar, is blank.
     let (x, y) = rt.find(&key).unwrap();
+    let y = y - 40.0;
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     for _ in 0..50 {
         rt.invalidate();
@@ -924,24 +930,30 @@ fn no_text_under(rt: &Runtime<State>, key: &str) -> bool {
 }
 
 #[test]
-fn with_the_keyboard_down_the_ipad_terminal_runs_into_the_bottom_inset() {
+fn with_the_keyboard_down_the_ipad_key_bar_runs_into_the_bottom_inset() {
     let (mut rt, _) = runtime("bottom-inset");
     rt.set_safe_area([24.0, 0.0, 20.0, 0.0]);
     frames(&mut rt, 2);
+    // The terminal runs to the bar, the bar's tray to the screen's bottom edge, and its keys
+    // stay above the home indicator.
     let content = rt.presented("ios-content").unwrap().0;
+    let bar = rt.presented("keybar").unwrap().0;
+    let tray = rt.presented("keybar-tray").unwrap().0;
     assert!(
-        (content[1] + content[3] - PAD.1).abs() < 0.5,
-        "down to the screen's bottom edge: {content:?}"
+        (content[1] + content[3] - tray[1]).abs() < 0.5,
+        "down to the bar: {content:?} {tray:?}"
     );
-    // With the keyboard up, the bar sits on it with its hide key, a down arrow.
+    assert!((tray[1] + tray[3] - PAD.1).abs() < 0.5, "{tray:?}");
+    assert!((bar[1] + bar[3] - (PAD.1 - 20.0)).abs() < 0.5, "{bar:?}");
+    // With the keyboard up, the bar sits on it, its keyboard button a down arrow.
     let key = focused_pane_key(&rt);
     tap(&mut rt, &key);
     rt.set_keyboard_inset(300.0);
     frames(&mut rt, 2);
     let bar = rt.presented("keybar").unwrap().0;
     assert!((bar[1] + bar[3] - (PAD.1 - 300.0)).abs() < 0.5, "{bar:?}");
-    assert_eq!(label(&rt, "keybar-hide"), "hide keyboard");
-    assert!(no_text_under(&rt, "keybar-hide") && no_text_under(&rt, "keybar-paste"));
+    assert_eq!(label(&rt, "keybar-keyboard"), "hide keyboard");
+    assert!(no_text_under(&rt, "keybar-keyboard") && no_text_under(&rt, "keybar-paste"));
 }
 
 #[test]
@@ -965,7 +977,7 @@ fn a_long_press_selection_leaves_the_keyboard_up() {
     assert!(ios.selection.is_some(), "the long press selected");
     assert!(
         ios.keyboard,
-        "the keyboard stays up: only its hide key puts it away"
+        "the keyboard stays up: only the keyboard button puts it away"
     );
     assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
 }
@@ -1783,28 +1795,50 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
     assert_eq!(sent(&mut rt, &shifted("keybar-end")), "\x1b[1;2:1F");
 }
 
-/// On an iPad mini in portrait the keys, shift and end with them, fit beside share, paste and
-/// Hide, and none of those leaves the screen.
+/// On an iPad mini in portrait the bar is the iPhone's: the keys, paste and share in a strip that
+/// scrolls under a swipe, and the keyboard button alone pinned on the right.
 #[test]
-fn on_an_ipad_mini_in_portrait_the_key_bar_keeps_hide_on_the_screen() {
+fn on_an_ipad_mini_in_portrait_the_key_bar_scrolls_under_the_pinned_keyboard_button() {
     let mini = (744.0, 1133.0);
     let (mut rt, _, _) = runtime_at("keybar-mini", mini);
     let key = focused_pane_key(&rt);
+    tap(&mut rt, &key);
     rt.set_keyboard_inset(300.0);
     frames(&mut rt, 2);
-    tap(&mut rt, &key);
     let strip = rt.presented("keybar-keys").unwrap().0;
-    let right = rt.presented("keybar-right").unwrap().0;
+    let fixed = rt.presented("keybar-fixed").unwrap().0;
+    let button = rt.presented("keybar-keyboard").unwrap().0;
     assert!(
-        right[0] + right[2] <= strip[0] + strip[2] + 0.5,
-        "the arrows fit: {right:?} in {strip:?}"
+        (button[0] + button[2] - mini.0).abs() < 8.0,
+        "on the right: {button:?}"
     );
-    for k in ["keybar-share", "keybar-paste", "keybar-hide"] {
-        let r = rt.presented(k).unwrap().0;
-        assert!(
-            r[0] >= strip[0] + strip[2] - 0.5,
-            "{k} beside the keys: {r:?}"
-        );
-        assert!(r[0] + r[2] <= mini.0, "{k} on the screen: {r:?}");
+    assert!(
+        strip[0] + strip[2] <= fixed[0] + 0.5,
+        "the strip stops at the button"
+    );
+    assert!(rt.find("keybar-hide").is_none());
+    // Paste and share are in the strip that scrolls, after the keys, as on iPhone.
+    let path = |k: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(k))
+            .unwrap_or_else(|| panic!("no {k}"))
+            .path
+    };
+    let scrolls = path("keybar-keys");
+    for k in [
+        "keybar-esc",
+        "keybar-shift",
+        "keybar-end",
+        "keybar-paste",
+        "keybar-share",
+    ] {
+        assert!(path(k).starts_with(&scrolls), "{k} scrolls");
     }
+    assert!(
+        !path("keybar-keyboard").starts_with(&scrolls),
+        "the button doesn't"
+    );
+    let x = |k: &str| rt.presented(k).unwrap().0[0];
+    assert!(x("keybar-right") < x("keybar-paste") && x("keybar-paste") < x("keybar-share"));
 }

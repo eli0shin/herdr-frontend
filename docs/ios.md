@@ -100,28 +100,26 @@ desktop. The tab shown scrolls into view in the frame it shows.
   Shift on Return, Tab, the arrows and End is the key bar's.
 - **A held hardware key repeats** after macOS's delay and at its rate (UIKit sends one press and
   no repeats), as on the desktop.
-- **The key bar** (`ios::keybar`, `ios::view::keybar`) sits on the on-screen keyboard while it's
-  up for a terminal, in the keyboard's own dark look: esc, ctrl, opt, cmd, the prefix (⌃G), tab,
-  shift, end, the arrows, paste, share and hide (paste, share and hide are Lucide icons: a clipboard, a box
-  with an arrow out of it, a down arrow). A single tap on a modifier applies it to the next key, and the key
-  stays lit in system blue until that key is sent; a double tap latches it, filled blue, until
-  it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a ctrl-s ctrl-t). The prefix
-  sends ctrl-g before its key. Shift is one of them, the desktop's Shift: a letter or symbol
-  the keyboard types becomes what it types with Shift on a US layout (`A`, `!`), and Shift+Tab,
-  Shift+Return, Shift+End and Shift with the arrows encode as the program's keyboard modes ask.
-  End sends the End key. Esc, tab, end, the arrows and what the keyboard types carry them.
-  Paste pastes the clipboard into the terminal: its text, else its images and files, sent to
-  the terminal's machine and their paths there pasted (`docs/send-files.md` "On iOS"). Share
-  opens a menu of Photos or Files, then that picker; what's picked is sent the same way. On iPad, Hide puts the keyboard and the key bar
-  away and gives their rows back to the terminal. The iPad's keys fit across (on an iPad mini in
-  portrait only just); were they ever too wide, they'd scroll sideways as on iPhone, share,
-  paste and Hide staying pinned on the right.
-- **On iPhone the keys don't fit across**: they scroll sideways under a swipe (a swipe presses
-  nothing), and a keyboard button pinned on the right, outside the scroll, puts the keyboard away
-  (a down arrow) or brings it up (a keyboard). The bar stays under a terminal either way, its
-  keys working without the keyboard, and with the keyboard down its tray runs into the bottom
-  inset, its keys above the home indicator. Toasts stand above the key bar, the keyboard and the safe area
-  (`ios::view::toast_lift`), so they never cover a key.
+- **The key bar** (`ios::keybar`, `ios::view::keybar`) stays under a terminal, on the on-screen
+  keyboard while it's up, in the keyboard's own dark look: esc, ctrl, opt, cmd, the prefix (⌃G),
+  tab, shift, end, the arrows, paste and share (paste and share are Lucide icons: a clipboard, a
+  box with an arrow out of it). A single tap on a modifier applies it to the next key, and the
+  key stays lit in system blue until that key is sent; a double tap latches it, filled blue,
+  until it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a ctrl-s ctrl-t). The
+  prefix sends ctrl-g before its key. Shift is one of them, the desktop's Shift: a letter or
+  symbol the keyboard types becomes what it types with Shift on a US layout (`A`, `!`), and
+  Shift+Tab, Shift+Return, Shift+End and Shift with the arrows encode as the program's keyboard
+  modes ask. End sends the End key. Esc, tab, end, the arrows and what the keyboard types carry
+  them. Paste pastes the clipboard into the terminal: its text, else its images and files, sent
+  to the terminal's machine and their paths there pasted (`docs/send-files.md` "On iOS"). Share
+  opens a menu of Photos or Files, then that picker; what's picked is sent the same way.
+- **The bar is the same on iPhone and iPad.** Its keys, paste and share scroll sideways under a
+  swipe where they don't fit (a swipe presses nothing), and a keyboard button pinned on the
+  right, outside the scroll, puts the keyboard away (a down arrow) or brings it up (a keyboard),
+  giving the terminal the keyboard's rows back or taking them. The bar stays under a terminal
+  either way, its keys working without the keyboard, and with the keyboard down its tray runs
+  into the bottom inset, its keys above the home indicator. Toasts stand above the key bar, the
+  keyboard and the safe area (`ios::view::toast_lift`), so they never cover a key.
 - **The keyboard's own dismiss key** puts it away for good: the app stops asking for it until a
   terminal is tapped again, and a text field that had the focus keeps it away until the next
   tap or another focus (scrolling the list behind it leaves it away).
@@ -141,7 +139,7 @@ desktop. The tab shown scrolls into view in the frame it shows.
   its ends to drag, and the edit menu over it: Copy (to the clipboard), Paste, Select All, and
   More…, which opens the terminal's own menu (rename, split, zoom). A tap puts it away. The
   keyboard stays as it was: putting it away would move the terminal and the selection with it,
-  so only its hide key does.
+  so only the key bar's keyboard button does.
 - The iPad's pointer (trackpad or mouse) is a mouse, as on the desktop: a drag on a terminal
   selects, a right-click opens the terminal's menu, and the trackpad's two fingers and a mouse
   wheel scroll (a pan recognizer with scroll types, as those come with no touches).
