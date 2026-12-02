@@ -12,19 +12,25 @@ on GitHub's runners, and the timings before and after ticket 083.
 | `check` | `ubuntu-latest` | `just test`: pins, fmt, clippy, the tests, the bindings check | `linux`, saved |
 | `e2e (linux)` | `ubuntu-latest` | `just e2e --app frontend` on a headless sway (`docs/e2e.md`) | `linux`, restored only |
 | `tagged-build` | `ubuntu-latest` | `just tagged-build`: libghostty-vt's Zig build at a release tag | `tagged-build` |
-| `macos` | `xcode-27` | `just test`, then `just ios-check`: clippy for an iPhone and the simulator, the simulator bundle | `macos-ios`, saved |
-| `e2e (macos)` | `xcode-27` | `just e2e --app frontend` in the runner's desktop | `macos-ios`, restored only |
+| `macos` | `xcode-27` | `just test-build`, then `just e2e --app frontend` in the runner's desktop beside `just test` and `just ios-check` (clippy for an iPhone and the simulator, the simulator bundle) | `macos-ios`, saved |
 | `changeset` | `ubuntu-latest` | `changeset status` (`changeset-check.yml`) | none |
 | `versions agree` | `ubuntu-latest` | `scripts/sync-version --check` (`version-check.yml`), on the version PR only | none |
 
-Two macOS jobs per run, not one per check. GitHub allows 5 concurrent macOS jobs per account on the
-Free, Pro and Team plans ([Actions limits](https://docs.github.com/en/actions/reference/limits)), and the
-`macos-26` runners once kept failing to pick jobs up at all (PR #125), which is why the macOS checks
-had become a single job. The two split the work evenly (ticket 088): `macos` runs the tests and
-then the iOS checks, and `e2e (macos)` builds what the scenarios need from the `macos-ios` cache
-(30–45 s warm) and runs them while the tests do. Before, `macos` ran the tests and then the
-scenarios on the same build, 10.5 to 11.5 minutes, while the `ios` job finished in under 3 and left
-its runner idle.
+One macOS job per run, never more. GitHub allows 5 concurrent macOS jobs per account on the
+Free, Pro and Team plans ([Actions limits](https://docs.github.com/en/actions/reference/limits)), and
+the `macos-26` runners once kept failing to pick jobs up at all (PR #125), which is why the macOS
+checks became a single job. Tickets 083 and 088 split them across two runners again (`ios`, then
+`e2e (macos)`), and the runs for #168 and #169 had macOS jobs cancelled, never picked up ("not
+acquired by Runner"); ticket 090 put them back in one job.
+
+That job stays fast by running its parts side by side instead of on more runners
+([After ticket 090](#after-ticket-090)). `just test-build` builds the tests, which builds what
+`just e2e` runs too; `scripts/ci-background` then starts `just e2e` in the background, and the
+scenarios run while `just test` and `just ios-check` do. Cargo holds its build lock only while it
+builds, so the tests' clippy and the iOS builds still get it, and the tests open no windows to get
+in the scenarios' way. The step `e2e (just e2e)` waits for the scenarios, shows their output and
+fails if they failed, so each part still fails its own step: `build`, `macos (just test)`,
+`ios (just ios-check)`, `e2e (just e2e)`.
 
 ## The version PR
 
@@ -39,7 +45,7 @@ Before ticket 089, `version.yml` dispatched all of `ci.yml` there, so every merg
 four macOS jobs: `main`'s `macos` and `e2e (macos)`, and the same two on the version branch. With
 GitHub's 5 macOS jobs at a time per account, open PRs then waited for a runner, and some of
 `main`'s macOS jobs were cancelled, never picked up ("not acquired by Runner", the runs for #168
-and #169). Now a merge starts two.
+and #169). Now a merge starts one (ticket 090 also put `e2e (macos)` back in `macos`).
 
 The version PR's `pull_request` runs (`ci`, `changeset check`, `package linux`) wait for an approval,
 since `GITHUB_TOKEN` opened the PR. Each of their jobs skips on `changeset-release/main`, so
@@ -58,7 +64,7 @@ Its three steps each paid for a full compile (25+ minutes on PR #159's run 46794
 - **`just ios-check` builds for other targets.** `aarch64-apple-ios` and `aarch64-apple-ios-sim`
   share nothing with the macOS build, so this can't be avoided, only moved: it became the `ios`
   job, beside `macos` instead of after it, and later (ticket 088) went back into `macos`, with the
-  scenarios moving out to `e2e (macos)`.
+  scenarios moving out to `e2e (macos)`, until ticket 090 put every macOS check back in one job.
 - **The cache restored nothing.** Three separate causes:
   - The repository's rename to `horde` changed the workspace path. A cache's version hashes its
     paths, so no cache saved under `herdr-frontend/herdr-frontend/target` could be restored again.
@@ -80,8 +86,8 @@ Its three steps each paid for a full compile (25+ minutes on PR #159's run 46794
   `tagged-build` 0.34 GB, plus the libghostty-vt and apt caches. A PR that changes `Cargo.lock`
   restores main's cache by its prefix and builds only the dependencies that changed.
 - **Jobs that build the same thing share one cache.** `check` and `e2e (linux)` both use `linux`,
-  and `macos` and `e2e (macos)` both use `macos-ios`: `just e2e`'s build is a subset of
-  `just test`'s, so only `check` and `macos` save them.
+  and `macos` holds both macOS builds and the iOS targets' in `macos-ios`: `just e2e`'s build is a
+  subset of `just test`'s, so only `check` and `macos` save them.
 - **rust-cache caches dependencies, not the workspace's crates.** Checkout gives every file a new
   mtime, and Cargo rebuilds a path crate whose sources are newer than its build, so caching the
   workspace's own crates would restore nothing usable. rust-cache also sets `CARGO_INCREMENTAL=0`:
@@ -127,7 +133,10 @@ then again with the caches the first run saved, as a PR restores main's.
 | `[profile.test] debug = "line-tables-only"` | warm `cargo test` build: Linux 1 m 17 s → 44 s, macOS 1 m 44 s → 1 m 38 s | yes |
 | cargo-nextest | test run: Linux 2 m 02 s → 1 m 28 s, macOS 2 m 19 s → 1 m 51 s | no |
 | macOS e2e as a third macOS job | warm run 11 m 29 s → 7 m 29 s (run 46810305811) | no |
-| `just ios-check` in `macos`, `just e2e` as `e2e (macos)` in place of `ios` (ticket 088) | warm run 10 m 35 s–11 m 31 s → 7 m 21 s (run 46828807286), still two macOS jobs | yes |
+| `just ios-check` in `macos`, `just e2e` as `e2e (macos)` in place of `ios` (ticket 088) | warm run 10 m 35 s–11 m 31 s → 7 m 21 s (run 46828807286), still two macOS jobs | until ticket 090 |
+| One macOS job, its parts one after another (ticket 090) | warm 11 m 19 s (run 46885774002) | no |
+| One macOS job, `just e2e` beside `just test` once the tests are built (ticket 090) | warm 11 m 19 s → 6 m 57 s (run 46885774002) | yes |
+| One macOS job, `just e2e` started before the build, building its own part | warm 7 m 29 s (run 46885774002) | no |
 | `IPHONEOS_DEPLOYMENT_TARGET` for `just ios-check`'s clippy too | ring and russh stop rebuilding: `just ios-check` 1 m 25 s–1 m 49 s → 1 m 07 s | yes |
 | A faster linker | Already in place: Rust 1.90+ links with rust-lld on x86_64 Linux, macOS uses Apple's ld | n/a |
 | sccache (GHA backend) | Not adopted, reasoning below | no |
@@ -243,3 +252,25 @@ four macOS jobs, and one more PR filled the fifth. The version PR no longer runs
   `macos` cache). With the new name, this change's PR and the first `main` run after it start
   cold, once, and main saves the combined cache; the old `macos` and `ios` caches expire after 7
   days unused.
+
+### After ticket 090
+
+Every macOS check back in one job, on one runner. Each variant ran as that one job on a probe
+branch (run 46885774002), restoring `main`'s warm `macos-ios` cache, as a PR does.
+
+| Variant | Warm | Steps |
+| --- | --- | --- |
+| One after another | 11 m 19 s | setup 1 m 05 s, `just test` 4 m 23 s, `just ios-check` 1 m 22 s, `just e2e` 4 m 08 s |
+| `just e2e` beside `just test`, once built (kept) | 6 m 57 s | setup 44 s, `just test-build` 1 m 01 s, `just test` 3 m 39 s, `just ios-check` 1 m 16 s; `just e2e` took 3 m 54 s beside them |
+| `just e2e` started at once, building its own part | 7 m 29 s | setup 48 s, `just test` 5 m 09 s, `just ios-check` 1 m 14 s |
+
+- **Beside the tests, the scenarios take as long as alone**: 3 m 54 s, against 3 m 56 s in
+  `main`'s own `e2e (macos)` job (46846246929). `just test` slows by about half a minute (its tests
+  ran in about 3 m 10 s without the scenarios) and finishes with them, and `just ios-check` runs
+  last, alone.
+- **Starting the scenarios before the build** sets the scenarios' build against clippy and the
+  test build for Cargo's lock and the 3 cores, so `just test` took 5 m 09 s and the job half a
+  minute longer.
+- **Against the two jobs**: `main`'s run took 6 m 45 s for `macos` and 5 m 02 s for `e2e (macos)`
+  (46846246929), on two runners. The single job takes about as long as the slower of the two did,
+  on one.
