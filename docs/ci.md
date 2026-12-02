@@ -125,5 +125,7 @@ Wall-clock time per job, from start to finish. A run takes as long as its slowes
   another, so cold macOS times move by a few minutes from run to run.
 - **What's left in the `macos` job** (warm): setup 45 s, clippy 30 s, the test build 1 m 40 s, the
   tests 2 m 20 s, the bindings check 10 s, then the e2e scenarios, 6 minutes of the 11.5. Of those
-  6, `03-spaces` waits 75 seconds for the dead-space sweep (`crates/model/src/dead_spaces.rs`
-  sweeps every 30 s, and a space must be found dead on two sweeps in a row).
+  6, `03-spaces` waited 75 seconds for the dead-space sweep (every 30 s, and a space must be
+  found dead on two sweeps in a row). The harness window now sweeps every 2 s
+  (`HORDE_E2E_SWEEP_EVERY`, `docs/dead-spaces.md`) and the step waits 15 s: `03-spaces` went from
+  1 m 45 s to 52 s on macOS and from 1 m 34 s to 34 s on Linux (run 46813680178).
