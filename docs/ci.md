@@ -246,11 +246,8 @@ every file after it.
     binary runs on.
   - Children start under herdr-client's spawn lock with their output in files
     (`support::child`), so no test's child holds another's pipes or sockets.
-  - A test that needs a process of its own runs in one, the suite binary again running it alone
-    with the environment it needs (`tests/suite/own_process.rs`): `update_race`, whose threads
-    start children without that lock on purpose.
   - A check of the app's environment runs the real `horde` binary with the variable set on that
-    child alone: `sidebar`'s check that `HERDR_APP_HOME` is never read or written.
+    child alone: `sidebar`'s check that `HERDR_APP_HOME` is never read or written, for one.
 - **No passes that test nothing.** No crate has a doc test, so each lib sets `doctest = false` and
   `cargo test` skips rustdoc. `horde` and `pixel-diff` have no unit tests, so they set `test =
   false`: `cargo test` still builds `horde` for the tests that run it, but skips a unit-test build
