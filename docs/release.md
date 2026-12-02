@@ -343,6 +343,7 @@ two files with `gh release upload --clobber`, and writes its own **Install on Li
 the release notes, between `<!-- release-artifacts: install-linux -->` markers, beside the macOS
 one. It needs no secrets and no environment. It builds at the release's tag, so libghostty-vt's
 Zig build must not read our git state; CI's `tagged-build` job checks that on every PR
+that changes ghostty-vt-sys or what builds it (`docs/ci.md` "Work avoidance")
 ([`terminal-rendering.md`](research/terminal-rendering.md) §1). It shares the `macos` job's
 concurrency group, so the two never edit the notes at once; the second waits for the first. A tag from before the Linux
 build, run again by hand, has no `scripts/release-linux`: the job uploads nothing and its summary

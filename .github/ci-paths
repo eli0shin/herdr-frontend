@@ -1,0 +1,129 @@
+# Which CI work each path can affect: the source of truth for ci.yml's work avoidance
+# (docs/ci.md "Work avoidance"). scripts/ci-affected reads it.
+#
+# Each line is a pattern and the parts a change to a matching path runs. The first pattern that
+# matches a path decides it, so a specific path goes above the broader one that would catch it.
+# A path no pattern matches runs every part: a new file is tested everywhere until it's mapped
+# here. When unsure whether a path affects a part, it runs the part.
+#
+# Patterns are paths from the repository root: `*` is any run of characters within one folder or
+# file name, `**` any number of folders (none included). A rename counts as both of its paths.
+#
+# The parts:
+#   linux         the `check` job: `just test` on Linux
+#   linux-e2e     the `e2e (linux)` job: the scenarios on a headless sway
+#   macos         the `macos` job's `just test`
+#   macos-e2e     the `macos` job's scenarios
+#   ios           the `macos` job's `just ios-check`
+#   tagged-build  the `tagged-build` job: ghostty-vt-sys built at a release tag
+# `all` is every part, `none` is no part, and a line `name = parts...` names a group of parts.
+
+app = linux linux-e2e macos macos-e2e ios
+
+# What runs CI: ci.yml, its actions, this map and the script that reads it.
+.github/workflows/ci.yml                            all
+.github/actions/**                                  all
+.github/ci-paths                                    all
+scripts/ci-affected                                 all
+
+# The other workflows run on their own triggers, and none of them is a ci.yml part.
+.github/workflows/changeset-check.yml               none
+.github/workflows/package-linux.yml                 none
+.github/workflows/release-artifacts.yml             none
+.github/workflows/version-check.yml                 none
+.github/workflows/version.yml                       none
+
+# What every build reads: the workspace, the lock, the toolchain, the recipes, each crate's
+# manifest (Cargo unifies features across the workspace) and build script.
+Cargo.toml                                          all
+Cargo.lock                                          all
+rust-toolchain.toml                                 all
+justfile                                            all
+crates/*/Cargo.toml                                 all
+crates/*/build.rs                                   all
+# scripts/check-tagged-build copies the files git doesn't ignore, which on CI includes the cache
+# rust-cache restored into target/ unless .gitignore leaves it out.
+.gitignore                                          tagged-build
+
+# The scripts CI runs, each for the part that runs it.
+scripts/check-rune-pins                             linux macos
+scripts/check_rune_pins.py                          linux macos
+scripts/sync-version                                linux macos
+scripts/check-tagged-build                          tagged-build
+scripts/headless-wayland                            linux-e2e
+scripts/ci-background                               macos-e2e
+scripts/bundle-ios                                  ios
+# Every other script is run by hand or by a release (release-artifacts.yml), never by ci.yml.
+scripts/**                                          none
+
+# `just test` checks package.json's version against Cargo.toml (scripts/sync-version --check and
+# the app's `version` test). bun.lock is the changeset tooling's, which `changeset check` runs.
+package.json                                        linux macos
+bun.lock                                            none
+
+# install.sh is in the app: the update installs with it (crates/app/src/update.rs).
+install.sh                                          app
+
+# The app icon: scripts/bundle-ios compiles the Icon Composer file into the iOS bundle; the rest
+# is scripts/bundle-macos's, for a release. The macOS entitlements are a release's too.
+assets/icon/herdr-frontend.icon/**                  ios
+assets/icon/**                                      none
+assets/macos/**                                     none
+# Fonts, themes, programs and icons the app embeds and the tests read.
+assets/**                                           app
+
+# ghostty-vt-sys: libghostty-vt, under every build and the one the tagged build makes. Its tests
+# run in `just test` only.
+crates/ghostty-vt-sys/tests/**                      linux macos
+crates/ghostty-vt-sys/**                            all
+
+# Code only one platform compiles (`cfg(target_os)`, `cfg(target_vendor = "apple")`). A file's
+# formatting is checked wherever `just test` runs, so iOS-only files also run `check`, which
+# runs cargo fmt on Linux's free runner.
+crates/app/src/spinners/wayland.rs                  linux linux-e2e
+crates/app/src/config/fonts/fontconfig.rs           linux linux-e2e
+crates/app/src/view/terminal/glyph/coverage.rs      linux linux-e2e
+crates/app/src/view/terminal/glyph/freetype.rs      linux linux-e2e
+crates/app/src/over/mac.rs                          macos macos-e2e
+crates/app/src/view/terminal/glyph/coretext.rs      macos macos-e2e ios
+crates/app/src/view/terminal/glyph/discovery.rs     macos macos-e2e ios
+crates/ios/src/app.rs                               ios linux
+crates/ios/src/host/**                              ios linux
+crates/app/tests/suite/install_script.rs            macos
+crates/terminal/tests/suite/coretext.rs             macos
+
+# The scenarios and their harness: compiled and checked by `just test` (clippy's --all-targets),
+# run by the e2e parts.
+crates/app/tests/e2e/**                             linux linux-e2e macos macos-e2e
+
+# Tests, examples and test-only modules: built and run by `just test` alone. A crate's tests
+# may read another crate's files (the app's tests read crates/font-shift/tests/fonts), and each
+# is still under `just test`. A `tests.rs` under src is a `#[cfg(test)]` module.
+crates/*/tests/**                                   linux macos
+crates/app/examples/**                              linux macos
+crates/*/src/**/tests.rs                            linux macos
+
+# The iOS app's plain parts, tested by `just test` everywhere and built by `just ios-check`.
+crates/ios/**                                       linux macos ios
+
+# The crates under the app, the app itself (its fixtures are embedded for the scenes), and so
+# under the iOS app, which depends on it.
+crates/app/**                                       app
+crates/copy-mode/**                                 app
+crates/font-shift/**                                app
+crates/herdr-client/**                              app
+crates/herdr-proto/**                               app
+crates/herdr-shared/**                              app
+crates/model/**                                     app
+crates/terminal/**                                  app
+
+# Nothing builds, tests or runs these.
+docs/**                                             none
+.changeset/**                                       none
+CHANGELOG.md                                        none
+README.md                                           none
+AGENTS.md                                           none
+LICENSE                                             none
+licenses/**                                         none
+THIRD-PARTY-NOTICES.md                              none
+prototypes/**                                       none

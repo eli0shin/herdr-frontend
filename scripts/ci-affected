@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Which parts of ci.yml a change can affect, by .github/ci-paths (docs/ci.md "Work avoidance").
+
+    scripts/ci-affected files [PATH...]   the parts these paths run (no paths: read them from stdin)
+    scripts/ci-affected diff BASE [HEAD]  the parts a change from BASE to HEAD (default HEAD) runs
+    scripts/ci-affected check             fails if a pattern in the map matches no tracked file
+    scripts/ci-affected github            ci.yml's `changes` job: sets an output per part
+
+`github` compares a pull request's merge commit with the base it merged onto. On a push to main it
+compares each part on its own, against the last main run where that part passed: a run that was
+cancelled, failed or skipped the part leaves its changes for the next run to test. When it can't
+tell, a part runs: a path the map doesn't name, no passing run to compare with, an API error.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MAP = ROOT / ".github" / "ci-paths"
+
+PARTS = ["linux", "linux-e2e", "macos", "macos-e2e", "ios", "tagged-build"]
+
+# Where a ci.yml run shows each part's result: its job, and for the macos job's parts their step.
+# A job or step that passed has the conclusion `success`; one skipped by work avoidance, `skipped`.
+RESULTS = {
+    "linux": ("check", None),
+    "linux-e2e": ("e2e (linux)", None),
+    "tagged-build": ("tagged-build", None),
+    "macos": ("macos", "macos (just test)"),
+    "macos-e2e": ("macos", "e2e (just e2e)"),
+    "ios": ("macos", "ios (just ios-check)"),
+}
+
+# How many of main's latest finished runs to look through for a part's last pass.
+RUNS_TO_SEARCH = 50
+
+
+def glob_regex(pattern):
+    """`**/` is any number of folders, a trailing `**` anything below, `*` and `?` stay in a name."""
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out, i = out + "(?:[^/]+/)*", i + 3
+        elif pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif pattern[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif pattern[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(pattern[i]), i + 1
+    return re.compile(out + r"\Z")
+
+
+def load_map():
+    """The map's rules in order, as (pattern, regex, parts)."""
+    groups = {"all": set(PARTS), "none": set()}
+    rules = []
+    for number, line in enumerate(MAP.read_text().splitlines(), 1):
+        words = line.split("#", 1)[0].split()
+        if not words:
+            continue
+
+        def parts(names):
+            out = set()
+            for name in names:
+                if name in groups:
+                    out |= groups[name]
+                elif name in PARTS:
+                    out.add(name)
+                else:
+                    sys.exit(f"{MAP}:{number}: no part or group named {name!r}")
+            return out
+
+        if len(words) >= 2 and words[1] == "=":
+            groups[words[0]] = parts(words[2:])
+        elif len(words) >= 2:
+            rules.append((words[0], glob_regex(words[0]), parts(words[1:])))
+        else:
+            sys.exit(f"{MAP}:{number}: a pattern needs its parts (or `none`)")
+    return rules
+
+
+def parts_of(rules, path):
+    """The parts a change to this path runs, and the pattern that decided it (None: every part)."""
+    for pattern, regex, parts in rules:
+        if regex.match(path):
+            return parts, pattern
+    return set(PARTS), None
+
+
+def affected(rules, paths):
+    """The parts these paths run, and for each part the paths that run it."""
+    by_part = {part: [] for part in PARTS}
+    for path in paths:
+        for part in parts_of(rules, path)[0]:
+            by_part[part].append(path)
+    return {part for part, paths in by_part.items() if paths}, by_part
+
+
+def git(*args):
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def changed(base, head="HEAD"):
+    """The paths that differ between two commits; a rename is both its old and its new path."""
+    return [p for p in git("diff", "--no-renames", "--name-only", base, head).splitlines() if p]
+
+
+def report(rules, paths):
+    for path in paths:
+        parts, pattern = parts_of(rules, path)
+        names = " ".join(p for p in PARTS if p in parts) or "none"
+        print(f"{path}  ->  {names}  ({pattern or 'not in the map: every part'})")
+    runs, _ = affected(rules, paths)
+    print("runs:", " ".join(p for p in PARTS if p in runs) or "none")
+
+
+def check(rules):
+    """Every pattern matches a file git tracks or would, so a renamed or deleted path doesn't linger."""
+    tracked = git("ls-files", "--cached", "--others", "--exclude-standard").splitlines()
+    stale = [pattern for pattern, regex, _ in rules if not any(regex.match(f) for f in tracked)]
+    for pattern in stale:
+        print(f"{MAP.relative_to(ROOT)}: {pattern} matches no tracked file", file=sys.stderr)
+    return 1 if stale else 0
+
+
+def gh_api(path):
+    return json.loads(
+        subprocess.run(
+            ["gh", "api", "-X", "GET", path], check=True, capture_output=True, text=True
+        ).stdout
+    )
+
+
+def last_passes(repo, workflow):
+    """Per part, the commit of the latest finished push run on main where that part passed."""
+    found = {}
+    runs = gh_api(
+        f"repos/{repo}/actions/workflows/{workflow}/runs"
+        f"?branch=main&event=push&status=completed&per_page={RUNS_TO_SEARCH}"
+    )["workflow_runs"]
+    for run in runs:
+        jobs = gh_api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+        for part, (job_name, step_name) in RESULTS.items():
+            if part in found:
+                continue
+            for job in jobs:
+                if job["name"] != job_name:
+                    continue
+                if step_name is None:
+                    passed = job["conclusion"] == "success"
+                else:
+                    passed = any(
+                        s["name"] == step_name and s["conclusion"] == "success"
+                        for s in job.get("steps", [])
+                    )
+                if passed:
+                    found[part] = (run["head_sha"], run["html_url"])
+        if len(found) == len(PARTS):
+            break
+    return found
+
+
+def have_commit(sha):
+    if subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=ROOT).returncode == 0:
+        return True
+    fetched = subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", sha], cwd=ROOT)
+    return fetched.returncode == 0
+
+
+def warn(message):
+    print(f"::warning::{message}")
+
+
+def github(rules):
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    runs = set(PARTS)
+    # Per part: what it was compared with and the paths that ran it.
+    against = {part: "nothing to compare with" for part in PARTS}
+    why = {part: [] for part in PARTS}
+
+    if event == "pull_request":
+        # actions/checkout checks out the merge commit: its first parent is the base it merged onto.
+        parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+        if len(parents) == 2:
+            base = parents[0]
+        else:
+            payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+            base = git("merge-base", payload["pull_request"]["base"]["sha"], "HEAD").strip()
+        runs, why = affected(rules, changed(base))
+        against = {part: f"the base, {base[:12]}" for part in PARTS}
+    elif event == "push":
+        repo = os.environ["GITHUB_REPOSITORY"]
+        workflow = os.environ.get("GITHUB_WORKFLOW_REF", "").split("@")[0].rsplit("/", 1)[-1]
+        try:
+            passes = last_passes(repo, workflow or "ci.yml")
+        except (subprocess.CalledProcessError, KeyError, json.JSONDecodeError) as e:
+            detail = e.stderr.strip() if isinstance(e, subprocess.CalledProcessError) else e
+            warn(f"couldn't read main's earlier runs, so every part runs: {detail}")
+            passes = {}
+        runs = set()
+        for part in PARTS:
+            if part not in passes:
+                runs.add(part)
+                continue
+            sha, url = passes[part]
+            if not have_commit(sha):
+                warn(f"{part}: its last pass, {sha}, isn't in the repository, so it runs")
+                runs.add(part)
+                continue
+            part_runs, by_part = affected(rules, changed(sha))
+            against[part] = f"its last pass on main, {sha[:12]} ({url})"
+            why[part] = by_part[part]
+            if part in part_runs:
+                runs.add(part)
+    else:
+        warn(f"no work avoidance for a {event or 'local'} run, so every part runs")
+
+    write_outputs(runs)
+    summary = ["| Part | Runs | Compared with | Paths that run it |", "| --- | --- | --- | --- |"]
+    for part in PARTS:
+        paths = why[part]
+        shown = ", ".join(f"`{p}`" for p in paths[:10]) + (f" and {len(paths) - 10} more" if len(paths) > 10 else "")
+        summary.append(f"| {part} | {'yes' if part in runs else 'no'} | {against[part]} | {shown} |")
+    text = "\n".join(["## Work avoidance (docs/ci.md)", "", *summary, ""])
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+            f.write(text + "\n")
+
+
+def write_outputs(runs):
+    lines = "".join(f"{part}={'true' if part in runs else 'false'}\n" for part in PARTS)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(lines)
+    else:
+        print(lines, end="")
+
+
+def main():
+    args = sys.argv[1:]
+    command = args[0] if args else ""
+    if command == "github":
+        try:
+            github(load_map())
+        except BaseException:
+            # Whatever went wrong, every part runs, and this job fails so it's seen.
+            write_outputs(set(PARTS))
+            raise
+        return 0
+    rules = load_map()
+    if command == "files":
+        paths = args[1:] or [line.strip() for line in sys.stdin if line.strip()]
+        report(rules, paths)
+    elif command == "diff" and len(args) in (2, 3):
+        report(rules, changed(*args[1:]))
+    elif command == "check" and len(args) == 1:
+        return check(rules)
+    else:
+        print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
