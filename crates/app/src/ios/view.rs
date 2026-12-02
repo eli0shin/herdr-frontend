@@ -150,8 +150,8 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
             .child(shift)
             .child(named("keybar-end", "end", Key::End))
             .child(named("keybar-left", "←", Key::Left))
-            .child(named("keybar-down", "↓", Key::Down))
             .child(named("keybar-up", "↑", Key::Up))
+            .child(named("keybar-down", "↓", Key::Down))
             .child(named("keybar-right", "→", Key::Right))
     };
     let icon = |k: &str, label: &str, glyph: &'static rune::Icon| {

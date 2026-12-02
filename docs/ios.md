@@ -102,8 +102,8 @@ desktop. The tab shown scrolls into view in the frame it shows.
   no repeats), as on the desktop.
 - **The key bar** (`ios::keybar`, `ios::view::keybar`) stays under a terminal, on the on-screen
   keyboard while it's up, in the keyboard's own dark look: esc, ctrl, opt, cmd, the prefix (⌃G),
-  tab, shift, end, the arrows, paste and share (paste and share are Lucide icons: a clipboard, a
-  box with an arrow out of it). A single tap on a modifier applies it to the next key, and the
+  tab, shift, end, the arrows (← ↑ ↓ →), paste and share (paste and share are Lucide icons: a
+  clipboard, a box with an arrow out of it). A single tap on a modifier applies it to the next key, and the
   key stays lit in system blue until that key is sent; a double tap latches it, filled blue,
   until it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a ctrl-s ctrl-t). The
   prefix sends ctrl-g before its key. Shift is one of them, the desktop's Shift: a letter or

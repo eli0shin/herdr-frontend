@@ -1712,6 +1712,10 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
     assert!(x("keybar-tab") < x("keybar-shift"));
     assert!(x("keybar-shift") < x("keybar-end"));
     assert!(x("keybar-end") < x("keybar-left"));
+    // The arrows: ← ↑ ↓ →.
+    assert!(x("keybar-left") < x("keybar-up"));
+    assert!(x("keybar-up") < x("keybar-down"));
+    assert!(x("keybar-down") < x("keybar-right"));
     assert_eq!(label(&rt, "keybar-shift"), "shift");
     assert_eq!(label(&rt, "keybar-end"), "end");
 
