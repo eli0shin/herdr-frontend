@@ -15,7 +15,7 @@
 //! It opens a window on the person's display, so plain `cargo test` only builds it: it runs when
 //! `HERDR_LATENCY=1` (`just latency`). Like the end-to-end harness it uses only its own core and
 //! home, and sends no OS-level input. `--summarize <trace>` reports a trace recorded elsewhere
-//! (`HERDR_FRONTEND_LATENCY=<file> herdr-frontend`, typing and clicking by hand) and opens nothing.
+//! (`HORDE_LATENCY=<file> herdr-frontend`, typing and clicking by hand) and opens nothing.
 //!
 //! ```text
 //! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
@@ -1190,7 +1190,7 @@ fn check_options() -> Result<usize, String> {
         (frontend(None, default()), PathBuf::from("/tmp/default")),
         (
             frontend(None, None),
-            PathBuf::from(env!("CARGO_BIN_EXE_herdr-frontend")),
+            PathBuf::from(env!("CARGO_BIN_EXE_horde")),
         ),
     ];
     for (got, expected) in &resolved {
@@ -1210,7 +1210,7 @@ fn check_options() -> Result<usize, String> {
 fn frontend(app: Option<&Path>, default: Option<std::ffi::OsString>) -> PathBuf {
     app.map(Path::to_path_buf)
         .or_else(|| default.map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_herdr-frontend")))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_horde")))
 }
 
 /// A path from the arguments, relative to where `just latency` ran ([`CWD_VAR`]).

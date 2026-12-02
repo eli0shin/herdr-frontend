@@ -154,11 +154,11 @@ for screen in "${screens[@]}"; do
         read -r width height < <(awk -v w="$png_w" -v h="$png_h" -v s="$scale" \
             'function up(x) { return x == int(x) ? x : int(x) + 1 } BEGIN { print up(w / s), up(h / s) }')
     fi
-    HERDR_FRONTEND_SCREEN="$out/screen.bin" HERDR_FRONTEND_GRID="${cols}x${rows}" \
-        HERDR_FRONTEND_SETTINGS="$settings" \
-        "$bin/herdr-frontend" --snap "$out/ours.png" --scene screen-file \
+    HORDE_SCREEN="$out/screen.bin" HORDE_GRID="${cols}x${rows}" \
+        HORDE_SETTINGS="$settings" \
+        "$bin/horde" --snap "$out/ours.png" --scene screen-file \
         --size "${width}x${height}" --scale "$scale" >/dev/null 2>&1
-    HERDR_FRONTEND_SETTINGS="$settings" \
+    HORDE_SETTINGS="$settings" \
         "$bin/pixel-diff" --scale "$scale" ${regions[@]+"${regions[@]}"} "$out/ghostty.png" "$out/ours.png" \
         "$out/screen.bin" "$cols" "$rows" "$out/diff.png" | tee "$out/report.md"
     echo

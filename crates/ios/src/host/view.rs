@@ -72,7 +72,7 @@ pub struct Host {
     /// The core was let go in the background ([`Host::let_go`]): back in front, it connects
     /// again.
     let_go: bool,
-    /// `HERDR_FRONTEND_IOS_TRACE`'s measurement under way.
+    /// `HORDE_IOS_TRACE`'s measurement under way.
     trace: Trace,
     /// A timer wake is queued for this deadline (seconds on the display link's clock).
     timer: Option<f64>,
@@ -341,7 +341,7 @@ impl Host {
             super::with_host(Host::let_go);
             end_keeping(mtm);
         });
-        let name = NSString::from_str("herdr-frontend: the core's connection");
+        let name = NSString::from_str("horde: the core's connection");
         let task = UIApplication::sharedApplication(mtm)
             .beginBackgroundTaskWithName_expirationHandler(Some(&name), Some(&expired));
         // SAFETY: a constant UIKit defines.
@@ -1149,9 +1149,9 @@ impl MetalView {
             waiting: Vec::new(),
         });
         super::with_host(Host::layout);
-        // `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at
+        // `HORDE_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at
         // launch, for screenshots of the simulator, which has no touch to drive.
-        let open = std::env::var("HERDR_FRONTEND_IOS_OPEN").unwrap_or_default();
+        let open = std::env::var("HORDE_IOS_OPEN").unwrap_or_default();
         if let Some(pages) = {
             use crate::settings::Page;
             match open.as_str() {

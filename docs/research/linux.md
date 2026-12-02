@@ -51,9 +51,9 @@ and where that differs from the v4.5.0 sources above, the answers say so.
   key; Ghostty's Linux keys can give them one. Eli's `Super+V` sends Ctrl+V, which pastes
   already. `Super+C` copies only if Hyprland tags the window `terminal`.
 - **Ship a tarball** for `x86_64` and `aarch64` (Omarchy also runs on Asahi), installed by
-  `install.sh` into `~/.local/share/herdr-frontend` with a link in `~/.local/bin`, as Eli's other
+  `install.sh` into `~/.local/share/horde` with a link in `~/.local/bin`, as Eli's other
   tools install on Linux. Not an AppImage, and not an Arch package.
-- **Eli's tools need no change.** They read `~/.config/herdr-frontend/frontend` and call `herdr-frontend`
+- **Eli's tools need no change.** They read `~/.config/horde/frontend` and call `herdr-frontend`
   and `hc` from `PATH`, and the socket rule is the same on Linux.
 
 ## 1. Rune on Linux, as pinned
@@ -67,7 +67,7 @@ Wayland for every toolkit in `default/hypr/envs.lua`.
 | Area | What the pinned Rune does on Wayland | Notes for us |
 | --- | --- | --- |
 | Windowing | xdg-toplevel through winit. `WindowOptions::borderless` maps to `with_decorations(false)`. Hyprland draws no title bars on a tiled window, so it looks the same either way. | Hyprland draws its own border (Omarchy: 2 px gradient) and gaps (5/10 px), as it does for Ghostty. Omarchy's title bar plugin draws bars only on its floating workspaces (`default/hypr/workspace-modes.lua`). |
-| App id | `rune::set_app_id(id)` sets the Wayland `app_id` and X11 `WM_CLASS` (`tooling.rs`, `window/host/create.rs`). Unset, the window has no class, so no Hyprland rule can match it. | We don't call it yet. Use `dev.herdr.frontend`, the macOS bundle id, and match it in the `.desktop` file's name and `StartupWMClass`. |
+| App id | `rune::set_app_id(id)` sets the Wayland `app_id` and X11 `WM_CLASS` (`tooling.rs`, `window/host/create.rs`). Unset, the window has no class, so no Hyprland rule can match it. | We don't call it yet. Use `com.eli0shin.horde`, the macOS bundle id, and match it in the `.desktop` file's name and `StartupWMClass`. |
 | Tiling | Hyprland tiles any normal toplevel. Rune can float a window on open (`App::float_on_open`, with a fix for Hyprland's explicit-sync race, `window/chrome/float_on_open.rs`), and that's opt-in. | No rule is needed to tile, unlike AeroSpace. |
 | Placement | Wayland gives a client no position, and sets none. `WindowOptions::position` and `WindowHandle::center` do nothing there. | Window placement is the tiler's. `window.json`'s position means nothing on Wayland. |
 | Maximize | Off macOS, a double click on a `.window_drag()` region calls `set_maximized` (`window/chrome.rs` `titlebar_double_click`). | Omarchy suppresses every client's maximize request (`o.window(".*", { suppress_event = "maximize" })`, `default/hypr/windows.lua`), so on Omarchy it does nothing, as `no_zoom` makes it on macOS. On another compositor, it would maximize. |
@@ -136,7 +136,7 @@ What reaches the window on Omarchy:
   ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)). Hyprland tags a window `terminal` only by class
   (`default/hypr/apps/terminals.lua`: Alacritty, kitty, Ghostty, foot, WezTerm, Omarchy's own).
   Untagged, `Super+C` would send `Ctrl+C` to the program, which interrupts it. So herdr-frontend
-  needs a user rule tagging `dev.herdr.frontend` as a terminal (README "With Hyprland", the
+  needs a user rule tagging `com.eli0shin.horde` as a terminal (README "With Hyprland", the
   counterpart of "With AeroSpace"), and the keymap needs `ctrl-shift-c` for copy. Eli's default
   `ctrl-shift-v` is `terminal.paste_image`, so on v4.5.0 `Super+V` would paste an image. On
   Eli's machine, it's `ctrl-insert` for copy, and `Super+V` reaches the existing `ctrl-v` paste.
@@ -225,7 +225,7 @@ The choice comes from a pixel diff against Ghostty on the same Linux machine
 
   ```lua
   -- herdr-frontend is a terminal: Super+C sends it a terminal's copy chord.
-  o.window("dev\\.herdr\\.frontend", { tag = "+terminal" })
+  o.window("com\\.eli0shin\\.horde", { tag = "+terminal" })
   ```
 
 - `.window_drag()` on the tab strip and the sidebar's top row asks the compositor to move the
@@ -275,7 +275,7 @@ commit, which the app sends after Rune's frame, and the compositor may apply it 
 
 ### The control socket and CLI
 
-`control.rs` is a Unix socket at `<state folder>/herdr-frontend.sock` (`$XDG_STATE_HOME`, else
+`control.rs` is a Unix socket at `<state folder>/horde.sock` (`$XDG_STATE_HOME`, else
 `~/.local/state`). Everything in it is portable:
 
 - The path stays well under Linux's 108-byte `sun_path` (macOS's is 104).
@@ -313,14 +313,15 @@ Built (Phase 3, `docs/release.md` "On Linux"). Before it, `install.sh` skipped L
 
 **The counterpart, as built:** a tarball install with the same shape as the bundle's:
 
-- `herdr-frontend-<version>-linux-x86_64.tar.gz` holds one folder, `herdr-frontend/`:
-  `bin/herdr-frontend`, `share/applications/dev.herdr.frontend.desktop`,
-  `share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg` and the license files.
-- `install.sh` checks the SHA-256 with `sha256sum`, checks that `bin/herdr-frontend --version`
-  is the release's, and swaps the folder in at `~/.local/share/herdr-frontend/` with the same
-  two renames as the bundle (`HERDR_FRONTEND_APP_DIR` moves it). A running binary keeps its open
+- `horde-<version>-linux-x86_64.tar.gz` holds one folder, `horde/`: `bin/horde`,
+  `bin/herdr-frontend` (a link to `horde`, the command's old name),
+  `share/applications/com.eli0shin.horde.desktop`,
+  `share/icons/hicolor/scalable/apps/com.eli0shin.horde.svg` and the license files.
+- `install.sh` checks the SHA-256 with `sha256sum`, checks that `bin/horde --version`
+  is the release's, and swaps the folder in at `~/.local/share/horde/` with the same
+  two renames as the bundle (`HORDE_APP_DIR` moves it). A running binary keeps its open
   file across the rename, as on macOS.
-- It links `~/.local/bin/herdr-frontend`, writes the `.desktop` file into
+- It links `~/.local/bin/horde` and `~/.local/bin/herdr-frontend`, writes the `.desktop` file into
   `~/.local/share/applications` with `Exec` set to the installed binary, copies the icon into
   `~/.local/share/icons/hicolor`, and runs `update-desktop-database` when it exists, so Omarchy's
   launcher lists the app. A run on the version already installed writes the entry again.
@@ -328,7 +329,7 @@ Built (Phase 3, `docs/release.md` "On Linux"). Before it, `install.sh` skipped L
   isn't guaranteed.
 - It skips glibc-less (musl) systems in one line, as `code-review-tui`'s installer does.
 - `stage` and `swap` work as on macOS, and `installed_app` is a per-OS seam: on Linux, the
-  `herdr-frontend/` folder holding `bin/herdr-frontend`. The restart runs that binary by its path
+  `horde/` folder holding `bin/horde`. The restart runs that binary by its path
   in the app, since the running process's own path names the swapped-out folder.
 - There's no signature on Linux. The SHA-256 comes from the same GitHub release, which is the
   trust Eli's other Linux installs (`review`, `repos`) have. GitHub's artifact attestations could
@@ -380,8 +381,8 @@ What each Linux machine needs:
 - `herdr-frontend` on `PATH`, which `install.sh` links into `~/.local/bin` and Eli's fish config
   already adds;
 - `hc` on `PATH`;
-- `~/.config/herdr-frontend/frontend` containing `herdr-frontend`. Eli's dotfiles track
-  `~/.config/herdr-frontend`, the file included, so a machine with the dotfiles has it.
+- `~/.config/horde/frontend` containing `herdr-frontend`. Eli's dotfiles track
+  `~/.config/horde`, the file included, so a machine with the dotfiles has it.
 
 One interplay is specific to Omarchy: Eli runs the herdr TUI there, and its panes set
 `HERDR_ENV=1`. `repos` resolves a terminal that `herdr-frontend ls` lists as `herdr-app` before
@@ -400,7 +401,7 @@ and `fonts::discover` are today.
    mouse reports, and `cmd` is Super (`m.logo`, `chord::command`). The Linux default key file
    (`keys-linux.json`) adds Ghostty's Linux keys for the actions only taken Super chords reach,
    and `ctrl-insert` and `ctrl-shift-c` copy (`docs/keys.md` "On Linux"). This was also step 14.
-2. **The window on Linux.** Done: the app id `dev.herdr.frontend` (`lib.rs` `APP_ID`), no
+2. **The window on Linux.** Done: the app id `com.eli0shin.horde` (`lib.rs` `APP_ID`), no
    `window.json` place off macOS (`window::KEEPS_PLACE`), `reveal` through `xdg-open`, and
    README "With Hyprland". Dropped: forwarding the activation token on a raise, since Eli turns
    `focus_on_activate` off. `app.hide` stays as on macOS, where it isn't built yet either.
@@ -412,7 +413,7 @@ and `fonts::discover` are today.
    fontconfig of their own over the repository's fonts, not the machine's.
 4. **A Wayland smoke test in CI.** It starts the real app on an isolated core under a headless
    compositor (`weston --backend=headless`, or `sway` with `WLR_BACKENDS=headless`, on lavapipe).
-   It checks that a window maps with app id `dev.herdr.frontend`, answers `status` on its socket
+   It checks that a window maps with app id `com.eli0shin.horde`, answers `status` on its socket
    and draws its first frame, and stops everything. That's the first test that runs the window
    on Linux. Done as CI's Linux e2e job: the harness waits for exactly that before each scenario
    (`docs/e2e.md` "On CI").
@@ -430,7 +431,7 @@ Then Eli runs it on Omarchy from a checkout ([Testing](#testing)).
 ### Phase 3: `install.sh` and `herdr-frontend update` on Linux
 
 6. **`install.sh` on Linux.** Done: x86_64 with glibc (a musl Linux skips), `sha256sum`, a
-   `sed` read of the tag, the folder swap into `~/.local/share/herdr-frontend`, the
+   `sed` read of the tag, the folder swap into `~/.local/share/horde`, the
    `~/.local/bin` link, and the desktop entry (its `Exec` the installed binary) and icon in
    `~/.local/share` (`docs/release.md` "On Linux"). `tests/install_script_linux.rs` fakes the
    machine, so it runs on macOS and Linux both.
@@ -693,23 +694,24 @@ curl -fsSL https://releases.herdr.dev/core/install.sh | sh     # if `hc --versio
 fc-list 'Operator Mono' style   # Operator Mono is already in ~/.local/share/fonts/operator-mono
 
 # Each branch.
-git clone https://github.com/eli0shin/herdr-frontend && cd herdr-frontend   # or git fetch
+git clone https://github.com/eli0shin/horde && cd horde   # or git fetch
 git switch <branch>
 just test          # the first build also builds libghostty-vt with the pinned Zig, once
 just run           # the window, on the default core
-ln -sfn "$PWD/target/debug/herdr-frontend" ~/.local/bin/herdr-frontend   # for the CLI and the tools
+ln -sfn "$PWD/target/debug/horde" ~/.local/bin/horde            # for the CLI
+ln -sfn "$PWD/target/debug/horde" ~/.local/bin/herdr-frontend   # and the tools
 ```
 
 And checks to report back:
 
-- `hyprctl clients -j | jq '.[] | select(.class == "dev.herdr.frontend") | {class, floating, size}'`
+- `hyprctl clients -j | jq '.[] | select(.class == "com.eli0shin.horde") | {class, floating, size}'`
   shows the window, tiled;
 - `herdr-frontend status` has no `font … isn't installed` error, and the terminal shows
   Operator Mono Book;
 - `ctrl-g s`, `ctrl-h/j/k/l` and `ctrl-g [` work; typing with fcitx5 composes;
 - with the Hyprland rules in place, `Super+C`/`Super+V` copy and paste;
 - `herdr-frontend ls` from a terminal in the window lists it, and `repos`/`spawn-worker` open a
-  space in it with `~/.config/herdr-frontend/frontend` set to `herdr-frontend`.
+  space in it with `~/.config/horde/frontend` set to `herdr-frontend`.
 
 This worker could also build and run the Linux side locally in a Linux VM on this Mac (`colima`
 and `docker` are installed but not running), for headless runs closer to the machine than CI's.
@@ -834,7 +836,7 @@ free:  cmd-[ cmd-] cmd-alt-[ cmd-alt-] cmd-alt-h cmd-b cmd-d cmd-h cmd-n cmd-q c
   `ctrl-v` → `terminal.paste`, as Eli's Ghostty has `ctrl+v=paste_from_clipboard`. **So
   `ctrl-shift-v` doesn't need to paste text.** Eli's setup never sends it, so it stays
   `terminal.paste_image`, as on the Mac.
-- **Copy needs the `terminal` tag and `ctrl-insert`.** Tag `dev.herdr.frontend` `terminal` so
+- **Copy needs the `terminal` tag and `ctrl-insert`.** Tag `com.eli0shin.horde` `terminal` so
   `Super+C` arrives as Ctrl+Insert, and bind `ctrl-insert` → `terminal.copy` on Linux, as Ghostty
   does. Untagged, `Super+C` sends Ctrl+C, which interrupts the program in the pane.
 
@@ -889,7 +891,7 @@ fontconfig's regular. That's why discovery has to match the default family by st
 does: `~/.local/bin/herdr-core` (with `hc` → `herdr-core`), and `~/.local/bin/herdr-app` linking
 into `~/.local/share/herdr-app/`.
 
-**Recommendation:** the tarball, as planned, into `~/.local/share/herdr-frontend` with a
+**Recommendation:** the tarball, as planned, into `~/.local/share/horde` with a
 `~/.local/bin` link. Only `x86_64` is needed for Eli's machine. `aarch64` costs one more matrix
 entry on a free runner, but nothing of Eli's runs on it.
 

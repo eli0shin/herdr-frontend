@@ -63,10 +63,10 @@ impl Report {
         let mut h = String::new();
         let _ = write!(
             h,
-            "<!doctype html><meta charset=utf-8><title>herdr-frontend e2e {run}</title>\
-             <style>{STYLE}</style><h1>herdr-frontend end-to-end run {run}</h1>\
-             <p class=meta>Started {started}. herdr-frontend: <code>{frontend}</code>. \
-             Herdr app: <code>{app}</code>. Each step shows herdr-frontend on the left and Herdr \
+            "<!doctype html><meta charset=utf-8><title>Horde e2e {run}</title>\
+             <style>{STYLE}</style><h1>Horde end-to-end run {run}</h1>\
+             <p class=meta>Started {started}. horde: <code>{frontend}</code>. \
+             Herdr app: <code>{app}</code>. Each step shows Horde on the left and Herdr \
              app on the right, on identical isolated cores. Click a screenshot for full size.</p>",
             run = esc(&self.run),
             started = esc(&self.started),
@@ -103,7 +103,7 @@ impl Report {
             for p in &s.problems {
                 let _ = write!(h, "<p class=bad>{}</p>", esc(p));
             }
-            h.push_str("<table><tr><th>Step</th><th>herdr-frontend</th><th>Herdr app</th></tr>");
+            h.push_str("<table><tr><th>Step</th><th>Horde</th><th>Herdr app</th></tr>");
             for (i, step) in s.steps.iter().enumerate() {
                 let _ = write!(
                     h,

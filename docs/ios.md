@@ -1,6 +1,6 @@
 # iPhone and iPad
 
-herdr-frontend on iOS and iPadOS: the same app and Rune views as the desktop, in a UIKit app of
+Horde on iOS and iPadOS: the same app and Rune views as the desktop, in a UIKit app of
 this repo's own, connected to herdr-core on a machine over SSH. Ticket 075 builds it on Eli's
 decisions from ticket 073 (`docs/research/ios.md`, `prototypes/ios/`).
 
@@ -56,8 +56,8 @@ the desktop's popups:
   Machine when editing. A machine moved to another host or port forgets its pinned host key.
   The machine connected to reconnects when its user, host or port changes (a rename keeps the
   session), and deleting it disconnects.
-- `HERDR_FRONTEND_IOS_OPEN=settings|font|machines|add-machine` (in the simulator,
-  `SIMCTL_CHILD_HERDR_FRONTEND_IOS_OPEN`) opens that page at launch, for screenshots.
+- `HORDE_IOS_OPEN=settings|font|machines|add-machine` (in the simulator,
+  `SIMCTL_CHILD_HORDE_IOS_OPEN`) opens that page at launch, for screenshots.
 
 **The Agents sidebar** (`ios::view::sidebar_button`, `ios::view::drawer`):
 - **The sidebar button**, at the tab strip's start, opens and closes it, as ctrl-b does: a
@@ -227,30 +227,30 @@ Both recipes need macOS with Xcode and its iOS SDK, and the Rust targets `aarch6
   in the profile yet gets in once it's connected and the recipe runs again.
 - `just testflight` builds the same release app, signs it for the App Store and uploads it to
   App Store Connect as a TestFlight build ([TestFlight](#testflight)). `just testflight --export`
-  signs it into `target/ios/testflight/export/herdr-frontend.ipa` and uploads nothing.
+  signs it into `target/ios/testflight/export/Horde.ipa` and uploads nothing.
 
 The app's icon is the desktop's (`assets/icon/herdr-frontend.icon`), compiled by `actool` for
 iPhone and iPad into the bundle's `Assets.car`, with `CFBundleIconName` and `CFBundleIcons`.
-The app is `dev.herdr.frontend`, one window scene, full screen, every orientation, iOS 18 and
+The app is `com.eli0shin.horde`, one window scene, full screen, every orientation, iOS 18 and
 later. `NSLocalNetworkUsageDescription` explains the local network prompt the first SSH
 connection on Wi-Fi brings.
 
 ## TestFlight
 
 Eli's iPhone and iPad get the app from TestFlight, as an internal tester of the team
-(`GY6L5GL2Z7`): App Store Connect's app record for `dev.herdr.frontend`, internal testing only,
+(`GY6L5GL2Z7`): App Store Connect's app record for `com.eli0shin.horde`, internal testing only,
 with no App Review. Every release uploads a build (`docs/release.md` "TestFlight"), and
 `just testflight` uploads one from this Mac.
 
 `scripts/ios-testflight` signs and uploads the way Xcode's Organizer does (Product › Archive, then
 Distribute App › App Store Connect), which is how Eli's MyGoLinks app reached TestFlight. With no
 Xcode project, it writes the archive itself around the bundle `scripts/bundle-ios device --release`
-makes: `target/ios/testflight/herdr-frontend.xcarchive`, holding the app (signed ad hoc, so it has
+makes: `target/ios/testflight/Horde.xcarchive`, holding the app (signed ad hoc, so it has
 a signature to replace) under `Products/Applications/` and the `Info.plist` the Organizer reads.
 Then `xcodebuild -exportArchive -allowProvisioningUpdates` with automatic signing:
 
-- registers the App ID `dev.herdr.frontend` if it's missing, and makes or reuses the App Store
-  profile "iOS Team Store Provisioning Profile: dev.herdr.frontend";
+- registers the App ID `com.eli0shin.horde` if it's missing, and makes or reuses the App Store
+  profile "iOS Team Store Provisioning Profile: com.eli0shin.horde";
 - signs with the team's **cloud-managed** Apple Distribution certificate, whose private key stays
   with Apple. No distribution certificate or profile lives on the Mac or in CI, and Apple renews
   the certificate itself;
@@ -286,12 +286,16 @@ its other end; Homebrew's rsync rejects its options ("Copy failed"), so the scri
 Once App Store Connect has processed a build (a few minutes to an hour), TestFlight offers it to
 the internal testers: install TestFlight on the iPhone or iPad, signed in with an Apple ID that is
 an internal tester (App Store Connect › the app › TestFlight › Internal Testing), and install
-herdr-frontend there. Later builds update it from TestFlight. Internal builds expire after 90 days.
+Horde there. Later builds update it from TestFlight. Internal builds expire after 90 days.
 
 The one-time setup in App Store Connect, done once by the account holder:
 
-1. The app record: Apps › + › New App, iOS, bundle ID `dev.herdr.frontend` (Xcode registered it
-   on the first `just testflight --export`), SKU `herdr-frontend`.
+1. The app record: Apps › + › New App, iOS, name **Horde**, bundle ID `com.eli0shin.horde`
+   (Xcode registered it on the first `just testflight --export`), SKU `horde`. App Store Connect
+   names are unique across the store: if "Horde" is taken, pick a close variant ("Horde
+   Terminal", say). That name is only the store's; the home screen shows the bundle's
+   `CFBundleDisplayName`, Horde, either way. The bundle ID is new with the rename (it was
+   `dev.herdr.frontend`), so this is a new app record, with its own TestFlight builds and testers.
 2. An internal testing group with Eli's Apple ID, under the app's TestFlight tab.
 3. For the release job: the App Store Connect API team key, with Admin access, in the
    `signed-release` environment (`docs/release.md` "TestFlight").
@@ -312,8 +316,8 @@ The one-time setup in App Store Connect, done once by the account holder:
   test that bridges to a fake core (`crates/herdr-client/src/ssh.rs`): `hc connect` runs, hello
   comes back, the session is compressed wherever the server offers it, an unknown key and a
   changed host key are refused.
-- `HERDR_FRONTEND_IOS_TRACE=1` in the app's environment (`xcrun devicectl device process launch
-  --console --environment-variables '{"HERDR_FRONTEND_IOS_TRACE":"1"}' dev.herdr.frontend`)
+- `HORDE_IOS_TRACE=1` in the app's environment (`xcrun devicectl device process launch
+  --console --environment-variables '{"HORDE_IOS_TRACE":"1"}' com.eli0shin.horde`)
   prints, on stderr, the times from a return to the app or a network change to the core
   connecting, every shown pane attaching and each repaint (`host/trace.rs`).
 - By hand in the simulator, against an isolated core, never Eli's: run a private sshd on a

@@ -155,8 +155,8 @@ wait) or TCP's own timeouts. The desktop's next real use takes the size back soo
 - **Shared through herdr-core, so it carries over:** terminals, status, labels (`herdr.seen`,
   `herdr.pinned`, …) and each machine's `herdr-app` layout document. The iOS app reads and writes
   them as the desktop does, under the same compare-and-set rules (`herdr-core-protocol.md` §3).
-- **herdr-frontend's own files on the Mac:** `~/.config/herdr-frontend` (settings, keys, theme,
-  programs) and `~/.local/state/herdr-frontend` (view, space colors, sort, machine filter). An
+- **herdr-frontend's own files on the Mac:** `~/.config/horde` (settings, keys, theme,
+  programs) and `~/.local/state/horde` (view, space colors, sort, machine filter). An
   iOS app can't read the Mac's disk, but the core's `file.read` on the Mac can. That reads
   herdr-frontend's own config, which the rule allows. Herdr app's files stay off limits.
 - **State that should agree across devices**, such as space colors, the sort and the hidden
@@ -563,7 +563,7 @@ that device.
 | **Mouse in terminals** (select, wheel, right-click menu or pass-through) | Keep with a pointer; touch maps to drag-select and scroll | Adapt: touch scroll and long-press select; programs that take the mouse get taps as clicks |
 | **Links** (⌘-click URLs, files into Neovim, addresses to peek) | Adapt: a tap (or ⌘-click with a pointer) opens a small menu | Adapt: a tap opens the menu |
 | **Pasting images and files** (drop, ⌘V, `terminal.put`) | Adapt: paste or the photo picker uploads with `terminal.put` and types the path, as the desktop does for remote panes | Same |
-| **Settings, keys and theme** (`settings.md`, `keys.md`; files under `~/.config/herdr-frontend`, live reload) | Adapt: read the Mac's files through the core's `file.read`, plus per-device overrides (font size) in the app | Same |
+| **Settings, keys and theme** (`settings.md`, `keys.md`; files under `~/.config/horde`, live reload) | Adapt: read the Mac's files through the core's `file.read`, plus per-device overrides (font size) in the app | Same |
 | **Zoom keys** (⌘+, ⌘−, ⌘0) | Keep with a keyboard; pinch to zoom the terminal font | Adapt: pinch |
 | **Machines** (`machines.md`: list, status, filter, add, rename, remove) | Keep the list and filter; adding a machine stays on the Mac (it needs ssh there); "Connect now" stays | Same |
 | **Dead spaces** (`dead-spaces.md`: closing spaces whose folder is gone) | Drop: the Mac's herdr-frontend does it; two clients sweeping would race | Drop |

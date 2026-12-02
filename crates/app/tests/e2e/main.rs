@@ -84,7 +84,7 @@ fn run() -> Result<i32, String> {
         .or_else(|| herdr_client::find_hc(None))
         .ok_or("no hc: install herdr-core or set HERDR_TEST_HC")?;
     let programs = Programs {
-        frontend: PathBuf::from(env!("CARGO_BIN_EXE_herdr-frontend")),
+        frontend: PathBuf::from(env!("CARGO_BIN_EXE_horde")),
         herdr_app: herdr_app(),
     };
     let mut apps = options.apps.clone();

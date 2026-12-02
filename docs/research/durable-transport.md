@@ -524,7 +524,7 @@ level.
 ### In the simulator
 
 The iPhone 17 simulator on the Mac, connected to the same isolated core over Tailscale
-(`macbookpro:22081`), one pane, `HERDR_FRONTEND_IOS_TRACE=1` (`docs/ios.md` "Testing"), with
+(`macbookpro:22081`), one pane, `HORDE_IOS_TRACE=1` (`docs/ios.md` "Testing"), with
 Settings brought to the front and the app brought back by `simctl launch`:
 
 - A quick switch (3 s away): back with the core kept, the pane attached at 296 ms and repainted

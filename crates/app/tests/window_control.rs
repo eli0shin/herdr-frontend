@@ -192,13 +192,13 @@ fn the_window_serves_every_cli_command_on_a_live_core() {
         &mut rt,
         home,
         &["do", "layout.switch", "--name", "wide"],
-        "no layout \"wide\": herdr-frontend has only the \"eli\" layout",
+        "no layout \"wide\": Horde has only the \"eli\" layout",
     );
     fails(
         &mut rt,
         home,
         &["do", "tab.new"],
-        "unknown command \"tab.new\": see `herdr-frontend commands` for the ones it serves",
+        "unknown command \"tab.new\": see `horde commands` for the ones it serves",
     );
     assert!(is_live(&conn, &a) && is_live(&conn, &c) && is_live(&conn, &d));
 
@@ -208,10 +208,8 @@ fn the_window_serves_every_cli_command_on_a_live_core() {
     let out = cli_without_window(home, &["ls"]);
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert!(
-        String::from_utf8_lossy(&out.stderr).starts_with(&format!(
-            "herdr-frontend: no Herdr window at {}",
-            socket.display()
-        )),
+        String::from_utf8_lossy(&out.stderr)
+            .starts_with(&format!("horde: no Herdr window at {}", socket.display())),
         "{out:?}"
     );
 }

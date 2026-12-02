@@ -108,7 +108,7 @@ fn run_in(home: &Home, args: &[&str], pump: impl FnMut()) -> Output {
 /// exits. Its output goes to files (`child`); one still running after 20 s fails the test with
 /// what it printed and the processes still alive, and is killed.
 fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-frontend"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_horde"));
     for (name, value) in vars {
         match value {
             Some(value) => command.env(name, value),
@@ -126,7 +126,7 @@ fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()
                 .map(|(pid, command)| format!("    {pid} {command}"))
                 .collect();
             panic!(
-                "timed out: herdr-frontend {args:?} with {vars:?} never exited\n  its stdout: \
+                "timed out: horde {args:?} with {vars:?} never exited\n  its stdout: \
                  {:?}\n  its stderr: {:?}\n  child processes still alive:\n{}",
                 out.trim(),
                 err.trim(),
@@ -276,10 +276,7 @@ fn without_a_window_the_cli_says_so_and_exits_2() {
         let err = String::from_utf8_lossy(&out.stderr);
         let socket = home.0.join(SOCKET);
         assert!(
-            err.starts_with(&format!(
-                "herdr-frontend: no Herdr window at {}",
-                socket.display()
-            )),
+            err.starts_with(&format!("horde: no Herdr window at {}", socket.display())),
             "{err}"
         );
         assert!(out.stdout.is_empty());
@@ -332,8 +329,8 @@ fn the_cli_finds_the_socket_in_the_state_folder() {
     let xdg = scratch.0.join("xdg");
     let config = scratch.0.join("config");
     let user = scratch.0.join("user");
-    // `$HERDR_FRONTEND_HOME` (empty: unset), then `$XDG_STATE_HOME/herdr-frontend`, then
-    // `~/.local/state/herdr-frontend`; the config folder only for a window of 0.1.1 or older,
+    // `$HORDE_HOME` (empty: unset), then `$XDG_STATE_HOME/horde`, then
+    // `~/.local/state/horde`; the config folder only for a window of 0.1.1 or older,
     // which serves there until it's quit.
     let empty = Path::new("");
     for (vars, home) in [
@@ -343,7 +340,7 @@ fn the_cli_finds_the_socket_in_the_state_folder() {
                 ("XDG_STATE_HOME", Some(xdg.as_path())),
                 ("XDG_CONFIG_HOME", Some(config.as_path())),
             ],
-            xdg.join("herdr-frontend"),
+            xdg.join("horde"),
         ),
         (
             vec![
@@ -352,7 +349,7 @@ fn the_cli_finds_the_socket_in_the_state_folder() {
                 ("XDG_CONFIG_HOME", Some(config.as_path())),
                 ("HOME", Some(user.as_path())),
             ],
-            user.join(".local/state/herdr-frontend"),
+            user.join(".local/state/horde"),
         ),
         (
             vec![
@@ -360,7 +357,7 @@ fn the_cli_finds_the_socket_in_the_state_folder() {
                 ("XDG_STATE_HOME", Some(xdg.as_path())),
                 ("XDG_CONFIG_HOME", Some(config.as_path())),
             ],
-            config.join("herdr-frontend"),
+            config.join("horde"),
         ),
     ] {
         // Inside the scratch home, so it goes with it; the window closes first.

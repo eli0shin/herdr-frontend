@@ -188,7 +188,7 @@ impl State {
         if let Err(e) =
             std::fs::create_dir_all(home.config()).and_then(|()| std::fs::write(&path, text))
         {
-            eprintln!("herdr-frontend: can't write {}: {e}", path.display());
+            eprintln!("horde: can't write {}: {e}", path.display());
             return;
         }
         let config = Config::load(&self.sources, Some(&self.config.settings));

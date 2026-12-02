@@ -478,7 +478,7 @@ pub fn refresh() {
 
 /// Opens the settings over `over`: floating in the middle on iPad, full screen on iPhone, dark,
 /// with `pages` pushed on the settings page at once (the Machines page, from the palette's
-/// "Machines"; `HERDR_FRONTEND_IOS_OPEN` for screenshots).
+/// "Machines"; `HORDE_IOS_OPEN` for screenshots).
 pub fn open_at(over: &UIViewController, pad: bool, pages: &[Page]) {
     let mtm = over.mtm();
     let root = Page_::new(mtm, Page::Settings);

@@ -1,9 +1,9 @@
-//! herdr-frontend's home: two folders of its own, never shared with Herdr app (`docs/plan.md`
+//! Horde's home: two folders of its own, never shared with Herdr app (`docs/plan.md`
 //! "Decisions"). Config is what the person writes, and state is what the app writes, so a
 //! dotfiles-managed config folder never changes under git (`docs/settings.md` "Config and state").
 //!
-//! The config folder ([`crate::control::config_home`]: `$XDG_CONFIG_HOME/herdr-frontend`, else
-//! `~/.config/herdr-frontend`) is read live and never written, except that a missing `keys.json`
+//! The config folder ([`crate::control::config_home`]: `$XDG_CONFIG_HOME/horde`, else
+//! `~/.config/horde`) is read live and never written, except that a missing `keys.json`
 //! is created with Eli's keys:
 //!
 //! - `keys.json`: the key file ([`crate::keyfile`]).
@@ -11,10 +11,10 @@
 //!   preferences ([`crate::config`]).
 //! - `frontend`: the frontend selection file Eli's tools read (`docs/cli.md` "Frontend
 //!   selection"). The app never reads it, and it stays under `$XDG_CONFIG_HOME` even when
-//!   `$HERDR_FRONTEND_HOME` is set.
+//!   `$HORDE_HOME` is set.
 //!
-//! The state folder ([`crate::control::state_home`]: `$XDG_STATE_HOME/herdr-frontend`, else
-//! `~/.local/state/herdr-frontend`) holds everything the app writes:
+//! The state folder ([`crate::control::state_home`]: `$XDG_STATE_HOME/horde`, else
+//! `~/.local/state/horde`) holds everything the app writes:
 //!
 //! - `view.json`: this screen's view ([`model::View::to_json`]): the space shown, each space's
 //!   tab, each tab's focused pane, recents and seen attention.
@@ -23,11 +23,11 @@
 //! - `shared.json` and `agents.json`: the app-local shared state and the Agents list's times
 //!   ([`crate::shared`], `docs/sidebar.md`), from the defaults on the first run.
 //! - `keys.error`: why `keys.json` can't be used, while it can't.
-//! - `herdr-frontend.sock`: the control socket ([`crate::control`]).
+//! - `horde.sock`: the control socket ([`crate::control`]).
 //! - `fonts/centered/`: the terminal font's faces centered in their cells
 //!   ([`crate::view::terminal::centered`]), written by their own thread.
 //!
-//! `$HERDR_FRONTEND_HOME` names one folder that is both (tests, the e2e harness). Older versions
+//! `$HORDE_HOME` names one folder that is both (tests, the e2e harness). Older versions
 //! kept the state in the config folder: [`Home::from_env`] moves those files over once.
 //!
 //! Files are written whole to a temporary name and renamed into place, so a crash never leaves
@@ -76,7 +76,7 @@ impl Home {
         home
     }
 
-    /// One folder for config and state both: `$HERDR_FRONTEND_HOME`, tests.
+    /// One folder for config and state both: `$HORDE_HOME`, tests.
     pub fn at(dir: impl Into<PathBuf>) -> Home {
         let dir = dir.into();
         Home::split(dir.clone(), dir)
@@ -183,7 +183,7 @@ pub fn migrate(config: &Path, state: &Path) {
         };
         if let Err(error) = moved {
             eprintln!(
-                "herdr-frontend: couldn't move {} to {}: {error}",
+                "horde: couldn't move {} to {}: {error}",
                 from.display(),
                 state.display()
             );
@@ -231,7 +231,7 @@ impl Saver {
         let written = Arc::new(Mutex::new(HashMap::new()));
         let shared = written.clone();
         std::thread::Builder::new()
-            .name("herdr-frontend-saver".into())
+            .name("horde-saver".into())
             .spawn(move || {
                 for (path, version, text) in inbox {
                     write(&shared, &path, version, &text);
@@ -268,7 +268,7 @@ fn write(written: &Mutex<HashMap<PathBuf, u64>>, path: &Path, version: u64, text
         return;
     }
     if let Err(error) = write_whole(path, text) {
-        eprintln!("herdr-frontend: couldn't save {}: {error}", path.display());
+        eprintln!("horde: couldn't save {}: {error}", path.display());
         return;
     }
     written.insert(path.to_owned(), version);
@@ -298,8 +298,7 @@ mod tests {
     const CLOSES: std::time::Duration = std::time::Duration::from_secs(5);
 
     fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("herdr-frontend-home-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("horde-home-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }

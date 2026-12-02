@@ -1,6 +1,6 @@
-# herdr-frontend tasks. The toolchain comes from rust-toolchain.toml.
+# Horde tasks (the herdr-frontend workspace). The toolchain comes from rust-toolchain.toml.
 
-bin := "target/debug/herdr-frontend"
+bin := "target/debug/horde"
 
 # List the recipes.
 default:
@@ -50,17 +50,17 @@ latency *args:
         *" --summarize "*) exec cargo test -q -p herdr-frontend --test latency -- {{args}} ;;
     esac
     cargo build --release -p herdr-frontend
-    HERDR_LATENCY=1 HERDR_LATENCY_APP="${CARGO_TARGET_DIR:-$PWD/target}/release/herdr-frontend" cargo test -p herdr-frontend --test latency -- {{args}}
+    HERDR_LATENCY=1 HERDR_LATENCY_APP="${CARGO_TARGET_DIR:-$PWD/target}/release/horde" cargo test -p herdr-frontend --test latency -- {{args}}
 
 # Compare the terminal renderer with Ghostty, pixel by pixel: a Ghostty window per screen on macOS, a headless Hyprland output on Linux.
 ghostty-diff *screens:
     scripts/ghostty-diff {{screens}}
 
-# Build target/release/herdr-frontend.app: the release build, icon, Info.plist and license files, signed ad hoc.
+# Build target/release/Horde.app: the release build, icon, Info.plist and license files, signed ad hoc.
 bundle:
     scripts/bundle-macos
 
-# Build the release download into target/dist with its .sha256: herdr-frontend-<version>-macos.dmg on an Apple silicon Mac, herdr-frontend-<version>-linux-x86_64.tar.gz on Linux (docs/release.md).
+# Build the release download into target/dist with its .sha256: horde-<version>-macos.dmg on an Apple silicon Mac, horde-<version>-linux-x86_64.tar.gz on Linux (docs/release.md).
 package:
     {{ if os() == "linux" { "scripts/release-linux" } else { "scripts/release-macos" } }}
 
@@ -68,7 +68,7 @@ package:
 package-dry-run:
     scripts/release-signing-dry-run
 
-# Install herdr-frontend.app to ~/Applications and the herdr-frontend command to ~/.local/bin.
+# Install Horde.app to ~/Applications and the horde and herdr-frontend commands to ~/.local/bin.
 install:
     scripts/install-macos
 

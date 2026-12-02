@@ -152,7 +152,7 @@ impl fmt::Display for Mismatch {
             Mismatch::NewerGeneration { generation } => {
                 write!(
                     f,
-                    "the core speaks protocol generation {generation}; update herdr-frontend"
+                    "the core speaks protocol generation {generation}; update Horde"
                 )
             }
             Mismatch::OlderGeneration { generation } => {

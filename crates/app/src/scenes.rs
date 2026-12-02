@@ -515,9 +515,9 @@ fn panes(s: &mut State) {
         .collect();
 }
 
-/// A screen file in a focused pane, at the grid `HERDR_FRONTEND_GRID` names
+/// A screen file in a focused pane, at the grid `HORDE_GRID` names
 /// ([`fixtures::screen_file`]); an empty 80 × 30 screen without one. It draws with the settings
-/// `HERDR_FRONTEND_SETTINGS` names, its fonts looked up as the window's are
+/// `HORDE_SETTINGS` names, its fonts looked up as the window's are
 /// ([`fixtures::screen_settings`]), else Ghostty's defaults.
 fn screen_file(s: &mut State) {
     match fixtures::screen_settings() {

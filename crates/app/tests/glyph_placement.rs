@@ -68,10 +68,10 @@ fn snap(bytes: &[u8], dir: &Path, name: &str, size: (f32, f32)) -> Image {
     let screen = dir.join(format!("{name}.bin"));
     let png = dir.join(format!("{name}.png"));
     std::fs::write(&screen, bytes).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_herdr-frontend"))
-        .env("HERDR_FRONTEND_SCREEN", &screen)
-        .env("HERDR_FRONTEND_GRID", format!("{COLS}x2"))
-        .env_remove("HERDR_FRONTEND_SETTINGS")
+    let output = Command::new(env!("CARGO_BIN_EXE_horde"))
+        .env("HORDE_SCREEN", &screen)
+        .env("HORDE_GRID", format!("{COLS}x2"))
+        .env_remove("HORDE_SETTINGS")
         .args(["--snap"])
         .arg(&png)
         .args(["--scene", "screen-file", "--scale", &SCALE.to_string()])

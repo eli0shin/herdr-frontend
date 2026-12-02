@@ -41,7 +41,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 /// The variable that turns tracing on: the file the lines are appended to.
-pub const VAR: &str = "HERDR_FRONTEND_LATENCY";
+pub const VAR: &str = "HORDE_LATENCY";
 
 /// A stage of one interaction, in the order they happen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,7 +391,7 @@ fn tracer() -> Option<&'static Tracer> {
             {
                 Ok(file) => file,
                 Err(e) => {
-                    eprintln!("herdr-frontend: {VAR}: {}: {e}", path.to_string_lossy());
+                    eprintln!("horde: {VAR}: {}: {e}", path.to_string_lossy());
                     return None;
                 }
             };

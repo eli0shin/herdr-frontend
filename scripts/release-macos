@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the release download: herdr-frontend.app for Apple silicon (scripts/bundle-macos) in a
+# Builds the release download: Horde.app for Apple silicon (scripts/bundle-macos) in a
 # .dmg, with a SHA-256 file beside it, in <out-dir> (default target/dist). The release artifacts
 # workflow runs it on a macOS runner; `just package` runs it here. docs/release.md "Artifacts" has
 # the whole flow.
@@ -34,7 +34,7 @@ step() { echo "release-macos: $*" >&2; }
 out=${1:-target/dist}
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [[ -n $version ]] || fail 'no version in Cargo.toml'
-name=herdr-frontend-$version-macos
+name=horde-$version-macos
 entitlements=assets/macos/herdr-frontend.entitlements
 
 # --- Which signing -----------------------------------------------------------------------------
@@ -63,7 +63,7 @@ step "signing: $signing"
 
 # --- The Developer ID in a temporary keychain --------------------------------------------------
 
-tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/herdr-frontend-release.XXXXXX")
+tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/horde-release.XXXXXX")
 keychain=$tmp/signing.keychain-db
 keychain_created=0
 search_list=()
@@ -87,7 +87,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 identity=-
-profile=herdr-frontend-notary
+profile=horde-notary
 if [[ $signing != ad-hoc ]]; then
     identity=$DEVELOPER_ID_APPLICATION_IDENTITY
     [[ $APPLE_TEAM_ID =~ ^[A-Z0-9]{10}$ ]] || fail 'APPLE_TEAM_ID is not a 10-character team ID'
@@ -189,10 +189,10 @@ mkdir -p "$out"
 rm -rf "${out:?}/$name" "$out/$name.dmg" "$out/$name.dmg.sha256"
 stage=$out/$name
 mkdir -p "$stage"
-ditto "$app" "$stage/herdr-frontend.app"
-app=$stage/herdr-frontend.app
+ditto "$app" "$stage/Horde.app"
+app=$stage/Horde.app
 
-step "signing herdr-frontend.app ($identity)"
+step "signing Horde.app ($identity)"
 xattr -cr "$app"
 sign --options runtime --entitlements "$entitlements" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
@@ -208,8 +208,8 @@ fi
 if [[ $identity != - ]]; then
     # The zip only carries the app to the notary service; the ticket is stapled to the app, before
     # the .dmg is made from it.
-    ditto -c -k --keepParent "$app" "$tmp/herdr-frontend.zip"
-    notarize "$tmp/herdr-frontend.zip" "$app"
+    ditto -c -k --keepParent "$app" "$tmp/horde.zip"
+    notarize "$tmp/horde.zip" "$app"
 fi
 if [[ $signing == notarized ]]; then
     spctl --assess --type execute --verbose=4 "$app"
@@ -221,7 +221,7 @@ fi
 ln -s /Applications "$stage/Applications"
 dmg=$out/$name.dmg
 step "creating $dmg"
-hdiutil create -volname herdr-frontend -srcfolder "$stage" -format UDZO -ov "$dmg" >&2
+hdiutil create -volname Horde -srcfolder "$stage" -format UDZO -ov "$dmg" >&2
 rm -rf "$stage"
 if [[ $identity != - ]]; then
     sign "$dmg"
@@ -237,10 +237,10 @@ hdiutil verify "$dmg" >&2
 mkdir -p "$mount"
 hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$mount" >/dev/null
 mounted=1
-inside=$mount/herdr-frontend.app
+inside=$mount/Horde.app
 [[ $(readlink "$mount/Applications") == /Applications ]] || fail 'the .dmg has no Applications link'
 codesign --verify --deep --strict "$inside"
-archs=$(lipo -archs "$inside/Contents/MacOS/herdr-frontend")
+archs=$(lipo -archs "$inside/Contents/MacOS/horde")
 [[ $archs == arm64 ]] || fail "the app's binary is \"$archs\", not arm64 alone"
 for file in LICENSE THIRD-PARTY-NOTICES.md licenses Assets.car herdr-frontend.icns; do
     [[ -e $inside/Contents/Resources/$file ]] || fail "the app has no Resources/$file"
@@ -248,8 +248,8 @@ done
 if [[ $signing == notarized ]]; then
     xcrun stapler validate "$inside" >&2
 fi
-reported=$("$inside/Contents/MacOS/herdr-frontend" --version)
-[[ $reported == "herdr-frontend $version" ]] || fail "the app reports \"$reported\", not $version"
+reported=$("$inside/Contents/MacOS/horde" --version)
+[[ $reported == "horde $version" ]] || fail "the app reports \"$reported\", not $version"
 hdiutil detach "$mount" -quiet
 mounted=0
 

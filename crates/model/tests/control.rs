@@ -211,7 +211,7 @@ fn arguments_follow_herdr_apps_rules() {
         (
             "tab.new",
             json!({}),
-            "unknown command \"tab.new\": see `herdr-frontend commands` for the ones it serves",
+            "unknown command \"tab.new\": see `horde commands` for the ones it serves",
         ),
         (
             "space.new",
@@ -221,7 +221,7 @@ fn arguments_follow_herdr_apps_rules() {
         (
             "space.new",
             json!({"argv": ["pi"]}),
-            "space.new: argv and task are not served by herdr-frontend yet",
+            "space.new: argv and task are not served by Horde yet",
         ),
         (
             "space.rename",
@@ -349,7 +349,7 @@ fn a_new_space_on_another_machine_starts_there_in_its_home() {
         "space.new",
         json!({"machine": "nowhere"}),
     );
-    assert!(error(&reply).starts_with("herdr-frontend has no machine called nowhere"));
+    assert!(error(&reply).starts_with("Horde has no machine called nowhere"));
 }
 
 #[test]
@@ -414,10 +414,7 @@ fn a_launch_under_way_when_the_connection_drops_is_answered_once() {
     );
     m.step(m.now(), Event::Lost);
     let reply = call(&mut m, &mut core, "space.rename", json!({"name": "y"}));
-    assert_eq!(
-        error(&reply),
-        "herdr-frontend is not connected to herdr-core"
-    );
+    assert_eq!(error(&reply), "Horde is not connected to herdr-core");
 }
 
 #[test]
@@ -664,7 +661,7 @@ fn eli_is_the_only_layout() {
             "layout.switch",
             json!({"name": "default"})
         )),
-        "no layout \"default\": herdr-frontend has only the \"eli\" layout"
+        "no layout \"default\": Horde has only the \"eli\" layout"
     );
 }
 

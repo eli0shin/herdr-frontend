@@ -9,7 +9,7 @@
 //! Both images are captures at the device scale `S` (default 2; the capture's `scale` file says
 //! which: 2 on a Mac, 1 or 2 on Linux) with the grid at their top left: Ghostty's window and our
 //! `--snap`. The cell is JetBrains Mono's at 14 pt, or the font of the settings file
-//! `HERDR_FRONTEND_SETTINGS` names, as the snap's `screen-file` scene drew it. The screen is replayed into a terminal to tell each cell's kind, so the report can
+//! `HORDE_SETTINGS` names, as the snap's `screen-file` scene drew it. The screen is replayed into a terminal to tell each cell's kind, so the report can
 //! say how text, decorated text, sprites and backgrounds each compare, and how each sprite
 //! character does on its own. For text it also measures where the ink sits in each cell, which
 //! is what the glyph placement gate asks. The diff image shows Ghostty's pixels dimmed, with
@@ -303,7 +303,7 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     let g = Image::read(ghostty)?;
     let o = Image::read(ours)?;
-    // The font the snap drew with: `HERDR_FRONTEND_SETTINGS`' or JetBrains Mono at 14 pt.
+    // The font the snap drew with: `HORDE_SETTINGS`' or JetBrains Mono at 14 pt.
     let face = fixtures::screen_font()?
         .at(scale)
         .map_err(|e| e.to_string())?;

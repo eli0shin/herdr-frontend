@@ -73,7 +73,7 @@ fn ls_until<T>(
         got.is_some()
     });
     // The CLI's listing is the model's; read it through the CLI as the tool does.
-    found(&ls(rt, home)).unwrap_or_else(|| panic!("{what}: not in `herdr-frontend ls`"))
+    found(&ls(rt, home)).unwrap_or_else(|| panic!("{what}: not in `horde ls`"))
 }
 
 /// `hc run --bg` on the isolated core with `args`, as a tool runs it. Returns the new terminal.
@@ -498,7 +498,7 @@ fn code_review_tui_calls() {
     let (go, focused) = (home.join("go"), home.join("focused"));
     let focus_queue = format!(
         "{} do agent.focus '{}'",
-        env!("CARGO_BIN_EXE_herdr-frontend"),
+        env!("CARGO_BIN_EXE_horde"),
         json!({"terminal": queue})
     );
     let script = format!(
@@ -522,7 +522,7 @@ fn code_review_tui_calls() {
             &format!("herdr.tab={tab_id}"),
             "--",
             "/usr/bin/env",
-            &format!("HERDR_FRONTEND_HOME={}", home.display()),
+            &format!("HORDE_HOME={}", home.display()),
             "/bin/sh",
             "-c",
             &script,

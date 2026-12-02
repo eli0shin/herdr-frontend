@@ -1,5 +1,5 @@
 //! Updates from GitHub releases (`docs/release.md` "Installing and updating"): the window's own,
-//! which download in the background and restart on one click ([`Updates`]), and `herdr-frontend
+//! which download in the background and restart on one click ([`Updates`]), and `horde
 //! update` ([`cli`]).
 //!
 //! Both read the latest release from GitHub's API ([`Release`]) and compare its version with
@@ -27,11 +27,10 @@ use crate::config::settings::Settings;
 /// The script `curl … | bash` runs, and the updates run again.
 const INSTALL_SH: &str = include_str!("../../../install.sh");
 
-/// The latest release's JSON, unless `HERDR_FRONTEND_RELEASE_URL` (a local server, in tests)
+/// The latest release's JSON, unless `HORDE_RELEASE_URL` (a local server, in tests)
 /// says otherwise. `install.sh` reads the same variable.
-pub const RELEASE_URL: &str =
-    "https://api.github.com/repos/eli0shin/herdr-frontend/releases/latest";
-pub const RELEASE_URL_VAR: &str = "HERDR_FRONTEND_RELEASE_URL";
+pub const RELEASE_URL: &str = "https://api.github.com/repos/eli0shin/horde/releases/latest";
+pub const RELEASE_URL_VAR: &str = "HORDE_RELEASE_URL";
 
 /// How often the window's update thread looks at the clock between checks: how soon it sees a
 /// new `update_check_minutes`, a wake from sleep, or the network back.
@@ -62,7 +61,7 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long `install.sh` may take to download, check or swap in an update before it's killed.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-/// How long `herdr-frontend update` waits for the window it restarted to answer again.
+/// How long `horde update` waits for the window it restarted to answer again.
 const RESTART_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A release version: `major.minor.patch`, with an optional `-pre` that sorts before the release
@@ -148,7 +147,7 @@ pub struct Release {
     pub ready: bool,
 }
 
-/// How an installed app is laid out: a `herdr-frontend.app` bundle on macOS, a `herdr-frontend`
+/// How an installed app is laid out: a `Horde.app` bundle on macOS, a `horde`
 /// folder from the release tarball on Linux (`docs/release.md` "Linux"). `install.sh` installs,
 /// stages and swaps the same layouts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,21 +167,21 @@ impl Layout {
     /// The installed app's file name, in the folder that holds it.
     pub fn name(self) -> &'static str {
         match self {
-            Layout::Bundle => "herdr-frontend.app",
-            Layout::Folder => "herdr-frontend",
+            Layout::Bundle => "Horde.app",
+            Layout::Folder => "horde",
         }
     }
 
     /// The binary inside the app at `app`.
     pub fn binary(self, app: &Path) -> PathBuf {
         match self {
-            Layout::Bundle => app.join("Contents/MacOS/herdr-frontend"),
-            Layout::Folder => app.join("bin/herdr-frontend"),
+            Layout::Bundle => app.join("Contents/MacOS/horde"),
+            Layout::Folder => app.join("bin/horde"),
         }
     }
 
-    /// The app `exe` is the binary of, if it is one: `<x>/herdr-frontend.app/Contents/MacOS/
-    /// herdr-frontend`, or `<x>/herdr-frontend/bin/herdr-frontend`.
+    /// The app `exe` is the binary of, if it is one: `<x>/Horde.app/Contents/MacOS/
+    /// horde`, or `<x>/horde/bin/horde`.
     pub fn app_of(self, exe: &Path) -> Option<PathBuf> {
         let mut app = exe.to_owned();
         let depth = match self {
@@ -195,12 +194,12 @@ impl Layout {
         (app.file_name()? == self.name() && self.binary(&app) == exe).then_some(app)
     }
 
-    /// The release's download for this layout: `herdr-frontend-<version>-macos.dmg`, or
-    /// `herdr-frontend-<version>-linux-x86_64.tar.gz`.
+    /// The release's download for this layout: `horde-<version>-macos.dmg`, or
+    /// `horde-<version>-linux-x86_64.tar.gz`.
     pub fn download(self, version: &Version) -> String {
         match self {
-            Layout::Bundle => format!("herdr-frontend-{version}-macos.dmg"),
-            Layout::Folder => format!("herdr-frontend-{version}-linux-x86_64.tar.gz"),
+            Layout::Bundle => format!("horde-{version}-macos.dmg"),
+            Layout::Folder => format!("horde-{version}-linux-x86_64.tar.gz"),
         }
     }
 }
@@ -238,7 +237,7 @@ impl Release {
         Ok(Release { version, ready })
     }
 
-    /// The latest release, from GitHub (or `HERDR_FRONTEND_RELEASE_URL`), read with `curl` as
+    /// The latest release, from GitHub (or `HORDE_RELEASE_URL`), read with `curl` as
     /// `install.sh` reads it, with the GitHub CLI's token when GitHub's API is asked
     /// ([`github_token`]). Its output goes through scratch files in `scratch`
     /// ([`herdr_client::process::output`]).
@@ -290,10 +289,7 @@ impl Release {
         command
             .args(["-fsSL", "--max-time", REQUEST_TIMEOUT_S])
             .args(["-H", "Accept: application/vnd.github+json"])
-            .args([
-                "-H",
-                &format!("User-Agent: herdr-frontend/{}", Version::current()),
-            ]);
+            .args(["-H", &format!("User-Agent: horde/{}", Version::current())]);
         let out = match token {
             Some(token) => {
                 command.args(["-H", "@-"]).arg(url);
@@ -312,7 +308,7 @@ impl Release {
 }
 
 /// Whether a request to `url` gets the GitHub CLI's token: only GitHub's API does, never a
-/// `HERDR_FRONTEND_RELEASE_URL` elsewhere.
+/// `HORDE_RELEASE_URL` elsewhere.
 fn takes_token(url: &str) -> bool {
     url.starts_with("https://api.github.com/")
 }
@@ -381,8 +377,8 @@ impl fmt::Display for CheckFailed {
     }
 }
 
-/// The installed app this binary runs from ([`Layout::app_of`]): a `herdr-frontend.app` on
-/// macOS, a `herdr-frontend` folder on Linux. A build run from a checkout isn't one, and has
+/// The installed app this binary runs from ([`Layout::app_of`]): a `Horde.app` on
+/// macOS, a `horde` folder on Linux. A build run from a checkout isn't one, and has
 /// nothing to update.
 pub fn installed_app() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("can't find this binary: {e}"))?;
@@ -402,19 +398,19 @@ pub fn installed_app() -> Result<PathBuf, String> {
 }
 
 /// Where updates install the app running at `running` ([`installed_app`]): on macOS the app's one
-/// place, `~/Applications/herdr-frontend.app` (`HERDR_FRONTEND_APP_DIR` moves it, as for
+/// place, `~/Applications/Horde.app` (`HORDE_APP_DIR` moves it, as for
 /// `install.sh`), wherever the running copy is, so an update moves one in `/Applications` there;
 /// on Linux the running folder itself.
 pub fn destination(running: &Path) -> Result<PathBuf, String> {
     destination_for(
         Layout::HERE,
         running,
-        std::env::var_os("HERDR_FRONTEND_APP_DIR"),
+        std::env::var_os("HORDE_APP_DIR"),
         std::env::var_os("HOME"),
     )
 }
 
-/// [`destination`] for `layout`, with `HERDR_FRONTEND_APP_DIR` and `HOME` as given.
+/// [`destination`] for `layout`, with `HORDE_APP_DIR` and `HOME` as given.
 pub fn destination_for(
     layout: Layout,
     running: &Path,
@@ -435,7 +431,7 @@ pub fn destination_for(
 }
 
 /// Where downloaded updates wait to be swapped in: the state folder's `update/`, one
-/// `<version>/herdr-frontend.app` (`<version>/herdr-frontend` on Linux) at a time.
+/// `<version>/Horde.app` (`<version>/horde` on Linux) at a time.
 pub fn stage_dir(state: &Path) -> PathBuf {
     state.join("update")
 }
@@ -454,22 +450,22 @@ pub fn staged(dir: &Path) -> Option<Version> {
 }
 
 /// Downloads `version` into `dir` ([`staged`]) and checks it: `install.sh` with
-/// `HERDR_FRONTEND_UPDATE=stage`, which checks the checksum, the signature and the version, as
+/// `HORDE_UPDATE=stage`, which checks the checksum, the signature and the version, as
 /// an install does. The installed app isn't touched. The error is the script's reason.
 pub fn stage(dir: &Path, version: &Version) -> Result<(), String> {
     run_install(
         dir,
         &[
-            ("HERDR_FRONTEND_UPDATE", "stage".as_ref()),
-            ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
-            ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
+            ("HORDE_UPDATE", "stage".as_ref()),
+            ("HORDE_STAGE_DIR", dir.as_os_str()),
+            ("HORDE_VERSION", version.to_string().as_ref()),
         ],
     )
     .map(drop)
 }
 
 /// Swaps the `version` downloaded into `dir` in for `app` ([`destination`]): `install.sh` with
-/// `HERDR_FRONTEND_UPDATE=swap`, which checks it again and swaps the bundles. A window running
+/// `HORDE_UPDATE=swap`, which checks it again and swaps the bundles. A window running
 /// from `app` keeps its open executable until it restarts. On macOS it also removes an older
 /// `/Applications` copy and links the command; the lines it has to say about that (an older copy
 /// it couldn't remove) come back.
@@ -480,10 +476,10 @@ pub fn swap(app: &Path, dir: &Path, version: &Version) -> Result<Vec<String>, St
     run_install(
         dir,
         &[
-            ("HERDR_FRONTEND_UPDATE", "swap".as_ref()),
-            ("HERDR_FRONTEND_STAGE_DIR", dir.as_os_str()),
-            ("HERDR_FRONTEND_VERSION", version.to_string().as_ref()),
-            ("HERDR_FRONTEND_APP_DIR", apps.as_os_str()),
+            ("HORDE_UPDATE", "swap".as_ref()),
+            ("HORDE_STAGE_DIR", dir.as_os_str()),
+            ("HORDE_VERSION", version.to_string().as_ref()),
+            ("HORDE_APP_DIR", apps.as_os_str()),
         ],
     )
 }
@@ -505,7 +501,7 @@ fn run_install(scratch: &Path, env: &[(&str, &std::ffi::OsStr)]) -> Result<Vec<S
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
-        .map(|l| l.strip_prefix("herdr-frontend: ").unwrap_or(l).to_owned());
+        .map(|l| l.strip_prefix("horde: ").unwrap_or(l).to_owned());
     if out.status.success() {
         return Ok(lines.collect());
     }
@@ -542,27 +538,27 @@ pub fn relaunch_after_exit(exe: Option<&Path>) -> Result<(), String> {
         .map_err(|e| format!("can't restart {}: {e}", exe.display()))
 }
 
-// ---- `herdr-frontend update` -------------------------------------------------------------------
+// ---- `horde update` -------------------------------------------------------------------
 
-/// `herdr-frontend update`: swaps the latest release in for this app when it's newer
+/// `horde update`: swaps the latest release in for this app when it's newer
 /// (downloading it first unless the window already has), and restarts the window serving this
 /// home on it. 0 when up to date or updated, 1 with the reason on stderr when it fails, 2 for a
 /// usage error (`docs/cli.md` "update").
 pub fn cli(args: &[String]) -> i32 {
     if args != ["update"] {
-        eprintln!("herdr-frontend: usage: herdr-frontend update");
+        eprintln!("horde: usage: horde update");
         return 2;
     }
     match update() {
         Ok(()) => 0,
         Err(why) => {
-            eprintln!("herdr-frontend: {why}");
+            eprintln!("horde: {why}");
             1
         }
     }
 }
 
-/// What `herdr-frontend update` does ([`plan`]).
+/// What `horde update` does ([`plan`]).
 #[derive(Debug, PartialEq)]
 pub enum Plan {
     /// Nothing to install.
@@ -574,7 +570,7 @@ pub enum Plan {
     },
 }
 
-/// What `herdr-frontend update` installs, running `current`, given the latest release (or why it
+/// What `horde update` installs, running `current`, given the latest release (or why it
 /// couldn't be read), the version the window downloaded already, and `moving` when the running
 /// app isn't where updates go ([`destination`]), `to`: an older install's, in `/Applications`.
 /// Up to date there, it installs `current` again in its place.
@@ -590,12 +586,12 @@ pub fn plan(
         Ok(latest) if latest.version <= *current => Ok(Plan::Install {
             version: current.clone(),
             why: Some(format!(
-                "herdr-frontend {current} is up to date; moving it to {}.",
+                "Horde {current} is up to date; moving it to {}.",
                 to.display()
             )),
         }),
         Ok(latest) if !latest.ready => Err(format!(
-            "herdr-frontend {} is out, but its download isn't up yet (its build takes a few \
+            "Horde {} is out, but its download isn't up yet (its build takes a few \
              minutes); try again then",
             latest.version
         )),
@@ -623,12 +619,12 @@ fn update() -> Result<(), String> {
     // `running` is resolved; so is the place, when it's there (a linked ~/Applications or HOME).
     let moving = app.canonicalize().unwrap_or_else(|_| app.clone()) != running;
     let dir = stage_dir(&crate::control::state_home());
-    println!("herdr-frontend {current} at {}", running.display());
+    println!("Horde {current} at {}", running.display());
     println!("Checking for updates...");
     let latest = Release::latest(&dir).map_err(|e| e.why);
     let new = match plan(&current, latest, staged(&dir), moving, &app)? {
         Plan::UpToDate => {
-            println!("herdr-frontend {current} is up to date.");
+            println!("Horde {current} is up to date.");
             return restart_older_window(&current, &app);
         }
         Plan::Install { version, why } => {
@@ -639,21 +635,18 @@ fn update() -> Result<(), String> {
         }
     };
     if staged(&dir).as_ref() != Some(&new) {
-        println!("Downloading herdr-frontend {new}...");
+        println!("Downloading Horde {new}...");
         stage(&dir, &new)?;
     }
     // Before the swap takes the window's binary away.
     let window = Open::now();
     for note in swap(&app, &dir, &new)? {
-        eprintln!("herdr-frontend: {note}");
+        eprintln!("horde: {note}");
     }
     if new == current {
-        println!("Installed herdr-frontend {new} at {}.", app.display());
+        println!("Installed Horde {new} at {}.", app.display());
     } else {
-        println!(
-            "Updated herdr-frontend {current} to {new} at {}.",
-            app.display()
-        );
+        println!("Updated Horde {current} to {new} at {}.", app.display());
     }
     match window {
         Some(open) => restart_window(&new, &app, &open),
@@ -716,25 +709,25 @@ pub fn start_after(layout: Layout, open: &Open) -> Option<Duration> {
     }
 }
 
-/// `herdr-frontend restart`: restarts the window serving this home on the installed app, which
+/// `horde restart`: restarts the window serving this home on the installed app, which
 /// `install.sh` runs when it moved the app out of `/Applications` under an open window. 0 when it
 /// restarted, 1 with the reason on stderr when it didn't (no window, say), 2 for a usage error
 /// (`docs/cli.md` "restart").
 pub fn restart_cli(args: &[String]) -> i32 {
     if args != ["restart"] {
-        eprintln!("herdr-frontend: usage: herdr-frontend restart");
+        eprintln!("horde: usage: horde restart");
         return 2;
     }
     let restarted = installed_app()
         .and_then(|running| destination(&running))
         .and_then(|app| match Open::now() {
             Some(open) => restart_window(&Version::current(), &app, &open),
-            None => Err("no herdr-frontend window is open".into()),
+            None => Err("no Horde window is open".into()),
         });
     match restarted {
         Ok(()) => 0,
         Err(why) => {
-            eprintln!("herdr-frontend: {why}");
+            eprintln!("horde: {why}");
             1
         }
     }
@@ -764,12 +757,12 @@ fn restart_window(new: &Version, app: &Path, open: &Open) -> Result<(), String> 
     let start = start_after(Layout::HERE, open).map(|after| (binary.as_path(), after));
     match crate::control::restart_running(RESTART_TIMEOUT, start) {
         Ok(Some(running)) => {
-            println!("Restarted the herdr-frontend window: it runs {running}.");
+            println!("Restarted the Horde window: it runs {running}.");
             // A window of 0.2.1 or older starts itself again from its own copy, which may be an
             // older one an update left in `/Applications`.
             if Version::parse(&running).is_some_and(|v| v < *new) {
                 println!(
-                    "It started again from an older copy: quit it and open herdr-frontend from {} \
+                    "It started again from an older copy: quit it and open Horde from {} \
                      to run {new}.",
                     app.display()
                 );
@@ -777,18 +770,18 @@ fn restart_window(new: &Version, app: &Path, open: &Open) -> Result<(), String> 
             Ok(())
         }
         Ok(None) => {
-            println!("Restarted the herdr-frontend window.");
+            println!("Restarted the Horde window.");
             Ok(())
         }
         Err(crate::control::Restart::Refused) => {
             println!(
-                "The open window is too old to restart itself: quit and reopen herdr-frontend to \
+                "The open window is too old to restart itself: quit and reopen Horde to \
                  run {new}."
             );
             Ok(())
         }
         Err(crate::control::Restart::Failed(why)) => Err(format!(
-            "herdr-frontend {new} is installed, but the window didn't restart on it: {why}"
+            "Horde {new} is installed, but the window didn't restart on it: {why}"
         )),
     }
 }
@@ -832,7 +825,7 @@ impl Source for GitHub {
 
     fn swap(&self, version: &Version) -> Result<(), String> {
         for note in swap(&self.app, &self.stage, version)? {
-            eprintln!("herdr-frontend: {note}");
+            eprintln!("horde: {note}");
         }
         Ok(())
     }
@@ -886,7 +879,7 @@ pub struct Notice {
 /// The window's updates: a check at startup and every `update_check_minutes` on a thread of its
 /// own, and at once after the machine sleeps or the network comes back ([`due`]); a newer
 /// release found is downloaded and checked in the background without asking, then the
-/// sidebar shows "herdr-frontend <version> is ready" with "Restart to update" (and one toast
+/// sidebar shows "Horde <version> is ready" with "Restart to update" (and one toast
 /// says so). That click swaps the download in and restarts, with no wait for a download. Without
 /// a source (a build run from a checkout, the scenes, most tests) it never checks, and "Restart
 /// to update" says why.
@@ -983,7 +976,7 @@ impl Updates {
         };
         let (tx, every) = (self.tx.clone(), self.every.clone());
         let started = std::thread::Builder::new()
-            .name("herdr-frontend-updates".into())
+            .name("horde-updates".into())
             .spawn(move || {
                 if let Some(version) = source.staged() {
                     let _ = tx.send(Outcome::Staged(Ok(version)));
@@ -1013,7 +1006,7 @@ impl Updates {
                 }
             });
         if let Err(e) = started {
-            eprintln!("herdr-frontend: can't start the update checks: {e}");
+            eprintln!("horde: can't start the update checks: {e}");
         }
     }
 
@@ -1025,7 +1018,7 @@ impl Updates {
             (Some(Busy::Checking), _) => "Checking for updates…".into(),
             (None, Some(v)) => {
                 return Some(Notice {
-                    text: format!("herdr-frontend {v} is ready"),
+                    text: format!("Horde {v} is ready"),
                     restart: true,
                 });
             }
@@ -1094,7 +1087,7 @@ impl Updates {
     fn spawn(&self, job: impl FnOnce() -> Outcome + Send + 'static) {
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
         let started = std::thread::Builder::new()
-            .name("herdr-frontend-update".into())
+            .name("horde-update".into())
             .spawn(move || {
                 let _ = tx.send(job());
                 if let Some(wake) = wake {
@@ -1150,7 +1143,7 @@ impl Updates {
                     )));
                 } else {
                     // A check on its own says nothing: no network is no news.
-                    eprintln!("herdr-frontend: checking for updates: {why}");
+                    eprintln!("horde: checking for updates: {why}");
                 }
                 return;
             }
@@ -1163,12 +1156,12 @@ impl Updates {
                     Toast::new(
                         Level::Success,
                         "Up to date",
-                        format!("herdr-frontend {} is the latest", self.current),
+                        format!("Horde {} is the latest", self.current),
                     )
                 } else {
                     Toast::new(
                         Level::Info,
-                        format!("herdr-frontend {version} is on its way"),
+                        format!("Horde {version} is on its way"),
                         "Its download isn't up yet; try again in a few minutes",
                     )
                 }));
@@ -1217,7 +1210,7 @@ impl Updates {
             notes.push(Note::Toast(
                 Toast::new(
                     Level::Info,
-                    format!("herdr-frontend {version} is ready"),
+                    format!("Horde {version} is ready"),
                     "Click to restart to update",
                 )
                 .on_click(Action::App(AppCommand::Update)),
@@ -1305,10 +1298,7 @@ mod tests {
 
     #[test]
     fn a_release_is_ready_once_its_dmg_and_checksum_are_up() {
-        let both = [
-            "herdr-frontend-0.1.5-macos.dmg",
-            "herdr-frontend-0.1.5-macos.dmg.sha256",
-        ];
+        let both = ["horde-0.1.5-macos.dmg", "horde-0.1.5-macos.dmg.sha256"];
         assert_eq!(
             Release::parse_for(&release("v0.1.5", &both), Layout::Bundle),
             Ok(Release {
@@ -1327,10 +1317,7 @@ mod tests {
                 .unwrap()
                 .ready
         );
-        let other = [
-            "herdr-frontend-0.1.4-macos.dmg",
-            "herdr-frontend-0.1.4-macos.dmg.sha256",
-        ];
+        let other = ["horde-0.1.4-macos.dmg", "horde-0.1.4-macos.dmg.sha256"];
         assert!(
             !Release::parse_for(&release("v0.1.5", &other), Layout::Bundle)
                 .unwrap()
@@ -1340,19 +1327,16 @@ mod tests {
 
     #[test]
     fn a_release_is_ready_on_linux_once_its_tarball_and_checksum_are_up() {
-        let mut all = vec![
-            "herdr-frontend-0.1.5-macos.dmg",
-            "herdr-frontend-0.1.5-macos.dmg.sha256",
-        ];
+        let mut all = vec!["horde-0.1.5-macos.dmg", "horde-0.1.5-macos.dmg.sha256"];
         let ready = |names: &[&str]| {
             Release::parse_for(&release("v0.1.5", names), Layout::Folder)
                 .unwrap()
                 .ready
         };
         assert!(!ready(&all), "the macOS download isn't Linux's");
-        all.push("herdr-frontend-0.1.5-linux-x86_64.tar.gz");
+        all.push("horde-0.1.5-linux-x86_64.tar.gz");
         assert!(!ready(&all), "nor without its checksum");
-        all.push("herdr-frontend-0.1.5-linux-x86_64.tar.gz.sha256");
+        all.push("horde-0.1.5-linux-x86_64.tar.gz.sha256");
         assert!(ready(&all));
         // This platform's.
         let here = Layout::HERE.download(&v("0.1.5"));
@@ -1383,14 +1367,11 @@ mod tests {
     fn only_a_bundle_named_herdr_frontend_app_is_installed() {
         let app_of = |exe: &str| Layout::Bundle.app_of(Path::new(exe));
         assert_eq!(
-            app_of("/Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend"),
-            Some(PathBuf::from("/Applications/herdr-frontend.app"))
+            app_of("/Applications/Horde.app/Contents/MacOS/horde"),
+            Some(PathBuf::from("/Applications/Horde.app"))
         );
-        assert_eq!(app_of("/x/target/debug/herdr-frontend"), None);
-        assert_eq!(
-            app_of("/Applications/Other.app/Contents/MacOS/herdr-frontend"),
-            None
-        );
+        assert_eq!(app_of("/x/target/debug/horde"), None);
+        assert_eq!(app_of("/Applications/Other.app/Contents/MacOS/horde"), None);
     }
 
     #[test]
@@ -1403,45 +1384,41 @@ mod tests {
                 home.map(Into::into),
             )
         };
-        let home_app = Ok(PathBuf::from("/Users/eli/Applications/herdr-frontend.app"));
+        let home_app = Ok(PathBuf::from("/Users/eli/Applications/Horde.app"));
         assert_eq!(
-            to("/Applications/herdr-frontend.app", None, Some("/Users/eli")),
+            to("/Applications/Horde.app", None, Some("/Users/eli")),
             home_app,
             "one in /Applications moves"
         );
         assert_eq!(
             to(
-                "/Users/eli/Applications/herdr-frontend.app",
+                "/Users/eli/Applications/Horde.app",
                 Some(""),
                 Some("/Users/eli")
             ),
             home_app
         );
         assert_eq!(
-            to(
-                "/Applications/herdr-frontend.app",
-                Some("/x"),
-                Some("/Users/eli")
-            ),
-            Ok(PathBuf::from("/x/herdr-frontend.app")),
-            "HERDR_FRONTEND_APP_DIR, as for install.sh"
+            to("/Applications/Horde.app", Some("/x"), Some("/Users/eli")),
+            Ok(PathBuf::from("/x/Horde.app")),
+            "HORDE_APP_DIR, as for install.sh"
         );
-        assert!(to("/Applications/herdr-frontend.app", None, None).is_err());
+        assert!(to("/Applications/Horde.app", None, None).is_err());
         // Linux updates the folder that runs.
         assert_eq!(
             destination_for(
                 Layout::Folder,
-                Path::new("/home/eli/.local/share/herdr-frontend"),
+                Path::new("/home/eli/.local/share/horde"),
                 Some("/x".into()),
                 Some("/home/eli".into()),
             ),
-            Ok(PathBuf::from("/home/eli/.local/share/herdr-frontend"))
+            Ok(PathBuf::from("/home/eli/.local/share/horde"))
         );
     }
 
     #[test]
     fn an_update_installs_what_is_newer_and_moves_an_up_to_date_copy() {
-        let to = Path::new("/Users/eli/Applications/herdr-frontend.app");
+        let to = Path::new("/Users/eli/Applications/Horde.app");
         let current = v("0.2.2");
         let latest = |tag: &str, ready: bool| {
             Ok(Release {
@@ -1473,8 +1450,8 @@ mod tests {
             Ok(Plan::Install {
                 version: v("0.2.2"),
                 why: Some(
-                    "herdr-frontend 0.2.2 is up to date; moving it to \
-                     /Users/eli/Applications/herdr-frontend.app."
+                    "Horde 0.2.2 is up to date; moving it to \
+                     /Users/eli/Applications/Horde.app."
                         .into()
                 ),
             })
@@ -1498,7 +1475,7 @@ mod tests {
     #[test]
     fn only_an_old_window_whose_binary_is_gone_gets_the_app_started_for_it() {
         let here = std::env::current_exe().unwrap();
-        let gone = PathBuf::from("/nonexistent/herdr-frontend.app/Contents/MacOS/herdr-frontend");
+        let gone = PathBuf::from("/nonexistent/Horde.app/Contents/MacOS/horde");
         let open = |version: Option<&str>, binary: Option<Option<&Path>>| Open {
             version: version.map(Into::into),
             binary: binary.map(|b| b.map(Path::to_owned)),
@@ -1536,27 +1513,22 @@ mod tests {
     fn on_linux_only_the_tarballs_folder_is_installed() {
         let app_of = |exe: &str| Layout::Folder.app_of(Path::new(exe));
         assert_eq!(
-            app_of("/home/eli/.local/share/herdr-frontend/bin/herdr-frontend"),
-            Some(PathBuf::from("/home/eli/.local/share/herdr-frontend"))
+            app_of("/home/eli/.local/share/horde/bin/horde"),
+            Some(PathBuf::from("/home/eli/.local/share/horde"))
         );
         assert_eq!(
-            Layout::Folder.binary(Path::new("/x/herdr-frontend")),
-            PathBuf::from("/x/herdr-frontend/bin/herdr-frontend")
+            Layout::Folder.binary(Path::new("/x/horde")),
+            PathBuf::from("/x/horde/bin/horde")
         );
-        assert_eq!(
-            app_of("/x/target/release/herdr-frontend"),
-            None,
-            "a checkout"
-        );
-        assert_eq!(app_of("/home/eli/.local/bin/herdr-frontend"), None);
-        assert_eq!(app_of("/x/other/bin/herdr-frontend"), None);
-        assert_eq!(app_of("/x/herdr-frontend/bin/other"), None);
+        assert_eq!(app_of("/x/target/release/horde"), None, "a checkout");
+        assert_eq!(app_of("/home/eli/.local/bin/horde"), None);
+        assert_eq!(app_of("/x/other/bin/horde"), None);
+        assert_eq!(app_of("/x/horde/bin/other"), None);
     }
 
     #[test]
     fn the_newest_download_with_an_app_is_the_staged_one() {
-        let dir =
-            std::env::temp_dir().join(format!("herdr-frontend-staged-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("horde-staged-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(staged(&dir), None, "no folder, nothing staged");
         for (name, with_app) in [
@@ -1676,12 +1648,12 @@ mod tests {
         let [Note::Toast(toast)] = notes.as_slice() else {
             panic!("one toast: {notes:?}");
         };
-        assert_eq!(toast.title, "herdr-frontend 0.1.5 is ready");
+        assert_eq!(toast.title, "Horde 0.1.5 is ready");
         assert_eq!(toast.action, Some(Action::App(AppCommand::Update)));
         assert_eq!(
             u.notice(),
             Some(Notice {
-                text: "herdr-frontend 0.1.5 is ready".into(),
+                text: "Horde 0.1.5 is ready".into(),
                 restart: true
             })
         );
@@ -1871,8 +1843,7 @@ mod tests {
 
     #[test]
     fn a_request_that_never_left_the_machine_is_offline() {
-        let dir =
-            std::env::temp_dir().join(format!("herdr-frontend-offline-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("horde-offline-{}", std::process::id()));
         // Nothing listens on port 1: `curl` can't connect (7).
         let refused =
             Release::read("http://127.0.0.1:1/latest", &dir, Path::new("curl"), None).unwrap_err();
@@ -1896,10 +1867,7 @@ mod tests {
 
     /// A scratch folder for one test, empty.
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "herdr-frontend-update-{name}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("horde-update-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -2015,10 +1983,7 @@ echo '{{"tag_name": "v9.9.9", "assets": []}}'"#
 
     #[test]
     fn without_a_source_restart_to_update_says_why() {
-        let mut u = Updates::new(
-            None,
-            "/x/herdr-frontend isn't in an installed herdr-frontend.app",
-        );
+        let mut u = Updates::new(None, "/x/horde isn't in an installed Horde.app");
         let toast = u.update_now().expect("a toast");
         assert_eq!(toast.title, "Can't update");
         assert!(toast.body.contains("isn't in an installed"));

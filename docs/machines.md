@@ -2,7 +2,7 @@
 
 Other machines, as `docs/research/feature-inventory.md` §9 lists them and
 `docs/research/herdr-core-protocol.md` §1 ("Remote machines") describes the protocol. Machines
-are added to the local core (`hc machine add`), never dialed by herdr-frontend: their terminals
+are added to the local core (`hc machine add`), never dialed by Horde: their terminals
 come in the same snapshot and events as `devbox/t4`, and their layouts are each machine's own
 `herdr-app` document.
 
@@ -20,7 +20,7 @@ the calls (`crates/app/src/machines.rs`, `Link::machine`). Tests: `crates/model/
   (agents' sandboxes) are left out, with their spaces.
 - Each machine that is connected has its layout read from its own `herdr-app` document, through
   its own `Mirror` (`doc.*` with `on`), and written back the same way under compare-and-set. A
-  machine's document holds bare ids; herdr-frontend qualifies them (`devbox/sp…`, `devbox/t4`)
+  machine's document holds bare ids; Horde qualifies them (`devbox/sp…`, `devbox/t4`)
   and spaces show this computer's first, then each machine's by name. A machine that is down
   keeps its spaces as last read; edits to it are refused with "This machine's layout is
   unavailable".
@@ -48,7 +48,7 @@ hidden).
 - ↑/↓ or J/K move (wrapping). Space or a click shows or hides the machine and keeps the filter
   open. Enter shows only that machine and closes; on "All machines" it shows every machine.
   Esc or Q closes.
-- The choice is shared `dotfiles.agents.hidden-machines` in herdr-frontend's `shared.json`: the
+- The choice is shared `dotfiles.agents.hidden-machines` in Horde's `shared.json`: the
   hidden keys (`""` is this computer), `null` when nothing is hidden, so a machine connected later
   shows until it's hidden.
 - Agents on hidden machines leave the Agents list, its numbers and jump labels; they are still
@@ -110,7 +110,7 @@ fails to add an unreachable target, renames it (its space follows) and forgets i
 - The filter opens in the same place from the header button as from `ctrl-g /`; Herdr app
   opens a 280 × 260 popup from the button.
 - Machines are listed by name, the order their spaces use.
-- Machine management is a dialog of its own (herdr-frontend has no 880 pt settings window), and
+- Machine management is a dialog of its own (Horde has no 880 pt settings window), and
   its actions are a menu instead of buttons on each row. "Update" (copying this hc there) isn't
   offered: the dialog gives `hc machine update <name>` to run when a machine needs it.
 - The add dialog doesn't list the machines already added (the Machines dialog does), and the

@@ -3,11 +3,11 @@
 // (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
 // THIRD-PARTY-NOTICES.md.
 
-//! The control socket and `herdr-frontend ls | do | status | commands` (`docs/cli.md`): Eli's
+//! The control socket and `horde ls | do | status | commands` (`docs/cli.md`): Eli's
 //! tools drive the running window the way they drive `herdr-app`, with the same arguments, JSON
 //! and exit codes.
 //!
-//! The window serves `herdr-frontend.sock` in its state folder ([`state_home`], [`Control`]), one JSON line
+//! The window serves `horde.sock` in its state folder ([`state_home`], [`Control`]), one JSON line
 //! each way, as herdr-app serves `herdr-app.sock` (`app:src/control.rs`). A thread per connection
 //! reads the request and hands it to the UI thread; [`Control::drain`] runs it against the model
 //! there, so the model stays the one place state changes. [`client`] is the command line side.
@@ -24,9 +24,9 @@ use model::{Call, CallId, Effect, Effects, Model};
 use serde_json::{Map, Value, json};
 
 /// Picks another home, as `HERDR_APP_HOME` does for herdr-app.
-pub const HOME_VAR: &str = "HERDR_FRONTEND_HOME";
+pub const HOME_VAR: &str = "HORDE_HOME";
 /// The socket's file name in the home.
-pub const SOCKET: &str = "herdr-frontend.sock";
+pub const SOCKET: &str = "horde.sock";
 /// How long a connection waits for the window's answer (herdr-app's 5 s).
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the client waits for the socket's reply: the window's timeout and some.
@@ -37,20 +37,20 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// The subcommands [`client`] runs instead of opening the window.
 pub const SUBCOMMANDS: [&str; 4] = ["ls", "do", "status", "commands"];
 
-const USAGE: &str = "usage: herdr-frontend ls | herdr-frontend commands | herdr-frontend status | \
-                     herdr-frontend do <command> [--arg value ... | json]";
+const USAGE: &str = "usage: horde ls | horde commands | horde status | horde do <command> \
+                     [--arg value ... | json]";
 
-/// herdr-frontend's config folder, the files the person writes (`crate::home`):
-/// `$HERDR_FRONTEND_HOME`, else `$XDG_CONFIG_HOME/herdr-frontend`, else
-/// `~/.config/herdr-frontend`, as herdr-app finds its own (`app:src/mods.rs` `app_dir`). Empty
+/// Horde's config folder, the files the person writes (`crate::home`):
+/// `$HORDE_HOME`, else `$XDG_CONFIG_HOME/horde`, else
+/// `~/.config/horde`, as herdr-app finds its own (`app:src/mods.rs` `app_dir`). Empty
 /// variables count as unset.
 pub fn config_home() -> PathBuf {
     xdg_home("XDG_CONFIG_HOME", ".config")
 }
 
-/// herdr-frontend's state folder, the files the app writes (`crate::home`), the socket among
-/// them: `$HERDR_FRONTEND_HOME` (one folder for both), else `$XDG_STATE_HOME/herdr-frontend`,
-/// else `~/.local/state/herdr-frontend`. Empty variables count as unset.
+/// Horde's state folder, the files the app writes (`crate::home`), the socket among
+/// them: `$HORDE_HOME` (one folder for both), else `$XDG_STATE_HOME/horde`,
+/// else `~/.local/state/horde`. Empty variables count as unset.
 pub fn state_home() -> PathBuf {
     xdg_home("XDG_STATE_HOME", ".local/state")
 }
@@ -63,7 +63,7 @@ fn xdg_home(xdg: &str, fallback: &str) -> PathBuf {
     var(xdg)
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(var("HOME").unwrap_or_default()).join(fallback))
-        .join("herdr-frontend")
+        .join("horde")
 }
 
 /// The window's control socket, in the state folder.
@@ -137,7 +137,7 @@ pub struct Control {
     probes: Option<Vec<Probe>>,
     /// A launch asked for the window to come forward since [`Control::take_raise`].
     raise: bool,
-    /// `herdr-frontend update` asked the window to restart since [`Control::take_restart`].
+    /// `horde update` asked the window to restart since [`Control::take_restart`].
     restart: bool,
 }
 
@@ -153,7 +153,7 @@ impl Control {
         if UnixStream::connect(&path).is_ok() {
             return Err(io::Error::new(
                 io::ErrorKind::AddrInUse,
-                format!("another herdr-frontend window serves {}", path.display()),
+                format!("another Horde window serves {}", path.display()),
             ));
         }
         if let Some(dir) = path.parent() {
@@ -173,7 +173,7 @@ impl Control {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         let stopping = stop.clone();
         std::thread::Builder::new()
-            .name("herdr-frontend-control".into())
+            .name("horde-control".into())
             .spawn(move || {
                 loop {
                     let stream = herdr_client::process::accept(&listener);
@@ -219,7 +219,7 @@ impl Control {
         std::mem::take(&mut self.raise)
     }
 
-    /// Whether `herdr-frontend update` asked the window to restart into the app it installed
+    /// Whether `horde update` asked the window to restart into the app it installed
     /// ([`restart_running`]) since the last call.
     pub fn take_restart(&mut self) -> bool {
         std::mem::take(&mut self.restart)
@@ -549,7 +549,7 @@ pub fn is_subcommand(args: &[String]) -> bool {
         .is_some_and(|a| SUBCOMMANDS.contains(&a.as_str()))
 }
 
-/// `herdr-frontend ls | do | status | commands`, against the window serving [`socket_paths`].
+/// `horde ls | do | status | commands`, against the window serving [`socket_paths`].
 /// Prints the reply as pretty JSON and returns the exit code: 0, 1 for an `{error}` reply, and 2
 /// for a usage error or no window (herdr-app's codes; its "no Herdr window at" message, which
 /// tools match).
@@ -564,7 +564,7 @@ fn client_at(
     err: &mut dyn Write,
 ) -> i32 {
     let mut fail = |message: &str| {
-        let _ = writeln!(err, "herdr-frontend: {message}");
+        let _ = writeln!(err, "horde: {message}");
         2
     };
     if args == ["commands"] {
@@ -779,7 +779,7 @@ mod tests {
             Err(Restart::Failed("the window did not answer".into()))
         );
         let _ = std::fs::remove_file(&path);
-        let none = [PathBuf::from("/tmp/herdr-frontend-no-such.sock")];
+        let none = [PathBuf::from("/tmp/horde-no-such.sock")];
         assert!(matches!(
             restart_running_at(&none, Duration::from_secs(1), None),
             Err(Restart::Failed(why)) if why.starts_with("no Herdr window at")
@@ -791,7 +791,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hf-stranded-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("herdr-frontend.sock");
+        let path = dir.join("horde.sock");
         // The old window's process, gone after a moment; its own restart starts nothing.
         let mut old =
             herdr_client::process::spawn(std::process::Command::new("sleep").arg("0.3")).unwrap();
@@ -799,7 +799,7 @@ mod tests {
         std::thread::spawn(move || old.wait());
         // The installed app's binary: it notes when it started, after the old process ended.
         let started = dir.join("started");
-        let binary = dir.join("herdr-frontend");
+        let binary = dir.join("horde");
         std::fs::write(
             &binary,
             format!(
@@ -839,13 +839,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hf-relaunches-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("herdr-frontend.sock");
+        let path = dir.join("horde.sock");
         let mut old =
             herdr_client::process::spawn(std::process::Command::new("sleep").arg("0.2")).unwrap();
         let pid = old.id();
         std::thread::spawn(move || old.wait());
         let started = dir.join("started");
-        let binary = dir.join("herdr-frontend");
+        let binary = dir.join("horde");
         std::fs::write(
             &binary,
             format!("#!/bin/sh\ntouch '{}'\n", started.display()),
@@ -906,10 +906,10 @@ mod tests {
 
     #[test]
     fn usage_errors_and_a_missing_window_exit_2_on_stderr() {
-        let socket = Path::new("/tmp/herdr-frontend-no-such.sock");
+        let socket = Path::new("/tmp/horde-no-such.sock");
         let sockets = [
             socket.to_owned(),
-            PathBuf::from("/tmp/herdr-frontend-no-such-old.sock"),
+            PathBuf::from("/tmp/horde-no-such-old.sock"),
         ];
         for (list, want) in [
             (&["ls", "extra"][..], USAGE.to_owned()),
@@ -926,7 +926,7 @@ mod tests {
             let (mut out, mut err) = (Vec::new(), Vec::new());
             assert_eq!(client_at(&sockets, &args(list), &mut out, &mut err), 2);
             let err = String::from_utf8(err).unwrap();
-            assert!(err.starts_with(&format!("herdr-frontend: {want}")), "{err}");
+            assert!(err.starts_with(&format!("horde: {want}")), "{err}");
             assert!(out.is_empty());
         }
     }
@@ -959,7 +959,7 @@ mod tests {
     #[test]
     fn commands_print_without_a_window() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let socket = PathBuf::from("/tmp/herdr-frontend-no-such.sock");
+        let socket = PathBuf::from("/tmp/horde-no-such.sock");
         assert_eq!(
             client_at(&[socket], &args(&["commands"]), &mut out, &mut err),
             0

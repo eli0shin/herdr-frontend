@@ -1,7 +1,7 @@
-//! The app the host runs: herdr-frontend's spec and state in the app's container, connected to
+//! The app the host runs: Horde's spec and state in the app's container, connected to
 //! the machine picked last (`docs/ios.md` "Machines").
 //!
-//! The container holds herdr-frontend's home (`Library/Application Support/herdr-frontend`,
+//! The container holds Horde's home (`Library/Application Support/horde`,
 //! `config/` and `state/`), the app's SSH key (`state/ssh/id_ed25519`), and the font files
 //! picked in Files (`config/fonts/`).
 
@@ -20,12 +20,12 @@ use rune::{AppSpec, Runtime};
 /// The private key's file in the state folder.
 const KEY_FILE: &str = "ssh/id_ed25519";
 
-/// Where the app keeps herdr-frontend's home: in its container.
+/// Where the app keeps Horde's home: in its container.
 pub fn home() -> Home {
     let base = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join("Library/Application Support/herdr-frontend");
+        .join("Library/Application Support/horde");
     let home = Home::split(base.join("config"), base.join("state"));
     let _ = std::fs::create_dir_all(home.config());
     let _ = std::fs::create_dir_all(home.state());
@@ -46,7 +46,7 @@ pub fn identity(home: &Home, device_name: &str) -> Identity {
     {
         return identity;
     }
-    let identity = Identity::generate(&format!("herdr-frontend on {device_name}"))
+    let identity = Identity::generate(&format!("Horde on {device_name}"))
         .expect("the system has a random source");
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);

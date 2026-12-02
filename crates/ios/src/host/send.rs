@@ -119,7 +119,7 @@ impl Batch {
             if unauthorized(error) || error.underlyingErrors().iter().any(|e| unauthorized(&e)) {
                 (
                     "Pasting from other apps isn't allowed".to_owned(),
-                    "Allow it in Settings › Apps › herdr-frontend".to_owned(),
+                    "Allow it in Settings › Apps › Horde".to_owned(),
                 )
             } else {
                 (

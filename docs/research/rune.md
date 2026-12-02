@@ -451,7 +451,7 @@ headless flags. They use the same renderer, offscreen, on a fixed virtual clock
 ([`crates/rune/README.md`][rune-crate-readme] "Agent tooling"):
 
 ```sh
-B=target/debug/herdr-frontend
+B=target/debug/horde
 $B --snap out.png [--scene NAME] [--at 0.4] [--settle] [--size 1200x800] [--scale 2] [--theme dark]
 $B --tree tree.json [--at T] [--settle]     # every element: key, path, role, label, text, rect, colours, focus
 $B --script flow.json --tree end.json --at mark:end
@@ -765,13 +765,13 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   actions and for popups the window doesn't draw yet). The window draws two popups so far: the
   keys help (`cmd-/`), a dialog in the middle, and the Agents sort menu, anchored under the
   sidebar's sort button (`ag-sort`, `El::anchored`).
-- **Home**: a config folder (`$XDG_CONFIG_HOME/herdr-frontend`, else
-  `~/.config/herdr-frontend`) with `keys.json` (the key file) and the look's files, which the app
-  never writes, and a state folder (`$XDG_STATE_HOME/herdr-frontend`, else
-  `~/.local/state/herdr-frontend`) with `view.json` (the model's saved view), `window.json`
+- **Home**: a config folder (`$XDG_CONFIG_HOME/horde`, else
+  `~/.config/horde`) with `keys.json` (the key file) and the look's files, which the app
+  never writes, and a state folder (`$XDG_STATE_HOME/horde`, else
+  `~/.local/state/horde`) with `view.json` (the model's saved view), `window.json`
   (position and physical size, saved on close and quit only), `zoom.json`, and `shared.json` and
   `agents.json` (the app-local shared state and the Agents list's times, `docs/sidebar.md`).
-  `$HERDR_FRONTEND_HOME` is one folder for both (`docs/settings.md` "Config and state"). Writes
+  `$HORDE_HOME` is one folder for both (`docs/settings.md` "Config and state"). Writes
   go through a saver thread, written whole and renamed; close and quit write at once. A saved
   place mostly off every display (one that's gone, or the corner AeroSpace parks a hidden
   workspace's windows in) opens centered.
@@ -790,7 +790,7 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   core. The `shell*` scenes run on `Fake`; `State::settle` makes every pump wait on the
   terminals (`Terminal::snapshot_now`) so a frame never races a worker. While the screen is
   locked, macOS reports the real window covered and Rune draws no frames.
-- **End-to-end harness** (`docs/e2e.md`). A real window started with `HERDR_FRONTEND_E2E=1`
+- **End-to-end harness** (`docs/e2e.md`). A real window started with `HORDE_E2E=1`
   takes keys from its control socket through `Tx::send_key` (delivered in `poll`'s turn, as
   typed keys). It keeps the last drawn frame's tree from `App::on_frame_drawn`
   (`Runtime::elements`, since Rune's `--tree` writer is crate-private). It reports

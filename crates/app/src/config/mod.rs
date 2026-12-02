@@ -335,7 +335,7 @@ impl Watcher {
         let mut seen = seen;
         let mut settings = settings;
         std::thread::Builder::new()
-            .name("herdr-frontend-config".into())
+            .name("horde-config".into())
             .spawn(move || {
                 while !stopping.load(Ordering::Relaxed) {
                     std::thread::sleep(WATCH_EVERY);

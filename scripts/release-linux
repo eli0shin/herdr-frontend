@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Builds the Linux release download: herdr-frontend-<version>-linux-x86_64.tar.gz and its SHA-256
+# Builds the Linux release download: horde-<version>-linux-x86_64.tar.gz and its SHA-256
 # file, in <out-dir> (default target/dist). The release artifacts workflow runs it on a Linux
 # runner; `just package` runs it on a Linux machine. docs/release.md "Artifacts" has the flow.
 #
-# The tarball holds one folder, herdr-frontend/, which install.sh puts in ~/.local/share
+# The tarball holds one folder, horde/, which install.sh puts in ~/.local/share
 # (docs/research/linux.md "Auto-update and install.sh"):
 #
-#   bin/herdr-frontend                                    the release binary
-#   share/applications/dev.herdr.frontend.desktop         the desktop entry (the window's app id)
-#   share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg
-#   share/doc/herdr-frontend/                             LICENSE, THIRD-PARTY-NOTICES.md and
+#   bin/horde                                             the release binary
+#   bin/herdr-frontend                                    a link to it: the command's old name
+#   share/applications/com.eli0shin.horde.desktop         the desktop entry (the window's app id)
+#   share/icons/hicolor/scalable/apps/com.eli0shin.horde.svg
+#   share/doc/horde/                                      LICENSE, THIRD-PARTY-NOTICES.md and
 #                                                         every local file the notices link to
 #
 # x86_64 only. The binary loads Wayland, X11, Vulkan and fontconfig at run time, so it links only
@@ -31,23 +32,23 @@ step() { echo "release-linux: $*" >&2; }
 (($# <= 1)) || { echo 'usage: scripts/release-linux [<out-dir>]' >&2; exit 2; }
 out=${1:-target/dist}
 arch=$(uname -m)
-[[ $arch == x86_64 ]] || fail "herdr-frontend's Linux build is x86_64 only, not $arch"
+[[ $arch == x86_64 ]] || fail "Horde's Linux build is x86_64 only, not $arch"
 for tool in cargo tar sha256sum readelf jq; do
     command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which isn't on PATH"
 done
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [[ -n $version ]] || fail 'no version in Cargo.toml'
-name=herdr-frontend-$version-linux-$arch
-app_id=dev.herdr.frontend
+name=horde-$version-linux-$arch
+app_id=com.eli0shin.horde
 
-tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/herdr-frontend-release.XXXXXX")
+tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/horde-release.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 # --- The binary --------------------------------------------------------------------------------
 
-step "building herdr-frontend $version for $arch"
-cargo build --release --locked -p herdr-frontend --bin herdr-frontend >&2
-binary=target/release/herdr-frontend
+step "building Horde $version for $arch"
+cargo build --release --locked -p herdr-frontend --bin horde >&2
+binary=target/release/horde
 
 # What the binary needs from the machine. Everything else is opened at run time or built in.
 allowed=(libc.so.6 libm.so.6 libgcc_s.so.1 libdl.so.2 libpthread.so.0 librt.so.1
@@ -64,10 +65,11 @@ step "needs glibc $glibc or newer"
 
 # --- The folder --------------------------------------------------------------------------------
 
-root=$tmp/herdr-frontend
-docs=$root/share/doc/herdr-frontend
+root=$tmp/horde
+docs=$root/share/doc/horde
 mkdir -p "$root/bin" "$root/share/applications" "$root/share/icons/hicolor/scalable/apps" "$docs"
-cp "$binary" "$root/bin/herdr-frontend"
+cp "$binary" "$root/bin/horde"
+ln -s horde "$root/bin/herdr-frontend"
 
 # The icon: the Icon Composer icon (assets/icon/herdr-frontend.icon, which macOS masks itself)
 # flattened as its icon.json says, its fill and then its layers from the bottom up, in the
@@ -102,9 +104,9 @@ cat >"$root/share/applications/$app_id.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Version=1.5
-Name=herdr-frontend
+Name=Horde
 Comment=Native desktop client of herdr-core
-Exec=herdr-frontend
+Exec=horde
 Icon=$app_id
 Terminal=false
 Categories=Development;System;TerminalEmulator;
@@ -116,7 +118,7 @@ fi
 
 # The licenses ship with the app, as scripts/bundle-macos ships them: LICENSE,
 # THIRD-PARTY-NOTICES.md, and every local file the notices link to, at the same relative paths,
-# so the notices' links resolve in share/doc/herdr-frontend too.
+# so the notices' links resolve in share/doc/horde too.
 cp LICENSE THIRD-PARTY-NOTICES.md "$docs/"
 while IFS= read -r link; do
     case $link in
@@ -137,22 +139,23 @@ mtime=$(git log -1 --format=%ct 2>/dev/null || date +%s)
 mkdir -p "$out"
 tarball=$out/$name.tar.gz
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
-    -C "$tmp" -cf - herdr-frontend | gzip -n -9 >"$tarball"
+    -C "$tmp" -cf - horde | gzip -n -9 >"$tarball"
 
 # What a download gets: one folder, the binary reporting the version being released, the entry,
 # the icon and the licenses.
 check=$tmp/check
 mkdir -p "$check"
 tar -xzf "$tarball" -C "$check"
-[[ $(ls -A "$check") == herdr-frontend ]] || fail 'the tarball holds more than herdr-frontend/'
-inside=$check/herdr-frontend
-[[ -x $inside/bin/herdr-frontend ]] || fail 'the tarball has no executable bin/herdr-frontend'
-reported=$("$inside/bin/herdr-frontend" --version)
-[[ $reported == "herdr-frontend $version" ]] || fail "the binary reports \"$reported\", not $version"
+[[ $(ls -A "$check") == horde ]] || fail 'the tarball holds more than horde/'
+inside=$check/horde
+[[ -x $inside/bin/horde ]] || fail 'the tarball has no executable bin/horde'
+[[ $(readlink "$inside/bin/herdr-frontend") == horde ]] || fail 'the tarball has no bin/herdr-frontend link to horde'
+reported=$("$inside/bin/horde" --version)
+[[ $reported == "horde $version" ]] || fail "the binary reports \"$reported\", not $version"
 for file in "share/applications/$app_id.desktop" "share/icons/hicolor/scalable/apps/$app_id.svg" \
-    share/doc/herdr-frontend/LICENSE share/doc/herdr-frontend/THIRD-PARTY-NOTICES.md \
-    share/doc/herdr-frontend/licenses; do
-    [[ -e $inside/$file ]] || fail "the tarball has no herdr-frontend/$file"
+    share/doc/horde/LICENSE share/doc/horde/THIRD-PARTY-NOTICES.md \
+    share/doc/horde/licenses; do
+    [[ -e $inside/$file ]] || fail "the tarball has no horde/$file"
 done
 
 (cd "$out" && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
