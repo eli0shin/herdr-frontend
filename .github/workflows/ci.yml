@@ -19,9 +19,10 @@ jobs:
   # gate. Standard GitHub-hosted runners, macOS included, are free on this public repository.
   # `check` is the Linux build and tests, `tagged-build` builds libghostty-vt on Linux at a release
   # tag, and `e2e` runs the whole app through the scenarios on Linux (docs/e2e.md). `macos` runs
-  # the same tests and the scenarios on Apple silicon, where the macOS-only code and tests run too
-  # (CoreText, the libghostty-vt xcframework link, the spinner layers, the centered fonts), and
-  # `ios` builds the iOS app. docs/ci.md has the layout, the caches and the timings.
+  # the same tests on Apple silicon, where the macOS-only code and tests run too (CoreText, the
+  # libghostty-vt xcframework link, the spinner layers, the centered fonts), then builds the iOS
+  # app, and `e2e (macos)` runs the scenarios there. docs/ci.md has the layout, the caches and the
+  # timings.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -66,20 +67,29 @@ jobs:
         run: just tagged-build
 
   macos:
-    # The tests and the scenarios on Apple silicon, as one job: `just test` and `just e2e` build the
-    # same debug app (`just e2e` builds the workspace's tests, as `cargo test` does), so the e2e
-    # step builds nothing and runs on `just test`'s build. Each step runs even if the one before it
-    # failed, so the job's failing steps name the parts that failed. The iOS app is another target,
-    # with nothing to share with this build, so it's the `ios` job, in parallel.
+    # The tests on Apple silicon, where the macOS-only code and tests run too, then the iOS app.
+    # `just e2e` is the `e2e (macos)` job beside it: a run takes two macOS runners, never more
+    # (docs/ci.md "Jobs"). Each step runs even if the one before it failed, so the job's failing
+    # steps name the parts that failed. One cache, `macos-ios`, holds both builds, the macOS one and
+    # the iOS targets', and `e2e (macos)` restores it. It has its own name, not the old `macos`
+    # cache's: rust-cache saves only after a restore that missed, and main's runs would otherwise
+    # keep restoring the macOS-only cache and never save one with the iOS targets.
+    #
+    # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so no other job
+    # builds it. Clippy for an iPhone and the simulator, then the simulator's app bundle (the icon
+    # through actool). Its plain parts (the key mapping, the iOS state, the SSH transport) are
+    # tested by `just test`; running tests in a simulator adds nothing here.
     #
     # The newest macOS GitHub has: `xcode-27` is its macOS 27 image on Apple silicon (there is no
-    # macos-27 label), with Xcode 27 as its default. Its SDKs link the macOS build.
+    # macos-27 label), with Xcode 27 as its default. Its SDKs link the macOS and iOS builds, and its
+    # actool compiles the Icon Composer icon for the bundle.
     runs-on: xcode-27
     # The runner is a virtual machine whose paravirtualized GPU loses glyphs Rune's Metal backend
     # uploaded by blit (`docs/research/rune.md` §7), which no real Mac does. The tests that
     # compare frames dumped frame by frame (`switching`, `no_animations`) are left out here
     # (`crates/app/build.rs`); `check` runs them on Linux. A one-frame `--snap` (`glyph_placement`)
-    # uploads every glyph in place and stays. Job-wide, so every step builds the app the same way.
+    # uploads every glyph in place and stays. `e2e (macos)` sets it too, so both build the app the
+    # same way.
     env:
       HERDR_NO_DRAWN_FRAMES: "1"
     # Each part has its own timeout, so one that hangs fails its step and the parts after it still
@@ -90,7 +100,7 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup
         with:
-          cache: macos
+          cache: macos-ios
       - name: macos (just test)
         # As `check`, on Apple silicon, where the macOS-only code and tests run too.
         timeout-minutes: 45
@@ -102,9 +112,28 @@ jobs:
           name: frames-failures-macos
           path: target/tmp/frames-failures
           if-no-files-found: ignore
-      - name: e2e (just e2e)
-        # As the `e2e` job, in the runner's logged-in desktop: the window opens on its display.
+      - name: ios (just ios-check)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 30
+        run: just ios-check
+
+  e2e-macos:
+    # As the `e2e` job, on Apple silicon, in the runner's logged-in desktop: the window opens on its
+    # display. Its own job, beside `macos`, so the scenarios run while the tests do; it builds what
+    # they need from the `macos-ios` cache, which it restores and doesn't save.
+    name: e2e (macos)
+    runs-on: xcode-27
+    env:
+      # As `macos`: the build the cache holds, and the same app.
+      HERDR_NO_DRAWN_FRAMES: "1"
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          cache: macos-ios
+          save-cache: "false"
+      - name: e2e (just e2e)
         timeout-minutes: 30
         run: just e2e --app frontend
       - name: e2e report
@@ -116,35 +145,12 @@ jobs:
           path: target/e2e/
           if-no-files-found: ignore
           retention-days: 14
-      - name: leave the report out of the cache
-        if: always()
-        run: rm -rf target/e2e
-
-  ios:
-    # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so no other job
-    # builds it, and nothing of the `macos` job's build serves an iOS target, so it runs beside it
-    # with its own cache. Clippy for an iPhone and the simulator, then the simulator's app bundle
-    # (the icon through actool). Its plain parts (the key mapping, the iOS state, the SSH
-    # transport) are tested by `just test`; running tests in a simulator adds nothing here.
-    #
-    # As `macos`, on `xcode-27`: Xcode 27's actool compiles the Icon Composer icon for the bundle,
-    # and its iOS SDKs link the build.
-    name: ios
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          cache: ios
-      - name: ios (just ios-check)
-        run: just ios-check
 
   e2e:
     # The whole app in a real window on isolated cores, through every scenario, Horde
     # alone: Herdr app isn't on the runners, and the side-by-side comparison is local only
     # (docs/e2e.md "On CI"). The window opens on a headless sway, drawn by lavapipe. The macOS
-    # run is a step of the `macos` job.
+    # run is the `e2e (macos)` job.
     name: e2e (linux)
     runs-on: ubuntu-latest
     timeout-minutes: 60
