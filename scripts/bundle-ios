@@ -3,13 +3,19 @@
 # iPhone or iPad, into target/ios/<sim|device>-<debug|release>/Horde.app, and prints its
 # path. A simulator build is signed ad hoc; a device build is left for scripts/ios-install to sign
 # with the team's provisioning profile (docs/ios.md "Building and installing").
+# bundle-ios deployment-target: prints the deployment target, for `just ios-check`'s clippy.
 set -euo pipefail
+
+# The deployment target: the oldest iOS the app runs on, for rustc's link and the plist.
+export IPHONEOS_DEPLOYMENT_TARGET=18.0
+
+usage() { echo 'usage: scripts/bundle-ios sim|device [--release] | deployment-target' >&2; exit 2; }
+(($# >= 1)) || usage
+[[ $1 == deployment-target ]] && { echo "$IPHONEOS_DEPLOYMENT_TARGET"; exit 0; }
 
 [[ $(uname -s) == Darwin ]] || { echo 'bundle-ios needs macOS with Xcode.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
-usage() { echo 'usage: scripts/bundle-ios sim|device [--release]' >&2; exit 2; }
-(($# >= 1)) || usage
 kind=$1
 shift
 profile=debug
@@ -25,8 +31,6 @@ case $kind in
     *) usage ;;
 esac
 
-# The deployment target: the oldest iOS the app runs on, for rustc's link and the plist.
-export IPHONEOS_DEPLOYMENT_TARGET=18.0
 cargo_args=(build --locked -p herdr-frontend-ios --target "$target")
 [[ $profile == release ]] && cargo_args+=(--release)
 cargo "${cargo_args[@]}" >&2

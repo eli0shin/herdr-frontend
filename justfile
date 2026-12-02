@@ -99,13 +99,13 @@ bindings *args:
     cargo run --locked -p ghostty-vt-sys --features bindgen --bin ghostty-vt-bindgen -- {{args}}
 
 # docs/ios.md: clippy for an iPhone and the simulator, then the simulator's bundle with its icon.
-# Clippy runs at scripts/bundle-ios's IPHONEOS_DEPLOYMENT_TARGET: ring's build script reruns when it
-# changes, so a different value rebuilt ring, russh and the crates on them at every step.
+# Clippy runs at scripts/bundle-ios's IPHONEOS_DEPLOYMENT_TARGET, read from it: ring's build script
+# reruns when it changes, so a different value rebuilt ring, russh and the crates on them at every step.
 # Check that the iOS app builds, as CI's macos job does.
 ios-check:
     rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-    IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo clippy --locked -p herdr-frontend-ios --target aarch64-apple-ios -- -D warnings
-    IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo clippy --locked -p herdr-frontend-ios --target aarch64-apple-ios-sim -- -D warnings
+    IPHONEOS_DEPLOYMENT_TARGET=$(scripts/bundle-ios deployment-target) cargo clippy --locked -p herdr-frontend-ios --target aarch64-apple-ios -- -D warnings
+    IPHONEOS_DEPLOYMENT_TARGET=$(scripts/bundle-ios deployment-target) cargo clippy --locked -p herdr-frontend-ios --target aarch64-apple-ios-sim -- -D warnings
     scripts/bundle-ios sim >/dev/null
 
 # docs/ios.md: the iPad mini simulator unless you name another (`just ios-sim "iPhone 17"`).

@@ -203,7 +203,8 @@ with `macos` the slowest job.
 - **`just ios-check` rebuilt ring every time.** `scripts/bundle-ios` sets
   `IPHONEOS_DEPLOYMENT_TARGET`, which ring's build script watches, and the clippy steps didn't, so
   ring, russh and the crates on them rebuilt for the simulator's clippy and again for its bundle,
-  on every run. The clippy steps now set the same value.
+  on every run. The clippy steps now set the same value, read from the script
+  (`scripts/bundle-ios deployment-target`), so the two can't drift.
 - **A cold run is slower.** `macos` now builds both the macOS and the iOS targets, about 17 and
   12 minutes cold, so a fully cold `macos` should take near 30 minutes (not measured), where the
   slowest cold job was 23 to 25 minutes before (46814546599, 46814850054).
