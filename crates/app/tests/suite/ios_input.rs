@@ -1842,3 +1842,58 @@ fn on_an_ipad_mini_in_portrait_the_key_bar_scrolls_under_the_pinned_keyboard_but
     let x = |k: &str| rt.presented(k).unwrap().0[0];
     assert!(x("keybar-right") < x("keybar-paste") && x("keybar-paste") < x("keybar-share"));
 }
+
+/// With a hardware keyboard connected the key bar hides, on iPad and iPhone alike, and the
+/// terminal gets its rows; when the last one goes away the bar comes back, the on-screen keyboard
+/// wanted or not as it was.
+#[test]
+fn a_hardware_keyboard_hides_the_key_bar_until_it_goes_away() {
+    for (name, size, inset) in [
+        ("hardware-pad", PAD, 300.0),
+        ("hardware-phone", (402.0, 874.0), 336.0),
+    ] {
+        let (mut rt, _, _) = runtime_at(name, size);
+        let key = focused_pane_key(&rt);
+        for keyboard in [false, true] {
+            if keyboard {
+                tap(&mut rt, &key);
+                rt.set_keyboard_inset(inset);
+                frames(&mut rt, 2);
+            }
+            assert!(rt.find("keybar").is_some(), "{name}: the bar");
+            let with_bar = rt.presented(&key).unwrap().0;
+
+            rt.state.ios_hardware_keyboard(true);
+            frames(&mut rt, 2);
+            assert!(rt.find("keybar").is_none(), "{name}: hidden");
+            let without = rt.presented(&key).unwrap().0;
+            // The terminal runs down over where the bar was (the top bar may round it to whole
+            // rows, so its top can move too).
+            let bottom = |r: [f32; 4]| r[1] + r[3];
+            assert!(
+                (bottom(without) - bottom(with_bar) - herdr_frontend::ios::view::KEYBAR).abs()
+                    < 1.0,
+                "{name}: the terminal gets the bar's rows: {with_bar:?} → {without:?}"
+            );
+            assert_eq!(rt.state.ios().unwrap().keyboard, keyboard, "{name}");
+
+            rt.state.ios_hardware_keyboard(false);
+            frames(&mut rt, 2);
+            assert!(rt.find("keybar").is_some(), "{name}: back");
+            assert_eq!(
+                label(&rt, "keybar-keyboard"),
+                if keyboard {
+                    "hide keyboard"
+                } else {
+                    "show keyboard"
+                },
+                "{name}: as it was"
+            );
+            assert_eq!(
+                rt.state.wants_soft_keyboard(rt.presented_focus_key()),
+                keyboard,
+                "{name}"
+            );
+        }
+    }
+}

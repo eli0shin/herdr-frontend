@@ -224,6 +224,14 @@ impl State {
         }
     }
 
+    /// A hardware keyboard is connected (`true`), or the last one went away: the key bar hides
+    /// while one is there, and comes back as it was, the on-screen keyboard wanted or not.
+    pub fn ios_hardware_keyboard(&mut self, connected: bool) {
+        if let Some(ios) = self.ios.as_mut() {
+            ios.hardware_keyboard = connected;
+        }
+    }
+
     /// The host saw a finger (`true`) or the pointer (`false`) touch the screen. Either catches
     /// the tab strip's coast, wherever it lands, as a touch on a UIScrollView does.
     pub fn ios_finger(&mut self, finger: bool) {

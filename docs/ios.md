@@ -120,6 +120,12 @@ desktop. The tab shown scrolls into view in the frame it shows.
   either way, its keys working without the keyboard, and with the keyboard down its tray runs
   into the bottom inset, its keys above the home indicator. Toasts stand above the key bar, the
   keyboard and the safe area (`ios::view::toast_lift`), so they never cover a key.
+- **A hardware keyboard hides the key bar**, on iPhone and iPad alike, and the terminal gets its
+  rows: the keyboard's own keys do what the bar's would. The host knows one is there from
+  GameController (`GCKeyboard.coalescedKeyboard`, checked at launch, and its connect and
+  disconnect notifications). When the last one goes away the bar comes back as it was, the
+  on-screen keyboard up if it was wanted: the system putting it away for a hardware keyboard
+  isn't the person putting it away.
 - **The keyboard's own dismiss key** puts it away for good: the app stops asking for it until a
   terminal is tapped again, and a text field that had the focus keeps it away until the next
   tap or another focus (scrolling the list behind it leaves it away).

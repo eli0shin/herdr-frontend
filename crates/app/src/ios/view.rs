@@ -12,7 +12,7 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
     let [top, right, bottom, left] = cx.safe_area();
     let keyboard = cx.keyboard_inset();
     // On iPhone and iPad alike the key bar stays under a terminal, its keyboard button bringing
-    // the keyboard up or putting it away.
+    // the keyboard up or putting it away, unless a hardware keyboard is connected.
     let bar = s
         .ios()
         .filter(|_| bar_shown(s))
@@ -62,9 +62,10 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
         .children(bar)
 }
 
-/// Whether the key bar shows: under a terminal, with the keyboard up or down.
+/// Whether the key bar shows: under a terminal, with the on-screen keyboard up or down, and no
+/// hardware keyboard connected (its keys are the bar's, and the terminal gets the rows).
 fn bar_shown(s: &State) -> bool {
-    s.ios().is_some() && s.keyboard_surface().is_some()
+    s.ios().is_some_and(|ios| !ios.hardware_keyboard) && s.keyboard_surface().is_some()
 }
 
 /// How far in from the window's right and bottom edges the toasts stand on iOS: clear of the
