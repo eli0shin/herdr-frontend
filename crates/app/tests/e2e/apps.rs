@@ -23,7 +23,7 @@ const CLI: Duration = Duration::from_secs(20);
 const SWEEP: Duration = Duration::from_secs(5);
 /// Seconds between herdr-frontend's dead-space sweeps (`herdr_frontend::e2e::SWEEP_VAR`): a
 /// deleted folder's space closes 2 to 4 s after, where a person's window takes 30 to 60 s.
-const SWEEP_EVERY: &str = "2";
+const DEAD_SPACE_SWEEP_EVERY: &str = "2";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
@@ -129,7 +129,7 @@ impl App {
             Which::Frontend => {
                 cmd.env(herdr_frontend::control::HOME_VAR, &self.home)
                     .env(herdr_frontend::e2e::VAR, "1")
-                    .env(herdr_frontend::e2e::SWEEP_VAR, SWEEP_EVERY);
+                    .env(herdr_frontend::e2e::SWEEP_VAR, DEAD_SPACE_SWEEP_EVERY);
                 if let Some(display) = wayland_display() {
                     cmd.env("WAYLAND_DISPLAY", display);
                 }
