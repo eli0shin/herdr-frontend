@@ -1,14 +1,18 @@
 # CI
 
-`.github/workflows/ci.yml` runs on every PR and on every push to `main`. Every job must pass on a
-PR; nothing is run locally as a gate (AGENTS.md). The version PR is the exception: it runs none of
-these jobs, only `version check` ([The version PR](#the-version-pr)). This page covers how the jobs are laid out, what they cache, what each option measured
-on GitHub's runners, and the timings before and after ticket 083.
+`.github/workflows/ci.yml` runs on every PR and on every push to `main`. Each of its jobs, and each
+part of the `macos` job, runs only when the change can affect it ([Work avoidance](#work-avoidance)),
+and every job that runs must pass on a PR; nothing is run locally as a gate (AGENTS.md). The version
+PR is the exception: it runs none of these jobs, only `version check`
+([The version PR](#the-version-pr)). This page covers how the jobs are laid out, which changes run
+which of them, what they cache, what each option measured on GitHub's runners, and the timings
+before and after ticket 083.
 
 ## Jobs
 
 | Job | Runner | Runs | Cargo cache |
 | --- | --- | --- | --- |
+| `changes` | `ubuntu-latest` | `scripts/ci-affected github`: which of the jobs below this change can affect ([Work avoidance](#work-avoidance)) | none |
 | `check` | `ubuntu-latest` | `just test`: pins, fmt, clippy, the tests, the bindings check | `linux`, saved |
 | `e2e (linux)` | `ubuntu-latest` | `just e2e --app frontend` on a headless sway (`docs/e2e.md`) | `linux`, restored only |
 | `tagged-build` | `ubuntu-latest` | `just tagged-build`: libghostty-vt's Zig build at a release tag | `tagged-build` |
@@ -31,6 +35,127 @@ builds, so the tests' clippy and the iOS builds still get it, and the tests open
 in the scenarios' way. The step `e2e (just e2e)` waits for the scenarios, shows their output and
 fails if they failed, so each part still fails its own step: `build`, `macos (just test)`,
 `ios (just ios-check)`, `e2e (just e2e)`.
+
+## Work avoidance
+
+A change runs only the work it can affect: a docs change runs nothing, an iOS-only change no
+scenarios, an app change no tagged build. Ticket 093 added it after PR #173, two shell scripts
+nothing in CI runs, started every job, and its `macos` job waited for the one macOS runner the
+release's TestFlight job held.
+
+**The map** is `.github/ci-paths`, the one place that says which paths can affect which part. Each
+line is a path pattern and its parts; the first pattern that matches a path decides it, and a path
+that matches none runs every part, so a new file is tested everywhere until someone maps it. The
+parts:
+
+| Part | Where it runs |
+| --- | --- |
+| `linux` | the `check` job |
+| `linux-e2e` | the `e2e (linux)` job |
+| `macos` | the `macos` job's `just test`, after its `just test-build` |
+| `macos-e2e` | the `macos` job's scenarios, after its `just test-build` |
+| `ios` | the `macos` job's `just ios-check` |
+| `tagged-build` | the `tagged-build` job |
+
+It follows how the code is divided:
+
+- **Everything CI reads runs everything**: `ci.yml`, `.github/actions/`, the map and
+  `scripts/ci-affected`, the workspace `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, the
+  `justfile` (every job parses it), each crate's `Cargo.toml` (Cargo unifies features across the
+  workspace) and `build.rs`, and ghostty-vt-sys, which every build links.
+- **The app and the crates under it** run everything but the tagged build, the iOS app included:
+  `crates/ios` depends on the app crate. So do `assets/` (embedded and read by the tests) and
+  `install.sh` (embedded in the app for the update).
+- **Code only one platform compiles** runs that platform's parts: the `cfg(target_os = "linux")`
+  modules (Wayland spinners, fontconfig, FreeType) the Linux ones, the macOS-only ones the macOS
+  ones, CoreText and font discovery (`target_vendor = "apple"`) macOS's and iOS's, and the iOS
+  host (`crates/ios/src/host/`, `app.rs`) `just ios-check` plus `check` for cargo fmt, which
+  `just ios-check` doesn't run.
+- **The iOS bundle's files** run `just ios-check`, which builds the simulator's bundle: the Icon
+  Composer icon, `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+- **Tests, examples and `#[cfg(test)]` modules** run `just test` on both, not the scenarios or
+  iOS: a crate's tests may read another crate's files, but all of them run in `just test`. The
+  scenarios and their harness (`crates/app/tests/e2e/`) run both e2e parts and `just test`, whose
+  clippy builds them.
+- **Each script CI runs** runs the part that runs it (`scripts/headless-wayland` the Linux
+  scenarios, `scripts/bundle-ios` iOS, `scripts/sync-version` and the pin check `just test`);
+  every other script is run by hand or by a release, and runs nothing.
+- **Nothing runs** for docs, changesets, the changelog, `licenses/`, prototypes, the other workflows,
+  bun's lock, or the release-only assets (the macOS icon files and entitlements).
+
+Run it on a change to see what it runs: `scripts/ci-affected diff origin/main`, or
+`scripts/ci-affected files <path>...`. `scripts/ci-affected check`, which `changes` runs too,
+fails when a pattern no longer matches any file, so a rename doesn't leave the map naming a path
+that's gone.
+
+**What's compared.** On a PR, the merge commit against the base it merged onto: the PR's own
+change. On a push to `main`, each part against the commit of the last `main` run where that part
+passed (its job, or for the `macos` job's parts its step, concluded `success`), read through the
+Actions API. A run that was cancelled (a newer push cancels the one before), failed, or skipped the
+part doesn't count, so the next run tests everything since the part last passed, and a skipped run
+never leaves a change on `main` untested. A part with no pass among `main`'s last 50 finished runs,
+or a commit that can't be read, runs.
+
+**When it can't tell, it runs.** Every job's `if` runs its part when `changes` didn't finish
+(`needs.changes.result != 'success'`), so a broken map or a failed checkout runs everything, and
+`changes` fails where it's seen. The script sets every part on any error, and on an event other
+than a PR or a push.
+
+**Skipping a job or a step.** A job skipped by its `if` shows as skipped, which GitHub counts as
+passed. The `macos` job stays one job ([Jobs](#jobs)): work avoidance skips its steps, and the job
+when none of its three parts runs. `just test-build` runs for the tests or the scenarios, not for
+`just ios-check` alone, which builds for other targets. `changes` runs first, on a Linux runner,
+and the other jobs start when it's done.
+
+The `changeset check` and the version PR's `version check` aren't in `ci.yml` and run as before.
+`package linux` keeps its own `paths` filter.
+
+### Measured
+
+The 30 PRs merged before ticket 093, each its squash commit against its parent
+(`scripts/ci-affected diff <commit>^ <commit>`). Before, every one ran every job.
+
+| PR | Change | Would run | Why the tagged build runs |
+| --- | --- | --- | --- |
+| #173 | bootstrap scripts take only what they need | none | |
+| #165 | version packages | all | `Cargo.toml`, `Cargo.lock` |
+| #172 | shift and end on the iOS key bar | all | `Cargo.lock`, a crate's `Cargo.toml` |
+| #171 | one macos job per run | all | `ci.yml`, `justfile` |
+| #170 | the version PR runs only the version check | all | `ci.yml` |
+| #169 | ios-check reads the deployment target from bundle-ios | all | `justfile` |
+| #168 | split the macOS runners evenly | all | `ci.yml`, `justfile` |
+| #167 | one integration test binary per crate | all | crates' `Cargo.toml` and `build.rs` |
+| #166 | e2e captures settle in 200 ms | `linux`, `linux-e2e`, `macos`, `macos-e2e` | |
+| #164 | the e2e window sweeps dead spaces every 2 s | all but `tagged-build` | |
+| #163 | horde keeps running when its terminal ends | all but `tagged-build` | |
+| #162 | run ios beside macos, keep caches main's | all | `ci.yml`, actions, `Cargo.toml`, `justfile` |
+| #160 | measure the durable iOS connection | all but `tagged-build` | |
+| #161 | version packages | all | `Cargo.toml`, `Cargo.lock` |
+| #159 | rename the app to horde | all | `ci.yml`, crates' `Cargo.toml`, `justfile` |
+| #157 | version packages | all | `Cargo.toml`, `Cargo.lock` |
+| #158 | the terminal rounds to the nearest row | all but `tagged-build` | |
+| #156 | iOS keeps its core through a quick app switch | all | `Cargo.lock`, a crate's `Cargo.toml` |
+| #155 | research a durable transport | none | |
+| #147 | version packages | all | `Cargo.toml`, `Cargo.lock` |
+| #154 | the photos picker numbers photos as picked | `linux`, `ios` | |
+| #153 | iOS share button sends photos or files | all | `Cargo.lock`, a crate's `Cargo.toml` |
+| #151 | iOS pastes images and files | all | `Cargo.lock`, a crate's `Cargo.toml` |
+| #150 | files sent show their progress | all but `tagged-build` | |
+| #149 | TestFlight builds | all | `justfile` |
+| #148 | research reaching remote localhost servers | none | |
+| #146 | the tab strip scrolls sideways | all but `tagged-build` | |
+| #145 | iOS key bar scrolls on iPhone | all but `tagged-build` | |
+| #144 | resize redraw waits for the old grid | `linux`, `macos` | |
+| #137 | version packages | all | `Cargo.toml`, `Cargo.lock` |
+
+- Of the 30, 3 run nothing, so no macOS runner at all, and 10 more skip part of the work: the
+  tagged build in all 10, the scenarios on both platforms in 2 (#154, #144), `just ios-check` in 2
+  (#166, #144), and the macOS `just test` in 1 (#154, whose `macos` job runs only
+  `just ios-check`).
+- The other 17 run everything: 5 version PRs (`Cargo.toml` and `Cargo.lock` carry the version), 5
+  that changed `ci.yml` or its actions, 4 that added a dependency (`Cargo.lock`), and 3 that changed a recipe or crate
+  manifest (`justfile`, `Cargo.toml`). Each of those files is read by every job, so a finer map
+  would need to know what changed inside it.
 
 ## The version PR
 
