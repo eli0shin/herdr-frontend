@@ -80,6 +80,7 @@ then again with the caches the first run saved, as a PR restores main's.
 | macOS e2e as a third macOS job | warm run 11 m 29 s → 7 m 29 s (run 46810305811) | no |
 | A faster linker | Already in place: Rust 1.90+ links with rust-lld on x86_64 Linux, macOS uses Apple's ld | n/a |
 | sccache (GHA backend) | Not adopted, reasoning below | no |
+| e2e capture settle: 200 ms at rest, 50 ms polls, waiting on `expect` | e2e scenarios: macOS 5 m 09 s → 3 m 58 s, Linux 2 m 53 s → 1 m 44 s | yes |
 
 - **Line tables only.** Dependencies already build without debug info (`[profile.dev.package."*"]`),
   so this changes only the workspace's crates, and a panic's backtrace still names its files and
@@ -96,6 +97,13 @@ then again with the caches the first run saved, as a PR restores main's.
   (6 m 12 s) instead of after it: the run's slowest job became `e2e (macos)` at 7 m 29 s. It
   isn't done here because each run would ask for three macOS runners: the 5-job limit holds a
   second PR's jobs back, and the pickup failures that PR #125 fixed were worse with three.
+- **The e2e capture's settle** was its largest cost: before each of the 138 captures the harness
+  slept 250 ms, then wanted the window's tree unchanged for 500 ms, looking every 100 ms, which took
+  758 ms a capture on Linux and 992 ms on macOS (105 s of Linux's 173 s, 137 s of macOS's 309 s;
+  probe run 46819360007). The window was almost always at rest at the first look. It now wants
+  200 ms unchanged, looking every 50 ms from the start, and keeps waiting (up to 6 s) while a
+  step's `expect` isn't met yet, so a late effect is waited for rather than missed (`docs/e2e.md`).
+  Probe run 46821454809: macOS 309 s → 238 s, Linux 173 s → 104 s and 98 s.
 - **sccache** caches each compile by content, so unlike rust-cache it could skip the workspace's
   unchanged crates. But in a warm build every crate except the app's starts and finishes within
   the first few seconds, beside the app crate, and the time goes to the app crate and the test

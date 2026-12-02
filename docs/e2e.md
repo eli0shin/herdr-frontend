@@ -95,12 +95,15 @@ For each scenario, and for each app in turn:
 
 Then write the report.
 
-A capture first waits for the window to come to rest. Horde is at rest once the element tree of its
-drawn frames has stayed the same for half a second (up to 6 s), leaving out the working spinners'
-frames, which move as long as an agent works: elements whose last path part is `arc-<n>` (the arcs
-of a ring Rune draws: the picker's, under Wayland while a list scrolls, and always where the rings
-have no layers of their own)
-or `frame-<n>` (the peek bar's braille glyph). Herdr app gets a fixed `--settle`.
+A capture first waits for the window to come to rest and to show what the step's `expect` asks for.
+Horde is at rest once the element tree of its drawn frames has stayed the same for 200 ms, looked
+at every 50 ms from the moment the step is done. While the tree doesn't yet meet the step's
+`expect`, the harness keeps waiting, up to 6 s, so a step whose effect lands late (output from the
+core, a redraw) is captured once it has; one that never does fails after the 6 s. The tree leaves
+out the working spinners' frames, which move as long as an agent works: elements whose last path
+part is `arc-<n>` (the arcs of a ring Rune draws: the picker's, under Wayland while a list scrolls,
+and always where the rings have no layers of their own) or `frame-<n>` (the peek bar's braille
+glyph). Herdr app gets a fixed `--settle`.
 Then the harness saves:
 
 - the whole window as a PNG: `screencapture -x -o -l <window id>` (macOS) or `grim` (Linux) for
