@@ -155,7 +155,8 @@ fn element<'a>(tree: &'a serde_json::Value, key: &str) -> &'a serde_json::Value 
 
 /// Runs `scene` through `script` and returns each frame of the element keyed `area`, from
 /// [`START`]: `main` for the panes, `work` for the tab strip and the panes, `window` for
-/// everything.
+/// everything. `name` names the run's scratch and failure folders, so no two runs in the test
+/// binary share one: `switching` and `no_animations` run in one process, side by side.
 pub fn run(name: &str, scene: &str, script: serde_json::Value, area: &str) -> Run {
     run_from(name, scene, script, area, START)
 }

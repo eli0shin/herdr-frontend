@@ -24,8 +24,8 @@
 # text in each style, Nerd Font icons and a statusline, each glyph on its cell to the line's end.
 # `long-20.4` is the same at 20.4 pt (a 22 x 49 px cell), Eli's zoom 1.2, where Ghostty's centering
 # shift is negative (fixtures/styles-20.4.ghostty, fixtures/styles-20.4.json).
-# `images` is `kitten icat`'s kitty graphics recording (crates/terminal/tests/images.rs), reported
-# by image as well.
+# `images` is `kitten icat`'s kitty graphics recording (crates/terminal/tests/suite/images.rs),
+# reported by image as well.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -156,7 +156,7 @@ its grid changes. Quitting Herdr app ends it.
 - `crates/app/tests/resize_redraw.rs`: a program that redraws its whole screen on SIGWINCH, in
   a shown pane, while the window grows and shrinks. After each resize the app shows exactly
   the core's screen at the core's grid.
-- `crates/app/tests/shell.rs` and `input.rs` check the same policy frame by frame on the fake
+- `crates/app/tests/suite/shell.rs` and `input.rs` check the same policy frame by frame on the fake
   core.
 
 ## Checklist: both apps open

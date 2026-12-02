@@ -10,11 +10,24 @@ publish.workspace = true
 # `cargo run` opens the app; `--bin pixel-diff` is the Ghostty comparison.
 default-run = "horde"
 
+# It has no doc tests, so `cargo test` skips rustdoc's pass (docs/ci.md).
+[lib]
+doctest = false
+
 # The app's one binary, `horde`. The `herdr-frontend` command is a link to it, which the release
 # and install.sh put beside it (`docs/cli.md`).
 [[bin]]
 name = "horde"
 path = "src/main.rs"
+# Its tests are the integration tests that run it; a unit-test build of it would hold none
+# (docs/ci.md).
+test = false
+
+# The Ghostty comparison (`just ghostty-diff`), with no unit tests either.
+[[bin]]
+name = "pixel-diff"
+path = "src/bin/pixel-diff.rs"
+test = false
 
 [dependencies]
 # `terminal.put` carries a dropped file's bytes as base64. The version already in Rune's tree.

@@ -1,7 +1,7 @@
 {
   "title": "Terminal behavior",
   "inventory": "§17",
-  "notes": "Typing into the focused terminal through the app, colors, the Cmd+F find bar with a query and its hits, and select all from the palette (Eli's keys don't bind it; herdr-frontend's `do` serves only the commands his tools use). Cmd-hover and Cmd-click on links need the pointer, which the harness doesn't drive: the headless tests cover them (crates/app/tests/scrollback.rs).",
+  "notes": "Typing into the focused terminal through the app, colors, the Cmd+F find bar with a query and its hits, and select all from the palette (Eli's keys don't bind it; herdr-frontend's `do` serves only the commands his tools use). Cmd-hover and Cmd-click on links need the pointer, which the harness doesn't drive: the headless tests cover them (crates/app/tests/suite/scrollback.rs).",
   "steps": [
     {"name": "the split tab", "do": "space.select", "args": {"index": 1}},
     {

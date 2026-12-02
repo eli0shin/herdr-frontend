@@ -4,7 +4,7 @@
 //! Ghostty reads the `head`, `hhea`, `OS/2` and `post` tables and asks CoreText for the size,
 //! advances and glyph bounds. Here skrifa reads the same tables from the font data, and the
 //! advances and bounds come from `hmtx` and the outlines at the default variation location.
-//! `tests/coretext.rs` checks the two agree.
+//! `tests/suite/coretext.rs` checks the two agree.
 //!
 //! Where Ghostty falls back to CoreText's own numbers:
 //! - with no `head` or `hhea` table, this port reports [`FaceError::MissingTable`];

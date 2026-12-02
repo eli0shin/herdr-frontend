@@ -12,7 +12,7 @@
 //!   publishes GPU cycles instead of time (Intel's xe: `drm-cycles-*`) isn't read yet: the
 //!   measurement stops rather than report nothing as no cost.
 //!
-//! The fdinfo parts are Linux's (`linux::times`); `tests/latency_harness.rs` checks them on
+//! The fdinfo parts are Linux's (`linux::times`); `tests/suite/latency_harness.rs` checks them on
 //! every OS.
 
 use std::collections::HashMap;

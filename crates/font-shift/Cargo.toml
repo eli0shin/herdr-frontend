@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# It has no doc tests, so `cargo test` skips rustdoc's pass (docs/ci.md).
+[lib]
+doctest = false
+
 [dependencies]
 # Reads the tables and evaluates CFF charstrings (`skrifa::raw`, read-fonts). The version Rune's
 # text stack and the other crates already use.

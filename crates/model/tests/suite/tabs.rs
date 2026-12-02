@@ -1,7 +1,7 @@
 //! The tab bar (`feature-inventory.md` §4, `cfg/mods/eli-tabs`): what its pills read and show,
 //! the mouse's actions on them, and the tab menu, through `Model::step` against a fake core.
 
-mod support;
+use crate::support;
 
 use herdr_proto::{StatusState, Terminal};
 use herdr_shared::Displayed;

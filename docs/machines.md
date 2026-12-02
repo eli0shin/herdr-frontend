@@ -9,7 +9,7 @@ come in the same snapshot and events as `devbox/t4`, and their layouts are each 
 The rules are pure model code (`crates/model/src/machines.rs`, the machine parts of
 `crates/model/src/world.rs`); the window draws them (`crates/app/src/view/machines.rs`) and makes
 the calls (`crates/app/src/machines.rs`, `Link::machine`). Tests: `crates/model/src/machines.rs`,
-`crates/app/tests/machines.rs` (headless, on `fixtures::machines_core`) and
+`crates/app/tests/suite/machines.rs` (headless, on `fixtures::machines_core`) and
 `crates/app/tests/remote_machine.rs` (real isolated cores, below). Scenes: `shell-machine-filter`,
 `shell-machines`, `shell-machine-add`.
 

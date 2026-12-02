@@ -92,7 +92,7 @@ The scenes `terminal-colors`, `terminal-boxes`, `terminal-nvim`, `terminal-nvim-
 `terminal-selection` and `terminal-panes` draw the fixture screens in `crates/app/fixtures/`
 (`just snap terminal-nvim`), and `terminal-images` draws the `kitten icat` recording in
 `crates/terminal/tests/streams/`.
-`tests/terminal_view.rs` checks them headless:
+`tests/suite/terminal_view.rs` checks them headless:
 
 - the grid is the terminal's size at the pane's top left;
 - every row reads as the terminal's text;
@@ -221,7 +221,7 @@ over the line, against the cell:
 | Operator Mono Book 17 pt | 2.2, 2.4, 2.6, 3 | 21, 22, 24, 28 | | exact |
 | JetBrains Mono 14 pt | 1, 2, 2.2, 2.4, 2.6, 3 | 8, 17, 18, 20, 22, 25 | | within 0.0005 |
 
-`tests/glyph_placement.rs` draws a long line at 2.2 with the cursor at columns 0, 40, 100 and
+`tests/suite/glyph_placement.rs` draws a long line at 2.2 with the cursor at columns 0, 40, 100 and
 160 and checks the glyph's ink lies inside the cursor's cell, centered in it. Before the fix it
 failed at column 40.
 
@@ -470,9 +470,9 @@ What it doesn't take yet:
 
 ### Neovim checklist
 
-`fixtures/nvim-checklist.bin` (scene `terminal-nvim-checklist`, `tests/terminal_view.rs`) and the
-`nvim-checklist` screen of `scripts/ghostty-diff` run `fixtures/nvim-checklist.lua`. Ticket 037
-measured it in Ghostty at 177 × 51, the regions as `ghostty-diff` names them:
+`fixtures/nvim-checklist.bin` (scene `terminal-nvim-checklist`, `tests/suite/terminal_view.rs`)
+and the `nvim-checklist` screen of `scripts/ghostty-diff` run `fixtures/nvim-checklist.lua`.
+Ticket 037 measured it in Ghostty at 177 × 51, the regions as `ghostty-diff` names them:
 
 | item | how it draws | Ghostty diff (pixels differing, > 16, > 64) |
 | --- | --- | --- |

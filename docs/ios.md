@@ -314,10 +314,11 @@ The one-time setup in App Store Connect, done once by the account holder:
 
 - `cargo test` covers the plain parts everywhere: the key mapping (`crates/ios/src/keys.rs`),
   the key bar, the machines and the state hooks (`crates/app/src/ios/`, `state/ios.rs`), the
-  font files, input through Rune's runtime as the host drives it (`crates/app/tests/ios_input.rs`:
-  a finger on a terminal, the keyboard's height, a pinch, the font size, a quick switch to
-  another app and back, an upload through one, the background task running out), which network
-  changes matter (`crates/ios/src/network.rs`), the supervisor's answer to a network change
+  font files, input through Rune's runtime as the host drives it
+  (`crates/app/tests/suite/ios_input.rs`: a finger on a terminal, the keyboard's height, a pinch,
+  the font size, a quick switch to another app and back, an upload through one, the background
+  task running out), which network changes matter (`crates/ios/src/network.rs`), the
+  supervisor's answer to a network change
   (`crates/herdr-client/src/supervisor.rs`), and the SSH transport against an SSH server in the
   test that bridges to a fake core (`crates/herdr-client/src/ssh.rs`): `hc connect` runs, hello
   comes back, the session is compressed wherever the server offers it, an unknown key and a

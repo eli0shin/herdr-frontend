@@ -50,7 +50,7 @@ Program output the renderer's scenes, headless tests and Ghostty pixel diff draw
   ```
 
 The `terminal-images` scene draws `crates/terminal/tests/streams/kitty-icat.bin` instead, `kitten
-icat` showing kitty images (`fixtures.rs` `IMAGES`, `crates/terminal/tests/images.rs` has its
+icat` showing kitty images (`fixtures.rs` `IMAGES`, `crates/terminal/tests/suite/images.rs` has its
 command line). It's laid out for 17 × 37 px cells, so the terminal scenes size their terminals
 with a 2x face's cell.
 

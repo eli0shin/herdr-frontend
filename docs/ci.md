@@ -64,6 +64,29 @@ Its three steps each paid for a full compile (25+ minutes on PR #159's run 46794
   and the package list. One run's 21 MB took 5 minutes from a slow Ubuntu mirror; a cached run
   downloads only the packages whose version changed.
 
+## Test binaries
+
+Cargo makes every file in a crate's `tests/` a test binary of its own: it compiles each one apart,
+links each against everything it uses (for the app, Rune and wgpu too), and `cargo test` runs the
+binaries one after another. `app`, `model` and `terminal` had 59 such files, so after the app
+crate, most of a warm build's time went to compiling and linking them, and a slow file held up
+every file after it.
+
+- **One binary per crate.** Each of those crates has `tests/suite/main.rs`, with each test file a
+  module of it in `tests/suite/`. A new test file goes there, with a `mod` line in `main.rs`, and
+  its tests run in parallel with every other file's. Helpers shared by test files stay where they
+  were (`tests/support/`, `tests/common/`, `tests/frames/`) and `main.rs` declares them once. Of the
+  workspace's 79 test binaries, 33 are left.
+- **A test that changes what the whole process shares keeps its own binary**, as a file in
+  `tests/`. These are 12 of the app's: `update_race.rs` sets `PATH` and the release URL,
+  `sidebar.rs` sets `HERDR_APP_HOME`, and the 10 that start isolated cores with a window, whose
+  watchdog stops every core the process started (`stop_all`, `tests/window/watchdog.rs`). Run one
+  file's tests with `cargo test -p <crate> --test suite <module>::`, or `--test <file>` for these.
+- **No passes that test nothing.** No crate has a doc test, so each lib sets `doctest = false` and
+  `cargo test` skips rustdoc. `horde` and `pixel-diff` have no unit tests, so they set `test =
+  false`: `cargo test` still builds `horde` for the tests that run it, but skips a unit-test build
+  of each, the size of the app.
+
 ## Options measured
 
 Each was measured on GitHub's runners on a throwaway branch, by running CI there twice: once cold,
@@ -81,11 +104,12 @@ then again with the caches the first run saved, as a PR restores main's.
 | A faster linker | Already in place: Rust 1.90+ links with rust-lld on x86_64 Linux, macOS uses Apple's ld | n/a |
 | sccache (GHA backend) | Not adopted, reasoning below | no |
 | e2e capture settle: 200 ms at rest, 50 ms polls, waiting on `expect` | e2e scenarios: macOS 5 m 09 s → 3 m 58 s, Linux 2 m 53 s → 1 m 44 s | yes |
+| One integration-test binary per crate (`app`, `model`, `terminal`) | warm clippy + `cargo test` build + tests: macOS 4 m 14 s → 3 m 17 s, Linux 2 m 46 s → 2 m 23 s (run 46823869813) | yes |
 
 - **Line tables only.** Dependencies already build without debug info (`[profile.dev.package."*"]`),
   so this changes only the workspace's crates, and a panic's backtrace still names its files and
   lines. Linux gains most: its binaries carry their debug info, which the linker writes into each
-  of the 76 test binaries. macOS leaves debug info in the object files (`split-debuginfo =
+  of the 76 test binaries then. macOS leaves debug info in the object files (`split-debuginfo =
   "unpacked"`), so its links were already light. `cargo clippy` checks without codegen and isn't affected.
 - **cargo-nextest** ran the same tests (1280 on Linux, 1268 on macOS) in their own processes, all
   binaries at once. The test run is CPU-bound on both runners (lavapipe drawing frames on Linux,
@@ -108,6 +132,12 @@ then again with the caches the first run saved, as a PR restores main's.
   unchanged crates. But in a warm build every crate except the app's starts and finishes within
   the first few seconds, beside the app crate, and the time goes to the app crate and the test
   binaries, which link and aren't cacheable. Its cache would also come out of the same 10 GB.
+- **One test binary per crate** was timed on one runner per OS, both trees back to back from
+  main's caches, after a fresh checkout's mtimes. macOS: clippy 24.0 s → 14.5 s, the test build
+  1 m 22 s → 54 s, the tests 2 m 29 s → 2 m 09 s. Linux: clippy 11.1 s → 8.6 s, the build 39 s →
+  29 s, the tests 1 m 55 s → 1 m 46 s. The same 1281 tests ran on macOS and 1292 on Linux. A
+  first try that put all 40 of the app's files in its suite failed 3 tests on both: a window
+  test's watchdog stopped the cores of tests running beside it.
 
 ## Timings
 

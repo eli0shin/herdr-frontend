@@ -8,7 +8,7 @@
 
 #![cfg(target_os = "macos")]
 
-mod common;
+use crate::common;
 
 use std::ptr::NonNull;
 

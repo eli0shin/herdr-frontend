@@ -23,8 +23,8 @@ it reaches:
   `scripts/bundle-macos` reads from `Cargo.toml`.
 
 Never edit the version by hand. `just test` runs `scripts/sync-version --check`, which fails when
-`package.json`, `Cargo.toml` and `Cargo.lock` disagree, and `crates/app/tests/version.rs` checks
-that `--version` prints `package.json`'s version.
+`package.json`, `Cargo.toml` and `Cargo.lock` disagree, and `crates/app/tests/suite/version.rs`
+checks that `--version` prints `package.json`'s version.
 
 ## Adding a changeset
 
@@ -462,7 +462,7 @@ names that folder (`/Applications`), so the tests can make a stand-in that
 isn't writable.
 `HORDE_RELEASE_URL` (the latest release's JSON) and `HORDE_DOWNLOAD_URL`
 (each release's files, under `v<version>/`) point it at another server: the tests serve a
-release from disk with `file://` URLs (`crates/app/tests/install_script.rs`, and
+release from disk with `file://` URLs (`crates/app/tests/suite/install_script.rs`, and
 `install_script_linux.rs` for Linux).
 
 #### On Linux
@@ -601,7 +601,7 @@ never a `HORDE_RELEASE_URL` elsewhere, and the downloads from github.com go with
 When `gh` isn't installed, isn't logged in, answers no token or takes too long, the request goes
 unauthenticated, as before, and nothing is said. A token GitHub refuses (`curl` exits 22: a
 revoked one, say) is dropped, and the request is made once more without it.
-`crates/app/src/update.rs`'s tests and `crates/app/tests/install_script_linux.rs` check it
+`crates/app/src/update.rs`'s tests and `crates/app/tests/suite/install_script_linux.rs` check it
 with a fake `gh` and `curl`.
 
 ### herdr-core

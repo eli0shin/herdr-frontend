@@ -433,7 +433,7 @@ Then Eli runs it on Omarchy from a checkout ([Testing](#testing)).
 6. **`install.sh` on Linux.** Done: x86_64 with glibc (a musl Linux skips), `sha256sum`, a
    `sed` read of the tag, the folder swap into `~/.local/share/horde`, the
    `~/.local/bin` link, and the desktop entry (its `Exec` the installed binary) and icon in
-   `~/.local/share` (`docs/release.md` "On Linux"). `tests/install_script_linux.rs` fakes the
+   `~/.local/share` (`docs/release.md` "On Linux"). `tests/suite/install_script_linux.rs` fakes the
    machine, so it runs on macOS and Linux both.
 7. **Updates on Linux.** Done: `update::Layout` (a bundle on macOS, the tarball's folder on
    Linux) finds the installed app, the staged one and the platform's download, and the restart
@@ -573,7 +573,7 @@ CoreText face everywhere. Three changes, each measured with the Ghostty diff on 
 - **Cell metrics.** The font's tables are scaled by FreeType's whole-pixel ppem
   (`DesiredSize::freetype_ppem`, `terminal::Engine::FreeType`), as Ghostty's FreeType face scales
   them; the advances keep the exact size. Operator Mono 20.4 pt at 1x is now Ghostty's 15 × 32
-  cell, not 15 × 33 (`tests/golden.rs` `freetype_cells_are_ghosttys_on_linux`).
+  cell, not 15 × 33 (`tests/suite/golden.rs` `freetype_cells_are_ghosttys_on_linux`).
 
 Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
 
