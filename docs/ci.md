@@ -1,8 +1,8 @@
 # CI
 
-`.github/workflows/ci.yml` runs on every PR, on every push to `main`, and on the version PR's
-branch when `version.yml` starts it. Every job must pass on a PR; nothing is run locally as a gate
-(AGENTS.md). This page covers how the jobs are laid out, what they cache, what each option measured
+`.github/workflows/ci.yml` runs on every PR and on every push to `main`. Every job must pass on a
+PR; nothing is run locally as a gate (AGENTS.md). The version PR is the exception: it runs none of
+these jobs, only `version check` ([The version PR](#the-version-pr)). This page covers how the jobs are laid out, what they cache, what each option measured
 on GitHub's runners, and the timings before and after ticket 083.
 
 ## Jobs
@@ -15,6 +15,7 @@ on GitHub's runners, and the timings before and after ticket 083.
 | `macos` | `xcode-27` | `just test`, then `just ios-check`: clippy for an iPhone and the simulator, the simulator bundle | `macos-ios`, saved |
 | `e2e (macos)` | `xcode-27` | `just e2e --app frontend` in the runner's desktop | `macos-ios`, restored only |
 | `changeset` | `ubuntu-latest` | `changeset status` (`changeset-check.yml`) | none |
+| `versions agree` | `ubuntu-latest` | `scripts/sync-version --check` (`version-check.yml`), on the version PR only | none |
 
 Two macOS jobs per run, not one per check. GitHub allows 5 concurrent macOS jobs per account on the
 Free, Pro and Team plans ([Actions limits](https://docs.github.com/en/actions/reference/limits)), and the
@@ -24,6 +25,25 @@ then the iOS checks, and `e2e (macos)` builds what the scenarios need from the `
 (30–45 s warm) and runs them while the tests do. Before, `macos` ran the tests and then the
 scenarios on the same build, 10.5 to 11.5 minutes, while the `ios` job finished in under 3 and left
 its runner idle.
+
+## The version PR
+
+The "chore: version packages" PR (`docs/release.md` "The flow") changes no code: it bumps the
+version in `package.json`, `Cargo.toml` and `Cargo.lock`, writes `CHANGELOG.md` and deletes the
+changesets. Its only check is `versions agree`, which `version.yml` starts on
+`changeset-release/main` with a dispatch of `version-check.yml` each time it updates the branch:
+`scripts/sync-version --check`, that the three files carry one version. The release builds and
+notarizes the macOS app on the tag, and builds the Linux tarball there too.
+
+Before ticket 089, `version.yml` dispatched all of `ci.yml` there, so every merge to `main` started
+four macOS jobs: `main`'s `macos` and `e2e (macos)`, and the same two on the version branch. With
+GitHub's 5 macOS jobs at a time per account, open PRs then waited for a runner, and some of
+`main`'s macOS jobs were cancelled, never picked up ("not acquired by Runner", the runs for #168
+and #169). Now a merge starts two.
+
+The version PR's `pull_request` runs (`ci`, `changeset check`, `package linux`) wait for an approval,
+since `GITHUB_TOKEN` opened the PR. Each of their jobs skips on `changeset-release/main`, so
+approving one by mistake still builds nothing.
 
 ## Why the macOS job compiled three times
 
@@ -204,8 +224,9 @@ binary per crate (#167). With both, on `main`'s saved `macos-ios` cache, a PR's 
 
 The two macOS jobs finish within ten seconds of each other. That run's `macos` job waited 5 m 03 s
 for a runner, behind other runs' macOS jobs (GitHub's 5 at a time per account), so it took
-11 m 05 s from start to finish: a merge starts `main`'s run and the version PR's at once, four
-macOS jobs, and one more PR fills the fifth.
+11 m 05 s from start to finish: a merge then started `main`'s run and the version PR's at once,
+four macOS jobs, and one more PR filled the fifth. The version PR no longer runs `ci.yml`
+([The version PR](#the-version-pr)), so a merge starts two.
 
 - **`just ios-check` rebuilt ring every time.** `scripts/bundle-ios` sets
   `IPHONEOS_DEPLOYMENT_TARGET`, which ring's build script watches, and the clippy steps didn't, so

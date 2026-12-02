@@ -66,9 +66,14 @@ and the other scripts don't count. A PR that touches those files but changes not
    PR bumps `package.json`, `Cargo.toml` and `Cargo.lock`, writes `CHANGELOG.md` (with links to
    each PR and its author, from `@changesets/changelog-github`) and deletes the changesets. More
    changesets merged to `main` before it lands update the same PR.
-3. A push or PR made with the workflow's `GITHUB_TOKEN` starts no workflows, so `version.yml` starts
-   `ci` on `changeset-release/main` itself (`ci.yml` takes `workflow_dispatch`). The version PR's
-   head commit gets its `ci` check like any other PR. The `changeset check` doesn't run on it.
+3. The version PR changes no code, so its only check is `version check` (`version-check.yml`):
+   `scripts/sync-version --check`, that `package.json`, `Cargo.toml` and `Cargo.lock` carry one
+   version. A push or PR made with the workflow's `GITHUB_TOKEN` starts no workflows, so
+   `version.yml` starts it on `changeset-release/main` itself (a `workflow_dispatch`), and the
+   check lands on the version PR's head commit. `ci`, the `changeset check` and `package linux`
+   don't run on it: their `pull_request` runs wait for an approval, and their jobs skip on
+   `changeset-release/main` if one is approved. No macOS job runs for the version PR; the release
+   builds and notarizes the macOS app on the tag (`docs/ci.md` "The version PR").
 4. Merging the version PR leaves `main` with no changesets. The `version.yml` run for that merge
    checks that the three files agree, then runs `changeset git-tag`, which tags `v<version>`
    (skipped when the tag exists). The action pushes the tag and creates the GitHub Release `v<version>`, its notes

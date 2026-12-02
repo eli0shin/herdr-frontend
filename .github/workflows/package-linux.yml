@@ -29,6 +29,9 @@ concurrency:
 
 jobs:
   package:
+    # Not on the version PR, which changes Cargo.toml and Cargo.lock only for the version: its only
+    # check is `version check` (version-check.yml), and the release builds the tarball on the tag.
+    if: github.head_ref != 'changeset-release/main'
     # The release's runner (release-artifacts.yml `linux`).
     runs-on: ubuntu-24.04
     timeout-minutes: 90
