@@ -61,6 +61,12 @@ opt-level = 3
 [profile.dev.package.memchr]
 opt-level = 3
 
+# `cargo test`'s builds (`just test`, `just e2e`): line tables only for the workspace's own crates,
+# enough for a panic's backtrace to name its files and lines, without the variable and type info
+# a debugger reads, so the test binaries link sooner. Dependencies have none already (above).
+[profile.test]
+debug = "line-tables-only"
+
 # What `just bundle` and `just install` ship: opencode-rune's release profile, the whole program
 # optimised as one (fat LTO, one codegen unit). Against Cargo's default it builds slower (5 m 52 s
 # cold and 2 m 17 s after an app-crate edit, against 1 m 53 s and 7 s) for a smaller binary and

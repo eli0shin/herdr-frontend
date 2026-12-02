@@ -2,18 +2,40 @@ name: setup
 description: >
   What every ci.yml job needs before `just`: the pinned Rust toolchain, the Cargo and
   libghostty-vt caches, the pinned herdr-core for the isolated-core tests (HERDR_TEST_HC), and just.
-  The OS packages are each job's own.
+  The OS packages are each job's own (.github/actions/packages).
+
+inputs:
+  cache:
+    description: >
+      The Cargo cache's name. Jobs that build the same thing name the same cache, and only one of
+      them saves it (`save-cache`), so they share one entry (docs/ci.md "Caches").
+    required: true
+  save-cache:
+    description: >
+      Whether this job saves the Cargo cache. Only runs on main ever save it: a PR restores main's
+      and saves nothing (docs/ci.md "Caches").
+    default: "true"
 
 runs:
   using: composite
   steps:
     - name: toolchain
-      # Installs the channel and components rust-toolchain.toml pins.
+      # Installs the channel and components rust-toolchain.toml pins, then removes every other
+      # toolchain: rust-cache keys its cache on each installed rustc, and the image's own `stable`
+      # changes with each image update, which would leave PRs unable to restore main's cache.
       shell: bash
       run: |
         rustup toolchain install
+        pinned=$(rustup show active-toolchain | cut -d' ' -f1)
+        rustup default "$pinned"
+        for toolchain in $(rustup toolchain list --quiet); do
+          [[ $toolchain == "$pinned" ]] || rustup toolchain uninstall "$toolchain"
+        done
         rustup show
     - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ inputs.cache }}
+        save-if: ${{ inputs.save-cache == 'true' && github.ref == 'refs/heads/main' }}
     - name: libghostty-vt cache
       # The pinned downloads, and on Linux the Zig build of libghostty-vt, that
       # crates/ghostty-vt-sys/build.rs makes and verifies (its cache folder: GHOSTTY_VT_CACHE_DIR).

@@ -1,0 +1,129 @@
+# CI
+
+`.github/workflows/ci.yml` runs on every PR, on every push to `main`, and on the version PR's
+branch when `version.yml` starts it. Every job must pass on a PR; nothing is run locally as a gate
+(AGENTS.md). This page covers how the jobs are laid out, what they cache, what each option measured
+on GitHub's runners, and the timings before and after ticket 083.
+
+## Jobs
+
+| Job | Runner | Runs | Cargo cache |
+| --- | --- | --- | --- |
+| `check` | `ubuntu-latest` | `just test`: pins, fmt, clippy, the tests, the bindings check | `linux`, saved |
+| `e2e (linux)` | `ubuntu-latest` | `just e2e --app frontend` on a headless sway (`docs/e2e.md`) | `linux`, restored only |
+| `tagged-build` | `ubuntu-latest` | `just tagged-build`: libghostty-vt's Zig build at a release tag | `tagged-build` |
+| `macos` | `xcode-27` | `just test`, then `just e2e --app frontend` on the same build | `macos` |
+| `ios` | `xcode-27` | `just ios-check`: clippy for an iPhone and the simulator, the simulator bundle | `ios` |
+| `changeset` | `ubuntu-latest` | `changeset status` (`changeset-check.yml`) | none |
+
+Two macOS jobs per run, not one per check. GitHub allows 5 concurrent macOS jobs per account on the
+Free, Pro and Team plans ([Actions limits](https://docs.github.com/en/actions/reference/limits)), and the
+`macos-26` runners once kept failing to pick jobs up at all (PR #125), which is why the macOS checks
+had become a single job. `just test` and `just e2e` share one build, so they stay one job; the iOS
+app is another target that shares nothing with it, so it runs beside it.
+
+## Why the macOS job compiled three times
+
+Its three steps each paid for a full compile (25+ minutes on PR #159's run 46794052567):
+
+- **`just e2e` selected one package.** It ran `cargo test -p herdr-frontend --test e2e`. Cargo
+  unifies features across the packages it builds, and `crates/ios` turns on herdr-client's `ssh`
+  feature, which adds tokio's `rt-multi-thread` and more. Without the iOS crate in the build, tokio
+  had other features, so tokio, rune, wgpu and the crates built on them built again with their own
+  hashes: 48 crates, 4 m 22 s cold. `just e2e` now runs `cargo test --workspace --test e2e`,
+  the same feature set as `just test`'s `cargo test`, and builds nothing after it (1.5 s).
+- **`just ios-check` builds for other targets.** `aarch64-apple-ios` and `aarch64-apple-ios-sim`
+  share nothing with the macOS build, so this can't be avoided, only moved: it is now the `ios`
+  job, beside `macos` instead of after it.
+- **The cache restored nothing.** Three separate causes:
+  - The repository's rename to `horde` changed the workspace path. A cache's version hashes its
+    paths, so no cache saved under `herdr-frontend/herdr-frontend/target` could be restored again.
+    Only a new save fixes that, which the first `main` run after this change makes.
+  - rust-cache keys a cache on every installed rustc. The runner image ships its own `stable`, and
+    each image update changed the key, so a PR on a newer image than main's last run found nothing
+    (main's `check` cache was `…-17add8f6`, the PR's `…-2c31b657`). The setup action now uninstalls
+    every toolchain except the one `rust-toolchain.toml` pins.
+  - The repository held 10.7 GB of caches against GitHub's 10 GB per repository, so GitHub evicted
+    the oldest ones. Every PR and the version branch saved its own copy of each job's cache
+    (0.3 to 1.5 GB each), pushing out main's.
+
+## Caches
+
+- **Only `main` saves the Cargo caches.** A PR restores main's and saves nothing
+  (`save-if: github.ref == 'refs/heads/main'` in `.github/actions/setup`), so PRs can't evict
+  main's caches and the total stays around 3 GB: `macos` 0.75 GB, `ios` 0.79 GB, `linux` 0.86 GB,
+  `tagged-build` 0.34 GB, plus the libghostty-vt and apt caches. A PR that changes `Cargo.lock`
+  restores main's cache by its prefix and builds only the dependencies that changed.
+- **Jobs that build the same thing share one cache.** `check` and `e2e (linux)` both use `linux`;
+  `just e2e`'s build is a subset of `just test`'s, so only `check` saves it.
+- **rust-cache caches dependencies, not the workspace's crates.** Checkout gives every file a new
+  mtime, and Cargo rebuilds a path crate whose sources are newer than its build, so caching the
+  workspace's own crates would restore nothing usable. rust-cache also sets `CARGO_INCREMENTAL=0`:
+  with no incremental state carried between runs, there's nothing to reuse.
+- **apt's downloads are cached** (`.github/actions/packages`), keyed on the runner image's version
+  and the package list. One run's 21 MB took 5 minutes from a slow Ubuntu mirror; a cached run
+  downloads only the packages whose version changed.
+
+## Options measured
+
+Each was measured on GitHub's runners on a throwaway branch, by running CI there twice: once cold,
+then again with the caches the first run saved, as a PR restores main's.
+
+| Option | Result | Kept |
+| --- | --- | --- |
+| One feature set for `just test` and `just e2e` | macOS e2e build: 4 m 22 s → 1.5 s cold | yes |
+| `ios` as its own job | 9 min out of the macOS job's critical path | yes |
+| Caches saved on `main` only, only the pinned rustc in the key | PRs restore main's cache instead of starting cold | yes |
+| apt cache | "Need to get 0 B/21.3 MB": `packages` 10–15 s, and a slow mirror no longer costs minutes | yes |
+| `[profile.test] debug = "line-tables-only"` | warm `cargo test` build: Linux 1 m 17 s → 44 s, macOS 1 m 44 s → 1 m 38 s | yes |
+| cargo-nextest | test run: Linux 2 m 02 s → 1 m 28 s, macOS 2 m 19 s → 1 m 51 s | no |
+| macOS e2e as a third macOS job | warm run 11 m 29 s → 7 m 29 s (run 46810305811) | no |
+| A faster linker | Already in place: Rust 1.90+ links with rust-lld on x86_64 Linux, macOS uses Apple's ld | n/a |
+| sccache (GHA backend) | Not adopted, reasoning below | no |
+
+- **Line tables only.** Dependencies already build without debug info (`[profile.dev.package."*"]`),
+  so this changes only the workspace's crates, and a panic's backtrace still names its files and
+  lines. Linux gains most: its binaries carry their debug info, which the linker writes into each
+  of the 76 test binaries. macOS leaves debug info in the object files (`split-debuginfo =
+  "unpacked"`), so its links were already light. `cargo clippy` checks without codegen and isn't affected.
+- **cargo-nextest** ran the same tests (1280 on Linux, 1268 on macOS) in their own processes, all
+  binaries at once. The test run is CPU-bound on both runners (lavapipe drawing frames on Linux,
+  4 cores; 3 cores on macOS), so it saved about 30 seconds a job. Not worth it: `just test` would
+  need cargo-nextest installed on every machine and worktree, and the `e2e` and `latency`
+  harnesses can't list tests, so they and the doctests would still need `cargo test`.
+- **A third macOS job for the macOS e2e** (`e2e (macos)`, restoring the `macos` cache, saving
+  none) builds what the scenarios need in 25 s warm and runs them in 6 minutes, beside `macos`
+  (6 m 12 s) instead of after it: the run's slowest job became `e2e (macos)` at 7 m 29 s. It
+  isn't done here because each run would ask for three macOS runners: the 5-job limit holds a
+  second PR's jobs back, and the pickup failures that PR #125 fixed were worse with three.
+- **sccache** caches each compile by content, so unlike rust-cache it could skip the workspace's
+  unchanged crates. But in a warm build every crate except the app's starts and finishes within
+  the first few seconds, beside the app crate, and the time goes to the app crate and the test
+  binaries, which link and aren't cacheable. Its cache would also come out of the same 10 GB.
+
+## Timings
+
+Wall-clock time per job, from start to finish. A run takes as long as its slowest job.
+
+| | Cold before | Cold after | Warm before | Warm after |
+| --- | --- | --- | --- | --- |
+| Run | 46794052567 (PR #159) | 46801757995 | 46759172207 (PR) | 46806683423 |
+| `check` | 14 m 24 s | 13 m 27 s | 4 m 49 s | 3 m 48 s |
+| `e2e (linux)` | 13 m 32 s | 11 m 42 s | 4 m 42 s | 4 m 49 s |
+| `tagged-build` | 3 m 21 s | 4 m 08 s | 3 m 59 s | 4 m 54 s |
+| `macos` | 33 m 23 s | 22 m 58 s | 14 m 12 s | 11 m 29 s |
+| `ios` | (in `macos`) | 11 m 23 s | (in `macos`) | 2 m 01 s |
+| **Run** | **33 m 23 s** | **22 m 58 s** | **14 m 12 s** | **11 m 29 s** |
+
+- **Cold** means no Cargo cache restored: before, the rename had left every cache unreachable;
+  after, a branch's first run. A cold run now happens only when the toolchain or the Rune pin
+  changes everything, or a week without a `main` run expires the caches.
+- **Warm** is a PR run that restored main's caches (before), and a second run on the probe branch
+  that restored its first run's caches (after), with this change's final settings. "Cold after"
+  ran without line tables.
+- **macOS runners vary.** The same cold `cargo test` build took 6 m 02 s on one run and 8 m 48 s on
+  another, so cold macOS times move by a few minutes from run to run.
+- **What's left in the `macos` job** (warm): setup 45 s, clippy 30 s, the test build 1 m 40 s, the
+  tests 2 m 20 s, the bindings check 10 s, then the e2e scenarios, 6 minutes of the 11.5. Of those
+  6, `03-spaces` waits 75 seconds for the dead-space sweep (`crates/model/src/dead_spaces.rs`
+  sweeps every 30 s, and a space must be found dead on two sweeps in a row).
