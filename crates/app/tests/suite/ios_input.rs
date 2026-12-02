@@ -274,11 +274,19 @@ fn the_keyboard_put_away_by_the_system_stays_away() {
 #[test]
 fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     use herdr_frontend::ios::Request;
-    let (mut rt, _) = runtime("select");
+    let (mut rt, fake, _) = runtime_with_core("select");
     let key = focused_pane_key(&rt);
-    // On a word of the Neovim fixture: the row at the pane's middle, above the key bar, is blank.
+    // Every row one word, whatever the font's rows and columns: wrapping off, a run of letters
+    // longer than any row.
+    let pane = rt.state.model.focused_pane().unwrap();
+    let address = rt.state.model.world().address_of(&pane).unwrap().to_owned();
+    let mut screen = b"\x1bc\x1b[?7l".to_vec();
+    for row in 1..=100 {
+        screen.extend_from_slice(format!("\x1b[{row};1H{}", "w".repeat(300)).as_bytes());
+    }
+    fake.output(&address, &screen);
+    frames(&mut rt, 3);
     let (x, y) = rt.find(&key).unwrap();
-    let y = y - 40.0;
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     for _ in 0..50 {
         rt.invalidate();
@@ -326,7 +334,7 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     assert!(
         requests
             .iter()
-            .any(|r| matches!(r, Request::Copy(t) if !t.is_empty())),
+            .any(|r| matches!(r, Request::Copy(t) if !t.is_empty() && t.chars().all(|c| c == 'w'))),
         "{requests:?}"
     );
     assert!(rt.state.ios().unwrap().selection.is_none());
