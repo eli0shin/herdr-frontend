@@ -71,6 +71,8 @@ It follows how the code is divided:
   ones, CoreText and font discovery (`target_vendor = "apple"`) macOS's and iOS's, and the iOS
   host (`crates/ios/src/host/`, `app.rs`) `just ios-check` plus `check` for cargo fmt, which
   `just ios-check` doesn't run.
+- **The iOS bundle's files** run `just ios-check`, which builds the simulator's bundle: the Icon
+  Composer icon, `LICENSE` and `THIRD-PARTY-NOTICES.md`.
 - **Tests, examples and `#[cfg(test)]` modules** run `just test` on both, not the scenarios or
   iOS: a crate's tests may read another crate's files, but all of them run in `just test`. The
   scenarios and their harness (`crates/app/tests/e2e/`) run both e2e parts and `just test`, whose
@@ -78,7 +80,7 @@ It follows how the code is divided:
 - **Each script CI runs** runs the part that runs it (`scripts/headless-wayland` the Linux
   scenarios, `scripts/bundle-ios` iOS, `scripts/sync-version` and the pin check `just test`);
   every other script is run by hand or by a release, and runs nothing.
-- **Nothing runs** for docs, changesets, the changelog, licenses, prototypes, the other workflows,
+- **Nothing runs** for docs, changesets, the changelog, `licenses/`, prototypes, the other workflows,
   bun's lock, or the release-only assets (the macOS icon files and entitlements).
 
 Run it on a change to see what it runs: `scripts/ci-affected diff origin/main`, or

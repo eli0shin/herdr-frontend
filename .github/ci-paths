@@ -117,13 +117,15 @@ crates/herdr-shared/**                              app
 crates/model/**                                     app
 crates/terminal/**                                  app
 
+# scripts/bundle-ios copies these into the iOS bundle.
+LICENSE                                             ios
+THIRD-PARTY-NOTICES.md                              ios
+
 # Nothing builds, tests or runs these.
 docs/**                                             none
 .changeset/**                                       none
 CHANGELOG.md                                        none
 README.md                                           none
 AGENTS.md                                           none
-LICENSE                                             none
 licenses/**                                         none
-THIRD-PARTY-NOTICES.md                              none
 prototypes/**                                       none
