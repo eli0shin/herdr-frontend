@@ -24,7 +24,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::apps::{App, Which};
+use crate::apps::{App, Rest, Which};
 use crate::isolated::Core;
 use crate::report::{Shot, StepRecord};
 use crate::seed::World;
@@ -364,8 +364,9 @@ fn drive(
     Ok((done, ok))
 }
 
-/// Lets the window settle, then saves its screenshot and what it reports: `ls` and `status`
-/// for both, and herdr-frontend's element tree, which it checks against `expect`.
+/// Lets the window settle and show what `expect` asks for (up to the settle time), then saves its
+/// screenshot and what it reports: `ls` and `status` for both, and herdr-frontend's element
+/// tree, which it checks against `expect`.
 #[allow(clippy::too_many_arguments)]
 fn capture(
     run: &Run,
@@ -377,7 +378,9 @@ fn capture(
     action: String,
     ok: bool,
 ) -> Shot {
-    let settled = app.settle(run.settle);
+    let settled = app.settle_until(run.settle, Rest::STEP, |tree| {
+        expect.is_none_or(|expect| unmet(expect, tree).is_empty())
+    });
     let base = format!("{i:02}-{}.{}", slug(name), app.which.slug());
     let mut shot = Shot {
         action,

@@ -288,10 +288,20 @@ impl App {
         self.probe(&json!({"tree": true}))
     }
 
-    /// Waits for the window to come to rest. herdr-frontend is at rest when the tree of its
-    /// drawn frames stays the same for half a second (up to `max`), leaving out the working
-    /// spinners' frames ([`at_rest`]); Herdr app gets `max`. True when it came to rest.
+    /// Waits for the window to come to rest, as `just latency` does before it measures: the
+    /// tree of herdr-frontend's drawn frames the same for half a second (up to `max`), leaving
+    /// out the working spinners' frames ([`at_rest`]); Herdr app gets `max`. True when it came
+    /// to rest.
+    #[allow(dead_code)]
     pub fn settle(&self, max: Duration) -> bool {
+        self.settle_until(max, Rest::QUIET, |_| true)
+    }
+
+    /// Waits for herdr-frontend's window to come to rest as `rest` says, and for its drawn tree
+    /// to meet `wanted` (a step's `expect`), up to `max`; Herdr app gets `max`. While the tree
+    /// doesn't meet `wanted` it keeps waiting, so a step whose effect lands late (output from
+    /// the core, a redraw) is captured once it has. True when the window was at rest at the end.
+    pub fn settle_until(&self, max: Duration, rest: Rest, wanted: impl Fn(&Value) -> bool) -> bool {
         if self.which == Which::HerdrApp {
             std::thread::sleep(max);
             return true;
@@ -299,20 +309,23 @@ impl App {
         let start = Instant::now();
         let mut last: Option<Vec<Value>> = None;
         let mut since = Instant::now();
-        std::thread::sleep(Duration::from_millis(250));
+        let mut met = false;
+        std::thread::sleep(rest.first);
         while start.elapsed() < max.max(Duration::from_secs(1)) {
-            let elements = self.tree().ok().map(|t| at_rest(&t));
+            let tree = self.tree().ok();
+            let elements = tree.as_ref().map(at_rest);
             if elements.is_some() && elements == last {
-                if since.elapsed() >= Duration::from_millis(500) {
+                if met && since.elapsed() >= rest.quiet {
                     return true;
                 }
             } else {
+                met = tree.as_ref().is_some_and(&wanted);
                 last = elements;
                 since = Instant::now();
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(rest.poll);
         }
-        false
+        last.is_some() && since.elapsed() >= rest.quiet
     }
 
     /// Saves the whole window as a PNG: `screencapture -l <window>` for herdr-frontend on macOS
@@ -513,6 +526,33 @@ impl Drop for App {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+/// When a window counts as at rest ([`App::settle_until`]).
+#[derive(Clone, Copy)]
+pub struct Rest {
+    /// Before the first look at the tree.
+    pub first: Duration,
+    /// How long the tree must stay the same.
+    pub quiet: Duration,
+    /// Between looks.
+    pub poll: Duration,
+}
+
+impl Rest {
+    /// A scenario step's capture: the tree the same for 200 ms, looked at every 50 ms, from the
+    /// start. A step's `expect` covers what lands later ([`App::settle_until`]).
+    pub const STEP: Rest = Rest {
+        first: Duration::ZERO,
+        quiet: Duration::from_millis(200),
+        poll: Duration::from_millis(50),
+    };
+    /// Half a second without a change, for `just latency` to measure from.
+    pub const QUIET: Rest = Rest {
+        first: Duration::from_millis(250),
+        quiet: Duration::from_millis(500),
+        poll: Duration::from_millis(100),
+    };
 }
 
 /// The elements of a drawn `tree` that settle compares: all but the working spinners' frames.
