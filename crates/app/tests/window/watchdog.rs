@@ -34,9 +34,9 @@ struct Step {
     window: Option<Window>,
     started: Instant,
     deadline: Instant,
-    /// The watchdog's report, once the step passed its deadline: the step fails with it when
-    /// its call returns.
-    hung: Option<String>,
+    /// Whether the watchdog found the test hung: marked before it stops anything, so the step
+    /// fails with the test's report ([`REPORTS`]) however soon its call returns.
+    hung: bool,
 }
 
 /// The window as a step last saw it.
@@ -50,6 +50,12 @@ static STEPS: Mutex<BTreeMap<u64, Step>> = Mutex::new(BTreeMap::new());
 static CHANGED: Condvar = Condvar::new();
 static NEXT: Mutex<u64> = Mutex::new(0);
 static START: Once = Once::new();
+/// The watchdog's report on each hung test, by its thread, once written.
+static REPORTS: Mutex<Vec<(ThreadId, String)>> = Mutex::new(Vec::new());
+static REPORTED: Condvar = Condvar::new();
+/// How long a hung step waits for its test's report: the watchdog stops the test's cores first,
+/// each `hc server stop` given up to a minute.
+const REPORT_WAIT: Duration = Duration::from_secs(300);
 
 fn steps() -> MutexGuard<'static, BTreeMap<u64, Step>> {
     STEPS.lock().unwrap_or_else(|e| e.into_inner())
@@ -82,7 +88,7 @@ pub fn watch(what: impl Into<String>, limit: Duration) -> Watched {
         window: None,
         started: now,
         deadline: now + limit,
-        hung: None,
+        hung: false,
     };
     steps().insert(id, step);
     CHANGED.notify_all();
@@ -169,12 +175,25 @@ impl Drop for Watched {
         CHANGED.notify_all();
         // The call the watchdog found hung returned: the test fails with its report, unless it
         // is failing already.
-        if let Some(report) = step.and_then(|s| s.hung)
-            && !std::thread::panicking()
-        {
-            panic!("{report}");
+        if step.is_some_and(|s| s.hung) && !std::thread::panicking() {
+            panic!("{}", report(std::thread::current().id()));
         }
     }
+}
+
+/// The watchdog's report on the test on `thread`, waiting until it's written: stopping the
+/// test's cores can free its call before the watchdog is done.
+fn report(thread: ThreadId) -> String {
+    let reports = REPORTS.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut reports, _) = REPORTED
+        .wait_timeout_while(reports, REPORT_WAIT, |r| {
+            !r.iter().any(|(t, _)| *t == thread)
+        })
+        .unwrap_or_else(|e| e.into_inner());
+    let found = reports.iter().position(|(t, _)| *t == thread);
+    found.map(|i| reports.remove(i).1).unwrap_or_else(|| {
+        format!("window test watchdog: a step never returned (no report after {REPORT_WAIT:?})")
+    })
 }
 
 /// What the window shows: its core connection, its spaces, and its `status`.
@@ -241,7 +260,7 @@ fn guard() {
     let mut steps = steps();
     loop {
         let now = Instant::now();
-        let waiting = steps.values().filter(|s| s.hung.is_none());
+        let waiting = steps.values().filter(|s| !s.hung);
         let Some(first) = waiting.map(|s| s.deadline).min() else {
             steps = CHANGED.wait(steps).unwrap_or_else(|e| e.into_inner());
             continue;
@@ -255,7 +274,7 @@ fn guard() {
         }
         let Some(thread) = steps
             .values()
-            .find(|s| s.hung.is_none() && s.deadline <= now)
+            .find(|s| !s.hung && s.deadline <= now)
             .map(|s| s.thread)
         else {
             continue;
@@ -271,12 +290,11 @@ fn guard() {
         for step in running {
             text.push_str(&format!("also running: {}\n", describe(step)));
         }
-        // Every step of the test fails with the report; none sets the watchdog off again.
-        let ids: Vec<u64> = steps
-            .iter()
-            .filter(|(_, s)| s.thread == thread)
-            .map(|(id, _)| *id)
-            .collect();
+        // Every step of the test fails with the report, marked before its cores stop and free the
+        // call; none sets the watchdog off again.
+        for step in steps.values_mut().filter(|s| s.thread == thread) {
+            step.hung = true;
+        }
         drop(steps);
         text.push_str(alive(thread).trim_start_matches('\n'));
         text.push('\n');
@@ -289,11 +307,11 @@ fn guard() {
         text.push_str("killed the test's child processes; it fails when the hung call returns\n");
         // Past the test harness's capture, which would keep this until the test ends.
         let _ = std::io::stderr().write_all(text.as_bytes());
+        REPORTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((thread, text));
+        REPORTED.notify_all();
         steps = self::steps();
-        for id in ids {
-            if let Some(step) = steps.get_mut(&id) {
-                step.hung = Some(text.clone());
-            }
-        }
     }
 }

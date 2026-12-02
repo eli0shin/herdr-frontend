@@ -56,4 +56,5 @@ mod top_bar;
 mod two_viewers;
 mod updates;
 mod version;
+mod watchdog;
 mod window_control;
