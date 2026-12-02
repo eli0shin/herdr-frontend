@@ -1,5 +1,15 @@
 # herdr-frontend
 
+## 0.4.1
+
+### Patch Changes
+
+- [#172](https://github.com/eli0shin/horde/pull/172) [`8846c2c`](https://github.com/eli0shin/horde/commit/8846c2cfac017c38a84d11aa6b04c199a096d9d5) Thanks [@eli0shin](https://github.com/eli0shin)! - On iPhone and iPad the key bar has Shift and End, right before the arrow keys. Shift works like ctrl, opt and cmd: tap it once for the next key, or twice to keep it on until you tap it again. It sends real Shift to the terminal, the same as the desktop: Shift with the arrows, Shift+Tab, Shift+Return, Shift+End, capital letters and shifted symbols, and with ctrl, opt or cmd. End sends the End key. Capitals and symbols like `:` typed with the on-screen keyboard's own Shift now reach programs that use the kitty keyboard protocol as shifted keys, instead of as their lowercase key.
+  
+  The iPad key bar now works like the iPhone's. It stays under the terminal with the keyboard up or down, its keys, paste and share scroll sideways when they don't fit, and a keyboard button pinned on the right puts the keyboard away or brings it back. That button replaces the iPad's Hide key. While a hardware keyboard is connected, the key bar is hidden on iPhone and iPad and the terminal gets the space. It comes back when the keyboard disconnects, with the on-screen keyboard as it was.
+
+- [#163](https://github.com/eli0shin/horde/pull/163) [`c313e02`](https://github.com/eli0shin/horde/commit/c313e02e4cdabc87ea7c176c764096b225f3f7d1) Thanks [@eli0shin](https://github.com/eli0shin)! - Horde no longer quits when the terminal or `hc exec` it was opened from ends. `open Horde.app` passes that terminal's environment to the app, and herdr-core ends every process that still carries an ended exec's `HC_SCOPE` token. The window now starts itself again without the terminal's variables (`HC_SCOPE`, `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET`, `OSC7577_TOKEN`) before anything else runs. The `horde` CLI keeps them, as before.
+
 ## 0.4.0
 
 ### Minor Changes
