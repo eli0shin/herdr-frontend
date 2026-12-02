@@ -584,8 +584,9 @@ impl State {
         }
     }
 
-    /// The system put the on-screen keyboard away (its dismiss key, a hardware keyboard): it
-    /// stays away until the terminal is tapped again.
+    /// The person put the on-screen keyboard away (its dismiss key): it stays away until the
+    /// terminal is tapped again. A hardware keyboard taking its place isn't this: the host
+    /// doesn't call it then, so the keyboard comes back as it was when that one goes away.
     /// `focused` is the element that had the focus then: a text field keeps the keyboard away too,
     /// until the next tap or until the focus moves.
     pub fn ios_keyboard_dismissed(&mut self, focused: Option<&str>) {
