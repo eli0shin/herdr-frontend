@@ -19,6 +19,11 @@ test: check-pins
     cargo clippy --locked -p ghostty-vt-sys --all-targets --features bindgen -- -D warnings
     just bindings --check
 
+# Build `just test`'s tests without running them, which builds `just e2e`'s too (CI's macos job runs
+# the scenarios beside the tests this way; docs/ci.md).
+test-build:
+    cargo test --locked --no-run
+
 # Open the app window.
 run *args:
     cargo run -p herdr-frontend -- {{args}}

@@ -44,7 +44,7 @@ may tile the Herdr app window, so its screenshots can be a different size from H
 ## On CI
 
 `ci.yml` runs `just e2e --app frontend` on every PR, on a macOS 27 runner (Apple silicon, the
-`xcode-27` image, the `e2e (macos)` job, beside `macos`'s `just test`) and on Linux (the
+`xcode-27` image, in the `macos` job, beside its `just test` and `just ios-check`; `docs/ci.md`) and on Linux (the
 `e2e (linux)` job), with the pinned `hc` (`HERDR_TEST_HC`). Herdr app isn't on the runners, so CI never compares: it checks
 that Horde opens on each seeded core, does every step, captures every step, and shows
 what each `expect` asks for. Any of those failing fails the job.
