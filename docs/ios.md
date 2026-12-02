@@ -308,7 +308,7 @@ The one-time setup in App Store Connect, done once by the account holder:
 
 ## Testing
 
-- CI's `ios` job (macOS 27, Xcode 27), beside the `macos` job, runs `just ios-check`: clippy on the
+- CI's `macos` job (macOS 27, Xcode 27) runs `just ios-check` after `just test`: clippy on the
   app for an iPhone and the simulator, the host included, and builds the simulator's bundle with
   its icon.
 
