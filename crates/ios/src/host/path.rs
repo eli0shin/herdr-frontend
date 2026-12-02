@@ -31,7 +31,12 @@ unsafe extern "C" {
         block: &block2::DynBlock<dyn Fn(*mut c_void) -> Bool>,
     );
     fn nw_interface_get_name(interface: *mut c_void) -> *const c_char;
+    fn nw_path_uses_interface_type(path: *mut c_void, kind: c_int) -> bool;
+    fn nw_path_is_expensive(path: *mut c_void) -> bool;
 }
+
+/// `nw_interface_type_t`'s Wi-Fi, cellular and wired, for the trace.
+const KINDS: [(c_int, &str); 3] = [(1, "wifi"), (2, "cellular"), (3, "wired")];
 
 thread_local! {
     /// The path as last reported: main thread only, where the monitor reports.
@@ -50,7 +55,7 @@ pub(crate) fn watch() {
         }
         let main = std::ptr::from_ref(dispatch2::DispatchQueue::main()).cast::<c_void>();
         nw_path_monitor_set_queue(monitor, main);
-        let handler = RcBlock::new(|path: *mut c_void| changed(read(path)));
+        let handler = RcBlock::new(|path: *mut c_void| changed(read(path), describe(path)));
         nw_path_monitor_set_update_handler(monitor, &handler);
         nw_path_monitor_start(monitor);
     }
@@ -87,10 +92,32 @@ fn read(path: *mut c_void) -> Path {
     }
 }
 
+/// The interface types `path` uses and whether it's expensive, for `HORDE_IOS_TRACE`;
+/// empty with tracing off.
+fn describe(path: *mut c_void) -> String {
+    if path.is_null() || !super::trace::on() {
+        return String::new();
+    }
+    // SAFETY: `path` is valid for the update handler's call, which this runs within.
+    let (uses, expensive): (Vec<&str>, bool) = unsafe {
+        (
+            KINDS
+                .iter()
+                .filter(|(kind, _)| nw_path_uses_interface_type(path, *kind))
+                .map(|(_, name)| *name)
+                .collect(),
+            nw_path_is_expensive(path),
+        )
+    };
+    format!("uses [{}], expensive {expensive}", uses.join(", "))
+}
+
 /// The monitor reported `now`: the host hears about a change that matters.
-fn changed(now: Path) {
+fn changed(now: Path, described: String) {
     let before = LAST.with(|last| last.replace(Some(now.clone())));
-    if network::matters(before.as_ref(), &now) {
+    let matters = network::matters(before.as_ref(), &now);
+    super::with_host(|host| host.path_reported(&now, &described, matters));
+    if matters {
         super::with_host(|host| host.network_changed(&now));
     }
 }

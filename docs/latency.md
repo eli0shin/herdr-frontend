@@ -57,6 +57,9 @@ HORDE_LATENCY=/tmp/hfe-latency.jsonl ~/Applications/Horde.app/Contents/MacOS/hor
 just latency --summarize /tmp/hfe-latency.jsonl
 ```
 
+On iOS, a relative path is in the app's container (`docs/ios.md` "Testing"), and the trace stops
+at `built`, as the UIKit host doesn't run the frame hooks `drawn` and `presented` come from.
+
 Real input carries the `os` stage, so that report also has "OS event to on screen". A hub or a
 keyboard adds its delay before the OS stamps the event, so the trace leaves that out.
 

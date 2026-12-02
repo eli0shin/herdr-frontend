@@ -182,5 +182,7 @@ define_class!(
 /// network for it.
 pub(crate) fn install(host: Host) {
     HOST.with(|slot| *slot.borrow_mut() = Some(host));
+    // The trace's clock starts with the host.
+    trace::on();
     path::watch();
 }

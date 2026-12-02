@@ -366,6 +366,16 @@ impl Host {
         self.trace.note("core let go");
     }
 
+    /// The path monitor reported `path` (`described` for the trace): `HORDE_IOS_TRACE`
+    /// notes every report, whether it `matters` or not.
+    pub fn path_reported(&mut self, path: &Path, described: &str, matters: bool) {
+        self.trace.note(&format!(
+            "path: satisfied {}, interfaces [{}], {described}, matters {matters}",
+            path.satisfied,
+            path.interfaces.join(", ")
+        ));
+    }
+
     /// The device's network changed in a way that matters ([`crate::network::matters`]): the
     /// core's connection is tested, or replaced at once if it can't carry on.
     pub fn network_changed(&mut self, path: &Path) {
