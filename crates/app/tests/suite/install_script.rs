@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
+use crate::support::child;
+
 const VERSION: &str = "9.9.9";
 const DMG: &str = "horde-9.9.9-macos.dmg";
 
@@ -24,7 +26,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn ok(command: &mut Command) {
-    let out = command.output().unwrap();
+    let out = child::output(command);
     assert!(out.status.success(), "{command:?}: {}", text(&out.stderr));
 }
 
@@ -173,7 +175,7 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
     for (key, value) in env {
         command.env(key, value);
     }
-    command.output().unwrap()
+    child::output(&mut command)
 }
 
 /// `~/Applications` in [`install`]'s scratch home: where the app goes.
@@ -196,10 +198,7 @@ fn linked(root: &Path) -> PathBuf {
 
 /// The version the installed app's binary reports.
 fn reports(app: &Path) -> String {
-    let out = Command::new(app.join("Contents/MacOS/horde"))
-        .arg("--version")
-        .output()
-        .unwrap();
+    let out = child::output(Command::new(app.join("Contents/MacOS/horde")).arg("--version"));
     text(&out.stdout).trim().to_owned()
 }
 
@@ -411,7 +410,7 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
     struct Writable(PathBuf);
     impl Drop for Writable {
         fn drop(&mut self) {
-            let _ = Command::new("chmod").arg("755").arg(&self.0).status();
+            let _ = child::output(Command::new("chmod").arg("755").arg(&self.0));
             let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
         }
     }

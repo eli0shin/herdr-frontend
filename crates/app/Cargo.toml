@@ -106,6 +106,6 @@ path = "tests/latency/main.rs"
 harness = false
 
 [dev-dependencies]
-# Counts a child's open files, in the updates' race test (`tests/update_race.rs`). The version
+# Counts a child's open files, in the updates' race test (`tests/suite/update_race.rs`). The version
 # herdr-client uses.
 libc = "0.2.191"

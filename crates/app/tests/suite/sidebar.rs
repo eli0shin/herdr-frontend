@@ -3,6 +3,7 @@
 //! the order it publishes, and the shared state it keeps in the home.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::{self, agents_core};
@@ -16,28 +17,24 @@ use model::agents::{Row, Sort};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 
-/// A Herdr app home with its own values, which herdr-frontend must never read (`AGENTS.md`):
-/// a fresh home starts from the defaults whatever it holds.
+use crate::own_process;
+
+/// A Herdr app home with its own values, which herdr-frontend must never read (`AGENTS.md`).
+/// The test that checks it runs in a process of its own with `HERDR_APP_HOME` naming it
+/// (`own_process`), as Herdr app would find it.
 fn decoy_herdr_app() -> PathBuf {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    let dir =
-        std::env::temp_dir().join(format!("herdr-frontend-sidebar-app-{}", std::process::id()));
-    ONCE.call_once(|| {
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("layouts/.state")).unwrap();
-        std::fs::write(
-            dir.join(SHARED),
-            r#"{"agents.sort": "grouped", "space.colors": {"sp-2": "ansi1"}}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("layouts/.state/eli.json"),
-            r#"{"nodes": {"sidebar": {"size": {"px": 420.0}, "hidden": true}}}"#,
-        )
-        .unwrap();
-        // SAFETY: set once, before any thread of this test binary reads it.
-        unsafe { std::env::set_var("HERDR_APP_HOME", &dir) };
-    });
+    let dir = scratch("app");
+    std::fs::create_dir_all(dir.join("layouts/.state")).unwrap();
+    std::fs::write(
+        dir.join(SHARED),
+        r#"{"agents.sort": "grouped", "space.colors": {"sp-2": "ansi1"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("layouts/.state/eli.json"),
+        r#"{"nodes": {"sidebar": {"size": {"px": 420.0}, "hidden": true}}}"#,
+    )
+    .unwrap();
     dir
 }
 
@@ -53,7 +50,6 @@ fn scratch(name: &str) -> PathBuf {
 
 /// A runtime on the agents core, settled and laid out; with a home when given one.
 fn runtime_with(home: Option<&Path>) -> (Runtime<State>, Fake) {
-    decoy_herdr_app();
     let fake = agents_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     if let Some(dir) = home {
@@ -425,6 +421,30 @@ fn the_edge_drags_the_width_between_200_and_600() {
 
 #[test]
 fn a_fresh_home_starts_from_the_defaults_and_keeps_its_own_after() {
+    let decoy = decoy_herdr_app();
+    own_process::run(
+        FRESH_HOME,
+        &[("HERDR_APP_HOME", decoy.as_os_str())],
+        Duration::from_secs(120),
+    );
+    let _ = std::fs::remove_dir_all(&decoy);
+}
+
+const FRESH_HOME: &str = "sidebar::a_fresh_home_starts_from_the_defaults_with_herdr_app_home_set";
+
+#[test]
+#[ignore = "runs in a process of its own, from a_fresh_home_starts_from_the_defaults_and_keeps_…"]
+fn a_fresh_home_starts_from_the_defaults_with_herdr_app_home_set() {
+    if own_process::skip(FRESH_HOME) {
+        return;
+    }
+    let decoy = PathBuf::from(std::env::var_os("HERDR_APP_HOME").expect("the decoy"));
+    // With no home, nothing comes from Herdr app's either.
+    let (rt, _) = runtime();
+    assert_eq!(rt.state.shared.sort(), Sort::Priority);
+    assert_eq!(element(&rt, "sidebar").unwrap().rect[2], 366.0);
+    drop(rt);
+
     let dir = scratch("home");
     let (mut rt, _) = runtime_with(Some(&dir));
     // Nothing comes from Herdr app's home: priority, the 366 pt sidebar, colors assigned afresh.
@@ -448,8 +468,7 @@ fn a_fresh_home_starts_from_the_defaults_and_keeps_its_own_after() {
     let file = eventually(&dir, SHARED, |v| v["sidebar.hidden"] == true);
     assert_eq!(file["agents.sort"], "grouped");
     let app_file: Value =
-        serde_json::from_str(&std::fs::read_to_string(decoy_herdr_app().join(SHARED)).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(decoy.join(SHARED)).unwrap()).unwrap();
     assert!(app_file.get("dotfiles.agents.order").is_none());
 
     // The next run reads the home's own file.
@@ -463,7 +482,6 @@ fn a_fresh_home_starts_from_the_defaults_and_keeps_its_own_after() {
 
 #[test]
 fn with_no_agents_the_list_says_how_they_show_up() {
-    decoy_herdr_app();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     rt.state.with_settings(Settings::fixture());
     rt.state.connect(Box::new(fixtures::demo_core()));
@@ -476,7 +494,6 @@ fn with_no_agents_the_list_says_how_they_show_up() {
 
 #[test]
 fn the_edge_follows_the_pointer_at_any_zoom() {
-    decoy_herdr_app();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     rt.state.with_settings(Settings {
         zoom: 2.0,

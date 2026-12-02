@@ -898,7 +898,7 @@ That gives the renderer two requirements:
      our own RESIZE resizes the local terminal as it's sent, not when its event comes back. A
      full-screen program redraws once, as soon as the core applies the grid, and that redraw can
      arrive before the event. Parsed at the old width, it stays torn until the program redraws
-     again (ticket 047, `crates/app/tests/resize_redraw.rs`). A size another viewer sets is still
+     again (ticket 047, `crates/app/tests/suite/resize_redraw.rs`). A size another viewer sets is still
      followed from its event, so output around that change can be parsed at the old width. That
      is a known limit for non-observe viewers.
    - **Observers (`observe: true, resize_notifications: true`, for hidden panes):** resize on

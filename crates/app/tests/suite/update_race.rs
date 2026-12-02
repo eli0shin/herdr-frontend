@@ -3,11 +3,13 @@
 //! makes a child's pipes inherits them, as the window's `hc connect` once inherited `curl`'s, and
 //! reading a pipe to its end then waits for that unrelated child.
 //!
-//! A binary of its own: the spawner here starts children without the process-wide lock on
-//! purpose, and those children would also hold the sockets and pipes of any other test running
-//! in the same process. One test, so the variables it sets aren't read by another test's thread.
+//! Each race runs in a process of its own (`own_process`): the spawner here starts children
+//! without the process-wide lock on purpose, and those children would also hold the sockets and
+//! pipes of any other test running in the same process. The release URL and the `PATH` each race
+//! runs with go to that process, not this one's environment.
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -15,6 +17,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use herdr_frontend::update::{RELEASE_URL_VAR, Release, Version, stage};
+
+use crate::own_process;
 
 /// Threads that keep starting children without `herdr_client::process::spawn`'s lock, as an
 /// unrelated `hc connect` once did. Each child that inherited anything is kept running for a
@@ -125,6 +129,15 @@ fn scratch() -> PathBuf {
     dir
 }
 
+/// Where each race stages: the folder its parent made, beside `latest.json`.
+fn stage_dir() -> PathBuf {
+    let json = std::env::var(RELEASE_URL_VAR).expect("the release URL, from the parent test");
+    Path::new(json.strip_prefix("file://").expect("a file URL")).with_file_name("update")
+}
+
+/// Generous: each of a race's 300 runs fails its own test at 10 s.
+const RACE_TIMEOUT: Duration = Duration::from_secs(600);
+
 #[test]
 fn the_check_and_the_download_finish_while_another_thread_starts_long_lived_children() {
     let dir = scratch();
@@ -137,12 +150,34 @@ fn the_check_and_the_download_finish_while_another_thread_starts_long_lived_chil
         "assets": [{ "name": download }, { "name": format!("{download}.sha256") }],
     });
     std::fs::write(&json, release.to_string()).unwrap();
-    // SAFETY: set before this binary's only test starts a thread.
-    unsafe { std::env::set_var(RELEASE_URL_VAR, format!("file://{}", json.display())) };
-    let update = dir.join("update");
+    let url = format!("file://{}", json.display());
+    let url = (RELEASE_URL_VAR, OsStr::new(&url));
 
     // The check: `curl` reads the release.
-    let stage_dir = update.clone();
+    own_process::run(
+        "update_race::the_check_races_long_lived_children",
+        &[url],
+        RACE_TIMEOUT,
+    );
+
+    // The download: `install.sh` runs, and with no `PATH` fails at once, at its first check
+    // (`uname`), so it can run as often as the check.
+    let no_bin = dir.join("no-bin");
+    own_process::run(
+        "update_race::the_download_races_long_lived_children",
+        &[url, ("PATH", no_bin.as_os_str())],
+        RACE_TIMEOUT,
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "runs in a process of its own, from the_check_and_the_download_finish_…"]
+fn the_check_races_long_lived_children() {
+    if own_process::skip("update_race::the_check_races_long_lived_children") {
+        return;
+    }
+    let stage_dir = stage_dir();
     races(300, move || {
         assert_eq!(
             Release::latest(&stage_dir),
@@ -152,15 +187,17 @@ fn the_check_and_the_download_finish_while_another_thread_starts_long_lived_chil
             })
         );
     });
+}
 
-    // The download: `install.sh` runs, and with no `PATH` fails at once, at its first check
-    // (`uname`), so it can run as often as the check.
-    // SAFETY: the check's threads have all ended.
-    unsafe { std::env::set_var("PATH", dir.join("no-bin")) };
-    let stage_dir = update.clone();
+#[test]
+#[ignore = "runs in a process of its own, from the_check_and_the_download_finish_…"]
+fn the_download_races_long_lived_children() {
+    if own_process::skip("update_race::the_download_races_long_lived_children") {
+        return;
+    }
+    let stage_dir = stage_dir();
     races(300, move || {
         let why = stage(&stage_dir, &Version::parse("0.1.5").unwrap()).unwrap_err();
         assert!(why.starts_with("needs uname"), "{why}");
     });
-    let _ = std::fs::remove_dir_all(&dir);
 }

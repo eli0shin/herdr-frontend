@@ -5,6 +5,8 @@
 use std::path::Path;
 use std::process::Command;
 
+use crate::support::child;
+
 #[test]
 fn version_prints_the_released_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -22,7 +24,7 @@ fn version_prints_the_released_version() {
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_horde"), &link).unwrap();
 
     for command in [Path::new(env!("CARGO_BIN_EXE_horde")), &link] {
-        let output = Command::new(command).arg("--version").output().unwrap();
+        let output = child::output(Command::new(command).arg("--version"));
         assert!(output.status.success(), "{output:?}");
         assert!(output.stderr.is_empty(), "{output:?}");
         assert_eq!(

@@ -7,20 +7,17 @@
 //! terminal on the core the app is connected to, and whole to one on a machine that core added,
 //! each landing there with its bytes. Without an `hc` those skip, except under CI.
 
-#[path = "../../herdr-client/tests/support/mod.rs"]
-mod support;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::support::IsolatedCore;
 use herdr_client::{ConnectOptions, Connection};
 use herdr_frontend::fixtures::machines_core;
 use herdr_frontend::link::{Fake, Link, Live, News, Out, PUT_MAX_BYTES, PutFailed, Upload};
 use herdr_frontend::{SIZE, State, app};
 use herdr_proto::methods::TerminalRun;
 use rune::{ClipboardContent, Env, Runtime};
-use support::IsolatedCore;
 
 /// The terminal on devbox the tests send to, in the space they show.
 const THERE: &str = "devbox/t2";

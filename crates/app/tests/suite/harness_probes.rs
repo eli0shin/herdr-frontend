@@ -7,15 +7,14 @@
 //! The core is a `test-*` session with scratch dirs under `/tmp` (herdr-client's test support),
 //! never the person's. Without an `hc` the test skips, except under CI.
 
-#[path = "../../herdr-client/tests/support/mod.rs"]
-mod support;
-mod window;
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::support::IsolatedCore;
+use crate::window::watchdog::watch;
+use crate::window::{HANG, Scratch, WAIT, Window, connect, run, set_layout};
 use herdr_frontend::control::SOCKET;
 use herdr_frontend::fixtures::{pane, split, tab};
 use herdr_frontend::home::Home;
@@ -23,9 +22,6 @@ use herdr_frontend::link::Live;
 use herdr_frontend::{SIZE, State, live_with};
 use rune::{Env, Runtime};
 use serde_json::{Value, json};
-use support::IsolatedCore;
-use window::watchdog::watch;
-use window::{HANG, Scratch, WAIT, Window, connect, run, set_layout};
 
 /// The whole app on `core`, serving `home`'s socket, with or without the harness requests.
 fn open(core: &IsolatedCore, home: &Path, probes: bool) -> Window {

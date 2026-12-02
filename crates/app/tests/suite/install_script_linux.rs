@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
+use crate::support::child;
+
 const VERSION: &str = "9.9.9";
 const TARBALL: &str = "horde-9.9.9-linux-x86_64.tar.gz";
 const ENTRY: &str = "share/applications/com.eli0shin.horde.desktop";
@@ -28,7 +30,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn ok(command: &mut Command) {
-    let out = command.output().unwrap();
+    let out = child::output(command);
     assert!(out.status.success(), "{command:?}: {}", text(&out.stderr));
 }
 
@@ -163,15 +165,12 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
     for (key, value) in env {
         command.env(key, value);
     }
-    command.output().unwrap()
+    child::output(&mut command)
 }
 
 /// The version the app's binary reports.
 fn reports(app: &Path) -> String {
-    let out = Command::new(app.join("bin/horde"))
-        .arg("--version")
-        .output()
-        .unwrap();
+    let out = child::output(Command::new(app.join("bin/horde")).arg("--version"));
     text(&out.stdout).trim().to_owned()
 }
 

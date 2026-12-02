@@ -9,11 +9,9 @@
 //! The core is a `test-*` session with scratch dirs under `/tmp` (herdr-client's test support),
 //! never the person's. Without an `hc` the test skips, except under CI.
 
-#[path = "../../herdr-client/tests/support/mod.rs"]
-mod support;
-
 use std::time::{Duration, Instant};
 
+use crate::support::IsolatedCore;
 use herdr_client::{AttachStream, ConnectOptions, Connection, EventItem, StreamItem};
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::{pane, split, tab};
@@ -26,7 +24,6 @@ use herdr_proto::methods::{
 };
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
-use support::IsolatedCore;
 
 const WAIT: Duration = Duration::from_secs(30);
 

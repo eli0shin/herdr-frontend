@@ -228,5 +228,5 @@ keys from scripts.
 The tree comes from `App::on_frame_drawn`, so a headless run (no drawn frames) answers
 `{"error": "the window has drawn no frame yet"}`.
 
-Tests: `crates/app/tests/harness_probes.rs` runs the app headless on an isolated core and drives
+Tests: `crates/app/tests/suite/harness_probes.rs` runs the app headless on an isolated core and drives
 these requests, and `crates/app/src/e2e.rs` tests the key parsing.

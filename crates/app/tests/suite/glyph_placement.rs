@@ -10,6 +10,8 @@ use std::process::Command;
 use herdr_frontend::TERMINAL_POINTS;
 use herdr_frontend::view::terminal::font::Font;
 
+use crate::support::child;
+
 /// A scale that isn't a whole number, where the drift showed.
 const SCALE: f32 = 2.2;
 const COLS: u16 = 200;
@@ -68,17 +70,17 @@ fn snap(bytes: &[u8], dir: &Path, name: &str, size: (f32, f32)) -> Image {
     let screen = dir.join(format!("{name}.bin"));
     let png = dir.join(format!("{name}.png"));
     std::fs::write(&screen, bytes).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_horde"))
-        .env("HORDE_SCREEN", &screen)
-        .env("HORDE_GRID", format!("{COLS}x2"))
-        .env_remove("HORDE_SETTINGS")
-        .args(["--snap"])
-        .arg(&png)
-        .args(["--scene", "screen-file", "--scale", &SCALE.to_string()])
-        .arg("--size")
-        .arg(format!("{}x{}", size.0.ceil(), size.1.ceil()))
-        .output()
-        .unwrap();
+    let output = child::output(
+        Command::new(env!("CARGO_BIN_EXE_horde"))
+            .env("HORDE_SCREEN", &screen)
+            .env("HORDE_GRID", format!("{COLS}x2"))
+            .env_remove("HORDE_SETTINGS")
+            .args(["--snap"])
+            .arg(&png)
+            .args(["--scene", "screen-file", "--scale", &SCALE.to_string()])
+            .arg("--size")
+            .arg(format!("{}x{}", size.0.ceil(), size.1.ceil())),
+    );
     assert!(output.status.success(), "{output:?}");
     Image::read(&png)
 }

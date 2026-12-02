@@ -119,7 +119,9 @@ The tracker holds the dependency graph. These are the stages:
   closing the window, frame loops, CLI calls, core calls. A step that times out fails with what
   it waited on: the command, the socket, the window's state and the child processes still alive.
   A step stuck in a call that never returns trips the watchdog, which prints the same report,
-  stops every isolated core in the process, kills every child process and exits the test binary.
+  stops that test's isolated cores and kills the child processes that test started; the test
+  fails with the report when the call returns. Other tests' cores and processes are left alone,
+  and the test binary runs on.
 - Two harnesses are the exceptions that open windows on his display, each app on an isolated
   core and home, with keys sent to Horde through its control socket, never OS-level
   input. The end-to-end harness (`just e2e`, `docs/e2e.md`) runs the full app and Herdr app;

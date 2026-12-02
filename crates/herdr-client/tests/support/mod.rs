@@ -2,9 +2,9 @@
 //!
 //! Each core gets its own `HC_SESSION=test-*` and scratch XDG directories under `/tmp` (short, as
 //! socket paths must be), with every inherited `HC_*` variable removed, so it never touches the
-//! person's core. Dropping it runs `hc server stop` under the same environment, and
-//! [`stop_all`] stops every core still alive in the process (the window tests' watchdog, before it
-//! exits).
+//! person's core. Dropping it runs `hc server stop` under the same environment. Each core is the
+//! test's that made it (its thread): [`stop_owned`] stops the cores of a test that hung (the window
+//! tests' watchdog), never another test's in the same process.
 //!
 //! `hc` comes from `HERDR_TEST_HC`, else wherever `find_hc` finds it. Without one the tests skip,
 //! except under CI (`CI` set), where that is a failure.
@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use herdr_client::{HcCommand, Transport, find_hc, hc_version};
@@ -26,10 +27,18 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 /// How long `hc <args>` may take before it's killed.
 const HC_WAIT: Duration = Duration::from_secs(60);
 
-/// The cores alive in this process: session, `hc` and scratch folder, for [`stop_all`].
-static LIVE: Mutex<Vec<(String, HcCommand, PathBuf)>> = Mutex::new(Vec::new());
+/// A core alive in this process, for [`stop_owned`].
+struct Live {
+    session: String,
+    hc: HcCommand,
+    scratch: PathBuf,
+    /// The thread, the test, that made it.
+    owner: ThreadId,
+}
 
-fn live() -> std::sync::MutexGuard<'static, Vec<(String, HcCommand, PathBuf)>> {
+static LIVE: Mutex<Vec<Live>> = Mutex::new(Vec::new());
+
+fn live() -> std::sync::MutexGuard<'static, Vec<Live>> {
     LIVE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -95,7 +104,12 @@ impl IsolatedCore {
             std::fs::create_dir_all(&path).unwrap();
             hc = hc.env(var, path);
         }
-        live().push((session.clone(), hc.clone(), scratch.clone()));
+        live().push(Live {
+            session: session.clone(),
+            hc: hc.clone(),
+            scratch: scratch.clone(),
+            owner: std::thread::current().id(),
+        });
         Some(IsolatedCore {
             hc,
             scratch,
@@ -186,7 +200,16 @@ impl IsolatedCore {
 
 impl Drop for IsolatedCore {
     fn drop(&mut self) {
-        live().retain(|(session, ..)| *session != self.session);
+        let alive = {
+            let mut live = live();
+            let before = live.len();
+            live.retain(|core| core.session != self.session);
+            live.len() < before
+        };
+        // One the watchdog stopped ([`stop_owned`]) keeps its files, for its report.
+        if !alive {
+            return;
+        }
         if let Err(why) = stop(&self.hc, &self.session, &self.scratch) {
             eprintln!("{why}");
         }
@@ -231,19 +254,42 @@ fn stop(hc: &HcCommand, session: &str, scratch: &Path) -> Result<(), String> {
     ))
 }
 
-/// Stops every core alive in this process, for a test binary about to exit with tests still
-/// running. Returns a line per core.
-pub fn stop_all() -> Vec<String> {
-    let cores = std::mem::take(&mut *live());
+/// Stops the cores the test on `thread` made that are still alive, for a test that hung: its
+/// programs end as `hc server stop` ends them. Returns a line per core. Another test's cores are
+/// left alone.
+pub fn stop_owned(thread: ThreadId) -> Vec<String> {
+    let cores: Vec<Live> = {
+        let mut live = live();
+        let (owned, others) = std::mem::take(&mut *live)
+            .into_iter()
+            .partition(|core| core.owner == thread);
+        *live = others;
+        owned
+    };
     cores
         .iter()
-        .map(|(session, hc, scratch)| match stop(hc, session, scratch) {
+        .map(|core| match stop(&core.hc, &core.session, &core.scratch) {
             Ok(()) => format!(
-                "isolated core {session}: stopped (its files are kept in {})",
-                scratch.display()
+                "isolated core {}: stopped (its files are kept in {})",
+                core.session,
+                core.scratch.display()
             ),
             Err(why) => why,
         })
+        .collect()
+}
+
+/// The processes of the cores the test on `thread` made, found by their scratch folders (a
+/// holder's socket is in one), as `pid command` lines.
+pub fn core_processes(thread: ThreadId) -> Vec<(u32, String)> {
+    let scratches: Vec<String> = live()
+        .iter()
+        .filter(|core| core.owner == thread)
+        .map(|core| core.scratch.display().to_string())
+        .collect();
+    scratches
+        .iter()
+        .flat_map(|scratch| child::naming(scratch))
         .collect()
 }
 

@@ -139,21 +139,21 @@ its grid changes. Quitting Herdr app ends it.
   RESIZE at an unchanged grid is. The leader leaving hands the size back, and no viewer left
   means 200×120. Resumed viewers alone go by the last attached. Only an observer gets RESIZE
   (before its first paint, and before each repaint, which starts with CAN).
-- `crates/app/tests/multi_viewer.rs`: the app next to a second connection that plays Herdr app
+- `crates/app/tests/suite/multi_viewer.rs`: the app next to a second connection that plays Herdr app
   on an isolated core. Every pane shown in the front window takes its size, the unfocused one
   too, and takes it again when its grid changes. A pane in a hidden tab follows Herdr app's
   grid. A mode-2048 report from the app carries the core's grid, and as AUTOMATIC_INPUT it
   doesn't move the size. The app never takes the size back while idle or in the background. A
   click or typing takes it back. After a core restart, the app's `resumed` reattach leaves
   Herdr app's new grid alone.
-- `crates/app/tests/two_viewers.rs`: the app next to a second connection that answers mode-2048
+- `crates/app/tests/suite/two_viewers.rs`: the app next to a second connection that answers mode-2048
   queries at its own grid. A terminal the app opens in a new tab starts at its pane's grid, so a
   viewer attaching it at the record's grid right away gets the app's grid, not 200×120. After
   the other viewer's report came last, focusing the pane in the app makes the program's last
   report the app's grid again. A program that turns mode 2048 on in the pane in use, with the
   other viewer answering right after the app, ends at the app's grid; in a pane that isn't in
   use it keeps the other viewer's answer.
-- `crates/app/tests/resize_redraw.rs`: a program that redraws its whole screen on SIGWINCH, in
+- `crates/app/tests/suite/resize_redraw.rs`: a program that redraws its whole screen on SIGWINCH, in
   a shown pane, while the window grows and shrinks. After each resize the app shows exactly
   the core's screen at the core's grid.
 - `crates/app/tests/suite/shell.rs` and `input.rs` check the same policy frame by frame on the fake

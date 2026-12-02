@@ -13,21 +13,17 @@
 //! Each runs the whole app headless on its own isolated core and home (`window`). Without an
 //! `hc` the tests skip, except under CI.
 
-#[path = "../../herdr-client/tests/support/mod.rs"]
-mod support;
-mod window;
-
 use std::path::Path;
 
+use crate::support::IsolatedCore;
+use crate::window::{
+    Scratch, bare_launch, cli, cli_without_window, connect, is_live, json_of, layout_until, ls, ok,
+    open, run, run_sh, set_layout, space_in, status, until,
+};
 use herdr_frontend::State;
 use herdr_frontend::fixtures::{pane, split, tab};
 use rune::Runtime;
 use serde_json::{Value, json};
-use support::IsolatedCore;
-use window::{
-    Scratch, bare_launch, cli, cli_without_window, connect, is_live, json_of, layout_until, ls, ok,
-    open, run, run_sh, set_layout, space_in, status, until,
-};
 
 /// A fake Pi: reports itself idle over OSC 7501, as Pi does, then waits.
 const PI: &str = r"printf '\033]7501;state=idle:app=pi\033\\'; exec cat";

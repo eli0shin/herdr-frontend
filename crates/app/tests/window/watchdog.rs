@@ -2,8 +2,11 @@
 //! or closing the window, a frame loop, a CLI call, a call to the core. A step past its limit is
 //! stuck in a call that doesn't return (a frame, a drop, a read), so no assertion of its own can
 //! fail it. This thread then prints what it was waiting on (the command, the socket, the
-//! window's state, the processes still alive), stops every isolated core in the process, kills
-//! every process the tests started, and exits the test binary, so nothing is left running.
+//! window's state, the test's processes still alive), stops that test's isolated cores and kills
+//! the processes that test started, which ends what the call waits on. When the call returns,
+//! the step fails its test with the same report. The other tests in the binary run on: their
+//! cores and processes are theirs, and the binary isn't ended under them. A call that still never
+//! returns is a hang in the process itself, which CI's step timeout ends.
 //!
 //! Steps that loop have their own, shorter deadline and fail the test with the same report
 //! ([`Watched::report`]); the watchdog is for the call that never returns.
@@ -12,22 +15,28 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, Once};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use herdr_frontend::State;
 use rune::Runtime;
 use serde_json::Value;
 
-use crate::support::{child, stop_all};
+use crate::support::{child, core_processes, stop_owned};
 
 struct Step {
     test: String,
+    /// The test's thread, which its cores and processes are kept by.
+    thread: ThreadId,
     what: String,
     command: Option<String>,
     socket: Option<PathBuf>,
     window: Option<Window>,
     started: Instant,
     deadline: Instant,
+    /// The watchdog's report, once the step passed its deadline: the step fails with it when
+    /// its call returns.
+    hung: Option<String>,
 }
 
 /// The window as a step last saw it.
@@ -63,14 +72,17 @@ pub fn watch(what: impl Into<String>, limit: Duration) -> Watched {
         *next
     };
     let now = Instant::now();
+    let thread = std::thread::current();
     let step = Step {
-        test: std::thread::current().name().unwrap_or("?").to_owned(),
+        test: thread.name().unwrap_or("?").to_owned(),
+        thread: thread.id(),
         what: what.into(),
         command: None,
         socket: None,
         window: None,
         started: now,
         deadline: now + limit,
+        hung: None,
     };
     steps().insert(id, step);
     CHANGED.notify_all();
@@ -146,15 +158,22 @@ impl Watched {
                 err.trim()
             ));
         }
-        text.push_str(&alive());
+        text.push_str(&alive(std::thread::current().id()));
         text
     }
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        steps().remove(&self.0);
+        let step = steps().remove(&self.0);
         CHANGED.notify_all();
+        // The call the watchdog found hung returned: the test fails with its report, unless it
+        // is failing already.
+        if let Some(report) = step.and_then(|s| s.hung)
+            && !std::thread::panicking()
+        {
+            panic!("{report}");
+        }
     }
 }
 
@@ -194,25 +213,36 @@ fn describe(step: &Step) -> String {
     text
 }
 
-/// The processes this one started that still run, as report lines.
-fn alive() -> String {
-    let alive = child::descendants();
+/// The processes the test on `thread` started that still run (its CLI calls, and theirs) and its
+/// cores' processes, as report lines.
+fn alive(thread: ThreadId) -> String {
+    let mut alive = child::owned(thread);
+    for process in core_processes(thread) {
+        if !alive.iter().any(|(pid, _)| *pid == process.0) {
+            alive.push(process);
+        }
+    }
     if alive.is_empty() {
-        return "\n  child processes still alive: none".into();
+        return "\n  the test's processes still alive: none".into();
     }
     let lines: Vec<String> = alive
         .iter()
         .map(|(pid, command)| format!("    {pid} {command}"))
         .collect();
-    format!("\n  child processes still alive:\n{}", lines.join("\n"))
+    format!(
+        "\n  the test's processes still alive:\n{}",
+        lines.join("\n")
+    )
 }
 
-/// The watchdog's thread: waits for the first deadline, and ends the binary when one passes.
+/// The watchdog's thread: waits for the first deadline, and when one passes, ends that test's
+/// cores and processes and marks its steps hung.
 fn guard() {
     let mut steps = steps();
     loop {
         let now = Instant::now();
-        let Some(first) = steps.values().map(|s| s.deadline).min() else {
+        let waiting = steps.values().filter(|s| s.hung.is_none());
+        let Some(first) = waiting.map(|s| s.deadline).min() else {
             steps = CHANGED.wait(steps).unwrap_or_else(|e| e.into_inner());
             continue;
         };
@@ -223,8 +253,17 @@ fn guard() {
                 .0;
             continue;
         }
-        let (late, running): (Vec<&Step>, Vec<&Step>) =
-            steps.values().partition(|s| s.deadline <= now);
+        let Some(thread) = steps
+            .values()
+            .find(|s| s.hung.is_none() && s.deadline <= now)
+            .map(|s| s.thread)
+        else {
+            continue;
+        };
+        let (late, running): (Vec<&Step>, Vec<&Step>) = steps
+            .values()
+            .filter(|s| s.thread == thread)
+            .partition(|s| s.deadline <= now);
         let mut text = String::from("window test watchdog: a step never returned\n");
         for step in late {
             text.push_str(&format!("hung: {}\n", describe(step)));
@@ -232,18 +271,29 @@ fn guard() {
         for step in running {
             text.push_str(&format!("also running: {}\n", describe(step)));
         }
+        // Every step of the test fails with the report; none sets the watchdog off again.
+        let ids: Vec<u64> = steps
+            .iter()
+            .filter(|(_, s)| s.thread == thread)
+            .map(|(id, _)| *id)
+            .collect();
         drop(steps);
-        text.push_str(alive().trim_start_matches('\n'));
+        text.push_str(alive(thread).trim_start_matches('\n'));
         text.push('\n');
         // The cores first, so their programs end as `hc server stop` ends them, then whatever
-        // this process started: `hc connect`s, CLI calls.
-        for line in stop_all() {
+        // the test started: CLI calls. Another test's are left alone.
+        for line in stop_owned(thread) {
             text.push_str(&format!("{line}\n"));
         }
-        child::kill_descendants();
-        text.push_str("killed every child process; exiting\n");
+        child::kill_owned(thread);
+        text.push_str("killed the test's child processes; it fails when the hung call returns\n");
         // Past the test harness's capture, which would keep this until the test ends.
         let _ = std::io::stderr().write_all(text.as_bytes());
-        std::process::exit(101);
+        steps = self::steps();
+        for id in ids {
+            if let Some(step) = steps.get_mut(&id) {
+                step.hung = Some(text.clone());
+            }
+        }
     }
 }
