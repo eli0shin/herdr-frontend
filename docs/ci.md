@@ -189,24 +189,31 @@ didn't change.
 | `e2e (macos)` | (in `macos`) | (in `macos`) | 7 m 06 s: setup 59 s, `just e2e` 5 m 47 s |
 | **Run** | **11 m 31 s** | **10 m 35 s** | **7 m 21 s** |
 
-The "After" runs predate two changes measured above, which each take about a minute off one of the
-two macOS jobs (estimated from their own probes, not measured together):
+The "After" runs predate two changes measured above, the e2e capture's settle (#166) and one test
+binary per crate (#167). With both, on `main`'s saved `macos-ios` cache, a PR's warm run
+(46837170149, attempt 2):
 
-- **One test binary per crate** (#167) cut `macos`'s clippy, test build and tests from 4 m 14 s
-  to 3 m 17 s: `macos` near 6 m 15 s.
-- **The e2e capture's settle** (#166) cut the macOS scenarios from 5 m 09 s to 3 m 58 s:
-  `e2e (macos)` near 5 m 55 s.
+| Job | Warm |
+| --- | --- |
+| `macos` | 5 m 59 s: setup 50 s, `just test` 3 m 38 s, `just ios-check` 1 m 17 s |
+| `e2e (macos)` | 5 m 51 s: setup 1 m 05 s, `just e2e` 4 m 26 s |
+| `check` | 3 m 01 s |
+| `e2e (linux)` | 2 m 54 s |
+| `tagged-build` | 4 m 55 s |
+| **Slowest job** | **5 m 59 s** |
 
-The two jobs stay within half a minute of each other, so a warm run should take about 6 m 15 s,
-with `macos` the slowest job.
+The two macOS jobs finish within ten seconds of each other. That run's `macos` job waited 5 m 03 s
+for a runner, behind other runs' macOS jobs (GitHub's 5 at a time per account), so it took
+11 m 05 s from start to finish: a merge starts `main`'s run and the version PR's at once, four
+macOS jobs, and one more PR fills the fifth.
 
 - **`just ios-check` rebuilt ring every time.** `scripts/bundle-ios` sets
   `IPHONEOS_DEPLOYMENT_TARGET`, which ring's build script watches, and the clippy steps didn't, so
   ring, russh and the crates on them rebuilt for the simulator's clippy and again for its bundle,
   on every run. The clippy steps now set the same value, read from the script
   (`scripts/bundle-ios deployment-target`), so the two can't drift.
-- **A cold run is slower.** `macos` now builds both the macOS and the iOS targets, about 17 and
-  12 minutes cold, so a fully cold `macos` should take near 30 minutes (not measured), where the
+- **A cold run is slower.** `macos` now builds both the macOS and the iOS targets: cold, it took
+  26 m 48 s on `main` (46836974200) and 23 m 51 s on a PR (46837170149, attempt 1), where the
   slowest cold job was 23 to 25 minutes before (46814546599, 46814850054).
 - **The combined cache has a new name, `macos-ios`.** rust-cache saves only after a restore that
   missed: under the old `macos` name, main's runs would have restored the macOS-only cache in full
