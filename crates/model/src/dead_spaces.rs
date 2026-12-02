@@ -8,8 +8,8 @@
 //! qualifies when it has live terminals, none of them reports a working agent, and its folder
 //! (home, for a space made without one) and each live terminal's folder are all gone. It must
 //! qualify on two sweeps in a row with the same folders before it closes, so a folder that is only
-//! briefly missing keeps its space. [`crate::Model`] runs the sweeps: one `machine.exec` checks every
-//! candidate's folders at once ([`check`]), and the model is read again when it answers.
+//! briefly missing keeps its space. [`crate::Model`] runs the sweeps: one `machine.exec` checks
+//! every candidate's folders at once ([`check`]), and the model is read again when it answers.
 
 use std::collections::{BTreeMap, BTreeSet};
 
