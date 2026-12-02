@@ -195,7 +195,7 @@ impl State {
         self.configure(config);
     }
 
-    /// The key bar's Escape, Tab or an arrow.
+    /// The key bar's Escape, Tab, End or an arrow.
     pub fn ios_key_bar_key(&mut self, key: Key) {
         if let Some(ios) = self.ios.as_mut() {
             ios.key_bar_key(key);
@@ -221,6 +221,14 @@ impl State {
     pub fn ios_keyboard(&mut self, on: bool) {
         if let Some(ios) = self.ios.as_mut() {
             ios.keyboard = on;
+        }
+    }
+
+    /// A hardware keyboard is connected (`true`), or the last one went away: the key bar hides
+    /// while one is there, and comes back as it was, the on-screen keyboard wanted or not.
+    pub fn ios_hardware_keyboard(&mut self, connected: bool) {
+        if let Some(ios) = self.ios.as_mut() {
+            ios.hardware_keyboard = connected;
         }
     }
 
@@ -576,8 +584,9 @@ impl State {
         }
     }
 
-    /// The system put the on-screen keyboard away (its dismiss key, a hardware keyboard): it
-    /// stays away until the terminal is tapped again.
+    /// The person put the on-screen keyboard away (its dismiss key): it stays away until the
+    /// terminal is tapped again. A hardware keyboard taking its place isn't this: the host
+    /// doesn't call it then, so the keyboard comes back as it was when that one goes away.
     /// `focused` is the element that had the focus then: a text field keeps the keyboard away too,
     /// until the next tap or until the focus moves.
     pub fn ios_keyboard_dismissed(&mut self, focused: Option<&str>) {

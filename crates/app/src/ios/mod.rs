@@ -189,6 +189,9 @@ pub struct Ios {
     pub keybar: KeyBar,
     /// The person wants the on-screen keyboard for the terminal: they tapped it.
     pub keyboard: bool,
+    /// A hardware keyboard is connected: the key bar hides, giving the terminal its rows, and
+    /// comes back with `keyboard` as it was when the last one goes away.
+    pub hardware_keyboard: bool,
     /// The element that had the focus when the system put the keyboard away (its dismiss key):
     /// a text field there doesn't bring it back until the next tap or another focus.
     pub dismissed: Option<String>,
@@ -353,6 +356,7 @@ impl Ios {
             key,
             keybar: KeyBar::default(),
             keyboard: false,
+            hardware_keyboard: false,
             dismissed: None,
             finger: true,
             dragged: 0.0,
@@ -421,7 +425,7 @@ impl Ios {
         self.keybar.apply(event)
     }
 
-    /// The key bar's Escape, Tab or an arrow: sends it with the bar's modifiers.
+    /// The key bar's Escape, Tab, End or an arrow: sends it with the bar's modifiers.
     pub fn key_bar_key(&mut self, key: Key) {
         let presses = self.keybar.apply(KeyEvent {
             key,

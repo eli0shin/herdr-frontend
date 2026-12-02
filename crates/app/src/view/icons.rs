@@ -214,7 +214,7 @@ pub static GEAR: Icon = Icon {
     ),
 };
 
-/// Brings up the on-screen keyboard, on the iPhone's key bar (Lucide `keyboard`).
+/// Brings up the on-screen keyboard, on the iOS key bar (Lucide `keyboard`).
 pub static KEYBOARD: Icon = Icon {
     name: "herdr-keyboard",
     view: 24.0,

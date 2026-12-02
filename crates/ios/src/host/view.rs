@@ -17,6 +17,9 @@ use objc2_foundation::{
     NSArray, NSDefaultRunLoopMode, NSNotification, NSNotificationCenter, NSObject,
     NSObjectProtocol, NSRunLoop, NSSet, NSString, NSValue,
 };
+use objc2_game_controller::{
+    GCKeyboard, GCKeyboardDidConnectNotification, GCKeyboardDidDisconnectNotification,
+};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CAMetalLayer};
 use objc2_ui_kit::{
     UIApplication, UIBackgroundTaskIdentifier, UIBackgroundTaskInvalid, UICoordinateSpace,
@@ -321,6 +324,8 @@ impl Host {
             };
             self.trace.start(what, &self.layer.runtime().state);
             self.layout();
+            // A keyboard that came or went while away may have sent its notification then.
+            self.hardware_keyboard_changed();
         }
     }
 
@@ -742,16 +747,38 @@ impl Host {
 
     /// UIKit moved the keyboard: `points` of it cover the view now. Going away while the app
     /// wanted it means the person put it away (its dismiss key), so the app stops asking for it
-    /// instead of bringing it straight back.
+    /// instead of bringing it straight back. Not when a hardware keyboard took its place: that
+    /// one going away brings it back as it was.
     fn keyboard_inset(&mut self, points: f32) {
         self.keyboard_height = points;
-        if points <= 0.0 && self.view.ivars().soft.get() {
+        if points <= 0.0 && self.view.ivars().soft.get() && !hardware_keyboard() {
             let rt = self.layer.runtime_mut();
             let focused = rt.presented_focus_key().map(str::to_owned);
             rt.state.ios_keyboard_dismissed(focused.as_deref());
         }
         self.apply_keyboard_inset();
     }
+
+    /// A hardware keyboard connected or the last one went away (`GCKeyboard`'s notifications),
+    /// or the app is starting: the key bar hides while one is there.
+    fn hardware_keyboard_changed(&mut self) {
+        let connected = hardware_keyboard();
+        let rt = self.layer.runtime_mut();
+        if rt
+            .state
+            .ios()
+            .is_some_and(|i| i.hardware_keyboard != connected)
+        {
+            rt.update(|s, _| s.ios_hardware_keyboard(connected));
+            self.wake();
+        }
+    }
+}
+
+/// Whether a hardware keyboard is connected: all of them are one coalesced keyboard.
+fn hardware_keyboard() -> bool {
+    // SAFETY: a class property read on the main thread.
+    unsafe { GCKeyboard::coalescedKeyboard() }.is_some()
 }
 
 define_class!(
@@ -890,6 +917,11 @@ define_class!(
         fn keyboard_will_change(&self, note: &NSNotification) {
             let inset = self.keyboard_overlap(note);
             super::with_host(|host| host.keyboard_inset(inset));
+        }
+
+        #[unsafe(method(hardwareKeyboard:))]
+        fn hardware_keyboard(&self, _note: &NSNotification) {
+            super::with_host(Host::hardware_keyboard_changed);
         }
 
         #[unsafe(method(touchesBegan:withEvent:))]
@@ -1104,6 +1136,21 @@ impl MetalView {
                 None,
             );
         }
+        // SAFETY: `hardwareKeyboard:` is this class's method taking the notification, the names
+        // are GameController's statics, and the view lives as long as the app.
+        unsafe {
+            for name in [
+                GCKeyboardDidConnectNotification,
+                GCKeyboardDidDisconnectNotification,
+            ] {
+                center.addObserver_selector_name_object(
+                    self.as_ref(),
+                    sel!(hardwareKeyboard:),
+                    Some(name),
+                    None,
+                );
+            }
+        }
         // SAFETY: `pinch:` is this class's method taking the recognizer.
         let pinch = unsafe {
             UIPinchGestureRecognizer::initWithTarget_action(
@@ -1159,6 +1206,8 @@ impl MetalView {
             waiting: Vec::new(),
         });
         super::with_host(Host::layout);
+        // One connected at launch sends no notification.
+        super::with_host(Host::hardware_keyboard_changed);
         // `HORDE_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at
         // launch, for screenshots of the simulator, which has no touch to drive.
         let open = std::env::var("HORDE_IOS_OPEN").unwrap_or_default();

@@ -191,18 +191,17 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
-fn the_key_bar_comes_with_the_keyboard_lights_its_modifiers_and_hide_takes_both() {
+fn the_ipad_key_bar_lights_its_modifiers_and_its_keyboard_button_puts_the_keyboard_away() {
     use herdr_frontend::ios::{Hold, Modifier, Request};
     let (mut rt, _) = runtime("keybar");
     let key = focused_pane_key(&rt);
+    // Under the terminal before it asks for the keyboard, as on iPhone.
+    assert!(rt.find("keybar").is_some());
+    assert_eq!(label(&rt, "keybar-keyboard"), "show keyboard");
+    tap(&mut rt, &key);
     rt.set_keyboard_inset(300.0);
     frames(&mut rt, 2);
-    assert!(
-        rt.find("keybar").is_none(),
-        "not before the terminal asks for the keyboard"
-    );
-    tap(&mut rt, &key);
-    assert!(rt.find("keybar").is_some());
+    assert_eq!(label(&rt, "keybar-keyboard"), "hide keyboard");
 
     // Once: lit until the next key goes; twice: latched.
     tap(&mut rt, "keybar-ctrl");
@@ -247,13 +246,18 @@ fn the_key_bar_comes_with_the_keyboard_lights_its_modifiers_and_hide_takes_both(
     );
 
     let before = rt.presented(&key).unwrap().0;
-    tap(&mut rt, "keybar-hide");
+    assert!(rt.find("keybar-hide").is_none(), "no Hide key of its own");
+    tap(&mut rt, "keybar-keyboard");
     assert!(!rt.state.ios().unwrap().keyboard);
-    assert!(rt.find("keybar").is_none(), "Hide takes the key bar away");
-    // The host gives the keyboard's rows back once the app stops asking for it.
+    // The host gives the keyboard's rows back once the app stops asking for it; the bar stays.
     rt.set_keyboard_inset(0.0);
     frames(&mut rt, 3);
     assert!(rt.presented(&key).unwrap().0[3] > before[3]);
+    assert!(rt.find("keybar").is_some(), "the bar stays");
+    assert_eq!(label(&rt, "keybar-keyboard"), "show keyboard");
+    tap(&mut rt, "keybar-keyboard");
+    assert!(rt.state.ios().unwrap().keyboard);
+    assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
 }
 
 #[test]
@@ -270,8 +274,18 @@ fn the_keyboard_put_away_by_the_system_stays_away() {
 #[test]
 fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     use herdr_frontend::ios::Request;
-    let (mut rt, _) = runtime("select");
+    let (mut rt, fake, _) = runtime_with_core("select");
     let key = focused_pane_key(&rt);
+    // Every row one word, whatever the font's rows and columns: wrapping off, a run of letters
+    // longer than any row.
+    let pane = rt.state.model.focused_pane().unwrap();
+    let address = rt.state.model.world().address_of(&pane).unwrap().to_owned();
+    let mut screen = b"\x1bc\x1b[?7l".to_vec();
+    for row in 1..=100 {
+        screen.extend_from_slice(format!("\x1b[{row};1H{}", "w".repeat(300)).as_bytes());
+    }
+    fake.output(&address, &screen);
+    frames(&mut rt, 3);
     let (x, y) = rt.find(&key).unwrap();
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     for _ in 0..50 {
@@ -320,7 +334,7 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     assert!(
         requests
             .iter()
-            .any(|r| matches!(r, Request::Copy(t) if !t.is_empty())),
+            .any(|r| matches!(r, Request::Copy(t) if !t.is_empty() && t.chars().all(|c| c == 'w'))),
         "{requests:?}"
     );
     assert!(rt.state.ios().unwrap().selection.is_none());
@@ -924,24 +938,30 @@ fn no_text_under(rt: &Runtime<State>, key: &str) -> bool {
 }
 
 #[test]
-fn with_the_keyboard_down_the_ipad_terminal_runs_into_the_bottom_inset() {
+fn with_the_keyboard_down_the_ipad_key_bar_runs_into_the_bottom_inset() {
     let (mut rt, _) = runtime("bottom-inset");
     rt.set_safe_area([24.0, 0.0, 20.0, 0.0]);
     frames(&mut rt, 2);
+    // The terminal runs to the bar, the bar's tray to the screen's bottom edge, and its keys
+    // stay above the home indicator.
     let content = rt.presented("ios-content").unwrap().0;
+    let bar = rt.presented("keybar").unwrap().0;
+    let tray = rt.presented("keybar-tray").unwrap().0;
     assert!(
-        (content[1] + content[3] - PAD.1).abs() < 0.5,
-        "down to the screen's bottom edge: {content:?}"
+        (content[1] + content[3] - tray[1]).abs() < 0.5,
+        "down to the bar: {content:?} {tray:?}"
     );
-    // With the keyboard up, the bar sits on it with its hide key, a down arrow.
+    assert!((tray[1] + tray[3] - PAD.1).abs() < 0.5, "{tray:?}");
+    assert!((bar[1] + bar[3] - (PAD.1 - 20.0)).abs() < 0.5, "{bar:?}");
+    // With the keyboard up, the bar sits on it, its keyboard button a down arrow.
     let key = focused_pane_key(&rt);
     tap(&mut rt, &key);
     rt.set_keyboard_inset(300.0);
     frames(&mut rt, 2);
     let bar = rt.presented("keybar").unwrap().0;
     assert!((bar[1] + bar[3] - (PAD.1 - 300.0)).abs() < 0.5, "{bar:?}");
-    assert_eq!(label(&rt, "keybar-hide"), "hide keyboard");
-    assert!(no_text_under(&rt, "keybar-hide") && no_text_under(&rt, "keybar-paste"));
+    assert_eq!(label(&rt, "keybar-keyboard"), "hide keyboard");
+    assert!(no_text_under(&rt, "keybar-keyboard") && no_text_under(&rt, "keybar-paste"));
 }
 
 #[test]
@@ -965,7 +985,7 @@ fn a_long_press_selection_leaves_the_keyboard_up() {
     assert!(ios.selection.is_some(), "the long press selected");
     assert!(
         ios.keyboard,
-        "the keyboard stays up: only its hide key puts it away"
+        "the keyboard stays up: only the keyboard button puts it away"
     );
     assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
 }
@@ -1615,4 +1635,277 @@ fn a_network_change_goes_to_the_core_link() {
     let (mut rt, fake, _) = runtime_with_core("network-change");
     rt.state.network_changed();
     assert_eq!(fake.core().network_changes, 1);
+}
+
+/// The presses the key bar or the on-screen keyboard made, sent as the host sends them
+/// (`crates/ios/src/host/view.rs`, `send`): with the key they're on where it has one.
+fn send_presses(rt: &mut Runtime<State>, presses: Vec<herdr_frontend::ios::Press>) {
+    use rune::PhysicalKeyCode as P;
+    for press in presses {
+        let physical = match (&press.event.key, press.base) {
+            (_, Some('a')) => Some(P::KeyA),
+            (_, Some(';')) => Some(P::Semicolon),
+            (Key::End, _) => Some(P::End),
+            (Key::Left, _) => Some(P::ArrowLeft),
+            (Key::Up, _) => Some(P::ArrowUp),
+            (Key::Tab, _) => Some(P::Tab),
+            (Key::Enter, _) => Some(P::Enter),
+            _ => None,
+        };
+        match physical {
+            Some(code) => rt.key_with(press.event, code, press.base),
+            None => rt.key(press.event),
+        }
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// A key bar key tapped, and what it sent to the terminal.
+fn tap_bar_key(rt: &mut Runtime<State>, key: &str) {
+    use herdr_frontend::ios::Request;
+    rt.state.take_ios_requests();
+    tap(rt, key);
+    let presses = rt
+        .state
+        .take_ios_requests()
+        .into_iter()
+        .flat_map(|r| match r {
+            Request::Keys(presses) => presses,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    send_presses(rt, presses);
+}
+
+/// `text` typed on the on-screen keyboard, with the key bar's modifiers.
+fn soft_type(rt: &mut Runtime<State>, key: Key) {
+    let presses = rt.state.ios_typed(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    send_presses(rt, presses);
+}
+
+/// Shift and End sit right before the arrows, and send what the desktop sends: End, Shift+End,
+/// Shift with the arrows, Tab (backtab), Return, letters and symbols and with ctrl, option and
+/// cmd, encoded for the program's keyboard modes. A capital or a shifted symbol the on-screen
+/// keyboard typed carries Shift as a hardware keyboard's does, which the kitty protocol hears.
+#[test]
+fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
+    use herdr_frontend::ios::{Hold, Modifier};
+    let (mut rt, fake, _) = runtime_with_core("keybar-shift-end");
+    let key = focused_pane_key(&rt);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    tap(&mut rt, &key);
+    let pane = rt.state.model.focused_pane().unwrap();
+    let address = rt
+        .state
+        .model
+        .world()
+        .address_of(&pane)
+        .expect("its terminal")
+        .to_owned();
+
+    // tab, shift, end, then the arrows.
+    let x = |k: &str| rt.presented(k).unwrap_or_else(|| panic!("no {k}")).0[0];
+    assert!(x("keybar-tab") < x("keybar-shift"));
+    assert!(x("keybar-shift") < x("keybar-end"));
+    assert!(x("keybar-end") < x("keybar-left"));
+    // The arrows: ← ↑ ↓ →.
+    assert!(x("keybar-left") < x("keybar-up"));
+    assert!(x("keybar-up") < x("keybar-down"));
+    assert!(x("keybar-down") < x("keybar-right"));
+    assert_eq!(label(&rt, "keybar-shift"), "shift");
+    assert_eq!(label(&rt, "keybar-end"), "end");
+
+    // A shell: the legacy encoding, normal cursor keys.
+    fake.output(&address, b"\x1bc$ ");
+    frames(&mut rt, 3);
+    let sent = |rt: &mut Runtime<State>, f: &dyn Fn(&mut Runtime<State>)| {
+        let from = fake.sent_to(&address).len();
+        f(rt);
+        typed_and_focus(&fake, &address, from).0
+    };
+    assert_eq!(sent(&mut rt, &|rt| tap_bar_key(rt, "keybar-end")), "\x1b[F");
+    let shifted = |k: &'static str| {
+        move |rt: &mut Runtime<State>| {
+            tap(rt, "keybar-shift");
+            tap_bar_key(rt, k);
+        }
+    };
+    assert_eq!(sent(&mut rt, &shifted("keybar-end")), "\x1b[1;2F");
+    assert_eq!(sent(&mut rt, &shifted("keybar-left")), "\x1b[1;2D");
+    assert_eq!(sent(&mut rt, &shifted("keybar-tab")), "\x1b[Z");
+    assert_eq!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Shift),
+        Hold::Off,
+        "once is spent"
+    );
+    // The on-screen keyboard's letters and symbols, shifted.
+    let typed_shifted = |k: &'static str| {
+        move |rt: &mut Runtime<State>| {
+            tap(rt, "keybar-shift");
+            soft_type(rt, Key::Text(k.into()));
+        }
+    };
+    assert_eq!(sent(&mut rt, &typed_shifted("a")), "A");
+    assert_eq!(sent(&mut rt, &typed_shifted(";")), ":");
+    // With ctrl and option.
+    let with = |m: Modifier, k: &'static str| {
+        move |rt: &mut Runtime<State>| {
+            tap(rt, "keybar-shift");
+            tap(rt, m.key());
+            tap_bar_key(rt, k);
+        }
+    };
+    assert_eq!(
+        sent(&mut rt, &with(Modifier::Ctrl, "keybar-up")),
+        "\x1b[1;6A"
+    );
+    assert_eq!(
+        sent(&mut rt, &with(Modifier::Option, "keybar-end")),
+        "\x1b[1;4F"
+    );
+    // Latched: every key until it's tapped again.
+    tap(&mut rt, "keybar-shift");
+    tap(&mut rt, "keybar-shift");
+    assert_eq!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Shift),
+        Hold::Latched
+    );
+    let latched = sent(&mut rt, &|rt| {
+        tap_bar_key(rt, "keybar-left");
+        tap_bar_key(rt, "keybar-left");
+        soft_type(rt, Key::Text("a".into()));
+    });
+    assert_eq!(latched, "\x1b[1;2D\x1b[1;2DA");
+    tap(&mut rt, "keybar-shift");
+    assert_eq!(
+        sent(&mut rt, &|rt| tap_bar_key(rt, "keybar-left")),
+        "\x1b[D"
+    );
+
+    // Under the kitty keyboard protocol with every key as an escape code: Shift+Return, and the
+    // keyboard's own capital and `:` as Shift+A and Shift+;.
+    fake.output(&address, b"\x1b[>11u");
+    frames(&mut rt, 3);
+    let shifted_return = |rt: &mut Runtime<State>| {
+        tap(rt, "keybar-shift");
+        soft_type(rt, Key::Enter);
+    };
+    assert_eq!(sent(&mut rt, &shifted_return), "\x1b[13;2u");
+    assert_eq!(
+        sent(&mut rt, &|rt| soft_type(rt, Key::Text("A".into()))),
+        "\x1b[97;2u"
+    );
+    assert_eq!(
+        sent(&mut rt, &|rt| soft_type(rt, Key::Text(":".into()))),
+        "\x1b[59;2u"
+    );
+    // Event types on: a press says it's one.
+    assert_eq!(sent(&mut rt, &shifted("keybar-end")), "\x1b[1;2:1F");
+}
+
+/// On an iPad mini in portrait the bar is the iPhone's: the keys, paste and share in a strip that
+/// scrolls under a swipe, and the keyboard button alone pinned on the right.
+#[test]
+fn on_an_ipad_mini_in_portrait_the_key_bar_scrolls_under_the_pinned_keyboard_button() {
+    let mini = (744.0, 1133.0);
+    let (mut rt, _, _) = runtime_at("keybar-mini", mini);
+    let key = focused_pane_key(&rt);
+    tap(&mut rt, &key);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    let strip = rt.presented("keybar-keys").unwrap().0;
+    let fixed = rt.presented("keybar-fixed").unwrap().0;
+    let button = rt.presented("keybar-keyboard").unwrap().0;
+    assert!(
+        (button[0] + button[2] - mini.0).abs() < 8.0,
+        "on the right: {button:?}"
+    );
+    assert!(
+        strip[0] + strip[2] <= fixed[0] + 0.5,
+        "the strip stops at the button"
+    );
+    assert!(rt.find("keybar-hide").is_none());
+    // Paste and share are in the strip that scrolls, after the keys, as on iPhone.
+    let path = |k: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(k))
+            .unwrap_or_else(|| panic!("no {k}"))
+            .path
+    };
+    let scrolls = path("keybar-keys");
+    for k in [
+        "keybar-esc",
+        "keybar-shift",
+        "keybar-end",
+        "keybar-paste",
+        "keybar-share",
+    ] {
+        assert!(path(k).starts_with(&scrolls), "{k} scrolls");
+    }
+    assert!(
+        !path("keybar-keyboard").starts_with(&scrolls),
+        "the button doesn't"
+    );
+    let x = |k: &str| rt.presented(k).unwrap().0[0];
+    assert!(x("keybar-right") < x("keybar-paste") && x("keybar-paste") < x("keybar-share"));
+}
+
+/// With a hardware keyboard connected the key bar hides, on iPad and iPhone alike, and the
+/// terminal gets its rows; when the last one goes away the bar comes back, the on-screen keyboard
+/// wanted or not as it was.
+#[test]
+fn a_hardware_keyboard_hides_the_key_bar_until_it_goes_away() {
+    for (name, size, inset) in [
+        ("hardware-pad", PAD, 300.0),
+        ("hardware-phone", (402.0, 874.0), 336.0),
+    ] {
+        let (mut rt, _, _) = runtime_at(name, size);
+        let key = focused_pane_key(&rt);
+        for keyboard in [false, true] {
+            if keyboard {
+                tap(&mut rt, &key);
+                rt.set_keyboard_inset(inset);
+                frames(&mut rt, 2);
+            }
+            assert!(rt.find("keybar").is_some(), "{name}: the bar");
+            let with_bar = rt.presented(&key).unwrap().0;
+
+            rt.state.ios_hardware_keyboard(true);
+            frames(&mut rt, 2);
+            assert!(rt.find("keybar").is_none(), "{name}: hidden");
+            let without = rt.presented(&key).unwrap().0;
+            // The terminal runs down over where the bar was (the top bar may round it to whole
+            // rows, so its top can move too).
+            let bottom = |r: [f32; 4]| r[1] + r[3];
+            assert!(
+                (bottom(without) - bottom(with_bar) - herdr_frontend::ios::view::KEYBAR).abs()
+                    < 1.0,
+                "{name}: the terminal gets the bar's rows: {with_bar:?} → {without:?}"
+            );
+            assert_eq!(rt.state.ios().unwrap().keyboard, keyboard, "{name}");
+
+            rt.state.ios_hardware_keyboard(false);
+            frames(&mut rt, 2);
+            assert!(rt.find("keybar").is_some(), "{name}: back");
+            assert_eq!(
+                label(&rt, "keybar-keyboard"),
+                if keyboard {
+                    "hide keyboard"
+                } else {
+                    "show keyboard"
+                },
+                "{name}: as it was"
+            );
+            assert_eq!(
+                rt.state.wants_soft_keyboard(rt.presented_focus_key()),
+                keyboard,
+                "{name}"
+            );
+        }
+    }
 }

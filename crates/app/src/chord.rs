@@ -109,7 +109,7 @@ fn control_letter(c: char) -> Option<char> {
 }
 
 /// `c` lowercased, when that is one character.
-fn lower(c: char) -> char {
+pub(crate) fn lower(c: char) -> char {
     let mut l = c.to_lowercase();
     match (l.next(), l.next()) {
         (Some(l), None) => l,
@@ -117,13 +117,25 @@ fn lower(c: char) -> char {
     }
 }
 
+/// US-layout punctuation typed with Shift, and the same keys' characters without it.
+const US_SHIFTED: (&str, &str) = ("~!@#$%^&*()_+{}|:\"<>?", "`1234567890-=[]\\;',./");
+
 /// The key that types `c` with Shift on a US layout.
-fn us_unshifted(c: char) -> Option<char> {
-    let (shifted, plain) = ("~!@#$%^&*()_+{}|:\"<>?", "`1234567890-=[]\\;',./");
+pub(crate) fn us_unshifted(c: char) -> Option<char> {
+    let (shifted, plain) = US_SHIFTED;
     shifted
         .chars()
         .position(|s| s == c)
         .and_then(|i| plain.chars().nth(i))
+}
+
+/// What the key that types `c` types with Shift on a US layout: `!` for `1`.
+pub(crate) fn us_shifted(c: char) -> Option<char> {
+    let (shifted, plain) = US_SHIFTED;
+    plain
+        .chars()
+        .position(|p| p == c)
+        .and_then(|i| shifted.chars().nth(i))
 }
 
 #[cfg(test)]

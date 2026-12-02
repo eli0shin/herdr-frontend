@@ -274,13 +274,14 @@ pub fn physical_of(c: char) -> Option<PhysicalKeyCode> {
     physical(usage)
 }
 
-/// Where a named key sits (Escape, Tab, the arrows), for the key bar's keys.
+/// Where a named key sits (Escape, Tab, End, the arrows), for the key bar's keys.
 pub fn physical_of_key(key: &Key) -> Option<PhysicalKeyCode> {
     let usage = match key {
         Key::Enter => 0x28,
         Key::Escape => 0x29,
         Key::Backspace => 0x2A,
         Key::Tab => 0x2B,
+        Key::End => 0x4D,
         Key::Right => 0x4F,
         Key::Left => 0x50,
         Key::Down => 0x51,
@@ -402,6 +403,7 @@ mod tests {
         assert_eq!(physical_of('é'), None);
         assert_eq!(physical_of_key(&Key::Escape), Some(PhysicalKeyCode::Escape));
         assert_eq!(physical_of_key(&Key::Up), Some(PhysicalKeyCode::ArrowUp));
+        assert_eq!(physical_of_key(&Key::End), Some(PhysicalKeyCode::End));
         assert_eq!(physical_of_key(&Key::Home), None);
     }
 
