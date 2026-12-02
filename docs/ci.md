@@ -16,8 +16,8 @@ on GitHub's runners, and the timings before and after ticket 083.
 | `ios` | `xcode-27` | `just ios-check`: clippy for an iPhone and the simulator, the simulator bundle | `ios` |
 | `changeset` | `ubuntu-latest` | `changeset status` (`changeset-check.yml`) | none |
 
-Two macOS jobs per run, not one per check. GitHub allows 5 concurrent macOS jobs per account,
-whatever the plan ([Actions limits](https://docs.github.com/en/actions/reference/limits)), and the
+Two macOS jobs per run, not one per check. GitHub allows 5 concurrent macOS jobs per account on the
+Free, Pro and Team plans ([Actions limits](https://docs.github.com/en/actions/reference/limits)), and the
 `macos-26` runners once kept failing to pick jobs up at all (PR #125), which is why the macOS checks
 had become a single job. `just test` and `just e2e` share one build, so they stay one job; the iOS
 app is another target that shares nothing with it, so it runs beside it.
@@ -77,6 +77,7 @@ then again with the caches the first run saved, as a PR restores main's.
 | apt cache | "Need to get 0 B/21.3 MB": `packages` 10–15 s, and a slow mirror no longer costs minutes | yes |
 | `[profile.test] debug = "line-tables-only"` | warm `cargo test` build: Linux 1 m 17 s → 44 s, macOS 1 m 44 s → 1 m 38 s | yes |
 | cargo-nextest | test run: Linux 2 m 02 s → 1 m 28 s, macOS 2 m 19 s → 1 m 51 s | no |
+| macOS e2e as a third macOS job | warm run 11 m 29 s → 7 m 29 s (run 46810305811) | no |
 | A faster linker | Already in place: Rust 1.90+ links with rust-lld on x86_64 Linux, macOS uses Apple's ld | n/a |
 | sccache (GHA backend) | Not adopted, reasoning below | no |
 
@@ -90,6 +91,11 @@ then again with the caches the first run saved, as a PR restores main's.
   4 cores; 3 cores on macOS), so it saved about 30 seconds a job. Not worth it: `just test` would
   need cargo-nextest installed on every machine and worktree, and the `e2e` and `latency`
   harnesses can't list tests, so they and the doctests would still need `cargo test`.
+- **A third macOS job for the macOS e2e** (`e2e (macos)`, restoring the `macos` cache, saving
+  none) builds what the scenarios need in 25 s warm and runs them in 6 minutes, beside `macos`
+  (6 m 12 s) instead of after it: the run's slowest job became `e2e (macos)` at 7 m 29 s. It
+  isn't done here because each run would ask for three macOS runners: the 5-job limit holds a
+  second PR's jobs back, and the pickup failures that PR #125 fixed were worse with three.
 - **sccache** caches each compile by content, so unlike rust-cache it could skip the workspace's
   unchanged crates. But in a warm build every crate except the app's starts and finishes within
   the first few seconds, beside the app crate, and the time goes to the app crate and the test
