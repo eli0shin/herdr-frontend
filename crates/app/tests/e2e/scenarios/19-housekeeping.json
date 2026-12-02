@@ -1,10 +1,11 @@
 {
   "title": "Housekeeping state",
   "inventory": "§19",
-  "notes": "This screen's view (space, tab, focused pane) survives a restart; it lives in the app's own home.",
+  "notes": "This screen's view (space, tab, focused pane) survives a restart; it lives in the app's own home. A window opened from inside an hc exec or a pane outlives it.",
   "steps": [
     {"name": "pick a space and pane", "do": "space.select", "args": {"index": 2}, "expect": {"shows": ["server"]}},
     {"name": "focus blocked", "do": "agent.focus", "args": {"terminal": "{{t:blocked}}"}},
-    {"name": "restart", "note": "Quit and open again on the same home and core.", "restart": true, "wait": 1.0, "expect": {"shows": ["server"]}}
+    {"name": "restart", "note": "Quit and open again on the same home and core.", "restart": true, "wait": 1.0, "expect": {"shows": ["server"]}},
+    {"name": "opened from an hc exec that ended", "note": "Quit, then open again as `open Horde.app` does from inside an hc exec, with the exec's HC_* variables; the exec ends once the window is ready, and herdr-core ends whatever still carries its HC_SCOPE. Horde keeps running. Herdr app opens again directly.", "launch_from_exec": true, "expect": {"shows": ["server"]}}
   ]
 }

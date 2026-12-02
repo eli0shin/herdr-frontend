@@ -18,6 +18,9 @@ use crate::isolated::Core;
 const READY: Duration = Duration::from_secs(45);
 /// How long a CLI call may take.
 const CLI: Duration = Duration::from_secs(20);
+/// How long the app must keep running once the `hc exec` that opened it ended
+/// ([`App::launch_from_exec`]): herdr-core's sweep hangs up, terminates, then kills, in 3 s at most.
+const SWEEP: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
@@ -96,12 +99,18 @@ impl App {
     }
 
     fn spawn(&self, core: &Core) -> Result<Child, String> {
+        self.spawn_with(core, &[])
+    }
+
+    /// [`App::spawn`] with these variables set too.
+    fn spawn_with(&self, core: &Core, vars: &[(String, String)]) -> Result<Child, String> {
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.log)
             .map_err(|e| format!("{}: {e}", self.log.display()))?;
         let mut cmd = self.command(core);
+        cmd.envs(vars.iter().map(|(k, v)| (k, v)));
         cmd.stdin(Stdio::null())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log);
@@ -365,6 +374,107 @@ impl App {
         self.quit(core);
         self.child = Some(self.spawn(core)?);
         Ok(())
+    }
+
+    /// Quits the window and opens it again as `open Horde.app` does from inside an `hc exec` or
+    /// a pane: a process outside the exec's process tree, with the exec's environment, its
+    /// `HC_*` variables included (LaunchServices hands the caller's environment to the app).
+    /// Once the window is ready the exec ends, and herdr-core ends every process that still
+    /// carries the exec's `HC_SCOPE` (`core:crates/herdr-core/src/sweep.rs`). The window must
+    /// keep running after that. Returns what was done.
+    pub fn launch_from_exec(&mut self, core: &Core) -> Result<String, String> {
+        self.quit(core);
+        let dir = core.scratch.join("exec");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let (vars, go) = (dir.join("vars"), dir.join("go"));
+        let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
+        // Writes its `HC_*` variables, then runs until the harness makes `go`.
+        let script = format!(
+            "env | grep '^HC_' > {vars}.tmp && mv {vars}.tmp {vars}; \
+             while [ ! -e {go} ]; do sleep 0.1; done",
+            vars = quote(&vars),
+            go = quote(&go),
+        );
+        let mut exec = core
+            .hc_command(&["exec", "--timeout", "300", "/bin/sh", "-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("hc exec: {e}"))?;
+        let launched = self.launch_in_exec(core, &mut exec, &vars);
+        // Whatever happened, the exec ends here, and the window must outlive that.
+        let _ = std::fs::write(&go, "");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while matches!(exec.try_wait(), Ok(None)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = exec.kill();
+        let ended = exec.wait_with_output().map_err(|e| e.to_string())?;
+        let names = launched?;
+        if !ended.status.success() {
+            return Err(format!(
+                "hc exec exited {}: {}",
+                ended.status,
+                String::from_utf8_lossy(&ended.stderr).trim()
+            ));
+        }
+        let deadline = Instant::now() + SWEEP;
+        while Instant::now() < deadline {
+            if let Some(status) = self.exited()? {
+                return Err(format!(
+                    "{} exited ({status}) when the hc exec that opened it ended; see {}",
+                    self.which.title(),
+                    self.log.display()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(format!(
+            "opened from an hc exec with its {names}; the exec ended and {} kept running",
+            self.which.title()
+        ))
+    }
+
+    /// Opens the window with the `HC_*` variables `exec` wrote to `vars`, and waits for it to be
+    /// ready. Returns the variables' names.
+    fn launch_in_exec(
+        &mut self,
+        core: &Core,
+        exec: &mut Child,
+        vars: &Path,
+    ) -> Result<String, String> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !vars.exists() {
+            if let Some(status) = exec.try_wait().map_err(|e| e.to_string())? {
+                return Err(format!("hc exec exited ({status}) before it started"));
+            }
+            if Instant::now() > deadline {
+                return Err("hc exec never started its program".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let text = std::fs::read_to_string(vars).map_err(|e| format!("{}: {e}", vars.display()))?;
+        let vars: Vec<(String, String)> = text
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        if !vars.iter().any(|(k, _)| k == "HC_SCOPE") {
+            return Err(format!(
+                "the exec's environment has no HC_SCOPE ({text:?}): this core ends nothing by it"
+            ));
+        }
+        self.child = Some(self.spawn_with(core, &vars)?);
+        self.wait_ready(core, None)?;
+        if let Some(status) = exec.try_wait().map_err(|e| e.to_string())? {
+            return Err(format!(
+                "hc exec exited ({status}) before the window was ready"
+            ));
+        }
+        let names: Vec<&str> = vars.iter().map(|(k, _)| k.as_str()).collect();
+        Ok(names.join(", "))
     }
 
     /// Whether the window is still open: an error saying how it ended, once it has.
