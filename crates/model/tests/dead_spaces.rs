@@ -57,17 +57,29 @@ struct Rig {
     ids: Vec<String>,
     execs: usize,
     toasts: Vec<Toast>,
+    /// Seconds between sweeps.
+    every: f64,
 }
 
 impl Rig {
     fn new(spaces: Vec<Value>, terminals: Vec<Terminal>, present: &[&str]) -> Rig {
+        Rig::every(SWEEP_EVERY, spaces, terminals, present)
+    }
+
+    /// [`Rig::new`] on a model set to sweep every `every` seconds before it connects, as the
+    /// end-to-end harness's window is.
+    fn every(every: f64, spaces: Vec<Value>, terminals: Vec<Terminal>, present: &[&str]) -> Rig {
         let mut all = vec![space(SHOWN, "/w/shown", &["t0"])];
         all.extend(spaces);
         let mut terms = vec![term("t0", SHOWN, "/w/shown")];
         terms.extend(terminals);
         let mut core = Core::new(doc(all), terms);
         let ids = core.doc(None).spaces.iter().map(|s| s.id.clone()).collect();
-        let m = connected(&mut core);
+        let mut m = Model::new(HOME);
+        m.set_dead_space_sweep(every);
+        drive(&mut m, &mut core, Event::Connected);
+        let snapshot = core.snapshot();
+        drive(&mut m, &mut core, snapshot);
         assert_eq!(m.active_space().map(|s| s.id.as_str()), Some(SHOWN));
         Rig {
             m,
@@ -76,6 +88,7 @@ impl Rig {
             ids,
             execs: 0,
             toasts: Vec::new(),
+            every,
         }
     }
 
@@ -86,7 +99,7 @@ impl Rig {
 
     /// The next sweep, with `during` run while its folder check is under way.
     fn sweep_with(&mut self, during: impl FnOnce(&mut Rig)) {
-        self.core.now += SWEEP_EVERY;
+        self.core.now += self.every;
         let fx = self.m.step(self.core.now, Event::Tick).list;
         let mut check = None;
         let mut rest = Vec::new();
@@ -211,6 +224,25 @@ fn the_first_sweep_is_one_interval_after_the_listing_and_they_keep_coming() {
     assert_eq!(r.execs, 1);
     r.sweep();
     assert_eq!(r.execs, 2);
+}
+
+#[test]
+fn the_harness_sweeps_sooner_and_still_closes_on_the_second_sweep() {
+    let mut r = Rig::every(
+        2.0,
+        vec![space("gone", "/w/gone", &["t1"])],
+        vec![term("t1", "gone", "/w/gone")],
+        &[],
+    );
+    r.core.now = 1.0;
+    let fx = r.m.step(r.core.now, Event::Tick).list;
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Call { .. })));
+    assert!(fx.contains(&Effect::WakeAt(2.0)), "{fx:?}");
+    r.core.now = 0.0;
+    r.sweep();
+    assert!(r.closed().is_empty(), "dead on one sweep isn't enough");
+    r.sweep();
+    assert_eq!(r.closed(), ["gone"]);
 }
 
 #[test]
