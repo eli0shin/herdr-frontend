@@ -82,7 +82,8 @@ jobs:
     # builds the scenarios' too, then `just e2e` starts in the background (scripts/ci-background)
     # and runs while `just test` and `just ios-check` do. Cargo releases its build lock while tests
     # run, and the tests open no windows. Each part has its own step, so the failing steps name the
-    # parts that failed; each runs even if the one before it failed.
+    # parts that failed; each runs even if the one before it failed, except the scenarios, which
+    # need the build.
     #
     # One cache, `macos-ios`, holds the macOS build and the iOS targets'. It has its own name, not
     # the old `macos` cache's: rust-cache saves only after a restore that missed, and main's runs

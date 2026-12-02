@@ -271,6 +271,9 @@ branch (run 46885774002), restoring `main`'s warm `macos-ios` cache, as a PR doe
 - **Starting the scenarios before the build** sets the scenarios' build against clippy and the
   test build for Cargo's lock and the 3 cores, so `just test` took 5 m 09 s and the job half a
   minute longer.
+- **Two scenarios at a time** (ticket 087's item 1) can't shorten this job: the scenarios already
+  finish beside `just test`, and the job's longest path is the build, `just test` and
+  `just ios-check`. It would also need an e2e-only window placement in the app.
 - **Against the two jobs**: `main`'s run took 6 m 45 s for `macos` and 5 m 02 s for `e2e (macos)`
   (46846246929), on two runners. The single job takes about as long as the slower of the two did,
   on one.
