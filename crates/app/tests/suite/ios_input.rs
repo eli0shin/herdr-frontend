@@ -1616,3 +1616,195 @@ fn a_network_change_goes_to_the_core_link() {
     rt.state.network_changed();
     assert_eq!(fake.core().network_changes, 1);
 }
+
+/// The presses the key bar or the on-screen keyboard made, sent as the host sends them
+/// (`crates/ios/src/host/view.rs`, `send`): with the key they're on where it has one.
+fn send_presses(rt: &mut Runtime<State>, presses: Vec<herdr_frontend::ios::Press>) {
+    use rune::PhysicalKeyCode as P;
+    for press in presses {
+        let physical = match (&press.event.key, press.base) {
+            (_, Some('a')) => Some(P::KeyA),
+            (_, Some(';')) => Some(P::Semicolon),
+            (Key::End, _) => Some(P::End),
+            (Key::Left, _) => Some(P::ArrowLeft),
+            (Key::Up, _) => Some(P::ArrowUp),
+            (Key::Tab, _) => Some(P::Tab),
+            (Key::Enter, _) => Some(P::Enter),
+            _ => None,
+        };
+        match physical {
+            Some(code) => rt.key_with(press.event, code, press.base),
+            None => rt.key(press.event),
+        }
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// A key bar key tapped, and what it sent to the terminal.
+fn tap_bar_key(rt: &mut Runtime<State>, key: &str) {
+    use herdr_frontend::ios::Request;
+    rt.state.take_ios_requests();
+    tap(rt, key);
+    let presses = rt
+        .state
+        .take_ios_requests()
+        .into_iter()
+        .flat_map(|r| match r {
+            Request::Keys(presses) => presses,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    send_presses(rt, presses);
+}
+
+/// `text` typed on the on-screen keyboard, with the key bar's modifiers.
+fn soft_type(rt: &mut Runtime<State>, key: Key) {
+    let presses = rt.state.ios_typed(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    send_presses(rt, presses);
+}
+
+/// Shift and End sit right before the arrows, and send what the desktop sends: End, Shift+End,
+/// Shift with the arrows, Tab (backtab), Return, letters and symbols and with ctrl, option and
+/// cmd, encoded for the program's keyboard modes. A capital or a shifted symbol the on-screen
+/// keyboard typed carries Shift as a hardware keyboard's does, which the kitty protocol hears.
+#[test]
+fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
+    use herdr_frontend::ios::{Hold, Modifier};
+    let (mut rt, fake, _) = runtime_with_core("keybar-shift-end");
+    let key = focused_pane_key(&rt);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    tap(&mut rt, &key);
+    let pane = rt.state.model.focused_pane().unwrap();
+    let address = rt
+        .state
+        .model
+        .world()
+        .address_of(&pane)
+        .expect("its terminal")
+        .to_owned();
+
+    // tab, shift, end, then the arrows.
+    let x = |k: &str| rt.presented(k).unwrap_or_else(|| panic!("no {k}")).0[0];
+    assert!(x("keybar-tab") < x("keybar-shift"));
+    assert!(x("keybar-shift") < x("keybar-end"));
+    assert!(x("keybar-end") < x("keybar-left"));
+    assert_eq!(label(&rt, "keybar-shift"), "shift");
+    assert_eq!(label(&rt, "keybar-end"), "end");
+
+    // A shell: the legacy encoding, normal cursor keys.
+    fake.output(&address, b"\x1bc$ ");
+    frames(&mut rt, 3);
+    let sent = |rt: &mut Runtime<State>, f: &dyn Fn(&mut Runtime<State>)| {
+        let from = fake.sent_to(&address).len();
+        f(rt);
+        typed_and_focus(&fake, &address, from).0
+    };
+    assert_eq!(sent(&mut rt, &|rt| tap_bar_key(rt, "keybar-end")), "\x1b[F");
+    let shifted = |k: &'static str| {
+        move |rt: &mut Runtime<State>| {
+            tap(rt, "keybar-shift");
+            tap_bar_key(rt, k);
+        }
+    };
+    assert_eq!(sent(&mut rt, &shifted("keybar-end")), "\x1b[1;2F");
+    assert_eq!(sent(&mut rt, &shifted("keybar-left")), "\x1b[1;2D");
+    assert_eq!(sent(&mut rt, &shifted("keybar-tab")), "\x1b[Z");
+    assert_eq!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Shift),
+        Hold::Off,
+        "once is spent"
+    );
+    // The on-screen keyboard's letters and symbols, shifted.
+    let typed_shifted = |k: &'static str| {
+        move |rt: &mut Runtime<State>| {
+            tap(rt, "keybar-shift");
+            soft_type(rt, Key::Text(k.into()));
+        }
+    };
+    assert_eq!(sent(&mut rt, &typed_shifted("a")), "A");
+    assert_eq!(sent(&mut rt, &typed_shifted(";")), ":");
+    // With ctrl and option.
+    let with = |m: Modifier, k: &'static str| {
+        move |rt: &mut Runtime<State>| {
+            tap(rt, "keybar-shift");
+            tap(rt, m.key());
+            tap_bar_key(rt, k);
+        }
+    };
+    assert_eq!(
+        sent(&mut rt, &with(Modifier::Ctrl, "keybar-up")),
+        "\x1b[1;6A"
+    );
+    assert_eq!(
+        sent(&mut rt, &with(Modifier::Option, "keybar-end")),
+        "\x1b[1;4F"
+    );
+    // Latched: every key until it's tapped again.
+    tap(&mut rt, "keybar-shift");
+    tap(&mut rt, "keybar-shift");
+    assert_eq!(
+        rt.state.ios().unwrap().keybar.hold(Modifier::Shift),
+        Hold::Latched
+    );
+    let latched = sent(&mut rt, &|rt| {
+        tap_bar_key(rt, "keybar-left");
+        tap_bar_key(rt, "keybar-left");
+        soft_type(rt, Key::Text("a".into()));
+    });
+    assert_eq!(latched, "\x1b[1;2D\x1b[1;2DA");
+    tap(&mut rt, "keybar-shift");
+    assert_eq!(
+        sent(&mut rt, &|rt| tap_bar_key(rt, "keybar-left")),
+        "\x1b[D"
+    );
+
+    // Under the kitty keyboard protocol with every key as an escape code: Shift+Return, and the
+    // keyboard's own capital and `:` as Shift+A and Shift+;.
+    fake.output(&address, b"\x1b[>11u");
+    frames(&mut rt, 3);
+    let shifted_return = |rt: &mut Runtime<State>| {
+        tap(rt, "keybar-shift");
+        soft_type(rt, Key::Enter);
+    };
+    assert_eq!(sent(&mut rt, &shifted_return), "\x1b[13;2u");
+    assert_eq!(
+        sent(&mut rt, &|rt| soft_type(rt, Key::Text("A".into()))),
+        "\x1b[97;2u"
+    );
+    assert_eq!(
+        sent(&mut rt, &|rt| soft_type(rt, Key::Text(":".into()))),
+        "\x1b[59;2u"
+    );
+    // Event types on: a press says it's one.
+    assert_eq!(sent(&mut rt, &shifted("keybar-end")), "\x1b[1;2:1F");
+}
+
+/// On an iPad mini in portrait the keys, shift and end with them, fit beside share, paste and
+/// Hide, and none of those leaves the screen.
+#[test]
+fn on_an_ipad_mini_in_portrait_the_key_bar_keeps_hide_on_the_screen() {
+    let mini = (744.0, 1133.0);
+    let (mut rt, _, _) = runtime_at("keybar-mini", mini);
+    let key = focused_pane_key(&rt);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    tap(&mut rt, &key);
+    let strip = rt.presented("keybar-keys").unwrap().0;
+    let right = rt.presented("keybar-right").unwrap().0;
+    assert!(
+        right[0] + right[2] <= strip[0] + strip[2] + 0.5,
+        "the arrows fit: {right:?} in {strip:?}"
+    );
+    for k in ["keybar-share", "keybar-paste", "keybar-hide"] {
+        let r = rt.presented(k).unwrap().0;
+        assert!(
+            r[0] >= strip[0] + strip[2] - 0.5,
+            "{k} beside the keys: {r:?}"
+        );
+        assert!(r[0] + r[2] <= mini.0, "{k} on the screen: {r:?}");
+    }
+}

@@ -421,7 +421,7 @@ impl Ios {
         self.keybar.apply(event)
     }
 
-    /// The key bar's Escape, Tab or an arrow: sends it with the bar's modifiers.
+    /// The key bar's Escape, Tab, End or an arrow: sends it with the bar's modifiers.
     pub fn key_bar_key(&mut self, key: Key) {
         let presses = self.keybar.apply(KeyEvent {
             key,

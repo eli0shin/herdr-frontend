@@ -99,12 +99,13 @@ fn blue() -> rune::Color {
 }
 
 /// The key bar over the on-screen keyboard while it's up for a terminal: esc, the
-/// modifiers, tab, the arrows and paste, in the keyboard's own look. A modifier tapped once is lit
+/// modifiers, tab, shift, end, the arrows and paste, in the keyboard's own look. A modifier tapped once is lit
 /// until the key it goes with is sent; a latched one is filled until it's tapped again.
 ///
-/// On iPad the keys fit, then Hide. On iPhone they don't: they scroll across with a swipe, and a
-/// keyboard button pinned on the right, outside the scroll, brings the keyboard up or puts it
-/// away; the bar stays either way.
+/// On iPad the keys fit, then share, paste and Hide (on an iPad mini in portrait only just, and
+/// they'd scroll rather than push Hide off). On iPhone they don't: they scroll across with a
+/// swipe, and a keyboard button pinned on the right, outside the scroll, brings the keyboard up
+/// or puts it away; the bar stays either way.
 pub fn keybar(s: &State, ios: &Ios) -> El {
     use rune::{Key, row, text};
 
@@ -136,7 +137,7 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
     let named = |k: &str, label: &str, which: Key| {
         word(k, label, Hold::Off).on_press(move |s: &mut State| s.ios_key_bar_key(which.clone()))
     };
-    let modifiers = Modifier::ALL.map(|m| {
+    let [ctrl, opt, cmd, prefix, shift] = Modifier::ALL.map(|m| {
         word(m.key(), m.label(), ios.keybar.hold(m))
             .on_press_tx(move |s: &mut State, tx| s.ios_tap_modifier(m, tx.clock()))
     });
@@ -147,8 +148,11 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
             .gap(6.0)
             .items_center()
             .child(named("keybar-esc", "esc", Key::Escape))
-            .children(modifiers.clone())
+            .children([ctrl, opt, cmd, prefix])
             .child(named("keybar-tab", "tab", Key::Tab))
+            // Shift and End right before the arrows, for Shift+arrows and Shift+End.
+            .child(shift)
+            .child(named("keybar-end", "end", Key::End))
             .child(named("keybar-left", "←", Key::Left))
             .child(named("keybar-down", "↓", Key::Down))
             .child(named("keybar-up", "↑", Key::Up))
@@ -169,11 +173,21 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
         .h(KEYBAR)
         .items_center()
         .fill(tray());
+    // The keys in a strip that scrolls sideways when they don't fit, beside what's pinned.
+    let strip = |keys: El| {
+        el().key("keybar-keys")
+            .grow(1.0)
+            .min_w(0.0)
+            .h(KEYBAR)
+            .scroll_x()
+            .child(keys)
+    };
     match ios.device {
+        // They fit, but only just on an iPad mini in portrait: there they scroll rather than
+        // push Hide off the screen.
         super::Device::Pad => bar
             .pr(6.0)
-            .child(keys())
-            .child(el().grow(1.0))
+            .child(strip(keys()))
             .child(share().mr(6.0))
             .child(paste())
             .child(
@@ -192,22 +206,15 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
                 icon("keybar-keyboard", "show keyboard", &icons::KEYBOARD)
             }
             .on_press(move |s: &mut State| s.ios_keyboard(!up));
-            bar.child(
-                el().key("keybar-keys")
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .h(KEYBAR)
-                    .scroll_x()
-                    .child(keys().child(paste()).child(share())),
-            )
-            .child(
-                row()
-                    .key("keybar-fixed")
-                    .h(KEYBAR)
-                    .px(6.0)
-                    .items_center()
-                    .child(toggle),
-            )
+            bar.child(strip(keys().child(paste()).child(share())))
+                .child(
+                    row()
+                        .key("keybar-fixed")
+                        .h(KEYBAR)
+                        .px(6.0)
+                        .items_center()
+                        .child(toggle),
+                )
         }
     }
 }

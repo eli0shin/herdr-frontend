@@ -195,7 +195,7 @@ impl State {
         self.configure(config);
     }
 
-    /// The key bar's Escape, Tab or an arrow.
+    /// The key bar's Escape, Tab, End or an arrow.
     pub fn ios_key_bar_key(&mut self, key: Key) {
         if let Some(ios) = self.ios.as_mut() {
             ios.key_bar_key(key);

@@ -1,0 +1,4 @@
+---
+"herdr-frontend": patch
+---
+On iPhone and iPad the key bar has Shift and End, right before the arrow keys. Shift works like ctrl, opt and cmd: tap it once for the next key, or twice to keep it on until you tap it again. It sends real Shift to the terminal, the same as the desktop: Shift with the arrows, Shift+Tab, Shift+Return, Shift+End, capital letters and shifted symbols, and with ctrl, opt or cmd. End sends the End key. Capitals and symbols like `:` typed with the on-screen keyboard's own Shift now reach programs that use the kitty keyboard protocol as shifted keys, instead of as their lowercase key.

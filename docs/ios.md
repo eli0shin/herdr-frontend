@@ -94,20 +94,28 @@ desktop. The tab shown scrolls into view in the frame it shows.
 - **Escape is the key bar's**, and a hardware keyboard's Esc key. Nothing else stands in for it.
 - **The on-screen keyboard** comes up when a terminal is tapped or a text field is focused, and
   types with nothing corrected, capitalized or made smart. Return, Backspace and Tab type their
-  keys.
+  keys. Its Shift is a case key: UIKit hands over the capital it typed with no modifier flags
+  (`UIKeyInput` has none), so a capital or a shifted US symbol (`:`, `!`) goes as Shift with the
+  key it's on, as a hardware keyboard's does (under the kitty protocol, `A` is Shift+A, not a);
+  Shift on Return, Tab, the arrows and End is the key bar's.
 - **A held hardware key repeats** after macOS's delay and at its rate (UIKit sends one press and
   no repeats), as on the desktop.
 - **The key bar** (`ios::keybar`, `ios::view::keybar`) sits on the on-screen keyboard while it's
   up for a terminal, in the keyboard's own dark look: esc, ctrl, opt, cmd, the prefix (⌃G), tab,
-  the arrows, paste, share and hide (paste, share and hide are Lucide icons: a clipboard, a box
+  shift, end, the arrows, paste, share and hide (paste, share and hide are Lucide icons: a clipboard, a box
   with an arrow out of it, a down arrow). A single tap on a modifier applies it to the next key, and the key
   stays lit in system blue until that key is sent; a double tap latches it, filled blue, until
   it's tapped again (double-tap ctrl, then type `a s t` for ctrl-a ctrl-s ctrl-t). The prefix
-  sends ctrl-g before its key. Esc, tab, the arrows and what the keyboard types carry them.
+  sends ctrl-g before its key. Shift is one of them, the desktop's Shift: a letter or symbol
+  the keyboard types becomes what it types with Shift on a US layout (`A`, `!`), and Shift+Tab,
+  Shift+Return, Shift+End and Shift with the arrows encode as the program's keyboard modes ask.
+  End sends the End key. Esc, tab, end, the arrows and what the keyboard types carry them.
   Paste pastes the clipboard into the terminal: its text, else its images and files, sent to
   the terminal's machine and their paths there pasted (`docs/send-files.md` "On iOS"). Share
   opens a menu of Photos or Files, then that picker; what's picked is sent the same way. On iPad, Hide puts the keyboard and the key bar
-  away and gives their rows back to the terminal.
+  away and gives their rows back to the terminal. The iPad's keys fit across (on an iPad mini in
+  portrait only just); were they ever too wide, they'd scroll sideways as on iPhone, share,
+  paste and Hide staying pinned on the right.
 - **On iPhone the keys don't fit across**: they scroll sideways under a swipe (a swipe presses
   nothing), and a keyboard button pinned on the right, outside the scroll, puts the keyboard away
   (a down arrow) or brings it up (a keyboard). The bar stays under a terminal either way, its
