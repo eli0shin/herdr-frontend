@@ -588,8 +588,7 @@ opened close-on-exec and removed at once, and is waited for with a deadline
 they wait 60 s for a check and 30 minutes for a download or a swap; `find_hc`'s probes of `hc`
 and the login shell use the temporary folder. `install.sh` runs in a process group of its own:
 one still running at its deadline is stopped with its downloads (`SIGTERM` to the group, so its
-exit trap clears what it left, then `SIGKILL` after 5 s). `crates/app/tests/update_race.rs`
-runs the check and the installer while other threads keep starting children.
+exit trap clears what it left, then `SIGKILL` after 5 s).
 
 #### The token
 

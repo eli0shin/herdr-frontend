@@ -4,7 +4,7 @@ The sidebar is Eli's `eli-chrome` top row over his `eli-agents` list
 (`docs/research/feature-inventory.md` §1 and §6), built in Rust. The list itself is pure logic in
 `crates/model/src/agents.rs` (`Tracker::build` returns a `List`), covered by
 `crates/model/tests/suite/agents.rs`. The app draws it in `crates/app/src/view/sidebar.rs` and
-keeps its state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the
+keeps its state in `crates/app/src/state.rs`. `crates/app/tests/suite/sidebar.rs` and the
 `shell-agents*` and `shell-sort-menu` scenes test it headless;
 `crates/app/tests/suite/agent_jump.rs` and the `shell-agent-jump` scene test the jump bar.
 

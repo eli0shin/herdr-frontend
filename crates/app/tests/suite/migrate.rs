@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use crate::support::child;
+
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(format!(
         "/tmp/horde-migrate-cli-{name}-{}",
@@ -29,7 +31,7 @@ fn migrate(binary: &Path, home: &Path, args: &[&str]) -> Output {
     ] {
         command.env_remove(var);
     }
-    command.output().unwrap()
+    child::output(&mut command)
 }
 
 fn text(bytes: &[u8]) -> String {

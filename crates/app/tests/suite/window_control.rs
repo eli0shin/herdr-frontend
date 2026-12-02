@@ -7,18 +7,14 @@
 //! The core is a `test-*` session with scratch dirs under `/tmp` (herdr-client's test support),
 //! never the person's. Without an `hc` the test skips, except under CI.
 
-#[path = "../../herdr-client/tests/support/mod.rs"]
-mod support;
-mod window;
-
-use herdr_frontend::control::SOCKET;
-use herdr_frontend::fixtures::{pane, split, tab};
-use serde_json::json;
-use support::IsolatedCore;
-use window::{
+use crate::support::IsolatedCore;
+use crate::window::{
     Scratch, cli, cli_without_window, connect, fails, is_live, json_of, layout_until, ok, open,
     run, set_layout, space_in, status, until,
 };
+use herdr_frontend::control::SOCKET;
+use herdr_frontend::fixtures::{pane, split, tab};
+use serde_json::json;
 
 #[test]
 fn the_window_serves_every_cli_command_on_a_live_core() {

@@ -1,12 +1,12 @@
 //! The whole app as the window runs it ([`live`], its home and core link), headless, on an
 //! isolated herdr-core and an isolated home, and the real `herdr-frontend` binary as the CLI that
-//! drives it (`docs/cli.md`). Shared by `window_control.rs`, `tool_calls.rs` and
-//! `harness_probes.rs`; each declares herdr-client's `support` module, which this one uses for
-//! the core.
+//! drives it (`docs/cli.md`). Shared by the suite's `window_control`, `tool_calls` and
+//! `harness_probes`; it uses herdr-client's `support` module, which the suite declares, for the
+//! core.
 //!
 //! Every step that can block is watched ([`watchdog`]): one that times out fails with what it
-//! was waiting on, and one stuck in a call that never returns ends the test binary with the
-//! same report, its cores stopped and its child processes killed. A CLI call's output goes to
+//! was waiting on, and one stuck in a call that never returns has its test's cores stopped and
+//! child processes killed, and fails its test with the same report. A CLI call's output goes to
 //! files, not pipes (`support::child`).
 
 #![allow(dead_code)]

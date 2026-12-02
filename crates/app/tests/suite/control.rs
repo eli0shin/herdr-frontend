@@ -3,20 +3,16 @@
 //! window's frame loop does (`State::pump`): drain the socket, carry out the effects, send the
 //! answers. `window_control.rs` runs the same CLI against the whole app.
 
-#[path = "../../herdr-client/tests/support/child.rs"]
-mod child;
-#[path = "../../model/tests/support/mod.rs"]
-mod support;
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+use crate::fake_core::*;
+use crate::support::child;
 use herdr_client::process::{unanswered, without_children};
 use herdr_frontend::control::{Control, HOME_VAR, SOCKET};
 use model::{Effect, Model};
 use serde_json::{Map, Value, json};
-use support::*;
 
 fn listen(path: &Path) -> std::io::Result<Control> {
     Control::listen(path, || {})
@@ -106,7 +102,7 @@ fn run_in(home: &Home, args: &[&str], pump: impl FnMut()) -> Output {
 
 /// Runs `herdr-frontend <args>` with these variables set (`None`: unset), pumping until it
 /// exits. Its output goes to files (`child`); one still running after 20 s fails the test with
-/// what it printed and the processes still alive, and is killed.
+/// what it printed and its processes still alive, and is killed.
 fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_horde"));
     for (name, value) in vars {
@@ -121,13 +117,13 @@ fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()
     while child.try_wait().is_none() {
         if Instant::now() >= deadline {
             let (out, err) = child.printed();
-            let alive: Vec<String> = child::descendants()
+            let alive: Vec<String> = child::tree(child.id())
                 .into_iter()
                 .map(|(pid, command)| format!("    {pid} {command}"))
                 .collect();
             panic!(
                 "timed out: horde {args:?} with {vars:?} never exited\n  its stdout: \
-                 {:?}\n  its stderr: {:?}\n  child processes still alive:\n{}",
+                 {:?}\n  its stderr: {:?}\n  its processes still alive:\n{}",
                 out.trim(),
                 err.trim(),
                 alive.join("\n")

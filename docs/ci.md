@@ -232,13 +232,22 @@ every file after it.
 - **One binary per crate.** Each of those crates has `tests/suite/main.rs`, with each test file a
   module of it in `tests/suite/`. A new test file goes there, with a `mod` line in `main.rs`, and
   its tests run in parallel with every other file's. Helpers shared by test files stay where they
-  were (`tests/support/`, `tests/common/`, `tests/frames/`) and `main.rs` declares them once. Of the
-  workspace's 79 test binaries, 33 are left.
-- **A test that changes what the whole process shares keeps its own binary**, as a file in
-  `tests/`. These are 12 of the app's: `update_race.rs` sets `PATH` and the release URL,
-  `sidebar.rs` sets `HERDR_APP_HOME`, and the 10 that start isolated cores with a window, whose
-  watchdog stops every core the process started (`stop_all`, `tests/window/watchdog.rs`). Run one
-  file's tests with `cargo test -p <crate> --test suite <module>::`, or `--test <file>` for these.
+  were (`tests/support/`, `tests/common/`, `tests/frames/`, the app's `tests/window/`, and
+  herdr-client's `tests/support/` for isolated cores) and `main.rs` declares them once. Run one
+  file's tests with `cargo test -p <crate> --test suite <module>::`. Of the workspace's 79 test
+  binaries, 21 are left; the app's integration tests are `suite` and the `e2e` and `latency`
+  harnesses.
+- **No test in a suite changes what the whole process shares.** None sets an environment
+  variable or stops what another test started:
+  - What a test needs goes into the code under test (its home, its core's transport) or into the
+    child process it starts (`HORDE_HOME`, an isolated core's `HC_SESSION` and `PATH`).
+  - The window tests' watchdog (`tests/window/watchdog.rs`) keeps each core and child process by
+    the test that started it: a hung test has only its own stopped and killed, and fails, and the
+    binary runs on.
+  - Children start under herdr-client's spawn lock with their output in files
+    (`support::child`), so no test's child holds another's pipes or sockets.
+  - A check of the app's environment runs the real `horde` binary with the variable set on that
+    child alone: `sidebar`'s check that `HERDR_APP_HOME` is never read or written, for one.
 - **No passes that test nothing.** No crate has a doc test, so each lib sets `doctest = false` and
   `cargo test` skips rustdoc. `horde` and `pixel-diff` have no unit tests, so they set `test =
   false`: `cargo test` still builds `horde` for the tests that run it, but skips a unit-test build

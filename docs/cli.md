@@ -52,7 +52,7 @@ terminal with `hc run`, the `herdr.space` and `herdr.tab` labels that place it, 
 
 ### What each tool calls
 
-Every call below is in `crates/app/tests/tool_calls.rs`, made the way the tool makes it.
+Every call below is in `crates/app/tests/suite/tool_calls.rs`, made the way the tool makes it.
 
 | Tool | Calls |
 | --- | --- |
@@ -374,11 +374,11 @@ headless tests on `app()`) serves nothing.
 
 Tests:
 
-- `crates/app/tests/window_control.rs` runs the whole app (`live`, headless) on an isolated core
+- `crates/app/tests/suite/window_control.rs` runs the whole app (`live`, headless) on an isolated core
   and an isolated home, and drives every command above with the real binary.
-- `crates/app/tests/tool_calls.rs` does the same with each tool's own calls
+- `crates/app/tests/suite/tool_calls.rs` does the same with each tool's own calls
   ([What each tool calls](#what-each-tool-calls)), one isolated core and home per tool.
 - Both share `crates/app/tests/window/`, which bounds every step and reports what a stuck one
   waited on (`docs/plan.md` "Testing rules").
-- `crates/app/tests/control.rs` and `crates/model/tests/suite/control.rs` cover the socket, the
+- `crates/app/tests/suite/control.rs` and `crates/model/tests/suite/control.rs` cover the socket, the
   client and each command's rules against the model on a fake core.

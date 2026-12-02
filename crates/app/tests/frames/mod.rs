@@ -8,6 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::support::child;
+
 /// When the script's input comes, and the dump starts just before it.
 pub const AT: f64 = 0.5;
 pub const START: f64 = AT - 0.05;
@@ -169,24 +171,23 @@ pub fn run_from(name: &str, scene: &str, script: serde_json::Value, area: &str, 
     let script_path = dir.join("script.json");
     std::fs::write(&script_path, script.to_string()).unwrap();
     let (out, tree) = (dir.join("frames"), dir.join("tree.json"));
-    let status = Command::new(env!("CARGO_BIN_EXE_horde"))
-        .args(["--scene", scene, "--scale", "1", "--fps", &FPS.to_string()])
-        .arg("--script")
-        .arg(&script_path)
-        .args([
-            "--start",
-            &start.to_string(),
-            "--frames",
-            &FRAMES.to_string(),
-        ])
-        .arg("--out")
-        .arg(&out)
-        .arg("--tree")
-        .arg(&tree)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap();
+    let status = child::output(
+        Command::new(env!("CARGO_BIN_EXE_horde"))
+            .args(["--scene", scene, "--scale", "1", "--fps", &FPS.to_string()])
+            .arg("--script")
+            .arg(&script_path)
+            .args([
+                "--start",
+                &start.to_string(),
+                "--frames",
+                &FRAMES.to_string(),
+            ])
+            .arg("--out")
+            .arg(&out)
+            .arg("--tree")
+            .arg(&tree),
+    )
+    .status;
     assert!(status.success(), "{scene}: {status}");
 
     let tree: serde_json::Value = serde_json::from_slice(&std::fs::read(&tree).unwrap()).unwrap();

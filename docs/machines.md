@@ -10,7 +10,7 @@ The rules are pure model code (`crates/model/src/machines.rs`, the machine parts
 `crates/model/src/world.rs`); the window draws them (`crates/app/src/view/machines.rs`) and makes
 the calls (`crates/app/src/machines.rs`, `Link::machine`). Tests: `crates/model/src/machines.rs`,
 `crates/app/tests/suite/machines.rs` (headless, on `fixtures::machines_core`) and
-`crates/app/tests/remote_machine.rs` (real isolated cores, below). Scenes: `shell-machine-filter`,
+`crates/app/tests/suite/remote_machine.rs` (real isolated cores, below). Scenes: `shell-machine-filter`,
 `shell-machines`, `shell-machine-add`.
 
 ## Spaces and terminals on other machines
@@ -97,7 +97,7 @@ The shipped `machine-add` mod, as a 560-wide dialog.
 
 ## Tests with a fake second machine
 
-`crates/app/tests/remote_machine.rs` runs on two isolated cores (`test-*` sessions with scratch
+`crates/app/tests/suite/remote_machine.rs` runs on two isolated cores (`test-*` sessions with scratch
 dirs, `docs/plan.md` "Testing rules"). The second is added to the first as `devbox` with
 `hc machine add --via '<env …> sh -c' --name devbox` (`IsolatedCore::via`): like ssh, the via
 command runs the line it is given, here under the second core's session on this computer. The
