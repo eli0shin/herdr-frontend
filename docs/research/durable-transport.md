@@ -7,10 +7,10 @@ links)? This doc covers what mosh is, the alternatives, what a reconnect costs t
 recommendation, for discussion before anything is built. No app code changes.
 
 **Since then:** ticket 081 built §4.1's three in-app changes (compression, keeping the connection
-through a quick switch, `NWPathMonitor`). §10 has what was built and the numbers measured with
-it on the Mac and in the simulator; the measurements on Eli's iPhone and iPad, and whether a
-Tailscale connection survives a Wi-Fi to cellular handoff, are still to come. §1 to §9 describe
-the app as it was before.
+through a quick switch, `NWPathMonitor`), and checked Tailscale names on the devices. §10 has
+what was built and the numbers measured with it, on the Mac, in the simulator and on Eli's
+iPhone and iPad. A session doesn't ride out a Wi-Fi to cellular handoff over Tailscale on iOS;
+the app replaces it within seconds instead (§10). §1 to §9 describe the app as it was before.
 
 ## Sources
 
@@ -476,6 +476,9 @@ the bytes. That's a feature of its own, not part of this question.
 - Device measurements this doc couldn't make: the real Wi-Fi and cellular reconnect, the app's
   own time to parse and draw a first paint on the iPhone, and keystroke latency with compression.
 
+§10 answers the measurable ones: the background task lasts about 26 s, the devices' reconnect
+and quick-switch times, typing with compression, and a handoff over Tailscale.
+
 ## 10. Built and measured (ticket 081)
 
 ### What the app does now
@@ -532,6 +535,61 @@ Settings brought to the front and the app brought back by `simctl launch`:
 - Away 45 s: the background task's expiry handler ran 26.5 s after the app left the screen and
   let the core go. Back, the core connected at 554 to 574 ms, the pane attached at 584 to 611 ms
   and repainted at 605 to 621 ms.
+
+### On the devices
+
+Eli's iPhone 17 Pro Max and iPad mini (A17 Pro), running the app from `main` (v0.3.6) with
+`HORDE_IOS_TRACE=1` (`docs/ios.md` "Testing"), connected over Tailscale by name
+(`macbookpro:22081`) to the same isolated core and private sshd on the MacBook, never Eli's own
+core. The app was sent to the background by opening Settings with `xcrun devicectl` and brought
+back the same way. Each time is from the app coming back to the pane's first repaint from the
+core; 5 quick switches (3 s away) and 3 full reconnects (40 s away, past the background task)
+per row. Home Wi-Fi reached the Mac directly on the LAN (Tailscale ping 8 to 17 ms); cellular was
+the iPhone's carrier, also direct (ping 50 to 1069 ms, 230 ms on average), with the phone on
+USB so `devicectl` still reached it.
+
+| Device, link | Quick switch, 1 pane | Quick switch, 4 panes | Full reconnect, 1 pane | Full reconnect, 4 panes |
+|---|---|---|---|---|
+| iPhone, Wi-Fi | 79 to 443 ms, median 97 | 92 to 478 ms, median 97 | 564 to 686 ms, median 671 | 504 to 583 ms, median 538 |
+| iPad, Wi-Fi | 142 to 292 ms, median 281 | 131 to 254 ms, median 187 | 850 to 1028 ms, median 969 | 957 to 1158 ms, median 980 |
+| iPhone, cellular | 136 to 537 ms, median 262 | 123 to 465 ms, median 358 | 1.08 s (all three) | 1.0, 3.0 and 3.4 s |
+
+- **A quick switch is a reattach.** The core's part is one round trip and the compressed first
+  paint; most of the 100 to 300 ms is iOS bringing the scene back and the first frames. On
+  cellular it lands where §4.1 predicted for LTE (0.19 s), and a full reconnect where §1 measured
+  one with compression (1.0 s). The slow four-pane reconnects on cellular spent 2.7 to 3.3 s on
+  the SSH connect alone: the carrier's latency swung that much.
+- **How long iOS keeps the session:** the background task's expiry handler ran 25.4 to 26.4 s
+  after the app left the screen on both devices (26.5 s in the simulator), then let the core go. A
+  return within about 26 s is a quick switch; after that, a full reconnect.
+- **Typing**, on the iPhone over home Wi-Fi, into a `cat` on the isolated core, with
+  `HORDE_LATENCY` (`docs/latency.md`), from the key leaving the app to the program's
+  echo arriving: with compression, 86 keys, p50 16.2 ms, p90 32.6 ms; without (the sshd on
+  `:22082`), 43 keys, p50 15.7 ms, p90 49.4 ms. From the key's handler to its echo's snapshot
+  being taken: p50 30.7 ms with, 29.9 ms without. Compression makes no difference on a fast link;
+  the spread is Wi-Fi's.
+
+### A handoff over Tailscale
+
+§4.1 expected a TCP connection inside WireGuard to ride out a Wi-Fi to cellular move, since the
+phone's tailnet address stays. On iOS it doesn't, either way, and the network-change test is what
+brings the connection back. With Tailscale on, the path monitor lists the real interfaces and
+the tunnel, most preferred first: `[en0, en0, pdp_ip0, utun5]` on Wi-Fi, `[pdp_ip0, pdp_ip0,
+utun5]` on cellular. With the iPhone on USB, the app's trace showed:
+
+- **Cellular to Wi-Fi** (Wi-Fi turned on): while the phone joined, the path flipped between
+  cellular and Wi-Fi four times in about 10 s; each flip tested the connection, and each test was
+  answered, so it stayed. Then Tailscale took its tunnel down for 170 ms to move it to Wi-Fi,
+  and the phone's tailnet address went with it. The app saw its address was gone and replaced
+  the connection 17 ms later; the dial started again when the tunnel came back, and the pane was
+  back 1.77 s after the tunnel went.
+- **Wi-Fi to cellular** (Wi-Fi turned off): the tunnel and its address stayed, so the
+  connection was tested. No answer came in 5 s, though the tunnel was up, so the connection was
+  replaced; the pane was back 6.2 s after Wi-Fi went. Earlier, before the trace could be
+  followed over USB, the same move ended with the phone resetting the old connection, and a new
+  one up straight away.
+
+Without the test, each of these waits for SSH keepalives to give up: 45 to 60 s.
 
 ## Appendix: reproducing the measurements
 

@@ -383,7 +383,15 @@ static TRACER: OnceLock<Option<Tracer>> = OnceLock::new();
 fn tracer() -> Option<&'static Tracer> {
     TRACER
         .get_or_init(|| {
-            let path = std::env::var_os(VAR).filter(|p| !p.is_empty())?;
+            let path = std::path::PathBuf::from(std::env::var_os(VAR).filter(|p| !p.is_empty())?);
+            // An iOS app writes only in its container, whose path changes with each install: a
+            // relative path is in it (`docs/ios.md` "Testing").
+            let path = match std::env::var_os("HOME") {
+                Some(home) if cfg!(target_os = "ios") && path.is_relative() => {
+                    std::path::Path::new(&home).join(path)
+                }
+                _ => path,
+            };
             let file = match std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)

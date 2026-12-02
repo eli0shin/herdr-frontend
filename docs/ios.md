@@ -173,9 +173,12 @@ desktop. The tab shown scrolls into view in the frame it shows.
     it goes over other interfaces (Wi-Fi to cellular, another Wi-Fi) or comes back after none
     (`network::matters`), the connection is replaced at once if the device no longer has the
     address it left from, and otherwise tested with a `server.status` call and replaced if that
-    doesn't answer within 5 s (`SupervisorHandle::network_changed`). Over Tailscale the
-    address inside the tunnel stays, so the test usually keeps the connection. A connect under
-    way, or waiting out its backoff, starts again over the new network. A path turning
+    doesn't answer within 5 s (`SupervisorHandle::network_changed`). Over Tailscale the session
+    doesn't survive a handoff on iOS: moving to Wi-Fi, Tailscale rebuilds its tunnel and the
+    phone's tailnet address goes for a moment, and moving to cellular, the connection stops
+    answering. The app is back in about 2 s and 6 s, against 45 to 60 s of keepalives
+    (`docs/research/durable-transport.md` §10). A connect under way, or waiting out its
+    backoff, starts again over the new network. A path turning
     expensive or constrained, or going away, changes nothing. It shows in the app only, as the
     connection's status.
 - **In the background** every pane detaches at once, telling the core first it lost focus, so
@@ -190,7 +193,10 @@ desktop. The tab shown scrolls into view in the frame it shows.
   way gives up within 50 ms of being stopped, rather than waiting out its 15 s timeout on a
   machine that sleeps (iOS ends an app that takes seconds to go to the background). If iOS
   takes the socket while the app is suspended, the first read or write fails and the
-  supervisor reconnects, as after any drop.
+  supervisor reconnects, as after any drop. The task lasts about 26 s on Eli's iPhone and iPad:
+  back within it, the panes are there in about 0.1 to 0.3 s on Wi-Fi and 0.3 s on cellular;
+  after it, a reconnect takes 0.5 to 1 s on Wi-Fi and 1 to 3 s on cellular
+  (`docs/research/durable-transport.md` §10).
 - No notifications, no sounds: attention shows in the app only.
 
 ## Fonts and settings
@@ -319,7 +325,14 @@ The one-time setup in App Store Connect, done once by the account holder:
 - `HORDE_IOS_TRACE=1` in the app's environment (`xcrun devicectl device process launch
   --console --environment-variables '{"HORDE_IOS_TRACE":"1"}' com.eli0shin.horde`)
   prints, on stderr, the times from a return to the app or a network change to the core
-  connecting, every shown pane attaching and each repaint (`host/trace.rs`).
+  connecting, every shown pane attaching and each repaint, and every report of the network
+  path and change of the connection's status (`host/trace.rs`).
+- `HORDE_LATENCY=tmp/latency.jsonl` times keys from the handler to the program's echo
+  (`docs/latency.md`). On iOS a relative path is in the app's container, whose path changes
+  with each install; `xcrun devicectl device copy from --domain-type appDataContainer
+  --domain-identifier com.eli0shin.horde --source tmp/latency.jsonl` brings it back. Its lines
+  stop at `built`: `drawn` and `presented` come from Rune's frame hooks, which the UIKit host
+  doesn't run, so each key's line is written when the next key comes.
 - By hand in the simulator, against an isolated core, never Eli's: run a private sshd on a
   local port (its own host key and `AuthorizedKeysFile` in a scratch folder, `UsePAM no`), put
   the app's public key there, and give the machine in the simulator's `machines.json` a
