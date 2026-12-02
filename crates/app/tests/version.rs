@@ -1,5 +1,6 @@
-//! `herdr-frontend --version` prints the released version: the one changesets keeps in the root
+//! `horde --version` prints the released version: the one changesets keeps in the root
 //! package.json and `scripts/sync-version` copies into the workspace Cargo.toml (`docs/release.md`).
+//! The `herdr-frontend` command, a link to the same binary, says the same.
 
 use std::path::Path;
 use std::process::Command;
@@ -13,14 +14,21 @@ fn version_prints_the_released_version() {
         .as_str()
         .expect("package.json has a version");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_herdr-frontend"))
-        .arg("--version")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        format!("herdr-frontend {released}\n")
-    );
+    // The link the release and install.sh put beside `horde`.
+    let dir = std::env::temp_dir().join(format!("horde-version-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let link = dir.join("herdr-frontend");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_horde"), &link).unwrap();
+
+    for command in [Path::new(env!("CARGO_BIN_EXE_horde")), &link] {
+        let output = Command::new(command).arg("--version").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("horde {released}\n")
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

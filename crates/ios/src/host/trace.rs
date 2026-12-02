@@ -1,4 +1,4 @@
-//! `HERDR_FRONTEND_IOS_TRACE=1`: the host prints, on stderr, how long the core's connection
+//! `HORDE_IOS_TRACE=1`: the host prints, on stderr, how long the core's connection
 //! takes to come back after a return to the app or a network change, to measure on a device
 //! (`docs/research/durable-transport.md` §10). Each line is `trace <ms> <what>`, `ms` from the
 //! moment the measurement started: the core connected, every shown pane attached, and each pane
@@ -18,7 +18,7 @@ const FOLLOW_SECS: f64 = 8.0;
 /// Whether tracing is on.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("HERDR_FRONTEND_IOS_TRACE").is_some())
+    *ON.get_or_init(|| std::env::var_os("HORDE_IOS_TRACE").is_some())
 }
 
 /// One measurement: since when, and what it has seen.

@@ -51,7 +51,7 @@ the machine's.
   GIF or WebP when the item has one; else (HEIC, TIFF) it's made into a JPEG, since agents
   can't read the others. Any other file goes as it is.
 - Pasting from another app needs the person's leave: iOS asks each time ("Allow Paste") unless
-  Settings › Apps › herdr-frontend › Paste from Other Apps allows it. When iOS refuses, a toast
+  Settings › Apps › Horde › Paste from Other Apps allows it. When iOS refuses, a toast
   says so ("Pasting from other apps isn't allowed") and where to allow it.
 - An image over 8 MB is made a JPEG at lower qualities, then smaller, until it fits; agents
   scale images down anyway. A file over 8 MB isn't sent, and says so.
@@ -69,7 +69,7 @@ the machine's.
 
 ## How a file gets there
 
-herdr-core does the moving: herdr-frontend never dials another machine.
+herdr-core does the moving: Horde never dials another machine.
 
 - **A terminal on the connected core** (`t4`, iOS's usual case) gets each file in pieces of
   256 KB: `terminal.put_begin`, `terminal.put_chunk` for each piece, `terminal.put_finish`. The

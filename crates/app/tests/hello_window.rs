@@ -7,7 +7,7 @@ use rune::{App, Env};
 fn the_window_is_dark_and_titled_herdr_frontend() {
     let spec = spec();
     assert_eq!(spec.title, TITLE);
-    assert_eq!(TITLE, "herdr-frontend");
+    assert_eq!(TITLE, "Horde");
 
     let mut rt = App::new(spec).headless_runtime(SIZE, Env::new(true, 2.0));
     rt.frame(0.0);

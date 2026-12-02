@@ -7,12 +7,16 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The released version: changesets sets it in the workspace Cargo.toml (`docs/release.md`).
     if args == ["--version"] {
-        println!("herdr-frontend {}", env!("CARGO_PKG_VERSION"));
+        println!("horde {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     // Installs the latest release over this app and restarts the window (`docs/cli.md`).
     if args.first().is_some_and(|a| a == "update") {
         std::process::exit(herdr_frontend::update::cli(&args));
+    }
+    // Moves the old herdr-frontend's folders and app to Horde's, once, by hand (`docs/cli.md`).
+    if args.first().is_some_and(|a| a == "migrate") {
+        std::process::exit(herdr_frontend::migrate::cli(&args));
     }
     // Restarts the window on the installed app, for `install.sh` (`docs/cli.md`).
     if args.first().is_some_and(|a| a == "restart") {
@@ -27,7 +31,7 @@ fn main() {
     }
     // The terminals need a libghostty-vt the bindings work with; stop before opening a window.
     if let Err(mismatch) = ghostty_vt_sys::check_version() {
-        eprintln!("herdr-frontend: {mismatch}");
+        eprintln!("horde: {mismatch}");
         std::process::exit(1);
     }
     // `--snap`, `--tree` and `--script` draw scenes with no core, and never touch a real one.

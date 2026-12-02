@@ -148,10 +148,7 @@ impl Centered {
                 wake();
             });
         if let Err(e) = spawned {
-            eprintln!(
-                "herdr-frontend: centered faces of {}: no thread: {e}",
-                key.0
-            );
+            eprintln!("horde: centered faces of {}: no thread: {e}", key.0);
             self.entries.insert(key, Entry::Plain);
         }
     }
@@ -175,16 +172,13 @@ impl Centered {
                 if registered {
                     Entry::Ready(Box::leak(built.families.into_boxed_str()))
                 } else {
-                    eprintln!(
-                        "herdr-frontend: centered faces of {}: not registered",
-                        built.key.0
-                    );
+                    eprintln!("horde: centered faces of {}: not registered", built.key.0);
                     Entry::Plain
                 }
             }
             Ok(None) => Entry::Plain,
             Err(why) => {
-                eprintln!("herdr-frontend: centered faces of {}: {why}", built.key.0);
+                eprintln!("horde: centered faces of {}: {why}", built.key.0);
                 Entry::Plain
             }
         };
@@ -272,7 +266,7 @@ impl Job {
                 &file,
                 &shifted,
             ) {
-                eprintln!("herdr-frontend: centered faces: saving {file}: {e}");
+                eprintln!("horde: centered faces: saving {file}: {e}");
             }
         }
         Ok(shifted)

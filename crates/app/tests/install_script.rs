@@ -1,5 +1,5 @@
 //! `install.sh` (`docs/release.md` "Installing and updating") against a release on disk: a
-//! small signed `herdr-frontend.app` in a `.dmg` beside its `.sha256`, read through `file://`
+//! small signed `Horde.app` in a `.dmg` beside its `.sha256`, read through `file://`
 //! URLs, installed into scratch folders. The install, a second run, the checksum and signature
 //! checks, the skip on another platform (a fake `uname`), and the update's `stage` and `swap`
 //! modes. macOS only: the release needs `hdiutil` and `codesign`.
@@ -10,17 +10,14 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 const VERSION: &str = "9.9.9";
-const DMG: &str = "herdr-frontend-9.9.9-macos.dmg";
+const DMG: &str = "horde-9.9.9-macos.dmg";
 
 fn script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../install.sh")
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "herdr-frontend-install-{name}-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("horde-install-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -35,20 +32,20 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// A `herdr-frontend.app` at `dir` whose binary is a script reporting `version`; signed ad hoc
+/// A `Horde.app` at `dir` whose binary is a script reporting `version`; signed ad hoc
 /// when `sign`. Run with `status`, or `restart` from 0.2.2 on, it notes its arguments in
 /// `$HOME/calls` and succeeds when `$HOME/window` is there, as when a window is open. Anything
 /// else is what an old binary does with a command it doesn't know: it opens a second window,
 /// noted as `window: <arguments>`.
 fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
-    let app = dir.join("herdr-frontend.app");
+    let app = dir.join("Horde.app");
     let macos = app.join("Contents/MacOS");
     std::fs::create_dir_all(&macos).unwrap();
-    let bin = macos.join("herdr-frontend");
+    let bin = macos.join("horde");
     std::fs::write(
         &bin,
         format!(
-            "#!/bin/sh\ncase $1 in\n--version) echo \"herdr-frontend {version}\" ;;\n\
+            "#!/bin/sh\ncase $1 in\n--version) echo \"horde {version}\" ;;\n\
              {known}) echo \"$*\" >>\"$HOME/calls\"; [ -e \"$HOME/window\" ] ;;\n\
              *) echo \"window: $*\" >>\"$HOME/calls\" ;;\nesac\n",
             known = if has_restart(version) {
@@ -65,8 +62,8 @@ fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>herdr-frontend</string>
-<key>CFBundleIdentifier</key><string>dev.herdr.frontend.install-test</string>
+<key>CFBundleExecutable</key><string>horde</string>
+<key>CFBundleIdentifier</key><string>com.eli0shin.horde.install-test</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 "#,
@@ -80,7 +77,7 @@ fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
     app
 }
 
-/// Whether `version` has `herdr-frontend restart`: 0.2.2 and later.
+/// Whether `version` has `restart`: 0.2.2 and later.
 fn has_restart(version: &str) -> bool {
     let parts: Vec<u64> = version
         .split(['.', '-'])
@@ -97,7 +94,7 @@ fn release() -> &'static Path {
     RELEASE.get_or_init(|| make_release(VERSION))
 }
 
-/// [`release`] at 0.2.1, the latest release before `herdr-frontend restart`.
+/// [`release`] at 0.2.1, the latest release before `restart`.
 fn release_0_2_1() -> &'static Path {
     static RELEASE: OnceLock<PathBuf> = OnceLock::new();
     RELEASE.get_or_init(|| make_release("0.2.1"))
@@ -110,17 +107,11 @@ fn make_release(version: &str) -> PathBuf {
     fake_app(&stage, version, true);
     std::os::unix::fs::symlink("/Applications", stage.join("Applications")).unwrap();
     let files = dir.join(format!("download/v{version}"));
-    let dmg = format!("herdr-frontend-{version}-macos.dmg");
+    let dmg = format!("horde-{version}-macos.dmg");
     std::fs::create_dir_all(&files).unwrap();
     ok(Command::new("hdiutil")
         .args([
-            "create",
-            "-quiet",
-            "-volname",
-            "herdr-frontend",
-            "-format",
-            "UDZO",
-            "-ov",
+            "create", "-quiet", "-volname", "Horde", "-format", "UDZO", "-ov",
         ])
         .arg("-srcfolder")
         .arg(&stage)
@@ -162,21 +153,23 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
         .arg(script())
         .env("HOME", &home)
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-        .env("HERDR_FRONTEND_HOME", root.join("frontend-home"))
+        .env("HORDE_HOME", root.join("frontend-home"))
         .env(
-            "HERDR_FRONTEND_RELEASE_URL",
+            "HORDE_RELEASE_URL",
             format!("file://{}", release.join("api/latest.json").display()),
         )
         .env(
-            "HERDR_FRONTEND_DOWNLOAD_URL",
+            "HORDE_DOWNLOAD_URL",
             format!("file://{}", release.join("download").display()),
         )
-        .env("HERDR_FRONTEND_OLD_APP_DIR", old_apps(root))
-        .env("HERDR_FRONTEND_BIN_DIR", root.join("bin"))
-        .env_remove("HERDR_FRONTEND_APP_DIR")
-        .env_remove("HERDR_FRONTEND_VERSION")
-        .env_remove("HERDR_FRONTEND_UPDATE")
-        .env_remove("HERDR_FRONTEND_STAGE_DIR");
+        .env("HORDE_OLD_APP_DIR", old_apps(root))
+        .env("HORDE_BIN_DIR", root.join("bin"))
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("HORDE_APP_DIR")
+        .env_remove("HORDE_VERSION")
+        .env_remove("HORDE_UPDATE")
+        .env_remove("HORDE_STAGE_DIR");
     for (key, value) in env {
         command.env(key, value);
     }
@@ -193,14 +186,17 @@ fn old_apps(root: &Path) -> PathBuf {
     root.join("Applications")
 }
 
-/// Where `bin/herdr-frontend` points.
+/// Where `bin/horde` points, and `bin/herdr-frontend` with it.
 fn linked(root: &Path) -> PathBuf {
-    std::fs::read_link(root.join("bin/herdr-frontend")).unwrap()
+    let horde = std::fs::read_link(root.join("bin/horde")).unwrap();
+    let old_name = std::fs::read_link(root.join("bin/herdr-frontend")).unwrap();
+    assert_eq!(horde, old_name, "both commands run the one binary");
+    horde
 }
 
 /// The version the installed app's binary reports.
 fn reports(app: &Path) -> String {
-    let out = Command::new(app.join("Contents/MacOS/herdr-frontend"))
+    let out = Command::new(app.join("Contents/MacOS/horde"))
         .arg("--version")
         .output()
         .unwrap();
@@ -211,23 +207,20 @@ fn reports(app: &Path) -> String {
 fn it_installs_the_latest_release_over_an_older_app_and_links_the_command() {
     let root = scratch("over-older");
     fake_app(&home_apps(&root), "1.0.0", true);
-    let app = home_apps(&root).join("herdr-frontend.app");
-    assert_eq!(reports(&app), "herdr-frontend 1.0.0");
+    let app = home_apps(&root).join("Horde.app");
+    assert_eq!(reports(&app), "horde 1.0.0");
 
     let out = install(&root, release(), &[]);
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
     assert!(
-        stdout.contains(&format!(
-            "Installed herdr-frontend {VERSION} at {}",
-            app.display()
-        )),
+        stdout.contains(&format!("Installed Horde {VERSION} at {}", app.display())),
         "{stdout}"
     );
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
-    assert!(!home_apps(&root).join("herdr-frontend.app.new").exists());
-    assert!(!home_apps(&root).join("herdr-frontend.app.old").exists());
-    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
+    assert!(!home_apps(&root).join("Horde.app.new").exists());
+    assert!(!home_apps(&root).join("Horde.app.old").exists());
+    assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
     assert!(!old_apps(&root).exists(), "nothing goes in /Applications");
     assert!(stdout.contains("is not on PATH"), "{stdout}");
     // No herdr-core on PATH or in the scratch home's usual places: it says how to get one, and
@@ -247,7 +240,7 @@ fn it_installs_the_latest_release_over_an_older_app_and_links_the_command() {
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(
-        stdout.contains(&format!("herdr-frontend {VERSION} is already installed")),
+        stdout.contains(&format!("Horde {VERSION} is already installed")),
         "{stdout}"
     );
     assert!(!stdout.contains("Downloading"), "{stdout}");
@@ -268,8 +261,8 @@ fn a_download_that_fails_its_checksum_installs_nothing() {
     );
     assert!(stderr.contains("nothing was installed"), "{stderr}");
     assert_eq!(
-        reports(&home_apps(&root).join("herdr-frontend.app")),
-        "herdr-frontend 1.0.0",
+        reports(&home_apps(&root).join("Horde.app")),
+        "horde 1.0.0",
         "the installed app is untouched"
     );
     assert!(!root.join("bin").exists(), "nothing linked");
@@ -280,9 +273,9 @@ fn a_download_that_fails_its_checksum_installs_nothing() {
         &root,
         &damaged,
         &[
-            ("HERDR_FRONTEND_UPDATE", "stage"),
-            ("HERDR_FRONTEND_VERSION", VERSION),
-            ("HERDR_FRONTEND_STAGE_DIR", stage.to_str().unwrap()),
+            ("HORDE_UPDATE", "stage"),
+            ("HORDE_VERSION", VERSION),
+            ("HORDE_STAGE_DIR", stage.to_str().unwrap()),
         ],
     );
     assert_eq!(out.status.code(), Some(1));
@@ -302,12 +295,43 @@ fn a_fresh_install_goes_into_home_applications_making_it() {
     assert!(!home_apps(&root).exists());
     let out = install(&root, release(), &[]);
     assert!(out.status.success(), "{}", text(&out.stderr));
-    let app = home_apps(&root).join("herdr-frontend.app");
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
-    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    let app = home_apps(&root).join("Horde.app");
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
+    assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
     assert!(!old_apps(&root).exists(), "nothing goes in /Applications");
     assert_eq!(text(&out.stderr), "");
+    assert!(
+        !text(&out.stdout).contains("horde migrate"),
+        "nothing to migrate"
+    );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_older_herdr_frontend_is_left_where_it_is_with_a_word_about_horde_migrate() {
+    for old in [
+        "home/Applications/herdr-frontend.app",
+        "home/.config/herdr-frontend",
+        "home/.local/state/herdr-frontend",
+    ] {
+        let root = scratch("old-name");
+        std::fs::create_dir_all(root.join(old)).unwrap();
+        let out = install(&root, release(), &[]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert!(
+            text(&out.stdout).contains(
+                "herdr-frontend is now Horde. Quit herdr-frontend, then run `horde migrate` once"
+            ),
+            "{old}: {}",
+            text(&out.stdout)
+        );
+        assert!(root.join(old).is_dir(), "{old} stays for `horde migrate`");
+        assert_eq!(
+            reports(&home_apps(&root).join("Horde.app")),
+            format!("horde {VERSION}")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[test]
@@ -317,7 +341,7 @@ fn an_older_copy_in_applications_moves_to_home_applications() {
     // An older install linked the command to its copy.
     std::fs::create_dir_all(root.join("bin")).unwrap();
     std::os::unix::fs::symlink(
-        old.join("Contents/MacOS/herdr-frontend"),
+        old.join("Contents/MacOS/horde"),
         root.join("bin/herdr-frontend"),
     )
     .unwrap();
@@ -329,15 +353,15 @@ fn an_older_copy_in_applications_moves_to_home_applications() {
     let out = install(&root, release(), &[]);
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
-    let app = home_apps(&root).join("herdr-frontend.app");
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
+    let app = home_apps(&root).join("Horde.app");
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
     assert!(!old.exists(), "the /Applications copy is gone");
     // It can't start itself again from there: the new app restarts it.
     assert_eq!(
         std::fs::read_to_string(root.join("home/calls")).unwrap(),
         "status\nrestart\n"
     );
-    assert!(!stdout.contains("`herdr-frontend update`"), "{stdout}");
+    assert!(!stdout.contains("`horde update`"), "{stdout}");
     assert!(
         stdout.contains(&format!("Removed the older copy at {}.", old.display())),
         "{stdout}"
@@ -347,7 +371,7 @@ fn an_older_copy_in_applications_moves_to_home_applications() {
         0,
         "nothing left aside"
     );
-    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
     assert_eq!(text(&out.stderr), "");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -370,8 +394,8 @@ fn a_release_without_restart_says_to_reopen_the_window_instead() {
     );
     assert!(
         stdout.contains(&format!(
-            "Quit and reopen herdr-frontend to run 0.2.1 from {}.",
-            home_apps(&root).join("herdr-frontend.app").display()
+            "Quit and reopen Horde to run 0.2.1 from {}.",
+            home_apps(&root).join("Horde.app").display()
         )),
         "{stdout}"
     );
@@ -394,7 +418,7 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
     let _writable = Writable(old_apps(&root));
     ok(Command::new("chmod").arg("555").arg(old_apps(&root)));
     let left = format!(
-        "herdr-frontend: left the older copy at {} in place: removing it needs sudo (sudo rm -rf '{}')\n",
+        "horde: left the older copy at {} in place: removing it needs sudo (sudo rm -rf '{}')\n",
         old.display(),
         old.display()
     );
@@ -411,21 +435,22 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
     );
     assert!(
         text(&out.stdout).contains(&format!(
-            "quit it and open\nherdr-frontend from {} to run {VERSION}.",
-            home_apps(&root).join("herdr-frontend.app").display()
+            "quit it and open Horde\nfrom {} to run {VERSION}.",
+            home_apps(&root).join("Horde.app").display()
         )),
         "{}",
         text(&out.stdout)
     );
     std::fs::remove_file(root.join("home/window")).unwrap();
-    let app = home_apps(&root).join("herdr-frontend.app");
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
-    assert_eq!(reports(&old), "herdr-frontend 1.0.0", "left as it was");
-    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    let app = home_apps(&root).join("Horde.app");
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
+    assert_eq!(reports(&old), "horde 1.0.0", "left as it was");
+    assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
 
     // The update run from that copy installs into ~/Applications the same way, and links the
     // command there again.
     std::fs::remove_dir_all(&app).unwrap();
+    std::fs::remove_file(root.join("bin/horde")).unwrap();
     std::fs::remove_file(root.join("bin/herdr-frontend")).unwrap();
     let stage = root.join("state/update");
     for mode in ["stage", "swap"] {
@@ -433,9 +458,9 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
             &root,
             release(),
             &[
-                ("HERDR_FRONTEND_UPDATE", mode),
-                ("HERDR_FRONTEND_VERSION", VERSION),
-                ("HERDR_FRONTEND_STAGE_DIR", stage.to_str().unwrap()),
+                ("HORDE_UPDATE", mode),
+                ("HORDE_VERSION", VERSION),
+                ("HORDE_STAGE_DIR", stage.to_str().unwrap()),
             ],
         );
         assert!(out.status.success(), "{mode}: {}", text(&out.stderr));
@@ -443,9 +468,9 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
             assert_eq!(text(&out.stderr), left);
         }
     }
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
-    assert_eq!(reports(&old), "herdr-frontend 1.0.0");
-    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
+    assert_eq!(reports(&old), "horde 1.0.0");
+    assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
 }
 
 #[test]
@@ -453,7 +478,7 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     let root = scratch("update");
     // The running copy is an older install's, in /Applications: the update moves it.
     let old = fake_app(&old_apps(&root), "1.0.0", true);
-    let app = home_apps(&root).join("herdr-frontend.app");
+    let app = home_apps(&root).join("Horde.app");
     let stage = root.join("state/update");
     std::fs::create_dir_all(stage.join("1.0.0")).unwrap();
     let update = |mode: &str| {
@@ -461,22 +486,18 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
             &root,
             release(),
             &[
-                ("HERDR_FRONTEND_UPDATE", mode),
-                ("HERDR_FRONTEND_VERSION", VERSION),
-                ("HERDR_FRONTEND_STAGE_DIR", stage.to_str().unwrap()),
+                ("HORDE_UPDATE", mode),
+                ("HORDE_VERSION", VERSION),
+                ("HORDE_STAGE_DIR", stage.to_str().unwrap()),
             ],
         )
     };
 
     let out = update("stage");
     assert!(out.status.success(), "{}", text(&out.stderr));
-    let staged = stage.join(VERSION).join("herdr-frontend.app");
-    assert_eq!(reports(&staged), format!("herdr-frontend {VERSION}"));
-    assert_eq!(
-        reports(&old),
-        "herdr-frontend 1.0.0",
-        "staging leaves the app alone"
-    );
+    let staged = stage.join(VERSION).join("Horde.app");
+    assert_eq!(reports(&staged), format!("horde {VERSION}"));
+    assert_eq!(reports(&old), "horde 1.0.0", "staging leaves the app alone");
     assert!(!app.exists());
     assert!(!stage.join("1.0.0").exists(), "an older download goes");
     assert!(!root.join("bin").exists(), "staging links nothing");
@@ -490,25 +511,25 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     let out = update("swap");
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stderr), "");
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
     assert!(
         !stage.join(VERSION).exists(),
         "the download moved into place"
     );
     assert!(!old.exists(), "the /Applications copy is gone");
-    assert_eq!(linked(&root), app.join("Contents/MacOS/herdr-frontend"));
+    assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
 
     // A download changed after its checks isn't swapped in.
     fake_app(&stage.join(VERSION), VERSION, true);
     std::fs::write(
-        staged.join("Contents/MacOS/herdr-frontend"),
-        format!("#!/bin/sh\necho \"herdr-frontend {VERSION}\"\n# changed\n"),
+        staged.join("Contents/MacOS/horde"),
+        format!("#!/bin/sh\necho \"horde {VERSION}\"\n# changed\n"),
     )
     .unwrap();
     let out = update("swap");
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        text(&out.stderr).contains("isn't a validly signed herdr-frontend 9.9.9"),
+        text(&out.stderr).contains("isn't a validly signed Horde 9.9.9"),
         "{}",
         text(&out.stderr)
     );
@@ -518,15 +539,13 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
 #[test]
 fn an_unknown_mode_or_a_missing_version_is_refused() {
     let root = scratch("modes");
-    let out = install(&root, release(), &[("HERDR_FRONTEND_UPDATE", "later")]);
+    let out = install(&root, release(), &[("HORDE_UPDATE", "later")]);
     assert_eq!(out.status.code(), Some(1));
     assert!(text(&out.stderr).contains("stage, swap or unset"));
-    let out = install(&root, release(), &[("HERDR_FRONTEND_UPDATE", "swap")]);
+    let out = install(&root, release(), &[("HORDE_UPDATE", "swap")]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(
-        text(&out.stderr).contains("needs HERDR_FRONTEND_VERSION and HERDR_FRONTEND_STAGE_DIR")
-    );
-    let out = install(&root, release(), &[("HERDR_FRONTEND_VERSION", "latest")]);
+    assert!(text(&out.stderr).contains("needs HORDE_VERSION and HORDE_STAGE_DIR"));
+    let out = install(&root, release(), &[("HORDE_VERSION", "latest")]);
     assert!(text(&out.stderr).contains("\"latest\" isn't a version"));
     assert!(!home_apps(&root).exists());
     let _ = std::fs::remove_dir_all(&root);
@@ -566,7 +585,7 @@ fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
         assert_eq!(
             text(&out.stdout),
             format!(
-                "herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on {os}/{arch}.\n"
+                "horde: macOS on Apple silicon and Linux on x86_64 only; skipping install on {os}/{arch}.\n"
             )
         );
         assert_eq!(text(&out.stderr), "");
@@ -581,9 +600,9 @@ fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
                 release(),
                 &[
                     ("PATH", &path),
-                    ("HERDR_FRONTEND_UPDATE", mode),
-                    ("HERDR_FRONTEND_VERSION", VERSION),
-                    ("HERDR_FRONTEND_STAGE_DIR", stage.to_str().unwrap()),
+                    ("HORDE_UPDATE", mode),
+                    ("HORDE_VERSION", VERSION),
+                    ("HORDE_STAGE_DIR", stage.to_str().unwrap()),
                 ],
             );
             assert_eq!(out.status.code(), Some(1), "{mode}");
@@ -605,7 +624,7 @@ fn a_shell_under_rosetta_on_apple_silicon_still_installs() {
     let out = install(&root, release(), &[("PATH", &path)]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(
-        text(&out.stdout).contains(&format!("Installed herdr-frontend {VERSION}")),
+        text(&out.stdout).contains(&format!("Installed Horde {VERSION}")),
         "{}",
         text(&out.stdout)
     );

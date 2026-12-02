@@ -2,16 +2,16 @@
 
 Ticket 033 checked every **[Eli]** and **[Shipped, used]** item of
 `docs/research/feature-inventory.md` §0–§19, its keybinding table (§22) and the regression checks
-in its appendix against herdr-frontend. This page records the result for each one, with its
+in its appendix against Horde. This page records the result for each one, with its
 evidence.
 
 ## How it was checked
 
-- **Side by side, the whole app.** `just e2e` ran herdr-frontend and Herdr app 0.1.18 through the
+- **Side by side, the whole app.** `just e2e` ran Horde and Herdr app 0.1.18 through the
   same 20 scenarios (`crates/app/tests/e2e/scenarios/`). Each app had its own isolated
   herdr-core with the same seeded content, and its own isolated home (Herdr app got a copy of
   Eli's config, `docs/e2e.md`). In the run on this branch's head (`20261127-095629`), every step
-  of both apps ran and was captured. The screenshots, one image per step with herdr-frontend on
+  of both apps ran and was captured. The screenshots, one image per step with Horde on
   the left and Herdr app on the right, are in [`images/parity/`](images/parity/), named
   `<scenario>--<step>.jpg`. Each is the run's two PNGs scaled to 720 px high and joined
   (`magick <frontend.png> -resize x720 ( -size 10x720 xc:#5a5a5a ) ( <herdr-app.png> -resize x720 )
@@ -20,24 +20,24 @@ evidence.
   labels, the layout document, timing. The evidence column names them as `file::test` (`app/` is
   `crates/app/tests/`, `model/` is `crates/model/tests/`, `src/` names unit tests).
 - **Terminal rendering against Ghostty**, not Herdr app (`AGENTS.md`). `just ghostty-diff` draws
-  the same bytes in Ghostty.app (Eli's settings for `styles`) and in herdr-frontend's renderer and
+  the same bytes in Ghostty.app (Eli's settings for `styles`) and in Horde's renderer and
   compares them cell by cell ([Terminal rendering](#terminal-rendering-against-ghostty)).
 
 Verdicts:
 
-- **Pass:** herdr-frontend does what the item says.
+- **Pass:** Horde does what the item says.
 - **Intentional:** it differs on purpose: one of the scope decisions (`AGENTS.md`,
   `docs/plan.md`), a Herdr app workaround that isn't ported, or a Herdr app limit that is fixed.
 - **Fixed:** a gap this ticket closed.
 - **Follow-up:** a gap too large for this ticket, filed as its own ticket.
-- **Out of scope:** shipped but not something herdr-frontend targets (Linux and Windows).
+- **Out of scope:** shipped but not something Horde targets (Linux and Windows).
 
 Differences that come from the harness, not from either app:
 
-- The Herdr app window is tiled by AeroSpace (756 × 949 pt), while herdr-frontend's opens at
+- The Herdr app window is tiled by AeroSpace (756 × 949 pt), while Horde's opens at
   1200 × 800 pt. Wrapping and the number of rows that fit differ for that reason alone.
 - Herdr app names a terminal that never set a title by its address, so the adopted fake worker
-  reads "t11" in its Agents list. herdr-frontend reads "Pi": an untitled terminal has no title,
+  reads "t11" in its Agents list. Horde reads "Pi": an untitled terminal has no title,
   and the program name stands in for it, as the inventory's row-title rule says. Real agents
   always set a title.
 
@@ -62,8 +62,8 @@ cursor under popups (§1), `cmd-shift-l` (§1), the picker's spinner and the key
 | Layout document: newest write wins, per-screen view state stays local, mod props kept | Pass | `herdr-shared/tests/golden.rs::decode_and_encode_give_back_the_cores_exact_bytes`, `::an_edit_writes_only_what_it_changed`; `model/layout.rs::an_edit_racing_another_clients_write_is_replayed_on_its_copy`, `::unknown_node_kinds_and_mod_blocks_survive_this_screens_writes`, `::another_clients_edit_shows_and_view_choices_survive_where_their_ids_do`; e2e `00-interop` (both apps list the same spaces after every edit) |
 | Terminal adoption labels: an unknown space or tab is created unnamed, without focus | Pass | `model/layout.rs::a_labeled_terminal_no_pane_shows_is_adopted_without_taking_focus`; [`00-interop--01-adopt-a-labeled-worker`](images/parity/00-interop--01-adopt-a-labeled-worker.jpg): "worker-space" appears in both, the shown space stays |
 | App labels `herdr.pinned`, `herdr.right-click`, `herdr.seen` | Pass | `model/agents.rs::pinned_agents_come_first_under_their_own_header`; `app/input.rs::right_clicks_go_to_the_program_only_when_its_terminal_says_so`; `model/popups.rs::the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back`; `model/attention.rs::looking_at_an_agent_shares_herdr_seen_once_per_turn`, `::done_turns_idle_when_another_client_looks` |
-| Eli's labels: the Neovim bridge, `dotfiles.review`, `dotfiles.pi_pr_watch`, `dotfiles.pi_session`/`pi_shell` | Pass | Bridge: `model/layout.rs::neovim_*`, `app/isolated_core.rs::ctrl_l_past_a_dead_neovim_clears_its_label_and_moves_the_pane`. Review: `model/peek.rs::cmd_r_*`. PR watch: `src/agents.rs::pi_watch_labels_are_trusted_only_on_pi`, `model/agents.rs::pi_workers_nest_under_their_orchestrator_while_it_or_a_worker_is_focused`. herdr-frontend never reads or writes the Pi resume labels |
-| App-local shared state | Intentional | The keys that apply here (`space.colors`, `agents.sort`, `dotfiles.agents.order`, `dotfiles.agents.hidden-machines`, the sidebar's width and shown state) live in herdr-frontend's own `shared.json`, never Herdr app's (`AGENTS.md`, `docs/sidebar.md`). `layout`, `workspace.panels`, `frame.welcomed` and `dotfiles.agents.jumping` have nothing to configure here: there is one layout, no panels, no welcome frame, and the jump bar isn't stamped |
+| Eli's labels: the Neovim bridge, `dotfiles.review`, `dotfiles.pi_pr_watch`, `dotfiles.pi_session`/`pi_shell` | Pass | Bridge: `model/layout.rs::neovim_*`, `app/isolated_core.rs::ctrl_l_past_a_dead_neovim_clears_its_label_and_moves_the_pane`. Review: `model/peek.rs::cmd_r_*`. PR watch: `src/agents.rs::pi_watch_labels_are_trusted_only_on_pi`, `model/agents.rs::pi_workers_nest_under_their_orchestrator_while_it_or_a_worker_is_focused`. Horde never reads or writes the Pi resume labels |
+| App-local shared state | Intentional | The keys that apply here (`space.colors`, `agents.sort`, `dotfiles.agents.order`, `dotfiles.agents.hidden-machines`, the sidebar's width and shown state) live in Horde's own `shared.json`, never Herdr app's (`AGENTS.md`, `docs/sidebar.md`). `layout`, `workspace.panels`, `frame.welcomed` and `dotfiles.agents.jumping` have nothing to configure here: there is one layout, no panels, no welcome frame, and the jump bar isn't stamped |
 | CLI surface tools drive (`ls | do | status`) | Pass | `app/window_control.rs::the_window_serves_every_cli_command_on_a_live_core`; e2e `00-interop` drives `space.new {focus:false}`, `space.rename` and `tab.rename` through both apps' CLIs. Each tool's own calls: `app/tool_calls.rs`, the selection file `docs/cli.md` "Frontend selection" (ticket 035) |
 
 ## §1 Window chrome and layout regions
@@ -94,7 +94,7 @@ cursor under popups (§1), `cmd-shift-l` (§1), the picker's spinner and the key
 | Agents list icons | Intentional | The Agents list, the PR finder and the peek draw a one-color glyph in the program's color, as the tab bar does (Pi purple, `view::shell::program_icon`). `eli-agents`, `pr-finder` and `peek` draw them in the foreground (`icon(p, size, t.foreground)`); Eli prefers the purple Pi. Compare [`06-agents-list--00-start`](images/parity/06-agents-list--00-start.jpg) |
 | Chrome sizes at the same zoom | Fixed | Zoom and the panels' 13 pt text were already Herdr app's, but tab pills drew 2 pt narrower and Agents rows 2 pt shorter (Eli's v0.1.1 feedback): GPUI's 1 pt border takes room in an auto-sized box, and a Rune border takes none unless it's set to (`border_layout`). The pills' and rows' borders now take room (`view::tabs`, `view::sidebar`), so both measure as Herdr app's: a 51 pt row at zoom 1 (`app/sidebar.rs::the_sidebar_lists_agents_under_its_top_row`, `app/tabs.rs::a_lone_tab_is_a_pill_as_wide_as_its_contents`) |
 | Zoom keys | Pass | `app/look.rs::the_zoom_keys_zoom_everything_and_write_settings_json`; [`02-look--01-zoom-in`](images/parity/02-look--01-zoom-in.jpg) |
-| Settings window | Intentional | herdr-frontend is set up by files: `cmd-,` lists them and opens one in the editor (`docs/popups.md`), and the Machines dialog covers Settings → Machines (§9). [`02-look--03-settings`](images/parity/02-look--03-settings.jpg) |
+| Settings window | Intentional | Horde is set up by files: `cmd-,` lists them and opens one in the editor (`docs/popups.md`), and the Machines dialog covers Settings → Machines (§9). [`02-look--03-settings`](images/parity/02-look--03-settings.jpg) |
 | Preferences applied without a restart | Pass | `app/look.rs::settings_and_theme_files_reload_live`, `app/keymap.rs::the_key_file_in_the_home_applies_live_and_a_bad_one_keeps_the_keys`: whoever writes the files, the window follows (`docs/settings.md` "Live reload") |
 
 ## §3 Spaces
@@ -141,7 +141,7 @@ cursor under popups (§1), `cmd-shift-l` (§1), the picker's spinner and the key
 | Focus by direction | Pass | `model/layout.rs::focus_by_direction_prefers_the_pane_last_focused_along_the_edge`; [`05-panes--03-focus-down`](images/parity/05-panes--03-focus-down.jpg) |
 | Neovim-aware Ctrl+H/J/K/L | Pass | `model/layout.rs::neovim_panes_hand_ctrl_hjkl_to_neovim_over_its_server`, `::neovim_at_its_edge_asks_for_the_pane_move_once_and_only_while_focused`, `::a_labeled_neovim_that_is_gone_loses_its_label_and_the_pane_moves`, `::nvim_that_cant_run_says_so_and_nothing_moves`, `::a_remote_neovim_gets_its_keys_on_its_own_machine`; `app/isolated_core.rs::ctrl_l_past_a_dead_neovim_clears_its_label_and_moves_the_pane` |
 | Swap | Pass | `model/layout.rs::swapping_moves_the_pane_not_the_focus` |
-| Resize from the keyboard | Intentional | Herdr moves the divider 40 px. herdr-frontend moves it 5 columns across or 2 rows down, whole cells of the terminal, as Eli asked for bigger steps that keep panes on cell edges: `model/layout.rs::keyboard_resizes_step_whole_cells_and_panes_stay_whole_cells`; [`05-panes--07-resize`](images/parity/05-panes--07-resize.jpg) |
+| Resize from the keyboard | Intentional | Herdr moves the divider 40 px. Horde moves it 5 columns across or 2 rows down, whole cells of the terminal, as Eli asked for bigger steps that keep panes on cell edges: `model/layout.rs::keyboard_resizes_step_whole_cells_and_panes_stay_whole_cells`; [`05-panes--07-resize`](images/parity/05-panes--07-resize.jpg) |
 | Drag to rearrange | Pass | `app/panes.rs::a_panes_grip_shows_on_its_top_edge_and_drops_it_onto_another_pane`, `::a_grip_dropped_on_an_edge_places_the_pane_beside`, `::a_short_press_on_the_grip_moves_nothing_and_a_zoomed_tab_has_no_grip` |
 | Drag dividers | Pass | `app/panes.rs::dragging_a_divider_resizes_the_panes_beside_it_and_writes_the_sizes` |
 | Pane rename | Pass | `app/popups.rs::the_terminal_menus_rename_asks_for_the_panes_name`, `app/isolated_core.rs::a_pane_renamed_here_shows_in_the_document_as_herdr_app_reads_it` |
@@ -167,7 +167,7 @@ cursor under popups (§1), `cmd-shift-l` (§1), the picker's spinner and the key
 | Machine filter applied | Pass | `model/agents.rs::hidden_machines_leave_the_list_and_say_so_when_nothing_is_left`, `::remote_agents_name_their_machine_and_hide_with_it` |
 | Empty states | Pass | `app/sidebar.rs::with_no_agents_the_list_says_how_they_show_up` |
 | Click a row focuses its pane | Pass | `app/sidebar.rs::a_row_click_focuses_its_agent_and_a_sub_agent_click_peeks` |
-| Old local pins carried over | Intentional | Those pins live in Herdr app's mod storage, which herdr-frontend never reads. Pins are the core's `herdr.pinned` label |
+| Old local pins carried over | Intentional | Those pins live in Herdr app's mod storage, which Horde never reads. Pins are the core's `herdr.pinned` label |
 | Icons in the foreground | Fixed | see §2 |
 | Status change moves the row | Pass | `app/sidebar.rs::a_status_change_moves_the_row`; [`06-agents-list--02-idle-starts-working`](images/parity/06-agents-list--02-idle-starts-working.jpg) |
 
@@ -192,7 +192,7 @@ cursor under popups (§1), `cmd-shift-l` (§1), the picker's spinner and the key
 | Notes about agents on hidden machines close at once | Pass | `app/attention.rs::notes_about_agents_on_hidden_machines_close_at_once` |
 | Other toasts: Neovim navigation failed, copy mode without a terminal, terminal failed to start | Fixed | "Terminal failed to start" was missing: a terminal this window started that exits non-zero within 2 s now says so with its last lines (`model/layout.rs::a_terminal_started_here_that_fails_at_once_says_so_with_its_last_lines`, `src/closed.rs::a_quick_failing_exit_is_a_launch_failure`). The others: `model/layout.rs::nvim_that_cant_run_says_so_and_nothing_moves`, `model/modes.rs::copy_mode_needs_a_focused_terminal_and_ends_when_focus_leaves_it` |
 | What "Terminal failed to start" says | Intentional | "Exit code 127 · <its last lines>" on one line. Herdr app puts the lines below "Exit code 127", and `eli-toast` shows a body's first line only, so Eli's card reads just "Exit code 127". The program's own last words are what says why it failed |
-| Other toasts: edits moved to `<name>-edited`, layout needs missing mods, core update failed, `set-shared` misuse | Intentional | herdr-frontend has no layout or mod files, doesn't update herdr-core, and serves no `set-shared` |
+| Other toasts: edits moved to `<name>-edited`, layout needs missing mods, core update failed, `set-shared` misuse | Intentional | Horde has no layout or mod files, doesn't update herdr-core, and serves no `set-shared` |
 | Other toasts: dead space closed | Pass | "Closed space <name>", "Its folder no longer exists: <folder>": `model/dead_spaces.rs::a_space_whose_folder_was_deleted_closes_on_the_second_sweep` |
 
 ## §9 Machines
@@ -214,13 +214,13 @@ cursor under popups (§1), `cmd-shift-l` (§1), the picker's spinner and the key
 | The picker's working spinner | Fixed | It was a static ◐; the shipped picker spins one. Same test |
 | Command palette | Pass | `app/popups.rs::the_palette_filters_runs_a_command_and_remembers_it`, `model/popups.rs::the_palette_lists_recent_commands_first_then_every_group`; [`10-pickers--03-command-palette`](images/parity/10-pickers--03-command-palette.jpg), [`10-pickers--04-type-in-the-palette`](images/parity/10-pickers--04-type-in-the-palette.jpg) |
 | The palette's key hints and entries | Intentional | Each row, like each menu item, shows the command's prefix key when it has one (New tab: `ctrl-g t`, Rename tab: `ctrl-g r`), else its other key (`model/help.rs::hints_are_the_prefix_key_else_another`, `model/popups.rs::the_palette_lists_recent_commands_first_then_every_group`). Herdr app shows the alphabetically first one (`cmd-t`), a side effect of the map its keys come from. The palette also lists Eli's own commands (the jump list, copy mode, agent jump, review), which Herdr app's palette doesn't list, and has no "reset to the default keys" command |
-| Lists scroll, the cursor stays | Intentional | The palette and pickers are one flat scroll list; the wheel scrolls it and never moves the cursor, a list that fits doesn't scroll, and a moved cursor's row is revealed (`app/popups.rs::the_palette_is_one_flat_list_the_wheel_scrolls_without_moving_the_cursor`, `::a_list_that_fits_doesnt_scroll`). Eli's space-picker, new-space and PR-finder mods drew a window of rows with "↑ N more" / "↓ N more" and no wheel; herdr-frontend scrolls instead |
+| Lists scroll, the cursor stays | Intentional | The palette and pickers are one flat scroll list; the wheel scrolls it and never moves the cursor, a list that fits doesn't scroll, and a moved cursor's row is revealed (`app/popups.rs::the_palette_is_one_flat_list_the_wheel_scrolls_without_moving_the_cursor`, `::a_list_that_fits_doesnt_scroll`). Eli's space-picker, new-space and PR-finder mods drew a window of rows with "↑ N more" / "↓ N more" and no wheel; Horde scrolls instead |
 | Prompt dialog | Pass | `app/popups.rs::the_prompt_cancels_with_esc_and_saves_with_its_button`, `model/popups.rs::the_prompt_saves_trimmed_names_and_the_confirm_closes_the_space`; [`04-tabs--07-rename-prompt`](images/parity/04-tabs--07-rename-prompt.jpg) |
 | Confirm dialog | Pass | `app/popups.rs::closing_a_space_asks_and_cancel_or_confirm_answers` |
 | Tab menu | Pass | `model/tabs.rs::right_click_opens_the_tab_menu_with_its_items_and_key_hints`, `::the_tab_menu_runs_rename_new_tab_and_close_on_its_tab` |
 | Terminal menu | Pass | `app/popups.rs::menus_open_where_the_right_click_was_and_run_their_items`, `model/popups.rs::the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back`. Inside the peek, without the pane items (043, §15): `app/peek.rs::a_right_click_in_the_peek_opens_the_terminal_menu_without_pane_items`, `model/popups.rs::the_peeks_terminal_menu_leaves_the_pane_items_out` |
 | Keys help | Pass, Intentional, Fixed | `app/keymap.rs::the_keys_help_lists_the_bindings_filters_and_closes`; [`10-pickers--06-keys-help`](images/parity/10-pickers--06-keys-help.jpg). The header now reads "Keybinds" and Esc over the field, as the help mod's does (fixed). Rows show each command's title with its keys instead of raw command words, which fixes the limit the inventory notes (intentional) |
-| Welcome / What's new / Feedback frames | Intentional | Herdr app's product frames (its onboarding, release notes and feedback channel). herdr-frontend has none |
+| Welcome / What's new / Feedback frames | Intentional | Herdr app's product frames (its onboarding, release notes and feedback channel). Horde has none |
 
 ## §11 New space
 
@@ -255,7 +255,7 @@ panel buttons ([`14-panels--01-a-shell-tab`](images/parity/14-panels--01-a-shell
 | Item | Verdict | Evidence |
 | --- | --- | --- |
 | Keyboard copy mode (`ctrl-g [`): bar, motions, selections, yank, leave | Pass | `app/copy_mode.rs` (6 tests), `copy-mode/tests/motions.rs` (21 tests), `terminal/tests/copy.rs`; [`16-copy-mode--03-copy-mode`](images/parity/16-copy-mode--03-copy-mode.jpg) to [`16-copy-mode--11-leave`](images/parity/16-copy-mode--11-leave.jpg) |
-| The mod's limits (no word motions, no search, `^`/`$` tricks, no history on the alternate screen) | Intentional | Lifted: herdr-frontend owns the buffer, so copy mode has Vim's words, search, marks, text objects and blocks (`docs/keys.md` "Modes") |
+| The mod's limits (no word motions, no search, `^`/`$` tricks, no history on the alternate screen) | Intentional | Lifted: Horde owns the buffer, so copy mode has Vim's words, search, marks, text objects and blocks (`docs/keys.md` "Modes") |
 
 ## §17 Terminal behavior
 
@@ -284,13 +284,13 @@ panel buttons ([`14-panels--01-a-shell-tab`](images/parity/14-panels--01-a-shell
 
 | Item | Verdict | Evidence |
 | --- | --- | --- |
-| Mod storage: the Agents list's times and pins, the tab bar's panel memory | Intentional | Times are in `agents.json` in herdr-frontend's state folder (§6). Pins are core labels. There are no panels to remember |
+| Mod storage: the Agents list's times and pins, the tab bar's panel memory | Intentional | Times are in `agents.json` in Horde's state folder (§6). Pins are core labels. There are no panels to remember |
 | Layout clicks persist: the sidebar's shown state and width survive restarts | Pass | `app/sidebar.rs::a_fresh_home_starts_from_the_defaults_and_keeps_its_own_after` (`sidebar.px`, `sidebar.hidden`) |
 | `view.json`: space, tab, pane, zoom, settled tabs, recent spaces, seen attention | Pass | `model/modes.rs::the_view_is_saved_when_it_changes_and_restores_where_its_ids_still_are`, `::saved_attention_comes_back_while_the_agent_says_the_same_word`; [`19-housekeeping--03-restart`](images/parity/19-housekeeping--03-restart.jpg) (both reopen on the blocked agent's tab) |
 
 ## §22 Keybinding table
 
-Every binding in the table is in herdr-frontend's default key file, which is Eli's `keys.json`
+Every binding in the table is in Horde's default key file, which is Eli's `keys.json`
 verbatim (`crates/model/src/keys.json`). `model/modes.rs::every_binding_runs_in_every_mode` runs
 each one, and `::app_keys_become_app_commands` checks the app commands. Each key's action is
 covered by its section above. The keys inside Eli's popups (§22 "Keys inside Eli's popups") are
@@ -308,12 +308,12 @@ and §17 rows. Two keys behave differently:
 ## Appendix: Eli's regression checks
 
 Each check in `~/.dotfiles/tests/` and what covers its cases here. The checks that test copies of
-mod files staying identical, or key file entries, have nothing to port: herdr-frontend has one
+mod files staying identical, or key file entries, have nothing to port: Horde has one
 copy of each rule, and its default key file is Eli's.
 
 | Check | Covered by |
 | --- | --- |
-| `herdr-app-navigation.mjs` (+ `.lua`) | `model/layout.rs::neovim_*`, `::a_labeled_neovim_that_is_gone_loses_its_label_and_the_pane_moves`, `::nvim_that_cant_run_says_so_and_nothing_moves`, `::a_remote_neovim_gets_its_keys_on_its_own_machine`; the numbered-agent fallback sort is unnecessary (the list is built whether or not the sidebar shows, `docs/sidebar.md`). The Lua half is Neovim's own and unchanged: herdr-frontend reads and writes the same labels |
+| `herdr-app-navigation.mjs` (+ `.lua`) | `model/layout.rs::neovim_*`, `::a_labeled_neovim_that_is_gone_loses_its_label_and_the_pane_moves`, `::nvim_that_cant_run_says_so_and_nothing_moves`, `::a_remote_neovim_gets_its_keys_on_its_own_machine`; the numbered-agent fallback sort is unnecessary (the list is built whether or not the sidebar shows, `docs/sidebar.md`). The Lua half is Neovim's own and unchanged: Horde reads and writes the same labels |
 | `herdr-app-jump-list.mjs` | `src/view.rs` jump-list tests (back and forward, Neovim's ordering, the 1 s dwell, closed tabs skipped, 100 entries) |
 | `herdr-app-agent-tabs.mjs`, `herdr-app-tab-close-focus.mjs` | `model/tabs.rs`, `model/layout.rs::tab_keys_*`, `::closing_*`; `model/tabs.rs::tab_next_and_prev_step_over_hidden_tabs_and_wrap` |
 | `herdr-app-tab-icons.mjs` | `app/look.rs::tabs_show_their_programs_icon` |
@@ -325,11 +325,11 @@ copy of each rule, and its default key file is Eli's.
 | `herdr-app-space-picker.mjs` | `src/filter.rs` (a port of `match.js`), `model/popups.rs::going_to_a_space_shows_a_terminal_tab_when_its_selected_one_is_an_agents`; branch matching: `model/checkouts.rs::the_space_picker_matches_the_branch_of_the_terminal_a_space_shows_first` |
 | `herdr-app-pr-finder.mjs` | `src/prs.rs` (a port, test for test) |
 | `herdr-app-new-space.mjs` | `src/folders.rs` (a port, test for test) |
-| `herdr-app-copy-mode.mjs` | `copy-mode/tests/motions.rs`, `app/copy_mode.rs`; herdr-frontend's copy mode is a superset of the mod's state machine |
+| `herdr-app-copy-mode.mjs` | `copy-mode/tests/motions.rs`, `app/copy_mode.rs`; Horde's copy mode is a superset of the mod's state machine |
 | `herdr-app-nvim-links.mjs` | `src/links.rs`, `model/links.rs` |
 | `herdr-app-review-view.mjs` | `model/peek.rs::cmd_r_*`, `::without_one_cmd_r_starts_a_labelled_review_tab_in_the_shown_space` |
 | `herdr-app-dead-spaces.mjs` | `model/dead_spaces.rs` (a port, case for case) |
-| `hc-pi-resume.sh` | herdr-core and fish, not herdr-frontend (§18). OSC 7577 replaces it once Pi 1.7.0 and the herdr-core release after 0.1.22 are installed ([`osc-7577.md`](research/osc-7577.md)) |
+| `hc-pi-resume.sh` | herdr-core and fish, not Horde (§18). OSC 7577 replaces it once Pi 1.7.0 and the herdr-core release after 0.1.22 are installed ([`osc-7577.md`](research/osc-7577.md)) |
 | `herdr-font-preparation.py`, `herdr-app-font.swift` | Not ported: the prepared fonts are Herdr app's workaround. `terminal/tests/golden.rs::operator_mono_book`, `::operator_mono_styles_have_the_regular_cell` check the installed faces |
 
 ## Terminal rendering against Ghostty
@@ -354,4 +354,4 @@ family (§2), not a renderer difference to match.
 
 The `images` screen (ticket 042, `kitten icat` in each layer) places every image on the same
 pixels as Ghostty. Its colors differ on purpose: Ghostty shows image pixels as Display P3 values,
-herdr-frontend as sRGB (`docs/research/renderer-gates.md` "Kitty graphics").
+Horde as sRGB (`docs/research/renderer-gates.md` "Kitty graphics").

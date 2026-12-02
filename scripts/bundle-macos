@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds herdr-frontend.app: the release binary, the icon, an Info.plist, LICENSE and
+# Builds Horde.app: the release binary, the icon, an Info.plist, LICENSE and
 # THIRD-PARTY-NOTICES.md with the license files it links to, signed ad hoc. Prints the bundle's
 # path. `scripts/install-macos` installs it; `scripts/release-macos` signs and packages it.
 #
-# Builds for this Mac into target/release/herdr-frontend.app. Apple silicon only: it fails unless
+# Builds for this Mac into target/release/Horde.app. Apple silicon only: it fails unless
 # the binary is arm64 alone.
 set -euo pipefail
 
@@ -12,22 +12,22 @@ cd "$(dirname "$0")/.."
 (($# == 0)) || { echo 'usage: scripts/bundle-macos' >&2; exit 2; }
 
 out=target/release
-cargo build --release --locked -p herdr-frontend --bin herdr-frontend >&2
-archs=$(lipo -archs "$out/herdr-frontend")
+cargo build --release --locked -p herdr-frontend --bin horde >&2
+archs=$(lipo -archs "$out/horde")
 [[ $archs == arm64 ]] ||
-    { echo "bundle-macos: herdr-frontend is Apple silicon only, but the binary is \"$archs\", not arm64" >&2; exit 1; }
+    { echo "bundle-macos: Horde is Apple silicon only, but the binary is \"$archs\", not arm64" >&2; exit 1; }
 # The oldest macOS the binary loads on, from its own load command, so Launch Services refuses the
 # same systems dyld would.
-minos=$(vtool -show-build "$out/herdr-frontend" | awk '$1 == "minos" { print $2; exit }')
+minos=$(vtool -show-build "$out/horde" | awk '$1 == "minos" { print $2; exit }')
 [[ $minos =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo 'bundle-macos: no minimum macOS in the binary' >&2; exit 1; }
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [[ -n $version ]] || { echo 'bundle-macos: no version in Cargo.toml' >&2; exit 1; }
 
-app=$out/herdr-frontend.app
+app=$out/Horde.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$out/herdr-frontend" "$app/Contents/MacOS/herdr-frontend"
+cp "$out/horde" "$app/Contents/MacOS/horde"
 # The icon (scripts/make-icon): Assets.car for CFBundleIconName, the .icns for CFBundleIconFile.
 cp assets/icon/Assets.car "$app/Contents/Resources/Assets.car"
 cp assets/icon/herdr-frontend.icns "$app/Contents/Resources/herdr-frontend.icns"
@@ -55,10 +55,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key><string>herdr-frontend</string>
-    <key>CFBundleIdentifier</key><string>dev.herdr.frontend</string>
-    <key>CFBundleName</key><string>herdr-frontend</string>
-    <key>CFBundleDisplayName</key><string>herdr-frontend</string>
+    <key>CFBundleExecutable</key><string>horde</string>
+    <key>CFBundleIdentifier</key><string>com.eli0shin.horde</string>
+    <key>CFBundleName</key><string>Horde</string>
+    <key>CFBundleDisplayName</key><string>Horde</string>
     <key>CFBundleIconFile</key><string>herdr-frontend</string>
     <key>CFBundleIconName</key><string>herdr-frontend</string>
     <key>CFBundlePackageType</key><string>APPL</string>

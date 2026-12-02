@@ -2,7 +2,7 @@
 
 Agent status, seen handling and toasts (`docs/research/feature-inventory.md` §8, Eli's
 `eli-toast` mod; `docs/research/herdr-core-protocol.md` §3 "Labels" and §5). Attention shows in
-the app only: the sidebar, the tab bar's marks and in-app toasts. herdr-frontend never posts a
+the app only: the sidebar, the tab bar's marks and in-app toasts. Horde never posts a
 native notification or plays a sound.
 
 The rules are pure logic: `crates/herdr-shared/src/attention.rs` (`Attention`, `alert`) and

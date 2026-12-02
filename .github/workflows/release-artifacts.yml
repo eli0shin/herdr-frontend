@@ -1,6 +1,6 @@
 name: release artifacts
 
-# Builds a GitHub Release's downloads and uploads them to the release: herdr-frontend.app for
+# Builds a GitHub Release's downloads and uploads them to the release: Horde.app for
 # Apple silicon in a .dmg, signed with the Developer ID, notarized and stapled, and the Linux
 # x86_64 tarball, each with a SHA-256 file (docs/release.md "Artifacts"). It also uploads the
 # iOS and iPadOS app to TestFlight (docs/release.md "TestFlight"). version.yml calls it right
@@ -132,7 +132,7 @@ jobs:
               status='Signed with a Developer ID and notarized by Apple.'
               ;;
             ad-hoc)
-              status="**Not notarized.** The release job had no signing secrets, so this build is signed ad hoc, not with a Developer ID, and macOS blocks it the first time it opens: open it once, then allow it under System Settings > Privacy & Security > Open Anyway, or run \`xattr -dr com.apple.quarantine /Applications/herdr-frontend.app\`."
+              status="**Not notarized.** The release job had no signing secrets, so this build is signed ad hoc, not with a Developer ID, and macOS blocks it the first time it opens: open it once, then allow it under System Settings > Privacy & Security > Open Anyway, or run \`xattr -dr com.apple.quarantine /Applications/Horde.app\`."
               echo "::warning title=Not notarized::$dmg is signed ad hoc and not notarized: the signing secrets are missing (scripts/bootstrap-release-secrets sets them)."
               ;;
             *)
@@ -144,10 +144,11 @@ jobs:
           $start
           ### Install
 
-          Download \`$dmg\` (Apple silicon; its SHA-256 is in \`$dmg.sha256\`), open it and drag herdr-frontend into Applications. For the \`herdr-frontend\` command:
+          Download \`$dmg\` (Apple silicon; its SHA-256 is in \`$dmg.sha256\`), open it and drag Horde into Applications. For the \`horde\` command, and \`herdr-frontend\` beside it:
 
           \`\`\`sh
-          ln -sfn /Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend ~/.local/bin/herdr-frontend
+          ln -sfn /Applications/Horde.app/Contents/MacOS/horde ~/.local/bin/horde
+          ln -sfn /Applications/Horde.app/Contents/MacOS/horde ~/.local/bin/herdr-frontend
           \`\`\`
 
           $status
@@ -219,7 +220,7 @@ jobs:
           {
             echo "## $TAG: TestFlight"
             echo
-            echo "Uploaded herdr-frontend $VERSION ($BUILD) for iPhone and iPad to App Store Connect. TestFlight offers it to the internal testers once Apple has processed it."
+            echo "Uploaded Horde $VERSION ($BUILD) for iPhone and iPad to App Store Connect. TestFlight offers it to the internal testers once Apple has processed it."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: xcodebuild log
         if: failure()
@@ -295,12 +296,13 @@ jobs:
           $start
           ### Install on Linux
 
-          Download \`$tarball\` (x86_64; its SHA-256 is in \`$tarball.sha256\`), unpack it into \`~/.local/share\` and link the \`herdr-frontend\` command:
+          Download \`$tarball\` (x86_64; its SHA-256 is in \`$tarball.sha256\`), unpack it into \`~/.local/share\` and link the \`horde\` and \`herdr-frontend\` commands:
 
           \`\`\`sh
           mkdir -p ~/.local/share ~/.local/bin
           tar -xzf $tarball -C ~/.local/share
-          ln -sfn ~/.local/share/herdr-frontend/bin/herdr-frontend ~/.local/bin/herdr-frontend
+          ln -sfn ~/.local/share/horde/bin/horde ~/.local/bin/horde
+          ln -sfn ~/.local/share/horde/bin/horde ~/.local/bin/herdr-frontend
           \`\`\`
           $end
           EOF

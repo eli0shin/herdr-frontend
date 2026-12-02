@@ -114,13 +114,13 @@ pub fn scrolled_in(cols: u16, rows: u16, theme: &Theme, face: &Face, up: f32) ->
     vt.snapshot()
 }
 
-/// The screen file and grid the `screen-file` scene shows, from `HERDR_FRONTEND_SCREEN` (a file
-/// of program output) and `HERDR_FRONTEND_GRID` (`COLSxROWS`, 80x30 if unset): how the Ghostty
+/// The screen file and grid the `screen-file` scene shows, from `HORDE_SCREEN` (a file
+/// of program output) and `HORDE_GRID` (`COLSxROWS`, 80x30 if unset): how the Ghostty
 /// pixel diff draws what Ghostty drew.
 pub fn screen_file() -> Option<(Vec<u8>, u16, u16)> {
-    let path = std::env::var_os("HERDR_FRONTEND_SCREEN")?;
+    let path = std::env::var_os("HORDE_SCREEN")?;
     let bytes = std::fs::read(path).ok()?;
-    let grid = std::env::var("HERDR_FRONTEND_GRID").unwrap_or_default();
+    let grid = std::env::var("HORDE_GRID").unwrap_or_default();
     let (cols, rows) = grid
         .split_once('x')
         .and_then(|(c, r)| Some((c.parse().ok()?, r.parse().ok()?)))
@@ -128,11 +128,11 @@ pub fn screen_file() -> Option<(Vec<u8>, u16, u16)> {
     Some((bytes, cols, rows))
 }
 
-/// The settings the `screen-file` scene draws with, from `HERDR_FRONTEND_SETTINGS` (a
+/// The settings the `screen-file` scene draws with, from `HORDE_SETTINGS` (a
 /// `settings.json`), `None` when it's unset or empty: how the Ghostty pixel diff draws a screen in another
 /// font than Ghostty's default (`scripts/ghostty-diff styles`).
 pub fn screen_settings() -> Result<Option<Settings>, String> {
-    let Some(path) = std::env::var_os("HERDR_FRONTEND_SETTINGS").filter(|p| !p.is_empty()) else {
+    let Some(path) = std::env::var_os("HORDE_SETTINGS").filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
     let text = std::fs::read_to_string(&path)

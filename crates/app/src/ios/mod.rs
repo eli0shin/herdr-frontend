@@ -1,4 +1,4 @@
-//! herdr-frontend on iPhone and iPad (`docs/ios.md`): the iOS app's state and rules, as plain
+//! Horde on iPhone and iPad (`docs/ios.md`): the iOS app's state and rules, as plain
 //! Rust, so every target builds and tests them. The UIKit host (`crates/ios`) runs the app, and
 //! carries out the [`Request`]s it makes.
 //!

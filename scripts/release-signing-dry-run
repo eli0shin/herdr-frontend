@@ -13,11 +13,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:-target/dist-dry-run}
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/herdr-frontend-dry-run.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/horde-dry-run.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 team=DRYRUN0000
-identity="Developer ID Application: herdr-frontend dry run ($team)"
+identity="Developer ID Application: Horde dry run ($team)"
 password=$(/usr/bin/openssl rand -base64 24)
 
 # macOS's own LibreSSL: its .p12 uses the algorithms `security import` reads.
@@ -56,7 +56,7 @@ name=$(basename "$dmg")
 
 # Notarization's steps, in order: the zip carries the app and the app gets the ticket, then the
 # .dmg, made after that, is notarized and stapled itself.
-expected="skipping notarization: would notarize herdr-frontend.zip and staple herdr-frontend.app
+expected="skipping notarization: would notarize horde.zip and staple Horde.app
 creating $dmg
 skipping notarization: would notarize $name and staple $name"
 actual=$(sed -n -E 's/^release-macos: ((skipping notarization:|creating) .*)$/\1/p' "$tmp/log")
@@ -71,7 +71,7 @@ mount=$tmp/mount
 mkdir -p "$mount"
 hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$mount" >/dev/null
 trap 'hdiutil detach "$mount" -quiet || true; rm -rf "$tmp"' EXIT
-for code in "$dmg" "$mount/herdr-frontend.app"; do
+for code in "$dmg" "$mount/Horde.app"; do
     details=$(codesign -d --verbose=4 "$code" 2>&1)
     grep -Fxq "Authority=$identity" <<<"$details" || { echo "dry run: $code is not signed by the dry-run identity" >&2; exit 1; }
     grep -q '^Timestamp=' <<<"$details" || { echo "dry run: $code has no secure timestamp" >&2; exit 1; }

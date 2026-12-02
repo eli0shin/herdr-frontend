@@ -122,7 +122,7 @@ impl Link for Live {
             .name("hc-close".into())
             .spawn(move || drop(self));
         if let Err(e) = spawned {
-            eprintln!("herdr-frontend: can't close the core's connection off the UI thread: {e}");
+            eprintln!("horde: can't close the core's connection off the UI thread: {e}");
         }
     }
 

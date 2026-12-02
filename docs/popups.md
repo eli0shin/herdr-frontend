@@ -1,6 +1,6 @@
 # Popups: the palette, the pickers, dialogs and menus
 
-The popups of `research/feature-inventory.md` §3, §9, §10, §11 and §12, as herdr-frontend draws
+The popups of `research/feature-inventory.md` §3, §9, §10, §11 and §12, as Horde draws
 them. They share one frame and one list, so a popup is a row builder and a body, not a new
 overlay. The machine popups are described in `docs/machines.md`.
 
@@ -83,7 +83,7 @@ letters; shorter fields win; ties keep the list's order.
 | Picker | the tab's name | its space's name, its agents' programs |
 | Palette | the command's title | its group, command name and keywords |
 
-Herdr app's picker filters by substring and its palette by its own fuzzy score; herdr-frontend
+Herdr app's picker filters by substring and its palette by its own fuzzy score; Horde
 uses Eli's matching for both.
 
 A space's branch is the one its selected tab's focused terminal is on. Each live terminal's folder
@@ -140,7 +140,7 @@ app reads too; "Use Herdr right-click menu" clears it. "Send back to <parent>" i
 `terminal.park`: the terminal's `herdr.space` and `herdr.tab` labels are cleared, then keep is
 turned off, then its pane goes (if it has one); the terminal keeps running under its parent.
 
-The settings dialog lists files instead of editing values: herdr-frontend is set up by files
+The settings dialog lists files instead of editing values: Horde is set up by files
 (`docs/settings.md`, `docs/keys.md`), and Herdr app's 880 pt settings window has no counterpart.
 The editor runs as `/bin/sh -c 'exec ${EDITOR:-nvim} "$1"' sh <file>` on this computer: in the
 shown space when it is this computer's, else the first of this computer's spaces, else a new one.
@@ -153,7 +153,7 @@ written as Herdr app's `pane.rename` writes it (`app:src/window.rs`): trimmed, a
 removes `title` rather than writing `""`. Each app reads a name the other one wrote, and the name
 moves with its pane on swaps and drags. Herdr app shows pane names in its stock `pane` header mod
 and gives them to mods (`panes()[].name`, `agents()[].pane_name`). Eli's layout has no pane
-headers, and none of his mods read pane names (`feature-inventory.md` §5), so herdr-frontend shows
+headers, and none of his mods read pane names (`feature-inventory.md` §5), so Horde shows
 the name only in the rename prompt, as its starting value.
 
 ## Scenes

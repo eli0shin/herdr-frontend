@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ios-install [device]: builds the release herdr-frontend.app for iPhone and iPad, signs it for
+# ios-install [device]: builds the release Horde.app for iPhone and iPad, signs it for
 # development under the team (scripts/ios-profile), and installs and opens it on the paired
 # devices this Mac can reach now, over the network or USB (`xcrun devicectl`). `device` names one:
 # its name ("Eli's iPad mini") or its identifier, as `xcrun devicectl list devices` shows them.
@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 (($# <= 1)) || { echo 'usage: scripts/ios-install [device]' >&2; exit 2; }
 want=${1:-}
-bundle_id=dev.herdr.frontend
+bundle_id=com.eli0shin.horde
 work=target/ios/install
 rm -rf "$work"
 mkdir -p "$work"
@@ -71,5 +71,5 @@ PY
     echo "ios-install: installing on $name ($udid)" >&2
     xcrun devicectl device install app --device "$udid" "$app" >&2
     xcrun devicectl device process launch --device "$udid" --terminate-existing "$bundle_id" >&2 ||
-        echo "ios-install: installed on $name; open herdr-frontend there (the device may be locked)" >&2
+        echo "ios-install: installed on $name; open Horde there (the device may be locked)" >&2
 done <<<"$devices"

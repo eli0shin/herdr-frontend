@@ -1,6 +1,6 @@
 # The review view and the peek
 
-`research/feature-inventory.md` §13 and §15, as herdr-frontend builds them. The model side is
+`research/feature-inventory.md` §13 and §15, as Horde builds them. The model side is
 `crates/model/src/review.rs` and `crates/model/src/peek.rs`. The window side is
 `crates/app/src/view/peek.rs` plus the peek surface in `State` (`state::PEEK`).
 
@@ -35,7 +35,7 @@ selected one. Closing one of these tabs while it is shown goes back to the Revie
 it closes:
 
 - **Its program quits** (`:qa` in Neovim, the review command ending). Review's own cleanup runs
-  `herdr-frontend do agent.focus` on the queue first, and the tab then leaves in the background.
+  `horde do agent.focus` on the queue first, and the tab then leaves in the background.
 - **It's closed from the window** (`cmd-w`, the close-pane key, `do pane.close`). Ending the
   terminal sends SIGHUP to the whole tab program, review's cleanup included, so the cleanup never
   runs. The window goes back to the queue itself.
@@ -131,7 +131,7 @@ shows, from left to right:
 
 ### Terminal addresses
 
-Cmd-click works as in Herdr app's `link_at`. herdr-frontend looks only at the soft-wrapped line
+Cmd-click works as in Herdr app's `link_at`. Horde looks only at the soft-wrapped line
 under the pointer in the last snapshot (`view::peek::word_at`), not at lines a program broke
 itself.
 

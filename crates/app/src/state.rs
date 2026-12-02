@@ -925,7 +925,7 @@ impl State {
         if font {
             let base = match &config.font {
                 Some(family) => Font::from_family(family, s.font_size).unwrap_or_else(|e| {
-                    eprintln!("herdr-frontend: font {:?}: {e}", s.font);
+                    eprintln!("horde: font {:?}: {e}", s.font);
                     Font::jetbrains_mono(s.font_size)
                 }),
                 None => Font::jetbrains_mono(s.font_size),
@@ -2267,7 +2267,7 @@ impl State {
         match Control::listen(home.state().join(control::SOCKET), move || waker()) {
             Ok(control) if self.tap.is_some() => self.control = Some(control.with_probes()),
             Ok(control) => self.control = Some(control),
-            Err(e) => eprintln!("herdr-frontend: not serving ls, do and status: {e}"),
+            Err(e) => eprintln!("horde: not serving ls, do and status: {e}"),
         }
     }
 

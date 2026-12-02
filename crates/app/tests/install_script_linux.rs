@@ -1,5 +1,5 @@
 //! `install.sh` on Linux (`docs/release.md` "Installing and updating") against a release on disk:
-//! a small `herdr-frontend-<version>-linux-x86_64.tar.gz` beside its `.sha256`, read through
+//! a small `horde-<version>-linux-x86_64.tar.gz` beside its `.sha256`, read through
 //! `file://` URLs, installed into scratch folders. The install with its desktop entry, a second
 //! run, the checksum check, the update's `stage` and `swap` modes, and the skip on a musl Linux.
 //!
@@ -11,19 +11,17 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 const VERSION: &str = "9.9.9";
-const TARBALL: &str = "herdr-frontend-9.9.9-linux-x86_64.tar.gz";
-const ENTRY: &str = "share/applications/dev.herdr.frontend.desktop";
-const ICON: &str = "share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg";
+const TARBALL: &str = "horde-9.9.9-linux-x86_64.tar.gz";
+const ENTRY: &str = "share/applications/com.eli0shin.horde.desktop";
+const ICON: &str = "share/icons/hicolor/scalable/apps/com.eli0shin.horde.svg";
 
 fn script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../install.sh")
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "herdr-frontend-install-linux-{name}-{}",
-        std::process::id()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("horde-install-linux-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -38,10 +36,10 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// A `herdr-frontend` folder in `dir`, laid out as `scripts/release-linux` lays it out, whose
+/// A `horde` folder in `dir`, laid out as `scripts/release-linux` lays it out, whose
 /// binary is a script reporting `version`.
 fn fake_app(dir: &Path, version: &str) -> PathBuf {
-    let app = dir.join("herdr-frontend");
+    let app = dir.join("horde");
     for sub in [
         "bin",
         "share/applications",
@@ -49,17 +47,14 @@ fn fake_app(dir: &Path, version: &str) -> PathBuf {
     ] {
         std::fs::create_dir_all(app.join(sub)).unwrap();
     }
-    let bin = app.join("bin/herdr-frontend");
-    std::fs::write(
-        &bin,
-        format!("#!/bin/sh\necho \"herdr-frontend {version}\"\n"),
-    )
-    .unwrap();
+    let bin = app.join("bin/horde");
+    std::fs::write(&bin, format!("#!/bin/sh\necho \"horde {version}\"\n")).unwrap();
     ok(Command::new("chmod").arg("+x").arg(&bin));
+    std::os::unix::fs::symlink("horde", app.join("bin/herdr-frontend")).unwrap();
     std::fs::write(
         app.join(ENTRY),
-        "[Desktop Entry]\nType=Application\nName=herdr-frontend\nExec=herdr-frontend\n\
-         Icon=dev.herdr.frontend\nStartupWMClass=dev.herdr.frontend\n",
+        "[Desktop Entry]\nType=Application\nName=Horde\nExec=horde\n\
+         Icon=com.eli0shin.horde\nStartupWMClass=com.eli0shin.horde\n",
     )
     .unwrap();
     std::fs::write(
@@ -85,7 +80,7 @@ fn release() -> &'static Path {
             .arg(files.join(TARBALL))
             .arg("-C")
             .arg(&stage)
-            .arg("herdr-frontend"));
+            .arg("horde"));
         ok(Command::new("sh").arg("-c").arg(format!(
             "cd '{}' && sha256sum {TARBALL} > {TARBALL}.sha256",
             files.display()
@@ -148,21 +143,23 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
         .arg(script())
         .env("HOME", &home)
         .env("PATH", linux(root, "glibc"))
-        .env("HERDR_FRONTEND_HOME", root.join("frontend-home"))
+        .env("HORDE_HOME", root.join("frontend-home"))
         .env(
-            "HERDR_FRONTEND_RELEASE_URL",
+            "HORDE_RELEASE_URL",
             format!("file://{}", release.join("api/latest.json").display()),
         )
         .env(
-            "HERDR_FRONTEND_DOWNLOAD_URL",
+            "HORDE_DOWNLOAD_URL",
             format!("file://{}", release.join("download").display()),
         )
-        .env("HERDR_FRONTEND_BIN_DIR", root.join("bin"))
+        .env("HORDE_BIN_DIR", root.join("bin"))
         .env_remove("XDG_DATA_HOME")
-        .env_remove("HERDR_FRONTEND_APP_DIR")
-        .env_remove("HERDR_FRONTEND_VERSION")
-        .env_remove("HERDR_FRONTEND_UPDATE")
-        .env_remove("HERDR_FRONTEND_STAGE_DIR");
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("HORDE_APP_DIR")
+        .env_remove("HORDE_VERSION")
+        .env_remove("HORDE_UPDATE")
+        .env_remove("HORDE_STAGE_DIR");
     for (key, value) in env {
         command.env(key, value);
     }
@@ -171,7 +168,7 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
 
 /// The version the app's binary reports.
 fn reports(app: &Path) -> String {
-    let out = Command::new(app.join("bin/herdr-frontend"))
+    let out = Command::new(app.join("bin/horde"))
         .arg("--version")
         .output()
         .unwrap();
@@ -183,61 +180,79 @@ fn it_installs_the_latest_release_into_local_share_with_its_desktop_entry() {
     let root = scratch("fresh");
     let share = root.join("home/.local/share");
     fake_app(&share, "1.0.0");
-    let app = share.join("herdr-frontend");
-    assert_eq!(reports(&app), "herdr-frontend 1.0.0");
+    let app = share.join("horde");
+    assert_eq!(reports(&app), "horde 1.0.0");
 
     let out = install(&root, release(), &[]);
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
     assert!(
-        stdout.contains(&format!(
-            "Installed herdr-frontend {VERSION} at {}",
-            app.display()
-        )),
+        stdout.contains(&format!("Installed Horde {VERSION} at {}", app.display())),
         "{stdout}"
     );
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
-    assert!(!share.join("herdr-frontend.new").exists());
-    assert!(!share.join("herdr-frontend.old").exists());
-    let binary = app.join("bin/herdr-frontend");
-    assert_eq!(
-        std::fs::read_link(root.join("bin/herdr-frontend")).unwrap(),
-        binary
-    );
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
+    assert!(!share.join("horde.new").exists());
+    assert!(!share.join("horde.old").exists());
+    let binary = app.join("bin/horde");
+    for command in ["horde", "herdr-frontend"] {
+        assert_eq!(
+            std::fs::read_link(root.join("bin").join(command)).unwrap(),
+            binary,
+            "{command}"
+        );
+    }
     // The desktop entry runs the installed binary, which a launcher's PATH may not reach, and
     // its icon sits in the icon theme.
     let entry =
-        std::fs::read_to_string(share.join("applications/dev.herdr.frontend.desktop")).unwrap();
+        std::fs::read_to_string(share.join("applications/com.eli0shin.horde.desktop")).unwrap();
     assert!(
         entry.contains(&format!("\nExec=\"{}\"\n", binary.display())),
         "{entry}"
     );
     assert!(
-        entry.contains("StartupWMClass=dev.herdr.frontend"),
+        entry.contains("StartupWMClass=com.eli0shin.horde"),
         "{entry}"
     );
     assert!(
         share
-            .join("icons/hicolor/scalable/apps/dev.herdr.frontend.svg")
+            .join("icons/hicolor/scalable/apps/com.eli0shin.horde.svg")
             .is_file()
     );
 
     // Again: the same version stays as it is, and a desktop entry gone since (or never made, by
     // a tarball unpacked by hand) comes back.
-    std::fs::remove_file(share.join("applications/dev.herdr.frontend.desktop")).unwrap();
+    std::fs::remove_file(share.join("applications/com.eli0shin.horde.desktop")).unwrap();
     let out = install(&root, release(), &[]);
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(
-        stdout.contains(&format!("herdr-frontend {VERSION} is already installed")),
+        stdout.contains(&format!("Horde {VERSION} is already installed")),
         "{stdout}"
     );
     assert!(!stdout.contains("Downloading"), "{stdout}");
     assert!(
         share
-            .join("applications/dev.herdr.frontend.desktop")
+            .join("applications/com.eli0shin.horde.desktop")
             .is_file()
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_older_herdr_frontend_folder_is_left_where_it_is_with_a_word_about_horde_migrate() {
+    let root = scratch("old-name");
+    let share = root.join("home/.local/share");
+    let old = share.join("herdr-frontend/bin");
+    std::fs::create_dir_all(&old).unwrap();
+    let out = install(&root, release(), &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stdout).contains("then run `horde migrate` once"),
+        "{}",
+        text(&out.stdout)
+    );
+    assert!(old.is_dir(), "it stays for `horde migrate`");
+    assert_eq!(reports(&share.join("horde")), format!("horde {VERSION}"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -251,16 +266,13 @@ fn xdg_data_home_and_the_app_dir_move_it() {
         release(),
         &[
             ("XDG_DATA_HOME", data.to_str().unwrap()),
-            ("HERDR_FRONTEND_APP_DIR", apps.to_str().unwrap()),
+            ("HORDE_APP_DIR", apps.to_str().unwrap()),
         ],
     );
     assert!(out.status.success(), "{}", text(&out.stderr));
-    assert_eq!(
-        reports(&apps.join("herdr-frontend")),
-        format!("herdr-frontend {VERSION}")
-    );
+    assert_eq!(reports(&apps.join("horde")), format!("horde {VERSION}"));
     assert!(
-        data.join("applications/dev.herdr.frontend.desktop")
+        data.join("applications/com.eli0shin.horde.desktop")
             .is_file()
     );
     assert!(
@@ -285,8 +297,8 @@ fn a_download_that_fails_its_checksum_installs_nothing() {
     );
     assert!(stderr.contains("nothing was installed"), "{stderr}");
     assert_eq!(
-        reports(&share.join("herdr-frontend")),
-        "herdr-frontend 1.0.0",
+        reports(&share.join("horde")),
+        "horde 1.0.0",
         "the installed app is untouched"
     );
     assert!(!root.join("bin").exists(), "nothing linked");
@@ -300,7 +312,7 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     let root = scratch("update");
     let share = root.join("home/.local/share");
     fake_app(&share, "1.0.0");
-    let app = share.join("herdr-frontend");
+    let app = share.join("horde");
     let stage = root.join("state/update");
     std::fs::create_dir_all(stage.join("1.0.0")).unwrap();
     let update = |mode: &str| {
@@ -308,23 +320,19 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
             &root,
             release(),
             &[
-                ("HERDR_FRONTEND_UPDATE", mode),
-                ("HERDR_FRONTEND_VERSION", VERSION),
-                ("HERDR_FRONTEND_STAGE_DIR", stage.to_str().unwrap()),
-                ("HERDR_FRONTEND_APP_DIR", share.to_str().unwrap()),
+                ("HORDE_UPDATE", mode),
+                ("HORDE_VERSION", VERSION),
+                ("HORDE_STAGE_DIR", stage.to_str().unwrap()),
+                ("HORDE_APP_DIR", share.to_str().unwrap()),
             ],
         )
     };
 
     let out = update("stage");
     assert!(out.status.success(), "{}", text(&out.stderr));
-    let staged = stage.join(VERSION).join("herdr-frontend");
-    assert_eq!(reports(&staged), format!("herdr-frontend {VERSION}"));
-    assert_eq!(
-        reports(&app),
-        "herdr-frontend 1.0.0",
-        "staging leaves the app alone"
-    );
+    let staged = stage.join(VERSION).join("horde");
+    assert_eq!(reports(&staged), format!("horde {VERSION}"));
+    assert_eq!(reports(&app), "horde 1.0.0", "staging leaves the app alone");
     assert!(!stage.join("1.0.0").exists(), "an older download goes");
     assert!(!root.join("bin").exists(), "an update links nothing");
     let out = update("stage");
@@ -336,14 +344,14 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
 
     let out = update("swap");
     assert!(out.status.success(), "{}", text(&out.stderr));
-    assert_eq!(reports(&app), format!("herdr-frontend {VERSION}"));
+    assert_eq!(reports(&app), format!("horde {VERSION}"));
     assert!(
         !stage.join(VERSION).exists(),
         "the download moved into place"
     );
     assert!(
         share
-            .join("applications/dev.herdr.frontend.desktop")
+            .join("applications/com.eli0shin.horde.desktop")
             .is_file(),
         "an update refreshes the desktop entry"
     );
@@ -353,7 +361,7 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     let out = update("swap");
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        text(&out.stderr).contains("isn't herdr-frontend 9.9.9"),
+        text(&out.stderr).contains("isn't Horde 9.9.9"),
         "{}",
         text(&out.stderr)
     );
@@ -368,7 +376,7 @@ fn a_musl_linux_says_so_and_succeeds_installing_nothing() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(
         text(&out.stdout),
-        "herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on \
+        "horde: macOS on Apple silicon and Linux on x86_64 only; skipping install on \
          Linux/x86_64 (musl).\n"
     );
     assert!(
@@ -380,7 +388,7 @@ fn a_musl_linux_says_so_and_succeeds_installing_nothing() {
 }
 
 /// GitHub's API, which only gets the GitHub CLI's token.
-const GITHUB_API: &str = "https://api.github.com/repos/eli0shin/herdr-frontend/releases/latest";
+const GITHUB_API: &str = "https://api.github.com/repos/eli0shin/horde/releases/latest";
 
 /// A glibc Linux `PATH` ([`linux`]) with a `gh` running `gh` ahead of it, and a `curl` that
 /// answers [`GITHUB_API`] from `release` (failing as GitHub refusing a token does, for a request
@@ -425,7 +433,7 @@ fn the_release_is_read_with_the_github_clis_token_on_stdin_never_in_arguments() 
     let out = install(
         &root,
         release(),
-        &[("PATH", &path), ("HERDR_FRONTEND_RELEASE_URL", GITHUB_API)],
+        &[("PATH", &path), ("HORDE_RELEASE_URL", GITHUB_API)],
     );
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(
@@ -452,7 +460,7 @@ fn a_gh_that_isnt_logged_in_reads_the_release_unauthenticated_and_quietly() {
     let out = install(
         &root,
         release(),
-        &[("PATH", &path), ("HERDR_FRONTEND_RELEASE_URL", GITHUB_API)],
+        &[("PATH", &path), ("HORDE_RELEASE_URL", GITHUB_API)],
     );
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stderr), "", "nothing from gh");
@@ -469,7 +477,7 @@ fn a_token_github_refuses_reads_the_release_again_without_it() {
     let out = install(
         &root,
         release(),
-        &[("PATH", &path), ("HERDR_FRONTEND_RELEASE_URL", GITHUB_API)],
+        &[("PATH", &path), ("HORDE_RELEASE_URL", GITHUB_API)],
     );
     assert!(out.status.success(), "{}", text(&out.stderr));
     let args = std::fs::read_to_string(root.join("api-args")).unwrap();

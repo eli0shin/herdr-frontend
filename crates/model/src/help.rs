@@ -194,7 +194,7 @@ pub fn title(action: &Action) -> String {
             AppCommand::LayoutSwitch => "Next layout",
             AppCommand::CloseWindow => "Close window (terminals keep running)",
             AppCommand::Maximize => "Maximize window",
-            AppCommand::Update => "Update herdr-frontend",
+            AppCommand::Update => "Update Horde",
         }
         .into(),
         Action::Open(popup) => match popup {

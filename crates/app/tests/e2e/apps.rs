@@ -1,5 +1,5 @@
 //! The two apps the harness runs, each in a real window on an isolated core with an isolated
-//! home: herdr-frontend (the debug build, `HERDR_FRONTEND_E2E=1`) and Herdr app (`herdr-app`, its
+//! home: herdr-frontend (the debug build, `HORDE_E2E=1`) and Herdr app (`herdr-app`, its
 //! home a copy of Eli's config). Both are driven through their own CLI (`ls`, `status`, `do`);
 //! herdr-frontend also takes keys, and reports its tree and window number, over its control
 //! socket (`herdr_frontend::e2e`). Nothing here sends OS-level input.
@@ -36,7 +36,7 @@ impl Which {
 
     pub fn title(self) -> &'static str {
         match self {
-            Which::Frontend => "herdr-frontend",
+            Which::Frontend => "Horde",
             Which::HerdrApp => "Herdr app",
         }
     }

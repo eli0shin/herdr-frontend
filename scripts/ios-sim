@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ios-sim [simulator]: builds herdr-frontend.app for the iOS simulator, boots the simulator
+# ios-sim [simulator]: builds Horde.app for the iOS simulator, boots the simulator
 # (default the iPad mini, by its name in `xcrun simctl list devices`), installs the app and opens
 # it there, in Xcode's Simulator (DeviceHub in newer Xcodes). See docs/ios.md "Building and installing".
 set -euo pipefail
@@ -30,4 +30,4 @@ open -b com.apple.iphonesimulator --args -CurrentDeviceUDID "$udid" 2>/dev/null 
     echo "ios-sim: no Simulator or DeviceHub app to show the simulator in; it runs headless" >&2
 xcrun simctl bootstatus "$udid" >/dev/null
 xcrun simctl install "$udid" "$app"
-xcrun simctl launch --terminate-running-process "$udid" dev.herdr.frontend
+xcrun simctl launch --terminate-running-process "$udid" com.eli0shin.horde

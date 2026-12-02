@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# bundle-ios sim|device [--release]: builds herdr-frontend.app for the iOS simulator or for an
-# iPhone or iPad, into target/ios/<sim|device>-<debug|release>/herdr-frontend.app, and prints its
+# bundle-ios sim|device [--release]: builds Horde.app for the iOS simulator or for an
+# iPhone or iPad, into target/ios/<sim|device>-<debug|release>/Horde.app, and prints its
 # path. A simulator build is signed ad hoc; a device build is left for scripts/ios-install to sign
 # with the team's provisioning profile (docs/ios.md "Building and installing").
 set -euo pipefail
@@ -40,10 +40,10 @@ sdk_version=$(xcrun --sdk "$platform" --show-sdk-version)
 sdk_build=$(xcrun --sdk "$platform" --show-sdk-build-version)
 xcode_build=$(xcodebuild -version | awk '/Build version/ { print $3 }')
 
-app=target/ios/$kind-$profile/herdr-frontend.app
+app=target/ios/$kind-$profile/Horde.app
 rm -rf "$app"
 mkdir -p "$app"
-cp "$bin" "$app/herdr-frontend"
+cp "$bin" "$app/horde"
 cp LICENSE THIRD-PARTY-NOTICES.md "$app/"
 
 # One window scene, full screen (no Split View or Stage Manager), every orientation, iPhone and
@@ -54,10 +54,10 @@ cat > "$app/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key><string>herdr-frontend</string>
-    <key>CFBundleIdentifier</key><string>dev.herdr.frontend</string>
-    <key>CFBundleName</key><string>herdr-frontend</string>
-    <key>CFBundleDisplayName</key><string>herdr-frontend</string>
+    <key>CFBundleExecutable</key><string>horde</string>
+    <key>CFBundleIdentifier</key><string>com.eli0shin.horde</string>
+    <key>CFBundleName</key><string>Horde</string>
+    <key>CFBundleDisplayName</key><string>Horde</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
@@ -105,7 +105,7 @@ cat > "$app/Info.plist" <<PLIST
         </dict>
     </dict>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>herdr-frontend connects to your machines over SSH on your network.</string>
+    <string>Horde connects to your machines over SSH on your network.</string>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict>
 </plist>

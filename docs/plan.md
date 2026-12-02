@@ -1,4 +1,4 @@
-# herdr-frontend: architecture and build plan
+# Horde: architecture and build plan
 
 This is the plan the implementation tickets come from. The research it rests on:
 
@@ -17,7 +17,7 @@ Scope rules are in `AGENTS.md`.
 - **Client of herdr-core, side by side with Herdr app.** It uses the same core, machines,
   terminals and labels, and the same per-machine `herdr-app` layout document under herdr-app's
   exact schema. Writes go through CAS, with the edit replayed on conflict. Per-screen view state
-  (focus, zoom, active tab, recents, seen) stays in herdr-frontend's own home, never in shared
+  (focus, zoom, active tab, recents, seen) stays in Horde's own home, never in shared
   state. Protocol rules 1-10 (`herdr-core-protocol.md` "The rules in one place") are binding.
 - **Terminals:** libghostty-vt 1.0.2, from the pinned and checksummed xcframework (macOS slice,
   no Zig; CI's Linux runner builds the release's source with the pinned Zig), behind our own
@@ -31,12 +31,12 @@ Scope rules are in `AGENTS.md`.
 - **UI:** Rune, pinned to one `dev` rev, with its `[patch.crates-io]` block, its toolchain, and
   rune-kit for shell pieces. There is one keymap and prefix-mode machine. Effects run outside
   handlers, and there is no I/O on the UI thread.
-- **Features are Rust**, configured by files in herdr-frontend's config folder: `keys.json`
+- **Features are Rust**, configured by files in Horde's config folder: `keys.json`
   (`docs/keys.md`), `settings`, and the theme. The app never writes them; what it writes is state,
   in its own state folder (`docs/settings.md` "Config and state"). Eli's Herdr mods are specs, not code to port. There is no mod
   runtime.
 - **A herdr-core client, not a Herdr app integration.** Only herdr-core state is shared. Nothing
-  reads, writes, imports or syncs Herdr app's files; app preferences live in herdr-frontend's home.
+  reads, writes, imports or syncs Herdr app's files; app preferences live in Horde's home.
 - **No OS notifications and no sounds.** Attention shows up in-app only.
 - **No collapsible sidebar sections.** Eli collapses them by accident; sub-agent folding stays.
 - **Window like Eli's Ghostty** (`window-decoration = false`): borderless, square corners, no
@@ -47,17 +47,17 @@ Scope rules are in `AGENTS.md`.
   shadow, which showed between SketchyBar and the tab strip (ticket 063,
   [before and after](images/window-top-edge.png)). AeroSpace floats a borderless window (it has no
   full-screen button) unless it knows the app by ID (Ghostty, kitty, Alacritty, …), so Eli's
-  `aerospace.toml` tiles `dev.herdr.frontend` with an `on-window-detected` rule (README "With
+  `aerospace.toml` tiles `com.eli0shin.horde` with an `on-window-detected` rule (README "With
   AeroSpace"); a titled window with a hidden title bar would tile unasked but has rounded
   corners and a frame, and Eli chose the borderless one.
   The tiler owns the frame: the window saves its place only on close and quit, never reopens
   zoomed or full screen, and a double click on its drag rows does nothing.
 - **The CLI surface Eli's tools drive** (`herdr-app ls | do | status` from repos, spawn-worker,
-  agent-status, Pi and dot): herdr-frontend serves a compatible `ls | do | status` through its
+  agent-status, Pi and dot): Horde serves a compatible `ls | do | status` through its
   own binary. After parity, each tool reads one frontend setting and calls
-  herdr-frontend, herdr-app or `hc` directly, with no shim; switching back is one edit (ticket 035).
-  The setting is `${XDG_CONFIG_HOME:-$HOME/.config}/herdr-frontend/frontend`, in
-  herdr-frontend's own config folder (`docs/cli.md` "Frontend selection").
+  Horde, herdr-app or `hc` directly, with no shim; switching back is one edit (ticket 035).
+  The setting is `${XDG_CONFIG_HOME:-$HOME/.config}/horde/frontend`, in
+  Horde's own config folder (`docs/cli.md` "Frontend selection").
 
 ## Workspace layout
 
@@ -101,7 +101,7 @@ The tracker holds the dependency graph. These are the stages:
 
 - Never touch Eli's live core except for read-only calls. Integration tests start an isolated
   core (`HC_SESSION=test-*` with scratch XDG dirs, as `herdr-core-protocol.md` "Probe" does) and
-  an isolated herdr-frontend home.
+  an isolated Horde home.
 - UI is checked headlessly: Rune scenes, `--snap`, `--tree`, `--script`, and
   `App::headless_runtime` tests. Never drive input on Eli's real display.
 - A test where other threads spawn long-lived children (a window's or a core connection's
@@ -121,7 +121,7 @@ The tracker holds the dependency graph. These are the stages:
   A step stuck in a call that never returns trips the watchdog, which prints the same report,
   stops every isolated core in the process, kills every child process and exits the test binary.
 - Two harnesses are the exceptions that open windows on his display, each app on an isolated
-  core and home, with keys sent to herdr-frontend through its control socket, never OS-level
+  core and home, with keys sent to Horde through its control socket, never OS-level
   input. The end-to-end harness (`just e2e`, `docs/e2e.md`) runs the full app and Herdr app;
   feature tickets add their steps to `crates/app/tests/e2e/scenarios/`. The latency harness
   (`just latency`, `docs/latency.md`) runs the release app and times its keys to the screen.

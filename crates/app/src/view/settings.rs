@@ -137,11 +137,8 @@ pub fn view(s: &State, list: &ListPopup) -> El {
             Some(overlay::note(s, "Enter: edit · Esc")),
         ))
         .child(
-            overlay::note(
-                s,
-                "herdr-frontend reads these files and follows each change live.",
-            )
-            .font(s.ui_font(12.0, 400.0)),
+            overlay::note(s, "Horde reads these files and follows each change live.")
+                .font(s.ui_font(12.0, 400.0)),
         )
         .child(list::view(s, ROWS, items, None))
         .children((!problems.is_empty()).then(|| col().w_full().gap(4.0).children(problems)))

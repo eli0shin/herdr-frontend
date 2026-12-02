@@ -1,13 +1,13 @@
 # Keys: the keymap, the key file and the keys help
 
-herdr-frontend has one keymap and one mode machine (`docs/plan.md`). The keymap is data in
+Horde has one keymap and one mode machine (`docs/plan.md`). The keymap is data in
 `crates/model` (`keys.rs`), and the model's `Mode` holds the sequence, popup or copy mode in
 progress. The app turns each Rune key event into a press and steps the model with it.
 
 ## The key file
 
-`keys.json` sits in herdr-frontend's config folder (`$XDG_CONFIG_HOME/herdr-frontend`, else
-`~/.config/herdr-frontend`; `docs/settings.md` "Config and state"). It uses the format of Eli's
+`keys.json` sits in Horde's config folder (`$XDG_CONFIG_HOME/horde`, else
+`~/.config/horde`; `docs/settings.md` "Config and state"). It uses the format of Eli's
 Herdr app `keys.json`, and the default file is that file verbatim (`crates/model/src/keys.json`,
 the table of `research/feature-inventory.md` §22). On Linux the default is
 `crates/model/src/keys-linux.json`: the same file with Ghostty's Linux keys beside it
@@ -27,7 +27,7 @@ the table of `research/feature-inventory.md` §22). On Linux the default is
   `global`. `terminal` applies while a terminal pane has the keyboard and wins over both. `popup`
   applies while a popup or dialog is open, and is read before the popup's own keys. `copy` (or
   Eli's `mod:copy-mode`) applies in copy mode, before copy mode's own keys. The app skips other
-  `layout:<name>` and `mod:<name>` sections, which belong to layouts and mods herdr-frontend
+  `layout:<name>` and `mod:<name>` sections, which belong to layouts and mods Horde
   doesn't have. Any other section name is an error.
 - **Keys** use Eli's syntax: modifiers `cmd` (⌘), `ctrl`, `alt` and `shift` joined to the key by
   `-`, and a sequence separated by spaces (`ctrl-g shift-q`: press Ctrl+G, release, then
@@ -157,7 +157,7 @@ agent-jump bar (`docs/sidebar.md`), the machine popups (`docs/machines.md`) and 
 (above). The terminal's sends, paste, copy, paste-image, select all and copy mode run in the
 terminal that has the keyboard (`Model::keyboard_terminal`): the peeked one while a peek is open
 (`docs/review-and-peek.md`), else the focused pane's (`docs/research/terminal-rendering.md` §3).
-So does find (`cmd-f`, the terminal's find bar, §2 "What herdr-frontend does (ticket 019)"): its
+So does find (`cmd-f`, the terminal's find bar, §2 "What Horde does (ticket 019)"): its
 bar opens over the peek while one is open, else over the focused pane.
 
 ## Keys help

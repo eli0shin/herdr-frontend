@@ -8,7 +8,13 @@ rust-version.workspace = true
 license = "MIT AND MPL-2.0"
 publish.workspace = true
 # `cargo run` opens the app; `--bin pixel-diff` is the Ghostty comparison.
-default-run = "herdr-frontend"
+default-run = "horde"
+
+# The app's one binary, `horde`. The `herdr-frontend` command is a link to it, which the release
+# and install.sh put beside it (`docs/cli.md`).
+[[bin]]
+name = "horde"
+path = "src/main.rs"
 
 [dependencies]
 # `terminal.put` carries a dropped file's bytes as base64. The version already in Rune's tree.
@@ -50,7 +56,7 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CALayer", "CAShapeLayer", "CATransaction"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontCollection", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
 
-# Whether the window `herdr-frontend update` restarts can start itself again: the binary of the
+# Whether the window `horde update` restarts can start itself again: the binary of the
 # process serving the control socket (`src/control.rs` `window_binary_gone`). The version
 # herdr-client uses.
 [target.'cfg(target_os = "macos")'.dependencies]

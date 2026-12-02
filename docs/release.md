@@ -1,6 +1,6 @@
 # Releases
 
-herdr-frontend is versioned with [Changesets](https://changesets.dev), as Eli's other repos
+Horde is versioned with [Changesets](https://changesets.dev), as Eli's other repos
 (eli0shin/repos, eli0shin/code-review-tui) are: each user-visible PR adds a changeset, a bot PR
 gathers them into a version bump and changelog, and merging that PR tags the version and creates
 its GitHub Release, and one macOS job builds, signs, notarizes and uploads the release's .dmg.
@@ -17,7 +17,7 @@ The version lives in the root `package.json`, a private package that exists only
 lock as text: cargo isn't needed, and every git dependency doesn't have to be fetched. From there
 it reaches:
 
-- `herdr-frontend --version`, which prints `herdr-frontend <version>`;
+- `horde --version`, which prints `horde <version>`;
 - `CARGO_PKG_VERSION` in every crate;
 - the bundle's `Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`), which
   `scripts/bundle-macos` reads from `Cargo.toml`.
@@ -39,7 +39,7 @@ or write `.changeset/<any-name>.md` by hand:
 
 ```md
 ---
-"herdr-frontend": patch
+"Horde": patch
 ---
 
 Switching tabs keeps the scroll position of each pane.
@@ -89,10 +89,10 @@ version PR merges is the only one that tags that version, since a later run tags
 `.github/workflows/release-artifacts.yml` builds each release's downloads and uploads them to
 the release:
 
-- `herdr-frontend-<version>-macos.dmg`: `herdr-frontend.app`, an arm64 binary for Apple silicon
+- `horde-<version>-macos.dmg`: `Horde.app`, an arm64 binary for Apple silicon
   only (no Intel build), beside an Applications link to drag it onto;
-- `herdr-frontend-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it);
-- `herdr-frontend-<version>-linux-x86_64.tar.gz` and its `.sha256`, from the `linux` job
+- `horde-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it);
+- `horde-<version>-linux-x86_64.tar.gz` and its `.sha256`, from the `linux` job
   ([Linux](#linux)).
 
 Its `ios` job uploads the release's iOS and iPadOS app to TestFlight instead
@@ -150,7 +150,7 @@ private, the macOS minutes draw on the account's included Actions usage.
 
 1. Sets up signing (below) before building, so bad secrets fail in a minute, not after the build.
 2. `scripts/bundle-macos`: the release build for the runner, `aarch64-apple-darwin`, into
-   `target/release/herdr-frontend.app`, the same bundle `just bundle` makes. herdr-frontend is
+   `target/release/Horde.app`, the same bundle `just bundle` makes. Horde is
    Apple silicon only, so it fails unless `lipo -archs` reports `arm64` alone, and its
    `Info.plist` says so: `LSArchitecturePriority` is `arm64` alone, `LSRequiresNativeExecution`
    keeps it off Rosetta, and `LSMinimumSystemVersion` is the binary's own minimum macOS (its
@@ -172,9 +172,10 @@ private, the macOS minutes draw on the account's included Actions usage.
 7. Writes the SHA-256 file and prints both paths. On Actions it also writes `dmg`, `sha256` and
    `signing` to the step's outputs.
 
-The `herdr-frontend` command is the app's own binary, `Contents/MacOS/herdr-frontend`: the window,
-`--version`, `update` and the `ls | do | status` CLI (`docs/cli.md`). The release notes give the
-one link to make for it, as `just install` does; `install.sh` makes it itself
+The `horde` command is the app's own binary, `Contents/MacOS/horde`: the window, `--version`,
+`update`, `migrate` and the `ls | do | status` CLI (`docs/cli.md`). `herdr-frontend`, its old name,
+is a second link to the same binary, for the tools that call it. The release notes give the two
+links to make, as `just install` does; `install.sh` makes it itself
 ([Installing and updating](#installing-and-updating)).
 
 **Why a .dmg, not a .zip.** A .dmg can be signed, notarized and stapled itself, so Gatekeeper
@@ -238,7 +239,7 @@ through Metal and CoreText.
 
 ### Setting the secrets
 
-`scripts/bootstrap-release-secrets` sets all six in eli0shin/herdr-frontend's `signed-release`
+`scripts/bootstrap-release-secrets` sets all six in eli0shin/horde's `signed-release`
 environment:
 
 ```sh
@@ -275,7 +276,7 @@ password itself; the next release run does that first, in its first minute.
 - `just package` runs `scripts/release-macos` with no secrets: the arm64 build, the ad hoc
   signature with the hardened runtime, the .dmg and its checks, as the release job runs them.
 - `just package-dry-run` (`scripts/release-signing-dry-run`) runs the Developer ID path with a
-  throwaway self-signed "Developer ID Application: herdr-frontend dry run (DRYRUN0000)" certificate,
+  throwaway self-signed "Developer ID Application: Horde dry run (DRYRUN0000)" certificate,
   passed through the same six variables. It covers the temporary keychain, the import, the
   identity check, signing the app and the .dmg with a secure timestamp, and putting the search
   list back. It skips notarization (`RELEASE_SKIP_NOTARIZE=1`), since the notary service only takes
@@ -291,7 +292,7 @@ notarization and stapling, and `spctl`'s verdict.
 
 1. Run `scripts/bootstrap-release-secrets` once and pick the Developer ID Application identity
    macparakeet signs with; it's in your login keychain. Make an app-specific password for
-   herdr-frontend when it asks. It creates the `signed-release` environment (main only) and puts
+   Horde when it asks. It creates the `signed-release` environment (main only) and puts
    the secrets there.
 2. Merge the version PR. The release's artifacts job builds, notarizes and uploads the .dmg; its
    summary says whether it was notarized. A release made before the secrets were set can be
@@ -306,15 +307,15 @@ No Actions budget is needed while the repository is public.
 `scripts/release-linux [<out-dir>]` (default `target/dist`; `just package` runs it on Linux)
 builds the Linux download, for x86_64 only:
 
-- `herdr-frontend-<version>-linux-x86_64.tar.gz`: one folder, `herdr-frontend/`, holding
-  `bin/herdr-frontend`, the desktop entry `share/applications/dev.herdr.frontend.desktop` (named
-  for the app id the window reports), its icon
-  `share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg` (the Icon Composer icon
+- `horde-<version>-linux-x86_64.tar.gz`: one folder, `horde/`, holding `bin/horde`,
+  `bin/herdr-frontend` (a link to `horde`, the command's old name), the desktop entry
+  `share/applications/com.eli0shin.horde.desktop` (named for the app id the window reports), its icon
+  `share/icons/hicolor/scalable/apps/com.eli0shin.horde.svg` (the Icon Composer icon
   `assets/icon/herdr-frontend.icon` flattened as its `icon.json` says, its fill and then its
-  layers from the bottom up, in a rounded tile, since Linux draws no mask of its own), and in `share/doc/herdr-frontend/`
+  layers from the bottom up, in a rounded tile, since Linux draws no mask of its own), and in `share/doc/horde/`
   `LICENSE`, `THIRD-PARTY-NOTICES.md` and every local file the notices link to, as the macOS
   bundle's `Resources` has them;
-- `herdr-frontend-<version>-linux-x86_64.tar.gz.sha256`, its SHA-256 (`sha256sum -c` checks it).
+- `horde-<version>-linux-x86_64.tar.gz.sha256`, its SHA-256 (`sha256sum -c` checks it).
 
 It builds the release profile, as `just bundle` does, then:
 
@@ -389,7 +390,7 @@ with a later build number.
 `gh secret set --env signed-release`, the values on stdin. Delete the `.p8` afterwards: App Store
 Connect lets it be downloaded once, and revoking the key there cuts off the job.
 
-The App Store Connect app record for `dev.herdr.frontend` must exist before the first upload;
+The App Store Connect app record for `com.eli0shin.horde` must exist before the first upload;
 `docs/ios.md` "TestFlight" lists the one-time setup.
 
 ## Installing and updating
@@ -402,7 +403,7 @@ GitHub's `releases/latest` and compares versions. Here the download is a signed 
 ### `install.sh`
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/eli0shin/horde/main/install.sh | bash
 ```
 
 `install.sh`, at the repository root:
@@ -410,7 +411,7 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 1. Skips anything but macOS on Apple silicon and Linux on x86_64 with glibc: Windows and other
    architectures have no build, an Intel Mac has no Intel build, and the Linux build links glibc
    (a musl `ldd` says musl). It prints one line,
-   `herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on <os>/<arch>.`
+   `horde: macOS on Apple silicon and Linux on x86_64 only; skipping install on <os>/<arch>.`
    (`Linux/x86_64 (musl)` for musl), and exits 0
    having installed nothing, so a dotfiles run (dot's bash package runs it wherever
    `herdr-frontend` isn't on `PATH`) doesn't fail on another machine. The update's `stage` and
@@ -421,31 +422,33 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 2. Reads the latest release's tag from `releases/latest` (`plutil` parses the JSON, so it needs
    no `jq`). When the GitHub CLI is installed and logged in, the request carries its token
    (`gh auth token --hostname github.com`), as the app's check does ([The token](#the-token)).
-3. Downloads `herdr-frontend-<version>-macos.dmg` and its `.sha256` and checks the SHA-256. A
+3. Downloads `horde-<version>-macos.dmg` and its `.sha256` and checks the SHA-256. A
    mismatch stops it before anything is mounted or installed. A release whose macOS job is still
    building has no `.dmg` yet; the failed download says to try again in a few minutes.
 4. Mounts the `.dmg` read-only, checks that the app inside is validly signed
    (`codesign --verify --deep --strict`) and that its own `--version` is the release's, and
    copies it out.
-5. Swaps it in for `~/Applications/herdr-frontend.app`, the app's one place on a Mac and the one
+5. Swaps it in for `~/Applications/Horde.app`, the app's one place on a Mac and the one
    `just install` uses, making `~/Applications` if it's missing: beside the old bundle, then two
    renames, so a running window keeps running until it restarts. Then it checks the signature
    again and runs `lsregister`, so Launchpad and Spotlight know it. No step needs sudo or admin
    rights, so it works on a managed Mac where `/Applications` isn't writable.
-6. Removes `/Applications/herdr-frontend.app`, where older installs put it, if there is one and
+6. Removes `/Applications/Horde.app`, where a copy dragged from the .dmg lands, if there is one and
    that needs no sudo: it's renamed aside, then deleted, so a removal stopped partway leaves no
-   broken app named `herdr-frontend.app`. When it can't, it leaves it in place and says so in one
+   broken app named `Horde.app`. When it can't, it leaves it in place and says so in one
    line on stderr (with the `sudo rm -rf` that would remove it), and carries on.
-7. Links `~/.local/bin/herdr-frontend` to the app's binary, as `just install` does, and says
-   how to add `~/.local/bin` to `PATH` when it isn't there.
+7. Links `~/.local/bin/horde` and `~/.local/bin/herdr-frontend` to the app's binary, as
+   `just install` does, and says how to add `~/.local/bin` to `PATH` when it isn't there. When it
+   finds an older herdr-frontend's app or folders, it says to quit herdr-frontend and run
+   `horde migrate` (`docs/cli.md` "migrate"), and moves nothing itself.
 8. Looks for herdr-core where the app does (`find_hc`: `PATH`, `~/.local/bin`, Homebrew, mise,
    Nix, cargo and herdr-core's own app). Without one it says so and prints herdr-core's
    installer (`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`). It never installs
    herdr-core or anything else itself.
-9. When a window is open, says it still runs the old version until `herdr-frontend update`
+9. When a window is open, says it still runs the old version until `horde update`
    restarts it (or it's quit and reopened). When step 6 removed the `/Applications` copy, a
    window of 0.2.1 or older from it couldn't start itself again from there, so the script
-   restarts it on the new app at once (`herdr-frontend restart`, `docs/cli.md`), and says to quit
+   restarts it on the new app at once (`horde restart`, `docs/cli.md`), and says to quit
    and reopen it if that fails. A release of 0.2.1 or older has no `restart` (it would take the
    word for a window's arguments and open a second window), so installing one only says to quit
    and reopen. When step 6 left the copy in place, it says to quit the window and
@@ -453,11 +456,11 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/instal
 
 It's safe to run again: the same version already installed and validly signed is left alone (the
 link and the notes are redone), and an older one is replaced. It writes nothing else.
-`HERDR_FRONTEND_APP_DIR` and `HERDR_FRONTEND_BIN_DIR` move the app and the link, as for
-`just install`. `HERDR_FRONTEND_VERSION` installs a given version. `HERDR_FRONTEND_OLD_APP_DIR`
-names the folder older installs used (`/Applications`), so the tests can make a stand-in that
+`HORDE_APP_DIR` and `HORDE_BIN_DIR` move the app and the link, as for
+`just install`. `HORDE_VERSION` installs a given version. `HORDE_OLD_APP_DIR`
+names that folder (`/Applications`), so the tests can make a stand-in that
 isn't writable.
-`HERDR_FRONTEND_RELEASE_URL` (the latest release's JSON) and `HERDR_FRONTEND_DOWNLOAD_URL`
+`HORDE_RELEASE_URL` (the latest release's JSON) and `HORDE_DOWNLOAD_URL`
 (each release's files, under `v<version>/`) point it at another server: the tests serve a
 release from disk with `file://` URLs (`crates/app/tests/install_script.rs`, and
 `install_script_linux.rs` for Linux).
@@ -468,41 +471,52 @@ The same steps, with the tarball ([Linux](#linux)) and Linux's tools (`curl`, `s
 `tar`):
 
 - The latest release's tag is read with `sed`, since there's no `plutil` and `jq` isn't certain.
-- It downloads `herdr-frontend-<version>-linux-x86_64.tar.gz` and its `.sha256`, checks the
-  SHA-256 with `sha256sum`, unpacks it, and checks that it holds one `herdr-frontend` folder with
+- It downloads `horde-<version>-linux-x86_64.tar.gz` and its `.sha256`, checks the
+  SHA-256 with `sha256sum`, unpacks it, and checks that it holds one `horde` folder with
   the desktop entry, whose binary's own `--version` is the release's. Nothing is signed.
-- It swaps that folder in for `~/.local/share/herdr-frontend` (`$XDG_DATA_HOME`, or
-  `HERDR_FRONTEND_APP_DIR`) with the same two renames, so a running window keeps its open
+- It swaps that folder in for `~/.local/share/horde` (`$XDG_DATA_HOME`, or
+  `HORDE_APP_DIR`) with the same two renames, so a running window keeps its open
   binary.
-- It writes the desktop entry to `~/.local/share/applications/dev.herdr.frontend.desktop`, its
+- It writes the desktop entry to `~/.local/share/applications/com.eli0shin.horde.desktop`, its
   `Exec` naming the installed binary (a launcher's `PATH` may lack `~/.local/bin`), copies the icon
   into `~/.local/share/icons/hicolor/scalable/apps/`, and runs `update-desktop-database` where
   there is one. An update's swap does the same, so the entry follows the app.
-- It links `~/.local/bin/herdr-frontend` to `~/.local/share/herdr-frontend/bin/herdr-frontend`.
+- It links `~/.local/bin/horde` and `~/.local/bin/herdr-frontend` to
+  `~/.local/share/horde/bin/horde`.
 
 ### Updates
 
 The app's updates use the same script: `install.sh` is built into the binary (`include_str!`),
-and run with `HERDR_FRONTEND_UPDATE` set to one of two modes, which don't print the notes:
+and run with `HORDE_UPDATE` set to one of two modes, which don't print the notes:
 
 - `stage` downloads a version and checks it exactly as an install does (checksum, signature,
-  version), into the state folder's `update/<version>/herdr-frontend.app` (`herdr-frontend` on
+  version), into the state folder's `update/<version>/Horde.app` (`horde` on
   Linux), and leaves the
   installed app alone. It writes into a hidden partial folder first and renames it into place,
   and removes older downloads.
 - `swap` checks the downloaded app's signature and version again and swaps it in, as an install
   does. On macOS that's into `~/Applications` (`update::destination`, which passes it as
-  `HERDR_FRONTEND_APP_DIR`), wherever the running copy is, and like an install it then removes
-  an `/Applications` copy where it may and links `~/.local/bin/herdr-frontend` to the new app.
-  The line about a copy it had to leave is passed on: `herdr-frontend update` prints it, and the
+  `HORDE_APP_DIR`), wherever the running copy is, and like an install it then removes
+  an `/Applications` copy where it may and links `~/.local/bin/horde` and
+  `~/.local/bin/herdr-frontend` to the new app.
+  The line about a copy it had to leave is passed on: `horde update` prints it, and the
   window logs it to stderr. On Linux it swaps the running folder and links nothing.
 
-The installed app is the bundle the running binary is in, or on Linux the `herdr-frontend` folder
-whose `bin/herdr-frontend` it is (`update::Layout`). On macOS an update moves one that isn't in
+The installed app is the bundle the running binary is in, or on Linux the `horde` folder
+whose `bin/horde` it is (`update::Layout`). On macOS an update moves one that isn't in
 `~/Applications` there: a window started from `/Applications` updates into `~/Applications`, and
-`herdr-frontend update` run from such a copy moves it even when it's up to date. A binary outside one (`just run`,
+`horde update` run from such a copy moves it even when it's up to date. A binary outside one (`just run`,
 `cargo test`, `target/debug`) has nothing to update: it never checks, and asking it to update says
 so. The window looks for its platform's download: the `.dmg` on macOS, the tarball on Linux.
+
+**From herdr-frontend to Horde.** The app was called herdr-frontend up to 0.3.6, with the
+repository at `eli0shin/herdr-frontend` (GitHub redirects it to `eli0shin/horde`, releases and raw
+files included). An app of 0.3.6 or older reads the latest Horde release through that redirect,
+but never installs it: it looks for `herdr-frontend-<version>-…` downloads, and the `install.sh`
+built into it wants a `herdr-frontend.app` (on Linux a `herdr-frontend` folder) that reports
+`herdr-frontend <version>`. The first Horde release is installed by hand with the `curl … | bash`
+line above, then `horde migrate` moves the old folders and removes the old app
+(`docs/cli.md` "migrate"). From there Horde updates itself.
 
 **In the window.** An installed app checks `releases/latest` when it starts and then every
 `update_check_minutes` of `settings.json` (60 by default, 5 at least; `docs/settings.md`), on its
@@ -518,11 +532,11 @@ back. When the latest release is newer than the running version
 and has its `.dmg` and `.sha256` up, the window downloads it (`stage`) in the background without
 asking. Once it's downloaded and checked:
 
-- the sidebar's bottom row says "herdr-frontend <version> is ready", with a **Restart to update**
+- the sidebar's bottom row says "Horde <version> is ready", with a **Restart to update**
   button (`docs/sidebar.md`);
 - one toast says the same; a click on it restarts to update too.
 
-**Restart to update** (the button, the toast, or "Update herdr-frontend" in the palette, command
+**Restart to update** (the button, the toast, or "Update Horde" in the palette, command
 `app.update`) swaps the download in (`swap`) and restarts at once, with no download to wait for.
 With nothing downloaded yet it checks, downloads and then restarts, and the row says
 "Downloading <version>…" meanwhile. A download that a restart found from an earlier run is ready
@@ -538,7 +552,7 @@ swapped-out folder, which is gone) and so the same home and core session. The wi
 ⌘Q, saving its place. herdr-core keeps every terminal running meanwhile, and the new window
 connects to it again through `hc connect`, as at any start.
 
-**`herdr-frontend update`** does the same from the command line (`docs/cli.md` "`update`"):
+**`horde update`** does the same from the command line (`docs/cli.md` "`update`"):
 check, download unless the window already did, swap, and restart the window serving the same
 home over its control socket (`{"restart": true}`). A window of 0.1.4 or older doesn't know that
 request: the update says to quit and reopen it. Any other error the window answers (one too busy
@@ -561,7 +575,7 @@ them.
 threads start children of their own, `hc connect` among them. On macOS a child started on another
 thread at the moment one's pipes are made inherits them (Rust makes them with `pipe()` and only
 then sets close-on-exec), and reading the first child's output to its end would wait for that
-unrelated child to exit. So every child herdr-frontend starts goes through one process-wide lock
+unrelated child to exit. So every child Horde starts goes through one process-wide lock
 (`herdr_client::process::spawn`), and a child whose output is read writes it to scratch files,
 opened close-on-exec and removed at once, and is waited for with a deadline
 (`herdr_client::process::output`). The updates' files are in the state folder's `update/`, and
@@ -575,7 +589,7 @@ runs the check and the installer while other threads keep starting children.
 
 GitHub's API allows 60 requests an hour from an address without a token, shared by every program
 on it, and 5000 an hour for a user with one. Eli is logged in with the GitHub CLI on every
-machine, so the checks (the window's and `herdr-frontend update`'s) and `install.sh` use its
+machine, so the checks (the window's and `horde update`'s) and `install.sh` use its
 token when they can: `gh auth token --hostname github.com`, found on `PATH` or where programs
 usually are (`herdr_client::usual_dirs`, since an app opened from the Dock lacks the shell's
 `PATH`), given 5 s. It goes in an `Authorization: Bearer` header that `curl` reads from its stdin
@@ -583,7 +597,7 @@ usually are (`herdr_client::usual_dirs`, since an app opened from the Dock lacks
 the app reads `gh`'s answer through a pipe (`herdr_client::process::secret_output`) and writes
 it into `curl`'s through another (`herdr_client::process::output_with_input`); `install.sh`
 pipes it from `printf`, a bash builtin. Only GitHub's API (`https://api.github.com/`) gets it,
-never a `HERDR_FRONTEND_RELEASE_URL` elsewhere, and the downloads from github.com go without it.
+never a `HORDE_RELEASE_URL` elsewhere, and the downloads from github.com go without it.
 When `gh` isn't installed, isn't logged in, answers no token or takes too long, the request goes
 unauthenticated, as before, and nothing is said. A token GitHub refuses (`curl` exits 22: a
 revoked one, say) is dropped, and the request is made once more without it.

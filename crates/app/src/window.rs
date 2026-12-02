@@ -12,7 +12,7 @@
 //!
 //! A tiling window manager (AeroSpace) places and sizes it. AeroSpace floats a window with no
 //! full-screen button, as a borderless one is, so it tiles this one only with an
-//! `on-window-detected` rule for `dev.herdr.frontend` (README "With AeroSpace"). Its size and
+//! `on-window-detected` rule for `com.eli0shin.horde` (README "With AeroSpace"). Its size and
 //! position are saved in
 //! `window.json` when it closes and when the app quits, not while it runs: in a run they are
 //! the tiler's, down to the corner AeroSpace parks the windows of a hidden workspace in. It opens

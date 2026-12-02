@@ -630,13 +630,13 @@ fn entries() -> Vec<(Action, &'static str, String, &'static str)> {
         (
             Action::App(AppCommand::Update),
             "App",
-            "Update herdr-frontend".into(),
+            "Update Horde".into(),
             "update now upgrade new version release install restart",
         ),
         (
             Action::App(AppCommand::Quit),
             "App",
-            "Quit herdr-frontend".into(),
+            "Quit Horde".into(),
             "exit",
         ),
     ]);

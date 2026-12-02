@@ -4,7 +4,7 @@
 `gh pr merge --delete-branch` run from the main checkout, a plain `git worktree remove`, `rm -rf`.
 The space then lingers with terminals in a folder that no longer exists. Eli's
 `cfg/mods/navigator-status/dead-spaces.js` closes such a space (`feature-inventory.md` §3), and
-herdr-frontend does the same. The port follows the mod as it is in Eli's dotfiles working tree on
+Horde does the same. The port follows the mod as it is in Eli's dotfiles working tree on
 2026-11-27, which no longer requires plain shells.
 
 The rules are pure model code (`crates/model/src/dead_spaces.rs`), run by `Model::step`

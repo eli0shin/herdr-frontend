@@ -243,7 +243,7 @@ fn cli_with(
     args: &[&str],
     setup: impl FnOnce(&mut Command),
 ) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-frontend"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_horde"));
     setup(&mut command);
     command.env(HOME_VAR, home).args(args);
     let socket = home.join(SOCKET);
@@ -251,7 +251,7 @@ fn cli_with(
         .command(command_line(home, args))
         .socket(&socket)
         .window(rt);
-    let mut child = Captured::spawn(&mut command).expect("spawning herdr-frontend");
+    let mut child = Captured::spawn(&mut command).expect("spawning horde");
     let deadline = Instant::now() + WAIT;
     while child.try_wait().is_none() {
         if Instant::now() >= deadline {
@@ -267,12 +267,12 @@ fn cli_with(
 
 /// Runs `herdr-frontend <args>` against `home` with no window drawing.
 pub fn cli_without_window(home: &Path, args: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-frontend"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_horde"));
     command.env(HOME_VAR, home).args(args);
     let watched = watch("the CLI, with no window", HANG)
         .command(command_line(home, args))
         .socket(&home.join(SOCKET));
-    let mut child = Captured::spawn(&mut command).expect("spawning herdr-frontend");
+    let mut child = Captured::spawn(&mut command).expect("spawning horde");
     let deadline = Instant::now() + WAIT;
     while child.try_wait().is_none() {
         if Instant::now() >= deadline {
@@ -283,9 +283,9 @@ pub fn cli_without_window(home: &Path, args: &[&str]) -> Output {
     child.finish()
 }
 
-/// `HERDR_FRONTEND_HOME=<home> herdr-frontend <args>`, as a report shows it.
+/// `HORDE_HOME=<home> herdr-frontend <args>`, as a report shows it.
 fn command_line(home: &Path, args: &[&str]) -> String {
-    format!("{HOME_VAR}={} herdr-frontend {args:?}", home.display())
+    format!("{HOME_VAR}={} horde {args:?}", home.display())
 }
 
 pub fn json_of(output: &Output) -> Value {

@@ -709,7 +709,7 @@ fn settings_files_open_in_a_new_tab_running_the_editor() {
     drive(
         &mut m,
         &mut core,
-        Action::EditFile("/home/me/.config/herdr-frontend/settings.json".into()),
+        Action::EditFile("/home/me/.config/horde/settings.json".into()),
     );
     let run = core.runs().pop().expect("terminal.run");
     assert_eq!(
@@ -719,10 +719,10 @@ fn settings_files_open_in_a_new_tab_running_the_editor() {
             "-c",
             "exec ${EDITOR:-nvim} \"$1\"",
             "sh",
-            "/home/me/.config/herdr-frontend/settings.json"
+            "/home/me/.config/horde/settings.json"
         ]
     );
-    assert_eq!(run.cwd.as_deref(), Some("/home/me/.config/herdr-frontend"));
+    assert_eq!(run.cwd.as_deref(), Some("/home/me/.config/horde"));
     assert_eq!(run.on, None);
     let tabs = tab_ids(&core.doc(None), "sp1");
     assert_eq!(tabs.len(), 3, "a new tab in the shown space: {tabs:?}");

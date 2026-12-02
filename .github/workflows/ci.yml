@@ -123,7 +123,7 @@ jobs:
         run: rm -rf target/e2e
 
   e2e:
-    # The whole app in a real window on isolated cores, through every scenario, herdr-frontend
+    # The whole app in a real window on isolated cores, through every scenario, Horde
     # alone: Herdr app isn't on the runners, and the side-by-side comparison is local only
     # (docs/e2e.md "On CI"). The window opens on a headless sway, drawn by lavapipe. The macOS
     # run is a step of the `macos` job.

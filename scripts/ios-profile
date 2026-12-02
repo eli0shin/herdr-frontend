@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ios-profile [udid]: prints the path of a development provisioning profile for dev.herdr.frontend under
+# ios-profile [udid]: prints the path of a development provisioning profile for com.eli0shin.horde under
 # the team (HERDR_IOS_TEAM, default GY6L5GL2Z7), asking Xcode to make or refresh one when there's
 # none that's current. Xcode signs in with the Apple ID in its Settings › Accounts; it registers
 # the devices connected now (`-allowProvisioningDeviceRegistration`), so a new iPhone or iPad gets
@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 team=${HERDR_IOS_TEAM:-GY6L5GL2Z7}
-bundle_id=dev.herdr.frontend
+bundle_id=com.eli0shin.horde
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 
 # The newest current profile for the app's identifier and team, with `$1` (a device's UDID) in

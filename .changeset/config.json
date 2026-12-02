@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
-  "changelog": ["@changesets/changelog-github", { "repo": "eli0shin/herdr-frontend" }],
+  "changelog": ["@changesets/changelog-github", { "repo": "eli0shin/horde" }],
   "commit": false,
   "fixed": [],
   "linked": [],

@@ -1,4 +1,4 @@
-//! herdr-frontend on iPhone and iPad (`docs/ios.md`): a UIKit app whose one view is a
+//! Horde on iPhone and iPad (`docs/ios.md`): a UIKit app whose one view is a
 //! `CAMetalLayer` that the app's Rune runtime draws into through `rune::embed::LayerHost`.
 //!
 //! Off iOS this binary only says so, so the workspace builds on every target; [`keys`],

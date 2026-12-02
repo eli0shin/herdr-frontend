@@ -2,7 +2,7 @@
 //! keys sent to the app itself, the element tree it last drew, and its window number for
 //! `screencapture -l`.
 //!
-//! A window serves these only when it starts with `HERDR_FRONTEND_E2E=1` ([`enabled`]); any other
+//! A window serves these only when it starts with `HORDE_E2E=1` ([`enabled`]); any other
 //! window answers them as unknown requests. They come in on the control socket
 //! (`crate::control`), one JSON line each way:
 //!
@@ -22,12 +22,12 @@ use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Map, Value, json};
 
 /// Turns the harness requests on.
-pub const VAR: &str = "HERDR_FRONTEND_E2E";
+pub const VAR: &str = "HORDE_E2E";
 
 /// The requests only a harness window serves.
 pub const REQUESTS: [&str; 4] = ["keys", "type", "tree", "window"];
 
-/// Whether this process was started by the harness: `HERDR_FRONTEND_E2E=1`.
+/// Whether this process was started by the harness: `HORDE_E2E=1`.
 pub fn enabled() -> bool {
     std::env::var(VAR).is_ok_and(|v| v == "1")
 }

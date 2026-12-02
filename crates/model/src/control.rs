@@ -135,7 +135,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "layout.switch",
         args: &[opt("name")],
-        about: "Show a layout. herdr-frontend has one, \"eli\": naming it, or none, succeeds; \
+        about: "Show a layout. Horde has one, \"eli\": naming it, or none, succeeds; \
                 other names fail.",
     },
 ];
@@ -247,7 +247,7 @@ fn resolve(name: &str, args: Value) -> Result<(&'static Command, Value), String>
         return resolve(head, short);
     }
     let c = find(name).ok_or_else(|| {
-        format!("unknown command {name:?}: see `herdr-frontend commands` for the ones it serves")
+        format!("unknown command {name:?}: see `horde commands` for the ones it serves")
     })?;
     validate_args(c, &args)?;
     if let Some(arg) = missing(c, &args) {
@@ -487,7 +487,7 @@ impl Model {
             "layout.switch" => match arg(a, "name") {
                 None | Some(LAYOUT) => Ok(ok()),
                 Some(other) => Err(format!(
-                    "no layout {other:?}: herdr-frontend has only the {LAYOUT:?} layout"
+                    "no layout {other:?}: Horde has only the {LAYOUT:?} layout"
                 )),
             },
             _ => unreachable!("every command in COMMANDS has a handler: {name}"),
@@ -508,7 +508,7 @@ impl Model {
         let has = |key| a.get(key).is_some_and(|v| !v.is_null());
         if has("argv") || has("task") {
             return Some(Err(
-                "space.new: argv and task are not served by herdr-frontend yet".into(),
+                "space.new: argv and task are not served by Horde yet".into()
             ));
         }
         // Scripts get this computer unless they name a machine.
@@ -600,13 +600,13 @@ impl Model {
     /// `require_document`); when not, why. Edits and launches need the core connection too.
     fn layout_ready_for(&self, machine: Option<&str>) -> Result<(), String> {
         if !self.connected {
-            return Err("herdr-frontend is not connected to herdr-core".into());
+            return Err("Horde is not connected to herdr-core".into());
         }
         let unavailable = "This machine's layout is unavailable. Try again when it reconnects.";
         let Some(m) = self.world.machine(machine) else {
             let name = machine.unwrap_or_default();
             return Err(format!(
-                "herdr-frontend has no machine called {name}. See hc machine ls; machines added \
+                "Horde has no machine called {name}. See hc machine ls; machines added \
                  with --temp stay out of it."
             ));
         };

@@ -124,7 +124,7 @@ The `styles` screen (ticket 039) is the exception to the 14 pt JetBrains Mono: `
 --config fixtures/styles.ghostty` adds Eli's font lines (`font-family = Operator Mono`,
 `font-style = Book`, `font-style-bold = Bold`, `font-style-italic = Book Italic`,
 `font-style-bold-italic = Bold Italic`, `font-size = 18.7`), and ours draws with
-`fixtures/styles.json`, the same settings in herdr-frontend's keys (`HERDR_FRONTEND_SETTINGS`).
+`fixtures/styles.json`, the same settings in herdr-frontend's keys (`HORDE_SETTINGS`).
 
 `scripts/ghostty-diff --reuse` keeps the last Ghostty captures and only draws and compares ours
 again, so a renderer fix can be checked without opening Ghostty.

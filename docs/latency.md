@@ -2,7 +2,7 @@
 
 Eli saw about a second between a mouse-down in a terminal and the cursor moving there, and some
 typing lag (ticket 056, from his v0.1.1 recording, #2 at 3:58 and #5). He suspected his USB hub
-or a monitor running at 30 FPS. This page is how herdr-frontend measures that path, what the
+or a monitor running at 30 FPS. This page is how Horde measures that path, what the
 measurements show, and what was ours to fix.
 
 ## The path
@@ -29,7 +29,7 @@ comes back the same way. `sent` to `echo` is herdr-core, the program and the pty
 
 ## Measuring it
 
-`HERDR_FRONTEND_LATENCY=<file>` turns on the tracer (`crates/terminal/src/latency.rs`). It
+`HORDE_LATENCY=<file>` turns on the tracer (`crates/terminal/src/latency.rs`). It
 follows one interaction at a time through every stage. A stage counts only after the stage
 before it, on the same terminal, so output from another terminal or a timer isn't taken for
 the echo. It also writes every frame: when it started and was drawn, the display link's target
@@ -53,7 +53,7 @@ To time real keys and clicks, start the app with the variable set, use it, quit 
 trace:
 
 ```sh
-HERDR_FRONTEND_LATENCY=/tmp/hfe-latency.jsonl ~/Applications/herdr-frontend.app/Contents/MacOS/herdr-frontend
+HORDE_LATENCY=/tmp/hfe-latency.jsonl ~/Applications/Horde.app/Contents/MacOS/horde
 just latency --summarize /tmp/hfe-latency.jsonl
 ```
 
@@ -145,11 +145,11 @@ gain. So it isn't shipped: it needs repeated runs to show a real gain first.
 ### What the recording leaves for the hardware
 
 On screen, a key in a quiet terminal takes about 60 to 80 ms from the app's handler to the
-screen, about 1 ms of which is herdr-frontend's own work. The rest is the core's echo, the
+screen, about 1 ms of which is Horde's own work. The rest is the core's echo, the
 display link and the window server. A second between a click and the cursor isn't anywhere on
 this path; the recording itself shows clicks landing within about 200 ms. What the trace can't
 see is before the OS stamps the event: the USB hubs, and the monitor's own processing after the
-frame is shown. A trace of real clicks (`HERDR_FRONTEND_LATENCY`, above) adds the OS-event stage.
+frame is shown. A trace of real clicks (`HORDE_LATENCY`, above) adds the OS-event stage.
 
 ## What was ours, and the fix
 
@@ -269,7 +269,7 @@ change on `b309bd9` (`stream-n-main-1.txt`, `stream-n-pr-1.txt`):
 | main | 21% | 25% | 26% | 11% | 4% |
 | now | 21% | 21% | 31% | 15% | 13% |
 
-Every phase drew the same frames a second, none of them urgent, and herdr-frontend's own GPU
+Every phase drew the same frames a second, none of them urgent, and Horde's own GPU
 time matched within the runs' spread (`agent` 56 and 54 ms/s, `cargo` 23 and 23). The higher
 busy share in `agent` and `cargo` is WindowServer's (63 against 93 ms/s, 18 against 69): it counts
 everything on screen. `tui` varies most from run to run; four more pairs of `--stream tui` alone,
@@ -307,7 +307,7 @@ the report, is a run of snapshots of one terminal that each folded in at least 1
 at most a second apart, lasting at least 500 ms. The harness leaves more quiet than that between
 floods, so a flood whose frames stall for less stays one flood, and the stall counts as missed
 refreshes. Since the floods come from the trace alone, `just latency --summarize` finds them in a
-trace recorded by hand too (`cat` a big file in the app with `HERDR_FRONTEND_LATENCY` set).
+trace recorded by hand too (`cat` a big file in the app with `HORDE_LATENCY` set).
 
 For each flood the report gives, at each stage (snapshots published, frames drawn with a
 snapshot, frames shown), the frame rate, the count, and the refreshes it missed. It also gives
@@ -369,7 +369,7 @@ missed a refresh while every flood showed 99% or more of its refreshes.
 
 So it's confirmed: under a flood the window paints every refresh, 60 fps on the Samsung over
 the same connection 056 used and 120 fps on the built-in panel, with nothing between the worker
-and the screen holding it back. Nothing in herdr-frontend changed for it. 056's 38 fps came from
+and the screen holding it back. Nothing in Horde changed for it. 056's 38 fps came from
 a 0.7 s flood read off the run-wide gap statistic above, not from a flood's own frames, and
 doesn't reflect the window's frame rate. 056's trace wasn't kept.
 
@@ -424,7 +424,7 @@ With nothing typed, the window should cost about what Ghostty costs: nearly noth
 a program streams output it should cost about what Ghostty costs to show it. Ticket 062 found the
 GPU 79% busy at its top clock with two agents working and the window full screen on the 5K
 Samsung, and Eli saw 90 to 98% in real use. Quitting the app took it to 0%, so all of it, the
-window server's share included, came from herdr-frontend.
+window server's share included, came from Horde.
 
 ### Measuring it
 
@@ -442,7 +442,7 @@ seconds:
 For each phase the report gives:
 
 - frames drawn and shown per second, and how many carried terminal output;
-- herdr-frontend's GPU time and the compositor's (WindowServer on macOS), in ms per second;
+- Horde's GPU time and the compositor's (WindowServer on macOS), in ms per second;
 - how busy the GPU was.
 
 The counters are the system's own (`tests/latency/gpu.rs`). On Linux, see [On Linux](#on-linux).
@@ -453,7 +453,7 @@ GPU time is each process's `accumulatedGPUTime` from its Metal clients in the I/
 `ioreg -l` line by line therefore credits a client's time to the process listed above it.
 The busy share is the accelerator's `Device Utilization %`, sampled every half second. Both are
 system-wide, so anything else on screen counts in WindowServer's time and in the busy share.
-The "before" phase is there to show that. On Eli's Mac it includes his own herdr-frontend
+The "before" phase is there to show that. On Eli's Mac it includes his own Horde
 whenever that's visible, until the measured window covers it.
 
 ### What it costs
@@ -464,7 +464,7 @@ measured with Rune at `79a187d0`; on `15041b21`, the rev pinned, the same runs g
 numbers (10% and 24 to 26% busy; `idle-H.txt`, `idle-stream-H.txt`). With no agent working
 and nothing streaming, every build drew one frame every 2.5 s and kept the GPU at 0 to 14%.
 
-| two agents working, nothing streaming | herdr-frontend GPU, ms/s (per frame) | WindowServer GPU, ms/s | GPU busy |
+| two agents working, nothing streaming | Horde GPU, ms/s (per frame) | WindowServer GPU, ms/s | GPU busy |
 | --- | --- | --- | --- |
 | main | 311 (10.2) | 206 | 61% |
 | Rune bumped | 39 (1.3) | 341 | 47% |
@@ -478,16 +478,16 @@ Each build drew 30.3 to 30.9 frames a second, every one a spinner step with no t
 A line every 10 ms in one of the split tab's shells (`--run 'while :; do echo …; sleep 0.01;
 done'`) makes the window draw about 46 frames a second, each with output, so each drawn whole:
 
-| streaming, no agent working | herdr-frontend GPU, ms/s (per frame) | WindowServer GPU, ms/s | GPU busy |
+| streaming, no agent working | Horde GPU, ms/s (per frame) | WindowServer GPU, ms/s | GPU busy |
 | --- | --- | --- | --- |
 | main | 382 (8.0) | 269 | 70% |
 | now, but the tab area still filled | 345 (7.6) | 94 | 47% |
 | now | 154 (3.3) | 105 | 25% |
 
-And Eli's own setup: his herdr-frontend full screen on the Samsung with his real spaces, his
+And Eli's own setup: his Horde full screen on the Samsung with his real spaces, his
 agents working (about 38 spinner frames a second, no output streaming at the time), 30 s each:
 
-| Eli's setup | GPU busy | herdr-frontend GPU, ms/s | WindowServer GPU, ms/s |
+| Eli's setup | GPU busy | Horde GPU, ms/s | WindowServer GPU, ms/s |
 | --- | --- | --- | --- |
 | v0.1.3 (installed) | 67% | 306 | 265 |
 | quit | 0% | – | 14 |
@@ -522,13 +522,13 @@ There are four causes:
   Ghostty pays the same per frame, but it presents nothing at rest. The spinners present 30 to
   40 frames a second. Eli chose to drop the shadow (`window::mac`).
 - **v0.1.3 drew whole frames at every refresh while output streamed.** That's each of the
-  above at 60 frames a second: about 13 ms of herdr-frontend's GPU and 8 ms of WindowServer's
+  above at 60 frames a second: about 13 ms of Horde's GPU and 8 ms of WindowServer's
   per frame, which fills the GPU. That's Eli's 90 to 98%.
 
 ### What's left
 
 - **A spinner step presented the whole window** until ticket 064, below: about 1.6 ms of
-  herdr-frontend's GPU and 2.4 ms of WindowServer's per step. Now each ring is a layer of its
+  Horde's GPU and 2.4 ms of WindowServer's per step. Now each ring is a layer of its
   own and a step presents nothing.
 - **A frame drawn whole still costs about 3.3 ms.** That's text and the sidebar's fill through
   Rune's general shader. Streaming output into a terminal draws whole frames, since every row
@@ -568,13 +568,13 @@ frame takes its drawable, because Rune turns it off whenever its own reasons for
 `just latency` floods still show 100% of the refreshes at 60 Hz on the Samsung, encoded to on
 screen in 38 to 39 ms, as before.
 
-Eli's setup, back to back: his herdr-frontend quit and each build opened full screen on the
+Eli's setup, back to back: his Horde quit and each build opened full screen on the
 Samsung with his real spaces and core, 40 s each. "main" is the build before this ticket (062's
 changes), "PR" is this one. Only one agent was working, this ticket's own worker: Eli was away,
 so none could be started or stopped by hand, and the numbers for none and two working come from
 the isolated runs below.
 
-| Eli's setup, one agent working | GPU busy | herdr-frontend GPU, ms/s | WindowServer GPU, ms/s |
+| Eli's setup, one agent working | GPU busy | Horde GPU, ms/s | WindowServer GPU, ms/s |
 | --- | --- | --- | --- |
 | closed | 0.0 to 0.6% | – | 14.1 to 17.2 |
 | main, open | 12.5%, 13.5% | 62, 66 | 88, 93 |
@@ -584,9 +584,9 @@ Open minus closed went from about 13 points to under one. WindowServer took less
 window open than with none: the full-screen window covers the desktop behind it.
 
 `just latency --idle 20 --fill`, each build's bundle given as `--app`, the window full screen on
-the Samsung on an isolated core, Eli's own herdr-frontend quit:
+the Samsung on an isolated core, Eli's own Horde quit:
 
-| isolated, full screen | frames drawn per s | herdr-frontend GPU, ms/s | WindowServer GPU, ms/s | GPU busy |
+| isolated, full screen | frames drawn per s | Horde GPU, ms/s | WindowServer GPU, ms/s | GPU busy |
 | --- | --- | --- | --- | --- |
 | before the window opens | – | – | 14 | 0% |
 | main, no agent working | 0.4 | 1 | 3 | 0% |
@@ -597,12 +597,12 @@ the Samsung on an isolated core, Eli's own herdr-frontend quit:
 A Metal System Trace (Instruments' template, all processes, 4 s, Eli's setup, one ring
 turning) shows the change per step:
 
-| 4 s, one ring turning | herdr-frontend presents | herdr-frontend GPU | WindowServer GPU |
+| 4 s, one ring turning | Horde presents | Horde GPU | WindowServer GPU |
 | --- | --- | --- | --- |
 | main | 175 | 524 intervals, 201 ms | 360 intervals, 294 ms (0.82 ms each) |
 | PR | 2 | 6 intervals, 2.9 ms | 50 intervals, 1.3 ms (0.03 ms each) |
 
-With the PR, herdr-frontend presented twice in 4 s: the window's 2.5 s refresh. WindowServer
+With the PR, Horde presented twice in 4 s: the window's 2.5 s refresh. WindowServer
 ran one 0.03 ms composite per step, 50 in 4 s at 13 steps a second, where each step had cost a
 full-window composite of about 0.8 ms on its GPU.
 
@@ -627,7 +627,7 @@ whole and the upper surface too, where one without draws as before.
 isolated core. "main" is the build before, given as `--app`. Other windows were on screen, so
 WindowServer's numbers and the busy share aren't comparable between runs; the window's own are.
 
-| isolated, 10 s a phase | frames drawn per s | herdr-frontend GPU, ms/s (per frame) |
+| isolated, 10 s a phase | frames drawn per s | Horde GPU, ms/s (per frame) |
 | --- | --- | --- |
 | PR, palette closed, two agents working | 0.4 | 0 (0.97) |
 | main, palette open, two agents working | 12.5 | 12 (0.98) |
@@ -659,7 +659,7 @@ the window manager places the window, as it places any app.
 On Eli's Omarchy machine (Intel Iris Xe, Hyprland), release build, the window tiled alone on
 the 4K HDMI monitor at 1.333 (4093 × 2123 px), 15 s a phase:
 
-| Linux, full screen | frames drawn per s | herdr-frontend GPU, ms/s (per frame) | Hyprland GPU, ms/s (per frame) | GPU busy |
+| Linux, full screen | frames drawn per s | Horde GPU, ms/s (per frame) | Hyprland GPU, ms/s (per frame) | GPU busy |
 | --- | --- | --- | --- | --- |
 | before the window opens | – | – | 1 | 0% |
 | no agent working | 0.5 | 1 | 4 | 0% |
@@ -692,7 +692,7 @@ So on Linux under Wayland the rings are subsurfaces of the window's own surface
 into shared-memory buffers. A step commits only that ring's small surface. The same run, the
 window full screen on the 4K monitor at 1.333:
 
-| two agents working | frames drawn per s | herdr-frontend GPU, ms/s | Hyprland GPU, ms/s | GPU busy |
+| two agents working | frames drawn per s | Horde GPU, ms/s | Hyprland GPU, ms/s | GPU busy |
 | --- | --- | --- | --- | --- |
 | rings Rune draws | 13.8 | 21 | 130 | 15% |
 | rings in subsurfaces | 0.5 | 1 | 58 | 6% |
@@ -748,16 +748,16 @@ first stream is typed, so that phase would measure it instead:
 | `agent` | an agent answering: a couple of words every 30 ms under a three-line status block whose spinner turns every 80 ms, each update in synchronized output |
 | `cargo` | `cargo build`: a `Compiling` line every 30 to 200 ms, the progress bar drawn again under each |
 
-Each phase reports frames per second, herdr-frontend's and WindowServer's GPU time per second
+Each phase reports frames per second, Horde's and WindowServer's GPU time per second
 and per frame, and the GPU's busy share. When the measured app was built with the
 `frame-profile` feature, Rune writes its frame log (`RUNE_FRAME_LOG`, which the harness sets).
 The report then says what Rune's frames redrew: how many it drew whole and why, and how much of
 the window the rest redrew. To build one:
 
 ```sh
-cargo build --release -p herdr-frontend --features frame-profile
-cp target/release/herdr-frontend /tmp/herdr-frontend-fp
-just latency --idle 20 --fill --stream all --app /tmp/herdr-frontend-fp
+cargo build --release -p Horde --features frame-profile
+cp target/release/horde /tmp/horde-fp
+just latency --idle 20 --fill --stream all --app /tmp/horde-fp
 ```
 
 `--ghostty` runs the same phases in Ghostty.app instead: a separate instance with only the
@@ -765,7 +765,7 @@ harness's config (Operator Mono Book at 18.7 pt, the arctic colors, no padding),
 in its AeroSpace workspace. Its shell runs each stream when the harness writes the command to a
 file, so nothing is typed. The harness writes it beside that file and renames it into place, so
 the shell never reads it half written. `--no-shadow` turns its window shadow off, as
-herdr-frontend's window has none; it needs `--ghostty`. Only that instance is killed at the end.
+Horde's window has none; it needs `--ghostty`. Only that instance is killed at the end.
 `--ghostty` needs `--idle`, and refuses `--run`, `--display`, `--fill` and `--app` before
 anything opens: its window always covers the main display, runs only the streams, and measures
 Ghostty rather than an app. `just latency` names the release build it measures by default in

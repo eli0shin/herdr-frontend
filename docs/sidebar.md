@@ -52,7 +52,7 @@ state in `crates/app/src/state.rs`. `crates/app/tests/sidebar.rs` and the `shell
 - **Jump labels** (1–9, 0, then letters; two letters each past 36 rows) on every row. They
   brighten (working blue, semibold) while the jump bar is open.
 - **Empty states.** "No agent status yet…", or "Every agent is on a hidden machine…".
-- **The update row**, at the bottom, only while there's an update: "herdr-frontend <version> is
+- **The update row**, at the bottom, only while there's an update: "Horde <version> is
   ready" in the working blue over a **Restart to update** button, once a newer release is
   downloaded and checked; "Downloading <version>…" or "Restarting on <version>…" after a click
   (`docs/release.md` "Installing and updating"; the `shell-update` scene).
@@ -171,7 +171,7 @@ Where it differs from Herdr app and the mods:
 
 ## Files in the state folder
 
-Both are state the app writes, in `~/.local/state/herdr-frontend` (`docs/settings.md` "Config
+Both are state the app writes, in `~/.local/state/horde` (`docs/settings.md` "Config
 and state"), never in the config folder.
 
 | File | What it is |
@@ -181,7 +181,7 @@ and state"), never in the config folder.
 
 **Defaults.** A state folder without these files starts from the defaults: the priority sort, no hidden
 machines, colors assigned as spaces appear, a 366 pt sidebar that shows, and no times. Everything
-lives only in herdr-frontend's state folder. herdr-frontend is a client of herdr-core, so it never reads,
+lives only in Horde's state folder. Horde is a client of herdr-core, so it never reads,
 imports from or syncs with Herdr app's files (`AGENTS.md`); what the two share is what herdr-core
 holds (terminals, labels such as `herdr.pinned`, and the layout documents).
 

@@ -130,10 +130,10 @@ fn a_newer_release_downloads_and_the_sidebar_offers_restart_to_update() {
     );
     assert_eq!(
         text_of(&rt, "update-text").as_deref(),
-        Some("herdr-frontend 0.2.0 is ready")
+        Some("Horde 0.2.0 is ready")
     );
     let toast = &rt.state.toasts.shown.last().expect("a toast").toast;
-    assert_eq!(toast.title, "herdr-frontend 0.2.0 is ready");
+    assert_eq!(toast.title, "Horde 0.2.0 is ready");
     assert!(has(&rt, "update-restart"));
 
     click(&mut rt, "update-restart");
@@ -182,7 +182,7 @@ fn the_palette_updates_and_restarts_with_nothing_downloaded_yet() {
     }
     assert_eq!(
         text_of(&rt, "palette-title-0").as_deref(),
-        Some("Update herdr-frontend")
+        Some("Update Horde")
     );
     rt.key(KeyEvent {
         key: Key::Enter,

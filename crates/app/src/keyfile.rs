@@ -79,7 +79,7 @@ impl Watcher {
         let (news_tx, news) = mpsc::channel();
         let (reset, resets) = mpsc::channel();
         std::thread::Builder::new()
-            .name("herdr-frontend-keys".into())
+            .name("horde-keys".into())
             .spawn(move || watch(&dir, &state, known, every, &resets, &news_tx, &wake))
             .expect("spawning the key file thread");
         Watcher { news, reset }
@@ -166,7 +166,7 @@ fn errors(dir: &Path, text: Option<&str>) {
             let written =
                 std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, format!("{e}\n")));
             if let Err(error) = written {
-                eprintln!("herdr-frontend: couldn't write {}: {error}", path.display());
+                eprintln!("horde: couldn't write {}: {error}", path.display());
             }
         }
         _ => {
@@ -186,7 +186,7 @@ fn write_defaults(path: &Path) {
             std::fs::rename(&tmp, path)
         });
     if let Err(error) = written {
-        eprintln!("herdr-frontend: couldn't write {}: {error}", path.display());
+        eprintln!("horde: couldn't write {}: {error}", path.display());
     }
 }
 

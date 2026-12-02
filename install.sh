@@ -1,27 +1,28 @@
 #!/bin/bash
-# Installs herdr-frontend from its latest GitHub release:
+# Installs Horde from its latest GitHub release:
 #
-#   curl -fsSL https://raw.githubusercontent.com/eli0shin/herdr-frontend/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/eli0shin/horde/main/install.sh | bash
 #
-# On an Apple silicon Mac it downloads herdr-frontend-<version>-macos.dmg and its .sha256, checks
-# the checksum, copies herdr-frontend.app out of the .dmg into ~/Applications (no sudo, the place
-# `just install` uses), removes an older install's /Applications/herdr-frontend.app where it may,
-# and links the herdr-frontend command into ~/.local/bin (docs/release.md "Installing and
-# updating"). On Linux
-# (x86_64, glibc) it downloads herdr-frontend-<version>-linux-x86_64.tar.gz and its .sha256, checks
-# the checksum, puts its herdr-frontend folder in ~/.local/share ($XDG_DATA_HOME), adds the desktop
-# entry and icon there, and links the command the same way. Anywhere else (an Intel Mac, another
+# On an Apple silicon Mac it downloads horde-<version>-macos.dmg and its .sha256, checks
+# the checksum, copies Horde.app out of the .dmg into ~/Applications (no sudo, the place
+# `just install` uses), removes a Horde.app copied into /Applications by hand where it may,
+# and links the horde command, and herdr-frontend beside it, into ~/.local/bin (docs/release.md
+# "Installing and updating"). On Linux
+# (x86_64, glibc) it downloads horde-<version>-linux-x86_64.tar.gz and its .sha256, checks
+# the checksum, puts its horde folder in ~/.local/share ($XDG_DATA_HOME), adds the desktop entry
+# and icon there, and links the commands the same way. Anywhere else (an Intel Mac, another
 # architecture or a musl Linux) it says so in one line and exits 0, installing nothing, so a
 # dotfiles run on another machine doesn't fail. Safe to run again: it replaces an older app, and
 # leaves the same version alone. It never installs anything else: with no herdr-core it says how to
-# get one.
+# get one. It moves nothing of an older herdr-frontend's: `horde migrate` does that, run by hand,
+# and it says so when it finds one.
 #
-# HERDR_FRONTEND_APP_DIR (the folder that holds herdr-frontend.app, or the herdr-frontend folder on
-# Linux) and HERDR_FRONTEND_BIN_DIR move the app and the command, as for `just install`.
-# HERDR_FRONTEND_VERSION installs that version instead of the latest. HERDR_FRONTEND_OLD_APP_DIR
-# is where older installs put herdr-frontend.app on macOS: /Applications, a scratch folder in
-# tests.
-# HERDR_FRONTEND_RELEASE_URL (the latest release's JSON) and HERDR_FRONTEND_DOWNLOAD_URL (where
+# HORDE_APP_DIR (the folder that holds Horde.app, or the horde folder on Linux) and
+# HORDE_BIN_DIR move the app and the commands, as for `just install`.
+# HORDE_VERSION installs that version instead of the latest. HORDE_OLD_APP_DIR
+# is where a Horde.app copied by hand from the .dmg lands on macOS: /Applications, a scratch
+# folder in tests.
+# HORDE_RELEASE_URL (the latest release's JSON) and HORDE_DOWNLOAD_URL (where
 # each release's files are, under v<version>/) point it at another server, a local one in tests.
 #
 # When the GitHub CLI is installed and logged in, the latest release is read from GitHub's API with
@@ -29,40 +30,40 @@
 # user 5000 requests an hour, and an address without a token 60. Without one it reads it
 # unauthenticated. The downloads, from github.com, need no token.
 #
-# The app's updates (`herdr-frontend update`, and the window's own) run this same script, built
-# into the binary, with HERDR_FRONTEND_UPDATE set and HERDR_FRONTEND_VERSION and
-# HERDR_FRONTEND_STAGE_DIR given:
+# The app's updates (`horde update`, and the window's own) run this same script, built
+# into the binary, with HORDE_UPDATE set and HORDE_VERSION and
+# HORDE_STAGE_DIR given:
 #
 # - `stage` downloads and checks the version as an install does, into
-#   <stage dir>/<version>/herdr-frontend.app (herdr-frontend on Linux), and leaves the installed
+#   <stage dir>/<version>/Horde.app (horde on Linux), and leaves the installed
 #   app alone;
 # - `swap` checks that staged app again and swaps it in for the installed one. On macOS that's
 #   the one in ~/Applications, as for an install: it also removes an older /Applications copy
-#   and links the command.
+#   and links the commands.
 #
 # Neither prints the notes; the update restarts the window itself.
 set -euo pipefail
 
-repo=eli0shin/herdr-frontend
-release_url=${HERDR_FRONTEND_RELEASE_URL:-https://api.github.com/repos/$repo/releases/latest}
-download_url=${HERDR_FRONTEND_DOWNLOAD_URL:-https://github.com/$repo/releases/download}
-bin=${HERDR_FRONTEND_BIN_DIR:-$HOME/.local/bin}
-mode=${HERDR_FRONTEND_UPDATE:-install}
-stage_dir=${HERDR_FRONTEND_STAGE_DIR:-}
+repo=eli0shin/horde
+release_url=${HORDE_RELEASE_URL:-https://api.github.com/repos/$repo/releases/latest}
+download_url=${HORDE_DOWNLOAD_URL:-https://github.com/$repo/releases/download}
+bin=${HORDE_BIN_DIR:-$HOME/.local/bin}
+mode=${HORDE_UPDATE:-install}
+stage_dir=${HORDE_STAGE_DIR:-}
 
 say() { printf '%s\n' "$*"; }
 fail() {
-    say "herdr-frontend: $*" >&2
+    say "horde: $*" >&2
     exit 1
 }
 
 case $mode in
     install) ;;
     stage | swap)
-        [[ -n ${HERDR_FRONTEND_VERSION:-} && -n $stage_dir ]] ||
-            fail "HERDR_FRONTEND_UPDATE=$mode needs HERDR_FRONTEND_VERSION and HERDR_FRONTEND_STAGE_DIR"
+        [[ -n ${HORDE_VERSION:-} && -n $stage_dir ]] ||
+            fail "HORDE_UPDATE=$mode needs HORDE_VERSION and HORDE_STAGE_DIR"
         ;;
-    *) fail "HERDR_FRONTEND_UPDATE is \"$mode\": stage, swap or unset" ;;
+    *) fail "HORDE_UPDATE is \"$mode\": stage, swap or unset" ;;
 esac
 
 # --- This machine -------------------------------------------------------------------------------
@@ -88,33 +89,33 @@ if [[ -z $platform ]]; then
     # An install skips, so a dotfiles run on any machine succeeds; the app's update can't get here
     # on a machine it doesn't run on, so there it's an error.
     if [[ $mode == install ]]; then
-        say "herdr-frontend: macOS on Apple silicon and Linux on x86_64 only; skipping install on $machine."
+        say "horde: macOS on Apple silicon and Linux on x86_64 only; skipping install on $machine."
         exit 0
     fi
-    fail "herdr-frontend runs on macOS on Apple silicon and Linux on x86_64 only; there's no build for $machine"
+    fail "Horde runs on macOS on Apple silicon and Linux on x86_64 only; there's no build for $machine"
 fi
 if [[ $platform == macos ]]; then
     for tool in curl shasum hdiutil ditto codesign plutil; do
         command -v "$tool" >/dev/null 2>&1 || fail "needs $tool, which macOS ships; it isn't on PATH"
     done
-    apps=${HERDR_FRONTEND_APP_DIR:-$HOME/Applications}
-    old_apps=${HERDR_FRONTEND_OLD_APP_DIR:-/Applications}
-    bundle=herdr-frontend.app
+    apps=${HORDE_APP_DIR:-$HOME/Applications}
+    old_apps=${HORDE_OLD_APP_DIR:-/Applications}
+    bundle=Horde.app
 else
     for tool in curl sha256sum tar; do
         command -v "$tool" >/dev/null 2>&1 || fail "needs $tool; it isn't on PATH"
     done
     data=${XDG_DATA_HOME:-$HOME/.local/share}
-    apps=${HERDR_FRONTEND_APP_DIR:-$data}
-    bundle=herdr-frontend
+    apps=${HORDE_APP_DIR:-$data}
+    bundle=horde
 fi
 
 # The binary inside the app at $1.
 binary_in() {
     if [[ $platform == macos ]]; then
-        printf '%s\n' "$1/Contents/MacOS/herdr-frontend"
+        printf '%s\n' "$1/Contents/MacOS/horde"
     else
-        printf '%s\n' "$1/bin/herdr-frontend"
+        printf '%s\n' "$1/bin/horde"
     fi
 }
 
@@ -130,7 +131,7 @@ sha256() {
 # Set once remove_old_app has taken an older /Applications copy away, or had to leave it.
 moved_out=
 left_old=
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/herdr-frontend-install.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/horde-install.XXXXXX")
 mount=$tmp/mount
 partial=
 cleanup() {
@@ -169,7 +170,7 @@ read_release() {
     curl -fsSL -H 'Accept: application/vnd.github+json' "$release_url" -o "$tmp/release.json"
 }
 
-version=${HERDR_FRONTEND_VERSION:-}
+version=${HORDE_VERSION:-}
 if [[ -z $version ]]; then
     read_release || fail "can't read the latest release from $release_url"
     if [[ $platform == macos ]]; then
@@ -186,33 +187,33 @@ fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "\"$version\" isn't a version"
 
 if [[ $platform == macos ]]; then
-    name=herdr-frontend-$version-macos.dmg
-    checked="a validly signed herdr-frontend $version"
+    name=horde-$version-macos.dmg
+    checked="a validly signed Horde $version"
 else
-    name=herdr-frontend-$version-linux-x86_64.tar.gz
-    checked="herdr-frontend $version"
+    name=horde-$version-linux-x86_64.tar.gz
+    checked="Horde $version"
 fi
 app=$apps/$bundle
 installed=$(binary_in "$app")
 
-# Whether $1 is $checked: a validly signed herdr-frontend.app of $version on macOS, a
-# herdr-frontend folder of $version with its desktop entry on Linux.
+# Whether $1 is $checked: a validly signed Horde.app of $version on macOS, a horde
+# folder of $version with its desktop entry on Linux.
 is_version() {
     local binary
     binary=$(binary_in "$1")
     [[ -x $binary ]] || return 1
-    [[ $("$binary" --version 2>/dev/null || true) == "herdr-frontend $version" ]] || return 1
+    [[ $("$binary" --version 2>/dev/null || true) == "horde $version" ]] || return 1
     if [[ $platform == macos ]]; then
         codesign --verify --deep --strict "$1" 2>/dev/null
     else
-        [[ -f $1/share/applications/dev.herdr.frontend.desktop ]]
+        [[ -f $1/share/applications/com.eli0shin.horde.desktop ]]
     fi
 }
 
 # Downloads the release's .dmg (tarball on Linux) and .sha256, checks the checksum, and copies the
 # app inside, once its signature (on macOS) and version check out, to $1.
 download() {
-    say "Downloading herdr-frontend $version..."
+    say "Downloading Horde $version..."
     curl -fsSL "$download_url/v$version/$name" -o "$tmp/$name" ||
         fail "can't download $name from $download_url/v$version (a new release's build takes a few minutes; try again then)"
     curl -fsSL "$download_url/v$version/$name.sha256" -o "$tmp/$name.sha256" ||
@@ -231,18 +232,18 @@ download() {
         rm -rf "$unpacked"
         mkdir -p "$unpacked"
         tar -xzf "$tmp/$name" -C "$unpacked" || fail "can't unpack $name"
-        [[ $(ls -A "$unpacked") == herdr-frontend ]] || fail "$name holds more than a herdr-frontend folder"
-        is_version "$unpacked/herdr-frontend" || fail "herdr-frontend in $name isn't $checked"
-        mv "$unpacked/herdr-frontend" "$1" || fail "can't move herdr-frontend out of $name"
+        [[ $(ls -A "$unpacked") == horde ]] || fail "$name holds more than a horde folder"
+        is_version "$unpacked/horde" || fail "horde in $name isn't $checked"
+        mv "$unpacked/horde" "$1" || fail "can't move horde out of $name"
         return
     fi
     mkdir -p "$mount"
     hdiutil attach "$tmp/$name" -readonly -nobrowse -noautoopen -mountpoint "$mount" -quiet ||
         fail "can't open $name"
-    [[ -d $mount/herdr-frontend.app ]] || fail "$name has no herdr-frontend.app"
-    is_version "$mount/herdr-frontend.app" ||
-        fail "herdr-frontend.app in $name isn't a validly signed herdr-frontend $version"
-    ditto "$mount/herdr-frontend.app" "$1" || fail "can't copy herdr-frontend.app out of $name"
+    [[ -d $mount/Horde.app ]] || fail "$name has no Horde.app"
+    is_version "$mount/Horde.app" ||
+        fail "Horde.app in $name isn't $checked"
+    ditto "$mount/Horde.app" "$1" || fail "can't copy Horde.app out of $name"
     # Left mounted if it's busy; the exit's cleanup forces it.
     if hdiutil detach "$mount" -quiet 2>/dev/null; then rmdir "$mount"; fi
 }
@@ -251,7 +252,7 @@ download() {
 # then two renames, so a running window keeps its open executable until it restarts.
 swap() {
     mkdir -p "$apps" || fail "can't create $apps"
-    [[ -w $apps ]] || fail "can't write to $apps; set HERDR_FRONTEND_APP_DIR to a folder you can"
+    [[ -w $apps ]] || fail "can't write to $apps; set HORDE_APP_DIR to a folder you can"
     rm -rf "$app.new" "$app.old"
     mv "$1" "$app.new" || fail "can't move $bundle into $apps"
     if [[ -e $app ]]; then mv "$app" "$app.old"; fi
@@ -264,37 +265,37 @@ swap() {
     else
         desktop_entry
     fi
-    say "Installed herdr-frontend $version at $app."
+    say "Installed Horde $version at $app."
 }
 
 # Linux: the desktop entry and its icon in $XDG_DATA_HOME, so launchers list the app and tie its
-# window (app id dev.herdr.frontend) to the entry. Exec names the installed binary, since a
+# window (app id com.eli0shin.horde) to the entry. Exec names the installed binary, since a
 # launcher's PATH may lack ~/.local/bin.
 desktop_entry() {
     local entries=$data/applications icons=$data/icons/hicolor/scalable/apps
-    local entry=$app/share/applications/dev.herdr.frontend.desktop
+    local entry=$app/share/applications/com.eli0shin.horde.desktop
     mkdir -p "$entries" "$icons" || fail "can't create $entries and $icons"
     if ! awk -v exec="$installed" '/^Exec=/ { print "Exec=\"" exec "\""; next } { print }' "$entry" \
-        >"$entries/dev.herdr.frontend.desktop.new" ||
-        ! mv "$entries/dev.herdr.frontend.desktop.new" "$entries/dev.herdr.frontend.desktop"; then
-        fail "can't write $entries/dev.herdr.frontend.desktop"
+        >"$entries/com.eli0shin.horde.desktop.new" ||
+        ! mv "$entries/com.eli0shin.horde.desktop.new" "$entries/com.eli0shin.horde.desktop"; then
+        fail "can't write $entries/com.eli0shin.horde.desktop"
     fi
-    cp "$app/share/icons/hicolor/scalable/apps/dev.herdr.frontend.svg" "$icons/" ||
+    cp "$app/share/icons/hicolor/scalable/apps/com.eli0shin.horde.svg" "$icons/" ||
         fail "can't copy the icon into $icons"
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database -q "$entries" 2>/dev/null || true
     fi
 }
 
-# macOS: removes an older install's /Applications/herdr-frontend.app, now that the app is in
+# macOS: removes a Horde.app copied into /Applications by hand, now that the app is in
 # ~/Applications, where that needs no sudo. It's renamed aside first, so a removal that stops
-# partway leaves no broken herdr-frontend.app behind. Where it can't go, it stays, and one line on
+# partway leaves no broken Horde.app behind. Where it can't go, it stays, and one line on
 # stderr says so (the updates pass that line on).
 remove_old_app() {
     [[ $platform == macos ]] || return 0
     local old=$old_apps/$bundle aside
     [[ -e $old ]] || return 0
-    # HERDR_FRONTEND_APP_DIR=/Applications installs there: that copy is the new one.
+    # HORDE_APP_DIR=/Applications installs there: that copy is the new one.
     [[ $(cd "$old_apps" && pwd -P) != "$(cd "$apps" && pwd -P)" ]] || return 0
     aside=$old_apps/.$bundle.removing.$$
     if mv "$old" "$aside" 2>/dev/null; then
@@ -303,28 +304,34 @@ remove_old_app() {
             say "Removed the older copy at $old."
             return
         fi
-        say "herdr-frontend: removing the older copy at $old needs sudo for some of it; what's left is at $aside (sudo rm -rf '$aside')" >&2
+        say "horde: removing the older copy at $old needs sudo for some of it; what's left is at $aside (sudo rm -rf '$aside')" >&2
         return
     fi
     left_old=1
-    say "herdr-frontend: left the older copy at $old in place: removing it needs sudo (sudo rm -rf '$old')" >&2
+    say "horde: left the older copy at $old in place: removing it needs sudo (sudo rm -rf '$old')" >&2
 }
 
-# Whether $version has the `herdr-frontend restart` command: 0.2.2 and later.
+# Whether $version has the `restart` command: 0.2.2 and later.
 has_restart() {
     local major minor patch
     IFS=. read -r major minor patch <<<"${version%%-*}"
     ((major > 0 || minor > 2 || (minor == 2 && patch > 1)))
 }
 
-# Links $bin/herdr-frontend to the installed binary.
+# Links $bin/horde, and $bin/herdr-frontend for the tools that call it by its old name, to the
+# installed binary.
 link_command() {
     mkdir -p "$bin" || fail "can't create $bin"
-    if [[ -d $bin/herdr-frontend && ! -L $bin/herdr-frontend ]]; then
-        fail "can't link $bin/herdr-frontend: it's a folder"
-    fi
-    ln -sfn "$installed" "$bin/herdr-frontend"
-    say "Linked $bin/herdr-frontend."
+    local command
+    for command in horde herdr-frontend; do
+        if [[ -d $bin/$command && ! -L $bin/$command ]]; then
+            fail "can't link $bin/$command: it's a folder"
+        fi
+    done
+    for command in horde herdr-frontend; do
+        ln -sfn "$installed" "$bin/$command"
+    done
+    say "Linked $bin/horde and $bin/herdr-frontend."
 }
 
 case $mode in
@@ -332,7 +339,7 @@ case $mode in
         # One folder per version; a stager writes beside it, then renames it into place.
         staged=$stage_dir/$version
         if is_version "$staged/$bundle"; then
-            say "herdr-frontend $version is downloaded already."
+            say "Horde $version is downloaded already."
         else
             mkdir -p "$stage_dir" || fail "can't create $stage_dir"
             partial=$(mktemp -d "$stage_dir/.partial.XXXXXX")
@@ -340,7 +347,7 @@ case $mode in
             rm -rf "$staged"
             mv "$partial" "$staged" || fail "can't move the download into $staged"
             partial=
-            say "Downloaded herdr-frontend $version to $staged."
+            say "Downloaded Horde $version to $staged."
         fi
         # Older downloads aren't needed any more; another stager's partial folder stays.
         for other in "$stage_dir"/*; do
@@ -364,7 +371,7 @@ esac
 
 replaced=
 if is_version "$app"; then
-    say "herdr-frontend $version is already installed at $app."
+    say "Horde $version is already installed at $app."
     # A folder unpacked by hand, or an entry deleted since, gets its desktop entry back.
     if [[ $platform == linux ]]; then desktop_entry; fi
 else
@@ -381,10 +388,23 @@ case ":$PATH:" in
     *":$bin:"*) ;;
     *)
         say ""
-        say "$bin is not on PATH. Add it to your shell's profile to use the herdr-frontend command:"
+        say "$bin is not on PATH. Add it to your shell's profile to use the horde command:"
         say "  export PATH=\"$bin:\$PATH\""
         ;;
 esac
+
+# --- An older herdr-frontend --------------------------------------------------------------------
+
+# Horde was herdr-frontend. Its folders and app stay where they are until `horde migrate`, run by
+# hand, moves them (docs/cli.md "migrate").
+if [[ $platform == macos ]]; then old_app=$apps/herdr-frontend.app; else old_app=$apps/herdr-frontend; fi
+old_config=${XDG_CONFIG_HOME:-$HOME/.config}/herdr-frontend
+old_state=${XDG_STATE_HOME:-$HOME/.local/state}/herdr-frontend
+if [[ -e $old_app || -e $old_config || -L $old_config || -e $old_state ]]; then
+    say ""
+    say "herdr-frontend is now Horde. Quit herdr-frontend, then run \`horde migrate\` once to move its"
+    say "settings and state to Horde's folders and remove the old app."
+fi
 
 # --- herdr-core --------------------------------------------------------------------------------
 
@@ -404,9 +424,9 @@ for dir in "${path_dirs[@]}" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin
 done
 if [[ -z $have_core ]]; then
     say ""
-    say "herdr-frontend needs herdr-core (hc), which isn't installed. Install it with:"
+    say "Horde needs herdr-core (hc), which isn't installed. Install it with:"
     say "  curl -fsSL https://releases.herdr.dev/core/install.sh | sh"
-    say "herdr-frontend starts it when it opens."
+    say "Horde starts it when it opens."
 fi
 
 # A window already open keeps running the version it started with. One from the /Applications
@@ -416,14 +436,14 @@ if [[ -n $moved_out || -n $replaced ]] && "$installed" status >/dev/null 2>&1; t
     if [[ -n $moved_out ]]; then
         # 0.2.1 and older have no `restart`: they'd take it for a window's arguments and open one.
         if ! has_restart || ! "$installed" restart; then
-            say "Quit and reopen herdr-frontend to run $version from $app."
+            say "Quit and reopen Horde to run $version from $app."
         fi
     elif [[ -n $left_old ]]; then
         # An older window would start itself again from the copy left there.
-        say "A herdr-frontend window is open on the version it started with: quit it and open"
-        say "herdr-frontend from $app to run $version."
+        say "A Horde window is open on the version it started with: quit it and open Horde"
+        say "from $app to run $version."
     else
-        say "A herdr-frontend window is open on the version it started with: \`herdr-frontend update\`"
+        say "A Horde window is open on the version it started with: \`horde update\`"
         say "restarts it on $version (or quit and reopen it)."
     fi
 fi

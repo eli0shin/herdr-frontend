@@ -1,4 +1,4 @@
-//! The herdr-frontend app: its `AppSpec`, state, views and scenes.
+//! The Horde app: its `AppSpec`, state, views and scenes.
 //!
 //! `main.rs` only runs [`app`] or [`live`], so headless tests drive exactly what the window
 //! shows. [`State`] holds the model and the core [`link::Link`]; [`view`] draws the shell
@@ -15,6 +15,7 @@ pub mod keyfile;
 pub mod keys;
 pub mod link;
 pub mod machines;
+pub mod migrate;
 pub mod over;
 mod scenes;
 pub mod shared;
@@ -34,11 +35,11 @@ use link::Live;
 use view::terminal::TerminalPane;
 
 /// The window title.
-pub const TITLE: &str = "herdr-frontend";
+pub const TITLE: &str = "Horde";
 
 /// The app's id: the macOS bundle identifier, and on Linux the Wayland `app_id` and X11
 /// `WM_CLASS` that Hyprland's window rules and the desktop entry match.
-pub const APP_ID: &str = "dev.herdr.frontend";
+pub const APP_ID: &str = "com.eli0shin.horde";
 
 /// The window's first size, in points.
 pub const SIZE: (f32, f32) = (1200.0, 800.0);
@@ -69,7 +70,7 @@ pub fn app() -> App<State> {
 
 /// The app on a live core, with its home: the window opens where it was, borderless (Eli's
 /// Ghostty frame, [`window`]), saves its view as it goes and its place when it closes. Started by the
-/// end-to-end harness (`HERDR_FRONTEND_E2E=1`), it also serves the harness's requests.
+/// end-to-end harness (`HORDE_E2E=1`), it also serves the harness's requests.
 pub fn live(link: Live, home: Option<Home>) -> App<State> {
     live_with(link, home, e2e::enabled())
 }
@@ -130,7 +131,7 @@ pub fn live_with(link: Live, home: Option<Home>, harness: bool) -> App<State> {
                 tap.record(rt);
             }
         });
-    // `HERDR_FRONTEND_LATENCY=<file>`: each frame, for the input-to-frame trace (`docs/latency.md`).
+    // `HORDE_LATENCY=<file>`: each frame, for the input-to-frame trace (`docs/latency.md`).
     if terminal::latency::enabled() {
         app = app
             .on_frame_encoded(|f| match f.outcome() {
@@ -180,7 +181,7 @@ const REVEAL: &str = if cfg!(target_os = "macos") {
 /// Shows a folder in the file manager, without waiting for it.
 fn reveal(dir: &std::path::Path) {
     if let Err(e) = herdr_client::process::spawn(std::process::Command::new(REVEAL).arg(dir)) {
-        eprintln!("herdr-frontend: {REVEAL} {}: {e}", dir.display());
+        eprintln!("horde: {REVEAL} {}: {e}", dir.display());
     }
 }
 

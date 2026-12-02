@@ -168,7 +168,7 @@ pub fn run_from(name: &str, scene: &str, script: serde_json::Value, area: &str, 
     let script_path = dir.join("script.json");
     std::fs::write(&script_path, script.to_string()).unwrap();
     let (out, tree) = (dir.join("frames"), dir.join("tree.json"));
-    let status = Command::new(env!("CARGO_BIN_EXE_herdr-frontend"))
+    let status = Command::new(env!("CARGO_BIN_EXE_horde"))
         .args(["--scene", scene, "--scale", "1", "--fps", &FPS.to_string()])
         .arg("--script")
         .arg(&script_path)
