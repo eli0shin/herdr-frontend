@@ -18,8 +18,8 @@ jobs:
   # `check` is the Linux build and tests, `tagged-build` builds libghostty-vt on Linux at a release
   # tag, and `e2e` runs the whole app through the scenarios on Linux (docs/e2e.md). `macos` runs
   # the same tests on Apple silicon, where the macOS-only code and tests run too (CoreText, the
-  # libghostty-vt xcframework link, the spinner layers, the centered fonts), then builds the iOS
-  # app, and `e2e (macos)` runs the scenarios there. docs/ci.md has the layout, the caches and the
+  # libghostty-vt xcframework link, the spinner layers, the centered fonts), builds the iOS app,
+  # and runs the scenarios there, all in one job. docs/ci.md has the layout, the caches and the
   # timings.
   #
   # Except on the version PR: it changes no code, and its only check is `version check`
@@ -71,13 +71,22 @@ jobs:
         run: just tagged-build
 
   macos:
-    # The tests on Apple silicon, where the macOS-only code and tests run too, then the iOS app.
-    # `just e2e` is the `e2e (macos)` job beside it: a run takes two macOS runners, never more
-    # (docs/ci.md "Jobs"). Each step runs even if the one before it failed, so the job's failing
-    # steps name the parts that failed. One cache, `macos-ios`, holds both builds, the macOS one and
-    # the iOS targets', and `e2e (macos)` restores it. It has its own name, not the old `macos`
-    # cache's: rust-cache saves only after a restore that missed, and main's runs would otherwise
-    # keep restoring the macOS-only cache and never save one with the iOS targets.
+    # Every macOS check in one job, so a run takes one macOS runner, never more: GitHub allows 5
+    # macOS jobs at a time per account, and with more per run, jobs waited or were never picked up
+    # ("not acquired by Runner"; docs/ci.md "Jobs"). The tests on Apple silicon, where the
+    # macOS-only code and tests run too (CoreText, the libghostty-vt xcframework link, the spinner
+    # layers, the centered fonts), the iOS app, and the e2e scenarios in the runner's logged-in
+    # desktop, where the window opens on its display.
+    #
+    # The parts overlap instead of taking a runner each: `just test-build` builds the tests, which
+    # builds the scenarios' too, then `just e2e` starts in the background (scripts/ci-background)
+    # and runs while `just test` and `just ios-check` do. Cargo releases its build lock while tests
+    # run, and the tests open no windows. Each part has its own step, so the failing steps name the
+    # parts that failed; each runs even if the one before it failed.
+    #
+    # One cache, `macos-ios`, holds the macOS build and the iOS targets'. It has its own name, not
+    # the old `macos` cache's: rust-cache saves only after a restore that missed, and main's runs
+    # would otherwise keep restoring the macOS-only cache and never save one with the iOS targets.
     #
     # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so no other job
     # builds it. Clippy for an iPhone and the simulator, then the simulator's app bundle (the icon
@@ -93,8 +102,7 @@ jobs:
     # uploaded by blit (`docs/research/rune.md` §7), which no real Mac does. The tests that
     # compare frames dumped frame by frame (`switching`, `no_animations`) are left out here
     # (`crates/app/build.rs`); `check` runs them on Linux. A one-frame `--snap` (`glyph_placement`)
-    # uploads every glyph in place and stays. `e2e (macos)` sets it too, so both build the app the
-    # same way.
+    # uploads every glyph in place and stays.
     env:
       HERDR_NO_DRAWN_FRAMES: "1"
     # Each part has its own timeout, so one that hangs fails its step and the parts after it still
@@ -106,8 +114,20 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache: macos-ios
+      - id: build
+        name: build (just test-build)
+        # A compile error fails here, and again in `just test`, which names it.
+        timeout-minutes: 30
+        run: just test-build
+      - id: e2e
+        name: e2e (start)
+        # Builds nothing more: `just e2e` runs `cargo test --workspace --test e2e`, the same
+        # feature set as `just test`'s `cargo test`.
+        if: steps.build.outcome == 'success'
+        run: scripts/ci-background start e2e just e2e --app frontend
       - name: macos (just test)
         # As `check`, on Apple silicon, where the macOS-only code and tests run too.
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         timeout-minutes: 45
         run: just test
       - name: failed frames
@@ -121,30 +141,14 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         timeout-minutes: 30
         run: just ios-check
-
-  e2e-macos:
-    # As the `e2e` job, on Apple silicon, in the runner's logged-in desktop: the window opens on its
-    # display. Its own job, beside `macos`, so the scenarios run while the tests do; it builds what
-    # they need from the `macos-ios` cache, which it restores and doesn't save.
-    name: e2e (macos)
-    if: github.head_ref != 'changeset-release/main'
-    runs-on: xcode-27
-    env:
-      # As `macos`: the build the cache holds, and the same app.
-      HERDR_NO_DRAWN_FRAMES: "1"
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          cache: macos-ios
-          save-cache: "false"
       - name: e2e (just e2e)
+        # Waits for the scenarios started above, shows their output, and fails if they did.
+        if: ${{ !cancelled() && steps.e2e.outcome == 'success' }}
         timeout-minutes: 30
-        run: just e2e --app frontend
+        run: scripts/ci-background wait e2e
       - name: e2e report
         # The run's report, screenshots, trees and app logs (target/e2e/<run>/).
-        if: always()
+        if: always() && steps.e2e.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-macos
@@ -156,7 +160,7 @@ jobs:
     # The whole app in a real window on isolated cores, through every scenario, Horde
     # alone: Herdr app isn't on the runners, and the side-by-side comparison is local only
     # (docs/e2e.md "On CI"). The window opens on a headless sway, drawn by lavapipe. The macOS
-    # run is the `e2e (macos)` job.
+    # run is in the `macos` job.
     name: e2e (linux)
     if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
