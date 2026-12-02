@@ -1386,8 +1386,8 @@ impl Model {
         );
     }
 
-    /// Every [`dead_spaces::SWEEP_EVERY`] seconds ([`Model::set_dead_space_sweep`]) once listed, checks the folders of the spaces
-    /// that qualify, one sweep at a time (`cfg/mods/navigator-status/dead-spaces.js` `sweep`).
+    /// Every [`dead_spaces::SWEEP_EVERY`] seconds ([`Model::set_dead_space_sweep`]) once listed,
+    /// checks the folders of the spaces that qualify, one sweep at a time (`cfg/mods/navigator-status/dead-spaces.js` `sweep`).
     /// The first sweep is one interval after the first listing.
     fn sweep_dead_spaces(&mut self, fx: &mut Effects) {
         let sweep = match self.dead_spaces.due {
