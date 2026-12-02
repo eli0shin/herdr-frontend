@@ -96,12 +96,18 @@ impl Core {
         }
     }
 
-    /// Runs `hc <args>` on this core, giving up after 30 s.
-    pub fn hc(&self, args: &[&str]) -> Result<Output, String> {
+    /// `hc <args>` on this core, not started yet.
+    pub fn hc_command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(&self.hc);
         self.apply(&mut cmd);
-        let mut child = cmd
-            .args(args)
+        cmd.args(args);
+        cmd
+    }
+
+    /// Runs `hc <args>` on this core, giving up after 30 s.
+    pub fn hc(&self, args: &[&str]) -> Result<Output, String> {
+        let mut child = self
+            .hc_command(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

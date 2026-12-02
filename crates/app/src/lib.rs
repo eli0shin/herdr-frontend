@@ -7,6 +7,7 @@
 pub mod chord;
 pub mod config;
 pub mod control;
+pub mod detach;
 pub mod e2e;
 pub mod fixtures;
 pub mod home;

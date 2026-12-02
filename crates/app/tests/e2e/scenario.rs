@@ -8,6 +8,8 @@
 //! - drive the app: `do` (with `args`) runs through each app's CLI; `keys` and `type` go to
 //!   herdr-frontend's window; `herdr-app` replaces what Herdr app does (`{"do", "args"}`, or
 //!   `{"skip": why}`); `restart` quits the app and opens it again on the same home;
+//!   `launch_from_exec` does too, the way `open` does from inside an `hc exec`, then ends the
+//!   exec, and herdr-frontend must keep running;
 //! - wait `wait` more seconds before the capture;
 //! - `expect` what herdr-frontend's window then shows (`shows`, `hides`), checked against the
 //!   element tree of the frame it drew.
@@ -64,6 +66,8 @@ pub struct Step {
     pub herdr_app: Option<Value>,
     #[serde(default)]
     pub restart: bool,
+    #[serde(default)]
+    pub launch_from_exec: bool,
     #[serde(default)]
     pub wait: f64,
     #[serde(default)]
@@ -141,6 +145,9 @@ impl Step {
         if self.args.is_some() && self.command.is_none() {
             return Err("args without do".into());
         }
+        if self.restart && self.launch_from_exec {
+            return Err("restart and launch_from_exec: each opens the app again".into());
+        }
         if let Some(expect) = &self.expect {
             if expect.shows.is_empty() && expect.hides.is_empty() {
                 return Err("expect: give shows or hides".into());
@@ -199,6 +206,20 @@ pub fn run(
                 return (shots, Some(format!("step {:?}: {e}", step.name)));
             }
             done.push("quit and opened again".into());
+        }
+        if step.launch_from_exec {
+            // Herdr app is the screenshots' reference: it opens again directly.
+            let reopened = match app.which {
+                Which::Frontend => app.launch_from_exec(core),
+                Which::HerdrApp => app
+                    .restart(core)
+                    .and_then(|()| app.wait_ready(core, None))
+                    .map(|()| "quit and opened again directly".to_owned()),
+            };
+            match reopened {
+                Ok(what) => done.push(what),
+                Err(e) => return (shots, Some(format!("step {:?}: {e}", step.name))),
+            }
         }
         match drive(step, app, core, world) {
             Ok((driven, good)) => {

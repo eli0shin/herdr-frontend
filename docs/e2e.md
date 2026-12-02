@@ -189,6 +189,11 @@ A step does these in order, then waits `wait` more seconds, captures, and checks
      `spawn-worker` does;
    - `send {terminal, text}` runs `hc send`.
 2. `restart: true` quits the app and opens it again on the same home and core.
+   `launch_from_exec: true` quits Horde and opens it again as `open Horde.app` does from inside an
+   `hc exec` or a pane: a process outside the exec's process tree, with the exec's `HC_*`
+   variables (LaunchServices hands the caller's environment to the app). Once the window is
+   ready the exec ends, and herdr-core ends every process that still carries the exec's
+   `HC_SCOPE`. Horde must still run 5 s later (`crates/app/src/detach.rs`). Herdr app opens again directly.
 3. Drives the app:
    - `do` with `args` runs through each app's CLI (`horde do` / `herdr-app do`);
    - `keys` (`keys.json` syntax, `ctrl-g s`) and `type` (text, `\n` is Return) go to

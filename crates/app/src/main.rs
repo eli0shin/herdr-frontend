@@ -39,6 +39,9 @@ fn main() {
         herdr_frontend::app().run();
         return;
     }
+    // A window opened from inside a terminal or `hc exec` must outlive it: it starts itself again
+    // without the terminal's variables, before anything else runs (`herdr_frontend::detach`).
+    herdr_frontend::detach::leave_terminal();
     // Before Rune's launch threads, so the Dock files the app under its own number.
     herdr_frontend::window::check_in();
     // `hc connect`, as Herdr app connects: the core `HC_SESSION` names, or the default one.
