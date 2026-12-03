@@ -562,7 +562,7 @@ mod tests {
         assert_eq!(label("n"), "Next tab / next agent on an agent's tab");
         assert_eq!(label("p"), "Previous tab / previous agent");
         // The terminal section's ctrl-g ctrl-l, only while a terminal has the keyboard.
-        assert_eq!(label("ctrl-l"), "Send \\u{c}");
+        assert_eq!(label("ctrl-l"), "Clear screen");
         let outside = prefix(&k, Context::normal(false), &keys("ctrl-g"));
         assert!(outside.rows.iter().all(|r| r.key != "ctrl-l"));
         // The agent rows `layout:eli` binds both ways show once, as they type, in one row.
@@ -849,7 +849,7 @@ mod tests {
             label(&ctrl, "s").as_deref(),
             Some("New space in a picked folder")
         );
-        assert_eq!(label(&ctrl, "l").as_deref(), Some("Send \\u{c}"));
+        assert_eq!(label(&ctrl, "l").as_deref(), Some("Clear screen"));
         assert_eq!(label(&ctrl, "t"), None, "ctrl-g ctrl-t is unbound");
         assert_eq!(ctrl.rows.len(), 2);
         // ⌃G then shift: `q` is ctrl-g shift-q, and the digits are the agent rows, one row with

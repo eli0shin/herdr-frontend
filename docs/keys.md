@@ -230,3 +230,11 @@ are grouped spaces, tabs, panes, agents, terminal and window, then popups and co
 from the `terminal`, `popup` and `copy` sections carry their section's name. Typing filters by
 substring over titles, command names and keys. Esc, `cmd-/` again or a click outside closes the
 dialog. Scenes: `shell-keys-help`, `shell-not-yet`.
+
+A row's title (`help::title`) is also the palette's and the which-key popup's. A `send:` binding
+is titled by what its text does in the shell: `\u000c` (ctrl-l) "Clear screen", `ESC b` and
+`ESC f` "Word back" and "Word forward", `\u0017` (ctrl-w) "Delete word", `\u0001`
+and `\u0005` (ctrl-a, ctrl-e) "Line start" and "Line end", `\u0015` (ctrl-u)
+"Delete to line start". Any other text is "Send" and the keys that type it, in the
+key hints' style: a control byte as `ctrl-<key>` (`tab`, `enter`, `esc` and `backspace` by
+name), printable text as itself (`send:\u001bd` is "Send esc d").
