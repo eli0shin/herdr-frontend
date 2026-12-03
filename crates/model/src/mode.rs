@@ -21,9 +21,11 @@ pub enum Mode {
     #[default]
     Normal,
     /// Part of a sequence: `keys` so far. It waits for the next key however long it takes;
-    /// Esc cancels it.
+    /// Esc cancels it. `terminal`: a terminal pane had the keyboard, so its section's keys can
+    /// follow (the which-key popup lists them, [`crate::which_key`]).
     Prefix {
         keys: Vec<Press>,
+        terminal: bool,
     },
     Popup(PopupState),
     /// Copy mode in one terminal.
@@ -916,7 +918,13 @@ mod tests {
     #[test]
     fn only_popups_and_copy_mode_hold_the_keyboard() {
         assert!(!Mode::Normal.holds_keyboard());
-        assert!(!Mode::Prefix { keys: vec![] }.holds_keyboard());
+        assert!(
+            !Mode::Prefix {
+                keys: vec![],
+                terminal: false,
+            }
+            .holds_keyboard()
+        );
         assert!(Mode::Popup(list(Popup::Help)).holds_keyboard());
         assert!(Mode::Copy(CopyState::new("t")).holds_keyboard());
         assert_eq!(list(Popup::Help).popup(), Some(Popup::Help));

@@ -80,6 +80,18 @@ pub fn toast_lift(s: &State, cx: &Cx<State>) -> (f32, f32) {
     (right, bottom.max(keyboard) + bar)
 }
 
+/// How far in from the window's top and right edges the which-key popup stands on iOS, clear of
+/// the safe area, and how much of the bottom the keyboard and key bar take. Nothing on the
+/// desktop.
+pub fn which_key_lift(s: &State, cx: &Cx<State>) -> (f32, f32, f32) {
+    if s.ios().is_none() {
+        return (0.0, 0.0, 0.0);
+    }
+    let [top, right, _, _] = cx.safe_area();
+    let (_, bottom) = toast_lift(s, cx);
+    (top, right, bottom)
+}
+
 /// The key bar's height.
 pub const KEYBAR: f32 = 44.0;
 

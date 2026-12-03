@@ -1198,6 +1198,7 @@ impl State {
     pub fn step(&mut self, now: f64, input: impl Into<Input>) -> bool {
         self.now = self.now.max(now);
         let before = self.model.mode().clone();
+        let held_before = self.model.held_shown();
         let effects = self.model.step(self.now, input);
         self.agents_stale = true;
         let handled = effects.handled;
@@ -1214,6 +1215,10 @@ impl State {
         if *self.model.mode() != before {
             self.redraw = true;
             self.mode_changed(&before);
+        }
+        // The which-key popup of held modifiers came or went (`view::which_key`).
+        if self.model.held_shown() != held_before {
+            self.redraw = true;
         }
         for pick in picks {
             self.carry_out(pick);
@@ -3597,6 +3602,16 @@ impl State {
         typed
     }
 
+    /// Whether a key now would be a terminal's, as [`State::preview_key`] and [`State::on_key`]
+    /// decide it: the focused element is a pane or the peek, or nothing is focused and there is a
+    /// pane to type into.
+    pub fn terminal_has_keyboard(&self, tx: &Tx) -> bool {
+        match tx.focused() {
+            Some(focused) => focused.starts_with("pane-") || focused == PEEK_KEY,
+            None => self.keyboard_surface().is_some(),
+        }
+    }
+
     /// What the keyboard types into, as a pane handler names it: [`PEEK`] while the peek is
     /// open, else the focused pane.
     pub fn keyboard_surface(&self) -> Option<String> {
@@ -3835,8 +3850,24 @@ impl State {
     }
 
     /// `App::on_modifiers`: Cmd pressed underlines the link under the pointer, as moving with it
-    /// held does; let go, the underline goes.
+    /// held does; let go, the underline goes. The model hears the modifiers too, in the keymap's
+    /// terms ([`chord::command`]): held alone, they show the which-key popup
+    /// (`docs/keys.md` "Which key").
     pub fn on_modifiers(s: &mut State, mods: rune::Mods, tx: &mut Tx) {
+        let held = model::Mods {
+            cmd: chord::command(mods),
+            ctrl: mods.ctrl,
+            alt: mods.alt,
+            shift: mods.shift,
+        };
+        let terminal = s.terminal_has_keyboard(tx);
+        s.step(
+            tx.clock(),
+            Event::Modifiers {
+                mods: held,
+                terminal,
+            },
+        );
         let over = s.pointer.clone().filter(|_| mods.cmd);
         let addresses: Vec<String> = s.viewers.keys().cloned().collect();
         for address in addresses {

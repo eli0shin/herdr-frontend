@@ -38,6 +38,7 @@ use crate::geometry::{self, Geometry, Rect};
 use crate::keys::{Chord, Context, Key, Keymap, Lookup, Mods, Press};
 use crate::mode::{self, Mode};
 use crate::view::{Before, SeenRecord, View};
+use crate::which_key::{self, WhichKey};
 use crate::world::{SpaceExt, World, tab_name};
 
 /// Eli's label on the review terminal (`feature-inventory.md` §13, [`crate::review`]): its tab
@@ -136,6 +137,13 @@ pub enum Event {
     /// A key press. `terminal`: a terminal pane's grid has the keyboard.
     Key {
         press: Press,
+        terminal: bool,
+    },
+    /// The modifier keys held now changed (Rune's `on_modifiers`; none once the window loses
+    /// focus). Held alone for [`which_key::HOLD_DELAY`], they show the which-key popup.
+    /// `terminal`: as for [`Event::Key`].
+    Modifiers {
+        mods: Mods,
         terminal: bool,
     },
     /// A new connection is up (its snapshot follows as a resynced [`Event::Terminals`]).
@@ -368,6 +376,23 @@ pub struct Model {
     pub(crate) dead_spaces: DeadSpaces,
     last_focus: Option<Focus>,
     last_saved: View,
+    /// Modifiers held alone, for the which-key popup ([`Model::which_key`]).
+    held: Option<Held>,
+}
+
+/// Modifiers held with no key since `since` (the app clock): at `since` +
+/// [`which_key::HOLD_DELAY`] the which-key popup shows their keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Held {
+    mods: Mods,
+    terminal: bool,
+    since: f64,
+}
+
+impl Held {
+    fn due(&self) -> f64 {
+        self.since + which_key::HOLD_DELAY
+    }
 }
 
 impl Model {
@@ -421,6 +446,7 @@ impl Model {
             dead_spaces: DeadSpaces::default(),
             last_focus: None,
             last_saved,
+            held: None,
         }
     }
 
@@ -474,6 +500,61 @@ impl Model {
 
     pub fn keymap(&self) -> &Keymap {
         &self.keymap
+    }
+
+    /// The which-key popup, when it shows: a prefix's next keys at once, else the keys of the
+    /// modifiers held alone for [`which_key::HOLD_DELAY`] (the open popup's or copy mode's own
+    /// section while one is open). `None` when it doesn't show or would list nothing.
+    pub fn which_key(&self) -> Option<WhichKey> {
+        let popup = match &self.mode {
+            Mode::Prefix { keys, terminal, .. } => Some(which_key::prefix(
+                &self.keymap,
+                Context::normal(*terminal),
+                keys,
+            )),
+            _ => self.held_shown().map(|(mods, terminal)| {
+                which_key::held(&self.keymap, self.held_contexts(terminal), mods)
+            }),
+        };
+        popup.filter(|w| !w.rows.is_empty())
+    }
+
+    /// The which-key popup for modifiers armed on iOS's key bar, which apply to the next key
+    /// (`docs/ios.md` "Key bar"): at once, with no delay. An armed prefix (the bar's ⌃G, which
+    /// sends ctrl-g before the next key) shows ctrl-g's next keys, outside popups and copy mode;
+    /// else Cmd, Ctrl or Alt armed show their keys as holding them does. A prefix part-way
+    /// through or held modifiers ([`Model::which_key`]) come first.
+    pub fn which_key_armed(&self, mods: Mods, prefix: bool, terminal: bool) -> Option<WhichKey> {
+        if let Some(popup) = self.which_key() {
+            return Some(popup);
+        }
+        let popup = if prefix && !self.mode.holds_keyboard() {
+            let ctrl_g = Press::new(Chord::ctrl('g'));
+            which_key::prefix(&self.keymap, Context::normal(terminal), &[ctrl_g])
+        } else if which_key::shows_held(mods) {
+            which_key::held(&self.keymap, self.held_contexts(terminal), mods)
+        } else {
+            return None;
+        };
+        Some(popup).filter(|w| !w.rows.is_empty())
+    }
+
+    /// Where held modifiers' keys come from: the open popup's or copy mode's own section, else
+    /// the keys outside them.
+    fn held_contexts(&self, terminal: bool) -> &'static [Context] {
+        match self.mode {
+            Mode::Popup(_) => &[Context::Popup],
+            Mode::Copy(_) => &[Context::Copy],
+            Mode::Normal | Mode::Prefix { .. } => Context::normal(terminal),
+        }
+    }
+
+    /// The modifiers held alone long enough to show their keys, and whether a terminal had the
+    /// keyboard: what [`Model::which_key`] lists them from outside a prefix.
+    pub fn held_shown(&self) -> Option<(Mods, bool)> {
+        self.held
+            .filter(|h| self.now >= h.due())
+            .map(|h| (h.mods, h.terminal))
     }
 
     pub fn attention(&self) -> &Attention {
@@ -918,13 +999,23 @@ impl Model {
                     .values()
                     .copied()
                     .chain(self.dead_spaces.due)
+                    .chain(self.held.map(|h| h.due()))
                     .filter(|&due| due > self.now)
                     .reduce(f64::min);
                 if let Some(due) = next {
                     fx.push(Effect::WakeAt(due));
                 }
             }
-            Event::Key { press, terminal } => self.key(press, terminal, fx),
+            Event::Key { press, terminal } => {
+                // A key while modifiers are held hides their popup, and holding on shows it
+                // again after the delay: a quick Ctrl+C never shows it.
+                if let Some(held) = &mut self.held {
+                    held.since = self.now;
+                    fx.push(Effect::WakeAt(held.due()));
+                }
+                self.key(press, terminal, fx);
+            }
+            Event::Modifiers { mods, terminal } => self.modifiers(mods, terminal, fx),
             Event::Connected => {
                 self.connected = true;
                 self.listed = false;
@@ -1753,19 +1844,29 @@ impl Model {
                     let action = action.clone();
                     self.run_key(action, fx);
                 }
-                Lookup::Pending => self.wait_for_more(vec![press]),
+                Lookup::Pending => self.wait_for_more(vec![press], terminal),
                 Lookup::Program | Lookup::None => fx.handled = false,
             },
             // Esc cancels a sequence part-way through, and goes no further.
             Mode::Prefix { .. } if press.matches(&Chord::new(Key::Escape, Mods::default())) => {}
-            Mode::Prefix { mut keys } => {
+            Mode::Prefix { mut keys, .. } => {
                 keys.push(press);
                 match self.keymap.lookup_in(Context::normal(terminal), &keys) {
                     Lookup::Action(action) => {
                         let action = action.clone();
                         self.run_key(action, fx);
                     }
-                    Lookup::Pending => self.wait_for_more(keys),
+                    Lookup::Pending => self.wait_for_more(keys, terminal),
+                    // An unbound Backspace goes back a level, as in which-key: to the keys
+                    // before the last one, or out of the prefix from its first.
+                    Lookup::Program | Lookup::None
+                        if press.matches(&Chord::plain(Key::Backspace)) =>
+                    {
+                        keys.truncate(keys.len().saturating_sub(2));
+                        if !keys.is_empty() {
+                            self.wait_for_more(keys, terminal);
+                        }
+                    }
                     // An unbound sequence is dropped whole; none of it reaches the terminal (a
                     // key file can't send a sequence to it).
                     Lookup::Program | Lookup::None => {}
@@ -1846,8 +1947,31 @@ impl Model {
     }
 
     /// A sequence part-way through waits for its next key however long it takes.
-    fn wait_for_more(&mut self, keys: Vec<Press>) {
-        self.mode = Mode::Prefix { keys };
+    fn wait_for_more(&mut self, keys: Vec<Press>, terminal: bool) {
+        self.mode = Mode::Prefix { keys, terminal };
+    }
+
+    /// The held modifiers changed. Cmd, Ctrl or Alt held alone start the which-key delay; a
+    /// change while its popup shows switches it to the new combination at once; letting go of
+    /// them (or Shift alone) ends it.
+    fn modifiers(&mut self, mods: Mods, terminal: bool, fx: &mut Effects) {
+        if !which_key::shows_held(mods) {
+            self.held = None;
+            return;
+        }
+        let since = match self.held {
+            Some(held) if self.now >= held.due() => held.since,
+            _ => self.now,
+        };
+        let held = Held {
+            mods,
+            terminal,
+            since,
+        };
+        if self.now < held.due() {
+            fx.push(Effect::WakeAt(held.due()));
+        }
+        self.held = Some(held);
     }
 
     /// Leaves whatever mode holds the keyboard.

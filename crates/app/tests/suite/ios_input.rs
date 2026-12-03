@@ -190,6 +190,40 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
     frames(rt, 2);
 }
 
+/// A key bar modifier shows the which-key popup at once (`docs/keys.md` "Which key"): ⌃G armed
+/// lists ctrl-g's next keys, ctrl armed or latched its own; the key that spends it, or a tap that
+/// turns it off, closes it.
+#[test]
+fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
+    let (mut rt, _) = runtime("keybar-which-key");
+    let key = focused_pane_key(&rt);
+    tap(&mut rt, &key);
+    rt.set_keyboard_inset(300.0);
+    frames(&mut rt, 2);
+    let title = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("which-key-title") && !e.exiting)
+            .and_then(|e| e.text)
+    };
+    assert_eq!(title(&rt), None);
+    tap(&mut rt, "keybar-prefix");
+    assert_eq!(title(&rt).as_deref(), Some("ctrl-g"));
+    // A second tap later turns it off, and the popup goes.
+    rt.state
+        .ios_tap_modifier(herdr_frontend::ios::Modifier::Prefix, 10.0);
+    frames(&mut rt, 1);
+    assert_eq!(title(&rt), None);
+    tap(&mut rt, "keybar-ctrl");
+    assert_eq!(title(&rt).as_deref(), Some("ctrl"));
+    // The key it applies to spends it.
+    tap(&mut rt, "keybar-esc");
+    assert_eq!(title(&rt), None);
+    // Shift alone shows nothing.
+    tap(&mut rt, "keybar-shift");
+    assert_eq!(title(&rt), None);
+}
+
 #[test]
 fn the_ipad_key_bar_lights_its_modifiers_and_its_keyboard_button_puts_the_keyboard_away() {
     use herdr_frontend::ios::{Hold, Modifier, Request};

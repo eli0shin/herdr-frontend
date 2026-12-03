@@ -240,3 +240,23 @@ pub static PASTE: Icon = Icon {
         r#"<path d="M12 14h8"/><path d="M16 4h2a2 2 0 012 2v2.37"/><path d="m17 17 3-3-3-3"/><path d="M8 4H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2v-.37"/><rect x="8" y="2" width="8" height="4" rx="1"/>"#
     ),
 };
+
+/// The icon the window already draws for `action`, if any, for the which-key popup's rows: the
+/// menus' (rename, new, close, split, zoom), the palette's and the picker's fields, the sidebar's
+/// machine filter button and the settings dialog's Machines row. Nothing for the rest.
+pub fn action_icon(action: &model::Action) -> Option<&'static Icon> {
+    use model::{Action as A, Popup, Split};
+    Some(match action {
+        A::TabRename | A::SpaceRename => &RENAME,
+        A::TabNew | A::SpaceNew(_) => &PLUS,
+        A::TabClose | A::PaneClose => &MENU_CLOSE,
+        A::PaneSplit(Split::Right) => &PANEL_RIGHT,
+        A::PaneSplit(Split::Down) => &PANEL_BOTTOM,
+        A::PaneZoom => &SQUARE,
+        A::Open(Popup::Palette) => &COMMAND,
+        A::Open(Popup::Picker) => &SEARCH,
+        A::Open(Popup::AgentMachines) => &MONITOR,
+        A::Open(Popup::Machines) => &SERVER,
+        _ => return None,
+    })
+}

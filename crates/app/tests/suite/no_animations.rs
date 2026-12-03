@@ -1,8 +1,8 @@
 //! No animations, anywhere (`AGENTS.md`): every state change lands in one frame. Frame by frame
 //! through the real renderer, headless (`frames`), across a sidebar toggle, the palette opening,
-//! paging and closing, a menu opening and closing, a split, a pane resize and a toast coming
-//! and going: every frame of the whole window is the look before the input or the look after
-//! it, never one between. A wheel's notch scrolls a popup list or the keys help in its frame.
+//! paging and closing, a menu opening and closing, a split, a pane resize, a toast coming
+//! and going and the which-key popup showing: every frame of the whole window is the look before
+//! the input or the look after it, never one between. A wheel's notch scrolls a popup list or the keys help in its frame.
 //! The working spinners, the one motion allowed, are masked out of the comparison: they keep
 //! turning, all pointing the same way at once.
 //!
@@ -22,7 +22,8 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, WheelEvent};
 use serde_json::json;
 
 /// A prefix chord (`ctrl-g` then `key`) that lands at [`AT`]: the prefix comes well before, so
-/// its indicator is already showing when the dump starts.
+/// its which-key popup is already showing when the dump starts, and goes in the frame the key's
+/// change lands.
 fn prefixed(key: &str) -> serde_json::Value {
     json!([
         { "t": 0.2, "type": "key", "name": "g", "ctrl": true },
@@ -126,6 +127,22 @@ fn dismissing_a_toast_lands_in_one_frame() {
     ]);
     let run = run("toast-dismiss", "shell-not-yet", script, "window");
     assert_swaps("dismissing a toast", &run, AT + HOLD);
+}
+
+#[test]
+fn the_which_key_popup_shows_with_the_prefix_in_one_frame() {
+    // `ctrl-g`: the keys that can follow it, in the top right corner, in the frame it lands.
+    let script = json!([{ "t": AT, "type": "key", "name": "g", "ctrl": true }]);
+    let run = run("which-key-prefix", "shell", script, "window");
+    assert_swaps("the which-key popup showing", &run, AT);
+}
+
+#[test]
+fn the_which_key_popup_shows_for_a_held_modifier_in_one_frame() {
+    // Ctrl held from 100 ms before: its keys show at once when the delay is up, with no fade.
+    let script = json!([{ "t": AT - 0.1, "hold": "ctrl" }]);
+    let run = run("which-key-held", "shell", script, "window");
+    assert_swaps("the which-key popup showing for Ctrl", &run, AT);
 }
 
 /// The arc each working ring on screen shows (`view::spinner::ring`): the sidebar's, the tab

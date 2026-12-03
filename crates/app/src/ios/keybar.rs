@@ -95,6 +95,19 @@ impl KeyBar {
         self.holds.iter().any(|h| *h != Hold::Off)
     }
 
+    /// The modifiers that apply to the next key, in the keymap's terms, and whether the prefix
+    /// does: what the which-key popup lists at once (`model::Model::which_key_armed`).
+    pub fn armed(&self) -> (model::Mods, bool) {
+        let on = |m: Modifier| self.hold(m) != Hold::Off;
+        let mods = model::Mods {
+            cmd: on(Modifier::Cmd),
+            ctrl: on(Modifier::Ctrl),
+            alt: on(Modifier::Option),
+            shift: on(Modifier::Shift),
+        };
+        (mods, on(Modifier::Prefix))
+    }
+
     /// The presses typing `event` sends with the bar's modifiers on it, in order: ctrl-g first
     /// for the prefix. Modifiers held once are spent; latched ones stay.
     pub fn apply(&mut self, event: KeyEvent) -> Vec<Press> {
@@ -248,6 +261,23 @@ mod tests {
         bar.tap(Modifier::Ctrl, 5.0);
         assert_eq!(bar.hold(Modifier::Ctrl), Hold::Off);
         assert!(!bar.apply(typed("a"))[0].event.mods.ctrl);
+    }
+
+    #[test]
+    fn armed_modifiers_are_the_keymaps_until_spent() {
+        let mut bar = KeyBar::default();
+        assert_eq!(bar.armed(), (model::Mods::NONE, false));
+        bar.tap(Modifier::Prefix, 1.0);
+        bar.tap(Modifier::Option, 1.0);
+        let (mods, prefix) = bar.armed();
+        assert!(prefix);
+        assert!(mods.alt && !mods.ctrl && !mods.cmd && !mods.shift);
+        bar.apply(typed("a"));
+        assert_eq!(bar.armed(), (model::Mods::NONE, false), "spent by the key");
+        bar.tap(Modifier::Cmd, 2.0);
+        bar.tap(Modifier::Cmd, 2.1);
+        bar.apply(typed("a"));
+        assert!(bar.armed().0.cmd, "latched stays");
     }
 
     #[test]
