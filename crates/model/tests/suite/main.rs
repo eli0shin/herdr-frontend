@@ -15,3 +15,4 @@ mod modes;
 mod peek;
 mod popups;
 mod tabs;
+mod which_key;

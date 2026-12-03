@@ -64,7 +64,7 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
 
 /// Whether the key bar shows: under a terminal, with the on-screen keyboard up or down, and no
 /// hardware keyboard connected (its keys are the bar's, and the terminal gets the rows).
-fn bar_shown(s: &State) -> bool {
+pub(crate) fn bar_shown(s: &State) -> bool {
     s.ios().is_some_and(|ios| !ios.hardware_keyboard) && s.keyboard_surface().is_some()
 }
 
@@ -78,6 +78,18 @@ pub fn toast_lift(s: &State, cx: &Cx<State>) -> (f32, f32) {
     let keyboard = cx.keyboard_inset();
     let bar = if bar_shown(s) { KEYBAR } else { 0.0 };
     (right, bottom.max(keyboard) + bar)
+}
+
+/// How far in from the window's top and right edges the which-key popup stands on iOS, clear of
+/// the safe area, and how much of the bottom the keyboard and key bar take. Nothing on the
+/// desktop.
+pub fn which_key_lift(s: &State, cx: &Cx<State>) -> (f32, f32, f32) {
+    if s.ios().is_none() {
+        return (0.0, 0.0, 0.0);
+    }
+    let [top, right, _, _] = cx.safe_area();
+    let (_, bottom) = toast_lift(s, cx);
+    (top, right, bottom)
 }
 
 /// The key bar's height.

@@ -57,4 +57,5 @@ mod two_viewers;
 mod updates;
 mod version;
 mod watchdog;
+mod which_key;
 mod window_control;

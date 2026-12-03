@@ -1,0 +1,4 @@
+---
+"herdr-frontend": minor
+---
+A which-key popup shows the keys you can press next, like which-key in Neovim, in the window's top right corner. Press the prefix (`ctrl-g`) and it lists every key that can follow, at once: press one to run it, Backspace to go back a level, or Esc to close. Hold Ctrl, Cmd or Alt on its own for a tenth of a second and it lists every key that goes with that modifier (with Shift held too, that combination's); let go and it closes. A quick tap or a Ctrl+C shows nothing, and Shift alone never does. Each row shows the key, the action's icon where Horde has one, and its name, the same name the keys help and palette use, so your `keys.json` changes show up there too. On iPhone and iPad, a modifier or ⌃G tapped on the key bar shows the popup at once, and a hardware keyboard's held modifiers work as on the Mac.

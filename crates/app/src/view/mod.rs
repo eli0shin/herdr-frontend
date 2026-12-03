@@ -25,3 +25,4 @@ pub mod tabs;
 pub mod terminal;
 pub mod top_bar;
 pub mod wheel;
+pub mod which_key;

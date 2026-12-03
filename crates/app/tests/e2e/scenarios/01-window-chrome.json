@@ -20,6 +20,19 @@
       "keys": "ctrl-g b",
       "herdr-app": {"do": "layout.toggle", "args": {"id": "sidebar"}},
       "expect": {"shows": ["Needs you", "Migrate the schema"]}
+    },
+    {
+      "name": "which key",
+      "note": "The prefix alone: the which-key popup in the top right corner lists the keys that can follow it. Herdr app shows nothing for a prefix.",
+      "keys": "ctrl-g",
+      "herdr-app": {"skip": "Herdr app has no which-key popup"},
+      "expect": {"shows": ["Space picker", "esc close · backspace back"]}
+    },
+    {
+      "name": "which key closed",
+      "keys": "escape",
+      "herdr-app": {"skip": "Herdr app has no which-key popup"},
+      "expect": {"hides": ["Space picker", "esc close · backspace back"]}
     }
   ]
 }

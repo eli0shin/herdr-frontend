@@ -113,6 +113,11 @@ desktop. The tab shown scrolls into view in the frame it shows.
   them. Paste pastes the clipboard into the terminal: its text, else its images and files, sent
   to the terminal's machine and their paths there pasted (`docs/send-files.md` "On iOS"). Share
   opens a menu of Photos or Files, then that picker; what's picked is sent the same way.
+  A lit or latched modifier shows the which-key popup at once, in the top right corner clear of
+  the safe area: ⌃G lists `ctrl-g`'s next keys (with ctrl, opt, cmd or shift lit too, the
+  ones that modifier sends), ctrl, opt or cmd their keys; the key that spends
+  it, or the tap that turns it off, closes it (`docs/keys.md` "Which key"). A hardware keyboard's
+  held modifiers show it as on the desktop.
 - **The bar is the same on iPhone and iPad.** Its keys, paste and share scroll sideways under a
   swipe where they don't fit (a swipe presses nothing), and a keyboard button pinned on the
   right, outside the scroll, puts the keyboard away (a down arrow) or brings it up (a keyboard),

@@ -219,6 +219,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .map(|e| e.mark(over::OVER));
     let peek = view::peek::view(s, cx).map(|e| e.mark(over::OVER));
     let toasts = toast::view(s, ios::view::toast_lift(s, cx));
+    // The which-key popup, over the rest in the top right corner (`docs/keys.md` "Which key").
+    let which_key = view::which_key::view(s, cx).map(|e| e.mark(over::OVER));
     let zoom = s.zoom();
     // The window clears to the terminals' background, and draws no fill for it. Rune clears each
     // frame to the root's fill color, opaque whatever its alpha (`clear_color`), and paints a
@@ -243,6 +245,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(peek)
         .children(popup)
         .children(toasts)
+        .children(which_key)
 }
 
 /// `root` and everything in it with no animation (`AGENTS.md`): every change lands in the frame

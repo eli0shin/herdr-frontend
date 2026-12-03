@@ -98,8 +98,9 @@ on the `ctrl-g` sequences.
 
 - **Prefix.** A key that starts longer bindings waits for the next one however long it takes:
   there is no timeout. The sequence runs, or is dropped (an unbound sequence is swallowed whole).
-  Esc cancels it and goes no further, so it never reaches the terminal. Nothing shows the keys so
-  far, as in Herdr app.
+  Esc cancels it and goes no further, so it never reaches the terminal. An unbound Backspace goes
+  back a level (out of the prefix from its first key). The which-key popup shows the keys that can
+  follow it, in the frame the prefix lands ([Which key](#which-key)).
 - **Popup.** The file's `popup` keys come first, then the popup's own keys (§22 "Keys inside
   Eli's popups"), then one-key global bindings. `tab.close` and `pane.close` close the popup
   instead. Lists read ↑/↓, Ctrl+P/N, Page Up/Down (ten rows, `popup.page_up` and
@@ -146,6 +147,52 @@ on the `ctrl-g` sequences.
   the `/` prompt or what the last command said, the keys typed so far, and the cursor's row of
   all the rows. How it runs on the terminal's buffer is `research/terminal-rendering.md` §6.
   Scene: `shell-copy-mode`.
+
+## Which key
+
+A popup of the keys that can come next, as Eli's Neovim shows them (folke/which-key.nvim,
+`preset = 'helix'`), drawn natively in Horde's theme and font. `model::which_key` builds its
+rows from the effective keymap; `view::which_key` draws them.
+
+- **When.** A prefix part-way through (`ctrl-g`) shows the keys that can follow it, at once; a
+  further prefix moves it to that level, Backspace goes back one, and Esc or an unbound key
+  closes it with the prefix; it stays until then. Cmd, Ctrl or Alt held on their own for 100 ms
+  (`which_key::HOLD_DELAY`), with or without Shift, show every binding whose first key is held
+  with exactly those modifiers (Ctrl: `ctrl-1`, `ctrl-h`, `ctrl-g`, …; Ctrl+Shift:
+  `ctrl-shift-tab`, …). A modifier tapped and let go within 100 ms shows nothing; Shift alone
+  never does (typing capitals holds it). A key pressed while they're held runs as ever and hides
+  the popup; held on another 100 ms, it shows again. Letting go of them, or the window going to
+  the background, closes it. A prefix comes
+  before held modifiers.
+- **Where.** The window's top right corner, 320 wide and at most the window tall (its rows
+  scroll), over everything else. It never takes the keyboard or moves anything, and appears and
+  goes in one frame.
+- **What.** Its title is the keys so far (`ctrl-g`, or the held `ctrl`, `cmd-shift`). A row per
+  next key: the key in Eli's syntax (after a prefix the whole chord, `shift-q`, `ctrl-s`; with
+  held modifiers the key alone, `1`, `tab`), `➜`, the action's icon where the window already draws
+  one for it (the menus' rename, new, close, split and zoom, the palette's and picker's fields,
+  the machine filter's monitor, the Machines row's server; none otherwise), and its title, the
+  one the keys help and palette show (`help::title`). A key that leads to more keys is a group,
+  `+N keymaps`. Rows are what pressing the key would do: `layout:eli` over `global`, `terminal`
+  over both while a terminal has the keyboard, and a key the program gets is left out. A shifted
+  symbol bound both ways (`layout:eli`'s `ctrl-g shift-1` and `ctrl-g !`) is one row, as it types.
+  Single keys come first, then groups; letters and digits, then those symbols (in their digits'
+  order), then other keys, keys with more modifiers last. A prefix's popup ends with "esc close ·
+  backspace back".
+- **Popups and copy mode** list their own section's keys (the key file's `popup` or `copy`,
+  the keys help's popups and copy mode rows), not the global ones; Eli's file has none but copy
+  mode's Esc, so holding a modifier there shows nothing.
+- **iOS.** A hardware keyboard's modifiers are read as on the desktop (the host's
+  `State::on_modifiers`). On the software key bar a modifier applies to the next key, so the
+  popup shows at once: ⌃G armed lists `ctrl-g`'s next keys, and ctrl, opt or cmd armed or latched
+  list theirs (`Model::which_key_armed`). With ⌃G and a modifier armed together, or a prefix
+  part-way through while one is, it lists the keys after the prefix held with exactly those
+  modifiers, which is what the next key sends: ⌃G and ctrl show `s` as the new-space picker
+  (`ctrl-g ctrl-s`), titled `ctrl-g ctrl`. Shift armed keeps only shifted keys; without it the
+  keyboard's capitals and symbols still reach them. The key that spends it, or the tap that turns it off,
+  closes it.
+
+Scenes: `shell-which-key` (the prefix), `shell-which-key-held` (Ctrl held).
 
 ## Not yet
 

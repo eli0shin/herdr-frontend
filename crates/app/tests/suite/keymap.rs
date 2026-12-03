@@ -129,13 +129,15 @@ fn a_prefix_sequence_runs_from_the_focused_pane_and_never_reaches_it() {
     };
     assert_eq!(keys.len(), 1);
     frames(&mut rt, 1);
-    // Nothing shows the keys so far: Herdr app draws no prefix indicator.
+    // The which-key popup shows the keys so far, and the pane keeps the keyboard.
     assert!(
         rt.elements()
             .iter()
-            .all(|e| e.text.as_deref().is_none_or(|t| !t.contains("ctrl-g"))),
-        "no prefix indicator"
+            .any(|e| e.key.as_deref() == Some("which-key-title")
+                && e.text.as_deref() == Some("ctrl-g")),
+        "the which-key popup"
     );
+    assert_eq!(focused(&rt).as_deref(), Some("pane-pn-1"));
 
     let before = runs(&fake);
     ch(&mut rt, "", 't');

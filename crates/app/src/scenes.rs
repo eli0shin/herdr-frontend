@@ -65,6 +65,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("shell-machine-add", shell_machine_add),
     ("shell-find", shell_find),
     ("shell-copy-mode", shell_copy_mode),
+    ("shell-which-key", shell_which_key),
+    ("shell-which-key-held", shell_which_key_held),
 ];
 
 /// The app on the demo core ([`fixtures::demo_core`]): the sidebar, the tab strip with `work`
@@ -458,6 +460,32 @@ fn shell_copy_mode(s: &mut State) {
         let chord = model::Chord::parse(key).expect("a key");
         s.step(0.0, model::Event::key(chord, false));
     }
+    s.settle();
+}
+
+/// The demo core part-way through Eli's prefix (`ctrl-g`, Neovim's pane has the keyboard): the
+/// which-key popup in the top right corner, listing the keys that can follow it.
+fn shell_which_key(s: &mut State) {
+    shell(s);
+    s.step(0.0, model::Event::key(model::Chord::ctrl('g'), true));
+    s.settle();
+}
+
+/// The demo core with Ctrl held alone past the delay: the which-key popup lists every Ctrl key.
+fn shell_which_key_held(s: &mut State) {
+    shell(s);
+    let ctrl = model::Mods {
+        ctrl: true,
+        ..model::Mods::NONE
+    };
+    s.step(
+        0.0,
+        model::Event::Modifiers {
+            mods: ctrl,
+            terminal: true,
+        },
+    );
+    s.step(model::which_key::HOLD_DELAY, model::Event::Tick);
     s.settle();
 }
 

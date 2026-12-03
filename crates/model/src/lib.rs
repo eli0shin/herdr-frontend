@@ -53,6 +53,7 @@ pub mod prs;
 pub mod review;
 pub mod shell;
 pub mod view;
+pub mod which_key;
 pub mod world;
 
 pub use action::{
