@@ -1,5 +1,11 @@
 # herdr-frontend
 
+## 0.5.3
+
+### Patch Changes
+
+- [#182](https://github.com/eli0shin/horde/pull/182) [`8eb084b`](https://github.com/eli0shin/horde/commit/8eb084bc52635f404b1f563b60dc06573ad3da1a) Thanks [@eli0shin](https://github.com/eli0shin)! - `send:` bindings have readable names in the which-key popup, the keys help and the palette: `ctrl-g ctrl-l` is "Clear screen", `alt-left` / `alt-right` "Word back" / "Word forward", `alt-backspace` "Delete word", `cmd-left` / `cmd-right` "Line start" / "Line end", and `cmd-backspace` "Delete to line start". Any other `send:` text shows the keys that type it, such as "Send ctrl-k" or "Send esc d", instead of a Rust escape like `Send \u{c}`.
+
 ## 0.5.2
 
 ### Patch Changes
