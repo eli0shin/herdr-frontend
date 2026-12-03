@@ -13,7 +13,7 @@
 //!   the meantime is folded into the next snapshot, so a busy program never queues frames. The
 //!   UI can wait a moment for the snapshot that answers a key, a commit or a click, to draw the
 //!   echo in the frame that sent it ([`Terminal::await_answer`]); one that comes later, within
-//!   [`ANSWER_WITHIN`], calls the urgent waker instead ([`Terminal::spawn_urgent`]).
+//!   [`Config::answer_within`], calls the urgent waker instead ([`Terminal::spawn_urgent`]).
 //! - **[`Output`]** on a channel, in order: query replies (send them to herdr-core as
 //!   AUTOMATIC_INPUT), encoded user input (DATA), selected text to copy, and [`Event`]s (title,
 //!   bell, clipboard, ...).
@@ -66,7 +66,8 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// How soon after a key, a commit or a click a snapshot has to answer it to be urgent: a
 /// program's echo comes in about a millisecond, and anything later than this is output of its
-/// own, which keeps the display's pace (`docs/latency.md` "An urgent frame for the echo").
+/// own, which keeps the display's pace (`docs/latency.md` "An urgent frame for the echo"). The
+/// default [`Config::answer_within`].
 pub const ANSWER_WITHIN: Duration = Duration::from_millis(100);
 
 /// What the worker sends out, in the order of the requests that caused it. Within one write, its
@@ -182,6 +183,8 @@ pub struct Terminal {
     published: Arc<Condvar>,
     /// [`Handoff::marked`] as the UI last waited for it.
     waited: AtomicU64,
+    /// [`Config::answer_within`].
+    answer_within: Duration,
     output: Receiver<Output>,
     worker: Option<JoinHandle<()>>,
     /// The last [`Terminal::scroll_rows`] number given out.
@@ -197,7 +200,7 @@ impl Terminal {
     /// [`Terminal::spawn`], with `urgent` called in place of `waker` for the first snapshot
     /// that answers a key press, an input method's commit or `send:` text ([`Terminal::input`]),
     /// or a click or release the program tracks (not the wheel or motion), if it comes within
-    /// [`ANSWER_WITHIN`] of it and the UI isn't waiting for it ([`Terminal::await_answer`]). Its
+    /// [`Config::answer_within`] of it and the UI isn't waiting for it ([`Terminal::await_answer`]). Its
     /// answer is output parsed after it, or the screen it changed itself (back to the bottom).
     /// One input wakes it at most once: output with no input, a flood included, never does.
     /// Rune's `AppHandle::wake_urgent` fits: that frame skips the display link's wait.
@@ -212,6 +215,7 @@ impl Terminal {
         let stopping = Arc::new(AtomicBool::new(false));
         let (worker_pending, worker_stopping) = (pending.clone(), stopping.clone());
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let answer_within = config.answer_within;
         let worker = thread::Builder::new()
             .name("terminal".into())
             .spawn(move || {
@@ -225,6 +229,7 @@ impl Terminal {
                     published: worker_published,
                     waker,
                     urgent,
+                    answer_within,
                     answering: None,
                     changed: true,
                     unshown: 0,
@@ -242,6 +247,7 @@ impl Terminal {
             handoff,
             published,
             waited: AtomicU64::new(0),
+            answer_within,
             output,
             worker: Some(worker),
             scrolls: AtomicU64::new(0),
@@ -266,6 +272,7 @@ impl Terminal {
             id: self.id,
             requests: self.requests.clone(),
             pending: self.pending.clone(),
+            handoff: self.handoff.clone(),
         }
     }
 
@@ -455,10 +462,11 @@ impl Terminal {
             return handoff.answer;
         }
         handoff.ui_waiting = true;
+        let within = self.answer_within;
         let (mut handoff, _) = self
             .published
             .wait_timeout_while(handoff, timeout, |h| {
-                let awaiting = h.awaiting.is_some_and(|t| t.elapsed() <= ANSWER_WITHIN);
+                let awaiting = h.awaiting.is_some_and(|t| t.elapsed() <= within);
                 awaiting && h.snapshot.is_none()
             })
             .expect("handoff lock");
@@ -485,6 +493,7 @@ pub struct Writer {
     id: u64,
     requests: Sender<Request>,
     pending: Arc<AtomicUsize>,
+    handoff: Arc<Mutex<Handoff>>,
 }
 
 impl Writer {
@@ -517,6 +526,11 @@ impl Writer {
     pub fn reset(&self) {
         let _ = self.requests.send(Request::Reset);
     }
+
+    /// The UI is in [`Terminal::await_answer`] now: for tests that answer while it waits.
+    pub fn ui_awaits_answer(&self) -> bool {
+        self.handoff.lock().expect("handoff lock").ui_waiting
+    }
 }
 
 impl Drop for Terminal {
@@ -542,6 +556,8 @@ struct Worker {
     published: Arc<Condvar>,
     waker: Waker,
     urgent: Waker,
+    /// [`Config::answer_within`].
+    answer_within: Duration,
     /// The last input the program took, until a snapshot answers it or it's too old.
     answering: Option<Answering>,
     /// Something changed since the last published snapshot.
@@ -852,7 +868,7 @@ impl Worker {
         let Some(answering) = self.answering else {
             return false;
         };
-        let in_time = now.saturating_duration_since(answering.since) <= ANSWER_WITHIN;
+        let in_time = now.saturating_duration_since(answering.since) <= self.answer_within;
         if !in_time || answering.answered {
             self.answering = None;
         }

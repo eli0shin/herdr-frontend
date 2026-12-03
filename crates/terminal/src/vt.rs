@@ -61,6 +61,9 @@ pub struct Config {
     pub option_as_alt: OptionAsAlt,
     /// How long a program may hold its frame (synchronized output) before it shows anyway.
     pub render_hold_timeout: Duration,
+    /// How soon after a key, a commit or a click a snapshot has to answer it to be urgent
+    /// ([`crate::ANSWER_WITHIN`]). Only a [`crate::Terminal`]'s worker uses it.
+    pub answer_within: Duration,
     /// The most bytes of kitty images each screen keeps; zero turns kitty graphics off. Images
     /// come only in the escape sequence itself: a herdr-core terminal's program may be on another
     /// machine, so file, temporary-file and shared-memory transmissions stay off.
@@ -83,6 +86,7 @@ impl Default for Config {
             clipboard_max_bytes: 1 << 20,
             option_as_alt: OptionAsAlt::default(),
             render_hold_timeout: Duration::from_secs(1),
+            answer_within: crate::ANSWER_WITHIN,
             image_storage_limit: IMAGE_STORAGE_LIMIT,
         }
     }
