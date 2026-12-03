@@ -181,11 +181,11 @@ rows from the effective keymap; `view::which_key` draws them.
   direction (`which_key::collapse`): digits bound to `tab.select`, `space.select` or
   `agent.select` at their own numbers (0 for 10), two or more in a row (`ctrl-g 1`…`9`,
   `cmd-1`…`9`: `1–9 ➜ Go to tab`; `ctrl-1`…`9`: `1–9 ➜ Go to space`; ⌃G and Shift on the iOS key
-  bar: `1–9 · 0 ➜ Agent row`), the shifted symbols of such digits as they type, first and last
-  (`layout:eli`'s `ctrl-g !`…`)`: `!–) ➜ Agent row`), and H, J, K and L, or the arrows, bound to
-  one pane action's left, down, up and right (`ctrl-h`…`l`: `h j k l ➜ Focus the pane
-  (Neovim-aware)`; `cmd-alt` and the arrows: `← ↓ ↑ → ➜ Focus the pane`). Other modifiers on the keys are written once, before them
-  (`ctrl-1–3`, `shift-h j k l`). A key the effective keymap binds to anything else keeps its own
+  bar: `1–9 · 0 ➜ Go to agent row`), the shifted symbols of such digits as they type, first and
+  last (`layout:eli`'s `ctrl-g !`…`)`: `!–) ➜ Go to agent row`), and H, J, K and L, or the
+  arrows, bound to one pane action's left, down, up and right (`ctrl-h`…`l`: `h j k l ➜ Focus the
+  pane (Neovim-aware)`; `cmd-alt` and the arrows: `← ↓ ↑ → ➜ Focus the pane`). Other modifiers on
+  the keys are written once, before them (`ctrl-1–3`, `shift-h j k l`). A key the effective keymap binds to anything else keeps its own
   row and breaks the run (`layout:eli` rebinding `ctrl-g 5`: `1–4`, `5`, `6–9`); the run's row
   stands where its first key's would.
   Single keys come first, then groups; letters and digits, then those symbols (in their digits'

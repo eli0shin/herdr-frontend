@@ -248,8 +248,8 @@ const DIRECTIONS: [Direction; 4] = [
 ///
 /// - **Digits** bound to a numbered action at their own numbers (0 for 10), two or more in a
 ///   row: `1` to `9` on `tab.select:1` to `9` are `1–9 ➜ Go to tab`, `1` to `0` on the agent
-///   rows `1–9 · 0 ➜ Agent row`, and their shifted symbols as they type, `!–) ➜ Agent row`
-///   ([`numbered`]).
+///   rows `1–9 · 0 ➜ Go to agent row`, and their shifted symbols as they type,
+///   `!–) ➜ Go to agent row` ([`numbered`]).
 /// - **H, J, K and L**, or the **arrows**, bound to one pane action's left, down, up and right:
 ///   `h j k l ➜ Focus the pane` ([`directed`]).
 ///
@@ -360,7 +360,7 @@ fn numbered(action: &Action) -> Option<(u8, &'static str, u8)> {
     match action {
         Action::TabSelect(n) => Some((*n, "Go to tab", 9)),
         Action::SpaceSelect(n) => Some((*n, "Go to space", 9)),
-        Action::AgentSelect(n) => Some((*n, "Agent row", 10)),
+        Action::AgentSelect(n) => Some((*n, "Go to agent row", 10)),
         _ => None,
     }
 }
@@ -566,11 +566,11 @@ mod tests {
         let outside = prefix(&k, Context::normal(false), &keys("ctrl-g"));
         assert!(outside.rows.iter().all(|r| r.key != "ctrl-l"));
         // The agent rows `layout:eli` binds both ways show once, as they type, in one row.
-        assert_eq!(label("!–)"), "Agent row");
+        assert_eq!(label("!–)"), "Go to agent row");
         let agents: Vec<&str> = w
             .rows
             .iter()
-            .filter(|r| r.what.label().starts_with("Agent row"))
+            .filter(|r| r.what.label().to_lowercase().contains("agent row"))
             .map(|r| r.key.as_str())
             .collect();
         assert_eq!(agents, ["!–)"]);
@@ -736,9 +736,9 @@ mod tests {
         assert_eq!(
             shown(&w),
             [
-                ("!–#", "Agent row"),
+                ("!–#", "Go to agent row"),
                 ("$", "New tab"),
-                ("%–)", "Agent row"),
+                ("%–)", "Go to agent row"),
                 ("ctrl-1", "Agent row 9"),
                 ("ctrl-0", "Agent row 10"),
             ]
@@ -751,7 +751,7 @@ mod tests {
         )
         .unwrap();
         let w = prefix(&k, Context::normal(false), &[]);
-        assert_eq!(label_of(&w, "alt-!–@").as_deref(), Some("Agent row"));
+        assert_eq!(label_of(&w, "alt-!–@").as_deref(), Some("Go to agent row"));
         assert_eq!(w.rows.len(), 2, "and the escape hatch: {:?}", shown(&w));
         // With Shift armed, the digits, and 9 and 0 alone written as a pair.
         let k = Keymap::from_json(
@@ -761,7 +761,7 @@ mod tests {
         let w = prefix_armed(&k, Context::normal(false), &keys("ctrl-g"), mods("shift"));
         assert_eq!(
             shown(&w),
-            [("9 · 0", "Agent row")].map(|(k, l)| (k.to_owned(), l.to_owned()))
+            [("9 · 0", "Go to agent row")].map(|(k, l)| (k.to_owned(), l.to_owned()))
         );
     }
 
@@ -857,7 +857,7 @@ mod tests {
         let shift = shown("shift");
         assert_eq!(shift.title, "ctrl-g shift");
         assert_eq!(label(&shift, "q").as_deref(), Some("Close tab"));
-        assert_eq!(label(&shift, "1–9 · 0").as_deref(), Some("Agent row"));
+        assert_eq!(label(&shift, "1–9 · 0").as_deref(), Some("Go to agent row"));
         assert_eq!(label(&shift, "1"), None);
         assert_eq!(label(&shift, "0"), None);
         assert_eq!(label(&shift, "s"), None);
@@ -866,7 +866,7 @@ mod tests {
         assert_eq!(plain.title, "ctrl-g");
         assert_eq!(label(&plain, "s").as_deref(), Some("Space picker"));
         assert_eq!(label(&plain, "shift-q").as_deref(), Some("Close tab"));
-        assert_eq!(label(&plain, "!–)").as_deref(), Some("Agent row"));
+        assert_eq!(label(&plain, "!–)").as_deref(), Some("Go to agent row"));
         assert_eq!(label(&plain, "ctrl-s"), None);
     }
 
