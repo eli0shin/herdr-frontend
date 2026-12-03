@@ -161,7 +161,8 @@ rows from the effective keymap; `view::which_key` draws them.
   with exactly those modifiers (Ctrl: `ctrl-1`, `ctrl-h`, `ctrl-g`, …; Ctrl+Shift:
   `ctrl-shift-tab`, …). A modifier tapped and let go within 100 ms shows nothing; Shift alone
   never does (typing capitals holds it). A key pressed while they're held runs as ever and hides
-  the popup; held on another 100 ms, it shows again. Letting go of them closes it. A prefix comes
+  the popup; held on another 100 ms, it shows again. Letting go of them, or the window going to
+  the background, closes it. A prefix comes
   before held modifiers.
 - **Where.** The window's top right corner, 320 wide and at most the window tall (its rows
   scroll), over everything else. It never takes the keyboard or moves anything, and appears and

@@ -1085,7 +1085,14 @@ impl Model {
                     }
                 }
             }
-            Event::WindowActive(active) => self.window_active = active,
+            Event::WindowActive(active) => {
+                self.window_active = active;
+                // Keys held as the window goes to the background are let go there: an iPad's
+                // host sends no release for a Cmd held through Cmd-Tab.
+                if !active {
+                    self.held = None;
+                }
+            }
             Event::Geometry(geometry) => self.geometry = geometry,
             Event::AgentOrder { rows, order } => {
                 self.published_rows = Some(rows);

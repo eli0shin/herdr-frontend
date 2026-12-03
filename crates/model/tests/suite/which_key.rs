@@ -146,6 +146,20 @@ fn a_modifier_held_alone_shows_its_keys_after_the_delay() {
 }
 
 #[test]
+fn the_window_going_to_the_background_lets_go_of_held_keys() {
+    let mut core = one_tab();
+    let mut m = connected(&mut core);
+    hold(&mut m, 60.0, "cmd");
+    m.step(60.0 + HOLD_DELAY, Event::Tick);
+    assert_eq!(title(m.which_key()).as_deref(), Some("cmd"));
+    m.step(61.0, Event::WindowActive(false));
+    assert_eq!(m.which_key(), None);
+    m.step(62.0, Event::WindowActive(true));
+    m.step(63.0, Event::Tick);
+    assert_eq!(m.which_key(), None, "not back until held again");
+}
+
+#[test]
 fn a_tap_shows_nothing_and_shift_alone_never_shows() {
     let mut core = one_tab();
     let mut m = connected(&mut core);
