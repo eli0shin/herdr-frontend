@@ -608,8 +608,8 @@ Keep `model` free of Rune types where practical, so core logic tests run without
 - **Keys** (`docs/keys.md`). `Keymap::from_json` reads a key file in Eli's `keys.json` form, with
   contexts `Global`, `Layout` (`layout:eli`), `Terminal`, `Popup` and `Copy`. `Keymap::eli()`
   reads Eli's own file, which is bundled. A key arrives as a `Press`: its chord, plus the spelling
-  Shift typed (`shift-1` and `!`). `Mode` is `Normal`, `Prefix` (dropped after 1 s, GPUI's
-  pending-key timeout; an unbound sequence is swallowed whole), `Popup` or `Copy`. Popups and
+  Shift typed (`shift-1` and `!`). `Mode` is `Normal`, `Prefix` (no timeout: it waits for its
+  next key, Esc cancels it, an unbound sequence is swallowed whole), `Popup` or `Copy`. Popups and
   copy mode read the file's `popup` or `copy` keys first, then their own keys (§22), then fall
   back to one-key global bindings, as Herdr app runs window keys over a dialog;
   `tab.close`/`pane.close` close the popup or leave copy mode instead. `help::rows` builds the

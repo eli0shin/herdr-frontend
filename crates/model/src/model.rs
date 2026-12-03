@@ -36,7 +36,7 @@ use crate::effect::{Effect, Effects, Focus, Level, Request, TerminalCommand, Toa
 use crate::folders::{self, NewSpace};
 use crate::geometry::{self, Geometry, Rect};
 use crate::keys::{Chord, Context, Key, Keymap, Lookup, Mods, Press};
-use crate::mode::{self, Mode, PREFIX_TIMEOUT};
+use crate::mode::{self, Mode};
 use crate::view::{Before, SeenRecord, View};
 use crate::world::{SpaceExt, World, tab_name};
 
@@ -696,16 +696,10 @@ impl Model {
     }
 
     /// The one transition. `now` is the app clock in seconds (Rune's `Tx::clock`), read when
-    /// the input arrived: every deadline (the prefix timeout, the jump list's dwell, retries)
+    /// the input arrived: every deadline (the jump list's dwell, retries)
     /// is measured against it, so it comes with every input. It never runs backwards.
     pub fn step(&mut self, now: f64, input: impl Into<Input>) -> Effects {
         self.now = self.now.max(now);
-        // A prefix that timed out is gone before the next key is read.
-        if let Mode::Prefix { due, .. } = self.mode
-            && self.now >= due
-        {
-            self.mode = Mode::Normal;
-        }
         let before = self.before();
         let mut fx = Effects {
             list: Vec::new(),
@@ -914,22 +908,16 @@ impl Model {
 
     fn event(&mut self, event: Event, fx: &mut Effects) {
         match event {
-            // The clock already moved, and an overdue prefix was dropped. The app keeps only the
-            // earliest wake-up and forgets it once it fires, so the next deadline still ahead is
-            // asked for again: a repo's fallback lookup (when the model settles), the sweep, a
-            // layout retry, a prefix timeout.
+            // The clock already moved. The app keeps only the earliest wake-up and forgets it
+            // once it fires, so the next deadline still ahead is asked for again: a repo's
+            // fallback lookup (when the model settles), the sweep, a layout retry.
             Event::Tick => {
                 self.checks_due = None;
-                let prefix = match self.mode {
-                    Mode::Prefix { due, .. } => Some(due),
-                    _ => None,
-                };
                 let next = self
                     .retry_at
                     .values()
                     .copied()
                     .chain(self.dead_spaces.due)
-                    .chain(prefix)
                     .filter(|&due| due > self.now)
                     .reduce(f64::min);
                 if let Some(due) = next {
@@ -1765,17 +1753,19 @@ impl Model {
                     let action = action.clone();
                     self.run_key(action, fx);
                 }
-                Lookup::Pending => self.wait_for_more(vec![press], fx),
+                Lookup::Pending => self.wait_for_more(vec![press]),
                 Lookup::Program | Lookup::None => fx.handled = false,
             },
-            Mode::Prefix { mut keys, .. } => {
+            // Esc cancels a sequence part-way through, and goes no further.
+            Mode::Prefix { .. } if press.matches(&Chord::new(Key::Escape, Mods::default())) => {}
+            Mode::Prefix { mut keys } => {
                 keys.push(press);
                 match self.keymap.lookup_in(Context::normal(terminal), &keys) {
                     Lookup::Action(action) => {
                         let action = action.clone();
                         self.run_key(action, fx);
                     }
-                    Lookup::Pending => self.wait_for_more(keys, fx),
+                    Lookup::Pending => self.wait_for_more(keys),
                     // An unbound sequence is dropped whole; none of it reaches the terminal (a
                     // key file can't send a sequence to it).
                     Lookup::Program | Lookup::None => {}
@@ -1855,10 +1845,9 @@ impl Model {
         }
     }
 
-    fn wait_for_more(&mut self, keys: Vec<Press>, fx: &mut Effects) {
-        let due = self.now + PREFIX_TIMEOUT;
-        self.mode = Mode::Prefix { keys, due };
-        fx.push(Effect::WakeAt(due));
+    /// A sequence part-way through waits for its next key however long it takes.
+    fn wait_for_more(&mut self, keys: Vec<Press>) {
+        self.mode = Mode::Prefix { keys };
     }
 
     /// Leaves whatever mode holds the keyboard.
