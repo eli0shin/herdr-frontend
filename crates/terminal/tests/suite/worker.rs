@@ -553,6 +553,16 @@ fn spawn_urgent(config: Config) -> (Terminal, Receiver<bool>) {
     (terminal, wakes)
 }
 
+/// [`config`] with an answer window no stall of a busy runner outlasts, for an echo that has to
+/// come in time: a test can't hold real time between a key and its echo under
+/// [`terminal::ANSWER_WITHIN`].
+fn in_time() -> Config {
+    Config {
+        answer_within: PATIENCE,
+        ..config()
+    }
+}
+
 /// Takes snapshots as the wakers ask until one satisfies `done`, then counts the urgent wakes
 /// on the way, the one for that snapshot included.
 fn urgent_until(
@@ -587,7 +597,7 @@ fn started(terminal: &Terminal, wakes: &Receiver<bool>) {
 
 #[test]
 fn the_echo_of_a_key_wakes_the_ui_urgently_once() {
-    let (terminal, wakes) = spawn_urgent(config());
+    let (terminal, wakes) = spawn_urgent(in_time());
     started(&terminal, &wakes);
 
     terminal.key(KeyEvent::text(GHOSTTY_KEY_A, "a"));
@@ -601,7 +611,7 @@ fn the_echo_of_a_key_wakes_the_ui_urgently_once() {
 
 #[test]
 fn an_input_methods_commit_and_a_tracked_click_wake_it_urgently() {
-    let (terminal, wakes) = spawn_urgent(config());
+    let (terminal, wakes) = spawn_urgent(in_time());
     started(&terminal, &wakes);
 
     terminal.input("é".as_bytes());
@@ -675,7 +685,7 @@ fn output_with_no_input_or_too_late_for_it_is_never_urgent() {
 
 #[test]
 fn the_ui_can_wait_for_the_echo_of_a_key_it_sent() {
-    let (terminal, wakes) = spawn_urgent(config());
+    let (terminal, wakes) = spawn_urgent(in_time());
     started(&terminal, &wakes);
     // Nothing typed: nothing to wait for.
     let start = Instant::now();
@@ -685,8 +695,12 @@ fn the_ui_can_wait_for_the_echo_of_a_key_it_sent() {
     terminal.key(KeyEvent::text(GHOSTTY_KEY_A, "a"));
     assert!(terminal.handled(PATIENCE));
     let writer = terminal.writer();
+    // The echo comes while the UI waits for it.
     let echo = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(5));
+        let deadline = Instant::now() + PATIENCE;
+        while !writer.ui_awaits_answer() && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
         writer.write(b"a".to_vec());
     });
     assert!(terminal.await_answer(PATIENCE), "the echo, in time");
@@ -712,7 +726,7 @@ fn the_ui_can_wait_for_the_echo_of_a_key_it_sent() {
 /// without waiting, even while a key sent just before still waits for its echo.
 #[test]
 fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
-    let (terminal, wakes) = spawn_urgent(config());
+    let (terminal, wakes) = spawn_urgent(in_time());
     terminal.write(b"\x1b[?1002h\x1b[?1006h".to_vec());
     started(&terminal, &wakes);
 
@@ -721,7 +735,8 @@ fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
     assert!(terminal.handled(PATIENCE));
     assert!(!terminal.await_answer(Duration::from_millis(1)));
 
-    // Within `ANSWER_WITHIN` of that key, the wheel and a drag go out: nothing new to wait for.
+    // While that key still waits for its answer, the wheel and a drag go out: nothing new to
+    // wait for. Waiting would last until the key's answer window ran out, the whole `PATIENCE`.
     let wheel = MouseEvent {
         action: MouseAction::Press,
         button: Some(MouseButton::WheelUp),
@@ -743,7 +758,7 @@ fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
         let start = Instant::now();
         assert!(!terminal.await_answer(PATIENCE));
         assert!(
-            start.elapsed() < terminal::ANSWER_WITHIN / 2,
+            start.elapsed() < PATIENCE / 2,
             "{:?} waited {:?}",
             event.action,
             start.elapsed()
