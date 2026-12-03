@@ -474,11 +474,19 @@ second (runs 47155490284, 47159348418, 47163186079 and 47172541900):
 | The `isolated_core` and `ios_input` tests, eight times over | up to 98 | 1 to 12 s in every `isolated_core` phase, mostly 0.1 to 0.2 s between | a step, after 2.0 s |
 | The same tests under `nice -n 20` | up to 113 | 1 to 12 s, as without | a step, after 7.1 s |
 | `just ios-check`, three times, building each time | up to 56 | up to 3.0 s while it compiles | none |
+| `just ios-check` once, as the job runs it, five jobs | (not read) | 341 beside it, up to 2.5 s, 2.1 s and 1.7 s | none |
 | `just test` | up to 91 | up to 7.8 s while it builds and tests | none |
 
 The capture takes CPU in WindowServer, in the capture service and in `screencapture`. On the
 runner's 3 cores, saturated, it takes seconds, and some of the time it fails. Lowering the tests'
 priority doesn't give the time back. There is nothing to wait for in the window, which is drawn
-and on screen, so the scenarios run last, alone, as in ticket 090's "one after another" variant:
-about 11 minutes warm against about 7 (run 46885774002), for screenshots that don't fail.
+and on screen, so the scenarios run last, alone, as in ticket 090's "one after another" variant.
+A warm run took 9 m 29 s that way (47176325698), against about 7 minutes beside the tests.
+
+An in-between was measured too: the scenarios beside `just ios-check` alone, which only compiles,
+then `just test` after both (run 47178709672, the whole job five times). None of the 700 captures
+failed, and the job took 7 m 43 s to 8 m 57 s warm, 8 m 32 s in the middle. But beside
+`just ios-check` the slowest captures took 2.5 s, 2.1 s and 1.7 s, past the 2.0 s after which a step
+had failed, so the scenarios stay alone. Alone, one capture of 3,100 took 2.9 s (the first of
+`17-terminal`) and none failed.
 
