@@ -543,9 +543,13 @@ asking. Once it's downloaded and checked:
 - one toast says the same; a click on it restarts to update too.
 
 **Restart to update** (the button, the toast, or "Update Horde" in the palette, command
-`app.update`) swaps the download in (`swap`) and restarts at once, with no download to wait for.
-With nothing downloaded yet it checks, downloads and then restarts, and the row says
-"Downloading <version>…" meanwhile. A download that a restart found from an earlier run is ready
+`app.update`) checks for the latest release first, since one may have come out after the check
+that downloaded what's ready (the row says "Checking for updates…"). When that's the latest it
+swaps it in (`swap`) and restarts at once; when there's a newer one, it downloads that one (the
+row says "Downloading <version>…") and swaps it in instead, so one click restarts once, onto the
+latest release. When the check fails (no network, say), the latest release's files aren't up
+yet, or the newer one's download fails, it restarts on the download that's ready. With nothing
+downloaded yet it checks, downloads and then restarts the same way. A download that a restart found from an earlier run is ready
 at startup. Failures are in-app toasts: a download or a swap that fails, or a check asked for by
 hand. A background check that can't reach GitHub says nothing (it only logs to stderr) and tries
 again at the next interval, or at the next look when there's no network. Nothing shows outside the window: no notification and no sound.

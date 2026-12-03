@@ -51,7 +51,7 @@ it's the same binary as `horde`.
 
 The app keeps itself up to date. It checks for a newer release when it starts, every hour (`update_check_minutes` in
 `settings.json`), and right after the machine wakes or the network comes back, downloads and checks it in the background, then says "Horde <version> is ready" at the
-bottom of the sidebar. **Restart to update** there (or in the palette) swaps it in and restarts;
+bottom of the sidebar. **Restart to update** there (or in the palette) checks once more, so it gets a release that came out since, swaps it in and restarts;
 your terminals keep running in herdr-core. From a shell, `horde update` does the same
 (`docs/cli.md`). `docs/release.md` "Installing and updating" has the details.
 

@@ -880,7 +880,8 @@ pub struct Notice {
 /// own, and at once after the machine sleeps or the network comes back ([`due`]); a newer
 /// release found is downloaded and checked in the background without asking, then the
 /// sidebar shows "Horde <version> is ready" with "Restart to update" (and one toast
-/// says so). That click swaps the download in and restarts, with no wait for a download. Without
+/// says so). That click checks again, downloads a release newer than that one if there is one,
+/// then swaps in the newest and restarts: one restart, onto the latest release. Without
 /// a source (a build run from a checkout, the scenes, most tests) it never checks, and "Restart
 /// to update" says why.
 pub struct Updates {
@@ -1030,8 +1031,10 @@ impl Updates {
         })
     }
 
-    /// "Restart to update" (the sidebar, the toast, the palette): swaps in the download and
-    /// restarts; with none ready, checks, downloads and then restarts. A toast when it can't.
+    /// "Restart to update" (the sidebar, the toast, the palette): checks for the latest release,
+    /// downloads it unless it's the one ready already, then swaps it in and restarts. When the
+    /// check fails, or finds nothing newer, it restarts on the download that's ready, if any. A
+    /// toast when it can't.
     pub fn update_now(&mut self) -> Option<Toast> {
         match &self.busy {
             Some(Busy::Downloading(_)) => {
@@ -1048,18 +1051,24 @@ impl Updates {
                 self.why_not.clone(),
             ));
         };
+        // A download made at an earlier check may be older than the latest release by now.
         self.restart_after = true;
-        match self.ready.clone() {
-            Some(version) => self.swap(source, version),
-            None => {
-                self.busy = Some(Busy::Checking);
-                self.spawn(move || Outcome::Checked {
-                    latest: source.latest(),
-                    by_hand: true,
-                });
-            }
-        }
+        self.busy = Some(Busy::Checking);
+        self.spawn(move || Outcome::Checked {
+            latest: source.latest(),
+            by_hand: true,
+        });
         None
+    }
+
+    /// Swaps in the download that's ready and restarts, when there is one: for "Restart to
+    /// update" when it has nothing newer to download.
+    fn restart_on_ready(&mut self) -> bool {
+        let (Some(source), Some(version)) = (self.source.clone(), self.ready.clone()) else {
+            return false;
+        };
+        self.swap(source, version);
+        true
     }
 
     fn download(&mut self, source: Arc<dyn Source>, version: Version) {
@@ -1134,7 +1143,9 @@ impl Updates {
         let release = match latest {
             Ok(release) => release,
             Err(CheckFailed { why, .. }) => {
-                if by_hand {
+                if by_hand && self.restart_on_ready() {
+                    eprintln!("horde: checking for updates: {why}; restarting on the download");
+                } else if by_hand {
                     self.restart_after = false;
                     notes.push(Note::Toast(Toast::new(
                         Level::Error,
@@ -1150,7 +1161,7 @@ impl Updates {
         };
         let version = release.version;
         if version <= self.current || !release.ready {
-            if by_hand {
+            if by_hand && !self.restart_on_ready() {
                 self.restart_after = false;
                 notes.push(Note::Toast(if version <= self.current {
                     Toast::new(
@@ -1173,8 +1184,7 @@ impl Updates {
         };
         if self.ready.as_ref().is_some_and(|ready| *ready >= version) {
             if by_hand {
-                let ready = self.ready.clone().unwrap_or(version);
-                self.swap(source, ready);
+                self.restart_on_ready();
             }
         } else if self.busy.is_none() {
             self.download(source, version);
@@ -1190,6 +1200,11 @@ impl Updates {
             // download to clear.
             Ok(version) if version <= self.current => return,
             Ok(version) => version,
+            // "Restart to update" still restarts on the download that was ready before.
+            Err(why) if self.restart_after && self.busy.is_none() && self.restart_on_ready() => {
+                eprintln!("horde: downloading the update: {why}; restarting on the download");
+                return;
+            }
             Err(why) => {
                 self.restart_after = false;
                 notes.push(Note::Toast(Toast::new(
@@ -1676,24 +1691,88 @@ mod tests {
     }
 
     #[test]
-    fn restart_to_update_swaps_in_the_download_without_downloading() {
+    fn restart_to_update_swaps_in_the_download_when_it_is_the_latest() {
         let fake = Arc::new(Fake::default());
+        *fake.latest.lock().unwrap() = Some(Ok(ready("0.1.5")));
         let mut u = updates(&fake);
         u.ready = Some(v("0.1.5"));
         assert_eq!(u.update_now(), None);
         assert_eq!(
             u.notice().map(|n| n.text),
-            Some("Restarting on 0.1.5…".into())
+            Some("Checking for updates…".into()),
+            "it checks for a newer release first"
         );
         assert_eq!(
             u.update_now(),
             None,
-            "a second click while it restarts does nothing"
+            "a second click while it checks does nothing"
         );
         assert_eq!(settle(&mut u), vec![Note::Restart]);
+        assert_eq!(
+            u.notice().map(|n| n.text),
+            Some("Restarting on 0.1.5…".into())
+        );
         assert!(fake.downloads.lock().unwrap().is_empty());
         assert_eq!(*fake.swaps.lock().unwrap(), vec![v("0.1.5")]);
         assert_eq!(fake.relaunched.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn restart_to_update_downloads_a_release_newer_than_the_download_and_restarts_on_it() {
+        let fake = Arc::new(Fake::default());
+        *fake.latest.lock().unwrap() = Some(Ok(ready("0.1.6")));
+        let mut u = updates(&fake);
+        u.ready = Some(v("0.1.5"));
+        u.update_now();
+        assert_eq!(
+            settle(&mut u),
+            vec![Note::Restart],
+            "no ready toast: it restarts"
+        );
+        assert_eq!(*fake.downloads.lock().unwrap(), vec![v("0.1.6")]);
+        assert_eq!(
+            *fake.swaps.lock().unwrap(),
+            vec![v("0.1.6")],
+            "one swap, onto the latest"
+        );
+        assert_eq!(fake.relaunched.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn restart_to_update_restarts_on_the_download_when_the_check_fails() {
+        for latest in [
+            Err(CheckFailed {
+                why: "no network".into(),
+                offline: true,
+            }),
+            Err("GitHub said 502".into()),
+            Ok(Release {
+                version: v("0.1.6"),
+                ready: false,
+            }),
+        ] {
+            let fake = Arc::new(Fake::default());
+            *fake.latest.lock().unwrap() = Some(latest.clone());
+            let mut u = updates(&fake);
+            u.ready = Some(v("0.1.5"));
+            u.update_now();
+            assert_eq!(settle(&mut u), vec![Note::Restart], "{latest:?}");
+            assert!(fake.downloads.lock().unwrap().is_empty());
+            assert_eq!(*fake.swaps.lock().unwrap(), vec![v("0.1.5")]);
+        }
+    }
+
+    #[test]
+    fn restart_to_update_restarts_on_the_download_when_the_newer_one_fails_to_download() {
+        let fake = Arc::new(Fake::default());
+        *fake.latest.lock().unwrap() = Some(Ok(ready("0.1.6")));
+        *fake.stage.lock().unwrap() = Some(Err("the download is damaged".into()));
+        let mut u = updates(&fake);
+        u.ready = Some(v("0.1.5"));
+        u.update_now();
+        assert_eq!(settle(&mut u), vec![Note::Restart]);
+        assert_eq!(*fake.downloads.lock().unwrap(), vec![v("0.1.6")]);
+        assert_eq!(*fake.swaps.lock().unwrap(), vec![v("0.1.5")]);
     }
 
     #[test]
