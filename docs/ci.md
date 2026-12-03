@@ -16,7 +16,7 @@ before and after ticket 083.
 | `check` | `ubuntu-latest` | `just test`: pins, fmt, clippy, the tests, the bindings check | `linux`, saved |
 | `e2e (linux)` | `ubuntu-latest` | `just e2e --app frontend` on a headless sway (`docs/e2e.md`) | `linux`, restored only |
 | `tagged-build` | `ubuntu-latest` | `just tagged-build`: libghostty-vt's Zig build at a release tag | `tagged-build` |
-| `macos` | `xcode-27` | `just test-build`, then `just e2e --app frontend` in the runner's desktop beside `just test` and `just ios-check` (clippy for an iPhone and the simulator, the simulator bundle) | `macos-ios`, saved |
+| `macos` | `xcode-27` | `just test-build`, `just test`, `just ios-check` (clippy for an iPhone and the simulator, the simulator bundle), then `just e2e --app frontend` in the runner's desktop, alone | `macos-ios`, saved |
 | `changeset` | `ubuntu-latest` | `changeset status` (`changeset-check.yml`) | none |
 | `versions agree` | `ubuntu-latest` | `scripts/sync-version --check` (`version-check.yml`), on the version PR only | none |
 
@@ -29,14 +29,14 @@ acquired by Runner"); ticket 090 put them back in one job. A release follows the
 .dmg and its TestFlight upload share one `macos` job in `release-artifacts.yml`, which ticket 102
 made one job after the TestFlight job went unpicked twice (`docs/release.md` "One macOS runner").
 
-That job stays fast by running its parts side by side instead of on more runners
-([After ticket 090](#after-ticket-090)). `just test-build` builds the tests, which builds what
-`just e2e` runs too; `scripts/ci-background` then starts `just e2e` in the background, and the
-scenarios run while `just test` and `just ios-check` do. Cargo holds its build lock only while it
-builds, so the tests' clippy and the iOS builds still get it, and the tests open no windows to get
-in the scenarios' way. The step `e2e (just e2e)` waits for the scenarios, shows their output and
-fails if they failed, so each part still fails its own step: `build`, `macos (just test)`,
-`ios (just ios-check)`, `e2e (just e2e)`.
+That job runs its parts one after another: `just test-build` builds the tests, which builds what
+`just e2e` runs too, then `just test`, `just ios-check`, and the scenarios last, with nothing
+beside them. From ticket 090 to ticket 103 the scenarios ran in the background beside `just test`
+and `just ios-check`, which saved about four minutes a run
+([After ticket 090](#after-ticket-090)), but the 3 cores they shared were saturated, and the
+window's capture took seconds and now and then failed
+([After ticket 103](#after-ticket-103)). Each part fails its own step: `build`,
+`macos (just test)`, `ios (just ios-check)`, `e2e (just e2e)`.
 
 ## Jobs GitHub never started
 
@@ -310,7 +310,7 @@ then again with the caches the first run saved, as a PR restores main's.
 | macOS e2e as a third macOS job | warm run 11 m 29 s → 7 m 29 s (run 46810305811) | no |
 | `just ios-check` in `macos`, `just e2e` as `e2e (macos)` in place of `ios` (ticket 088) | warm run 10 m 35 s–11 m 31 s → 7 m 21 s (run 46828807286), still two macOS jobs | until ticket 090 |
 | One macOS job, its parts one after another (ticket 090) | warm 11 m 19 s (run 46885774002) | no |
-| One macOS job, `just e2e` beside `just test` once the tests are built (ticket 090) | warm 11 m 19 s → 6 m 57 s (run 46885774002) | yes |
+| One macOS job, `just e2e` beside `just test` once the tests are built (ticket 090) | warm 11 m 19 s → 6 m 57 s (run 46885774002), but the scenarios' captures fail now and then | until ticket 103 |
 | One macOS job, `just e2e` started before the build, building its own part | warm 7 m 29 s (run 46885774002) | no |
 | `IPHONEOS_DEPLOYMENT_TARGET` for `just ios-check`'s clippy too | ring and russh stop rebuilding: `just ios-check` 1 m 25 s–1 m 49 s → 1 m 07 s | yes |
 | A faster linker | Already in place: Rust 1.90+ links with rust-lld on x86_64 Linux, macOS uses Apple's ld | n/a |
@@ -436,7 +436,7 @@ branch (run 46885774002), restoring `main`'s warm `macos-ios` cache, as a PR doe
 | Variant | Warm | Steps |
 | --- | --- | --- |
 | One after another | 11 m 19 s | setup 1 m 05 s, `just test` 4 m 23 s, `just ios-check` 1 m 22 s, `just e2e` 4 m 08 s |
-| `just e2e` beside `just test`, once built (kept) | 6 m 57 s | setup 44 s, `just test-build` 1 m 01 s, `just test` 3 m 39 s, `just ios-check` 1 m 16 s; `just e2e` took 3 m 54 s beside them |
+| `just e2e` beside `just test`, once built (kept until ticket 103) | 6 m 57 s | setup 44 s, `just test-build` 1 m 01 s, `just test` 3 m 39 s, `just ios-check` 1 m 16 s; `just e2e` took 3 m 54 s beside them |
 | `just e2e` started at once, building its own part | 7 m 29 s | setup 48 s, `just test` 5 m 09 s, `just ios-check` 1 m 14 s |
 
 - **Beside the tests, the scenarios take as long as alone**: 3 m 54 s, against 3 m 56 s in
@@ -452,3 +452,41 @@ branch (run 46885774002), restoring `main`'s warm `macos-ios` cache, as a PR doe
 - **Against the two jobs**: `main`'s run took 6 m 45 s for `macos` and 5 m 02 s for `e2e (macos)`
   (46846246929), on two runners. The single job takes about as long as the slower of the two did,
   on one.
+
+### After ticket 103
+
+Twice on `main`, a scenario step failed taking its screenshot: "screencapture failed: could not
+create image from window", in `07-agent-navigation` "start" (run 46977477283, attempt 1) and in
+`06-agents-list` "look at done" (run 47144096897), and the next run passed. Both failed at the same
+point of `just test` beside them: its `isolated_core` tests, which flood a terminal with `yes`
+through an isolated core and run live terminals, had just started after the `ios_input` tests.
+`screencapture -l` asks ScreenCaptureKit for the window's image, and prints that message whenever
+it gets none, for a window number that doesn't exist too. Here the window existed: CoreGraphics
+and ScreenCaptureKit both listed it, on screen, at the moment the capture failed.
+
+A probe branch ran the scenarios on the runner beside each load in turn, with each step captured
+ten times more, or with a loop capturing the window back to back, and the load average read each
+second (runs 47155490284, 47159348418, 47163186079 and 47172541900):
+
+| Beside the scenarios | Load average | Captures | Failed |
+| --- | --- | --- | --- |
+| Nothing | (not read) | 2,800, the slowest 0.8 s | none |
+| The `isolated_core` and `ios_input` tests, eight times over | up to 98 | 1 to 12 s in every `isolated_core` phase, mostly 0.1 to 0.2 s between | a step, after 2.0 s |
+| The same tests under `nice -n 20` | up to 113 | 1 to 12 s, as without | a step, after 7.1 s |
+| `just ios-check`, three times, building each time | up to 56 | up to 3.0 s while it compiles | none |
+| `just ios-check` once, as the job runs it, five jobs | (not read) | 341 beside it, up to 2.5 s, 2.1 s and 1.7 s | none |
+| `just test` | up to 91 | up to 7.8 s while it builds and tests | none |
+
+The capture takes CPU in WindowServer, in the capture service and in `screencapture`. On the
+runner's 3 cores, saturated, it takes seconds, and some of the time it fails. Lowering the tests'
+priority doesn't give the time back. There is nothing to wait for in the window, which is drawn
+and on screen, so the scenarios run last, alone, as in ticket 090's "one after another" variant.
+A warm run took 9 m 29 s that way (47176325698), against about 7 minutes beside the tests.
+
+An in-between was measured too: the scenarios beside `just ios-check` alone, which only compiles,
+then `just test` after both (run 47178709672, the whole job five times). None of the 700 captures
+failed, and the job took 7 m 43 s to 8 m 57 s warm, 8 m 32 s in the middle. But beside
+`just ios-check` the slowest captures took 2.5 s, 2.1 s and 1.7 s, past the 2.0 s after which a step
+had failed, so the scenarios stay alone. Alone, one capture of 3,100 took 2.9 s (the first of
+`17-terminal`) and none failed.
+

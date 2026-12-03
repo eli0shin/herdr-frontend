@@ -38,13 +38,15 @@ It needs:
   isolated core gives it a scratch `XDG_RUNTIME_DIR`.
 
 A full run takes about ten minutes. Windows open and close on your display while it runs. Leave
-them uncovered: macOS stops drawing a window that is hidden. A tiling window manager (AeroSpace)
+them uncovered: macOS stops drawing a window that is hidden. Run it with the cores free, too: on
+a machine saturated by a build or `just test`, a capture can take seconds and fail with "could
+not create image from window" (`docs/ci.md` "After ticket 103"). A tiling window manager (AeroSpace)
 may tile the Herdr app window, so its screenshots can be a different size from Horde's.
 
 ## On CI
 
 `ci.yml` runs `just e2e --app frontend` on every PR that can affect the scenarios (`docs/ci.md` "Work avoidance"), on a macOS 27 runner (Apple silicon, the
-`xcode-27` image, in the `macos` job, beside its `just test` and `just ios-check`; `docs/ci.md`) and on Linux (the
+`xcode-27` image, in the `macos` job, after its `just test` and `just ios-check`, alone; `docs/ci.md`) and on Linux (the
 `e2e (linux)` job), with the pinned `hc` (`HERDR_TEST_HC`). Herdr app isn't on the runners, so CI never compares: it checks
 that Horde opens on each seeded core, does every step, captures every step, and shows
 what each `expect` asks for. Any of those failing fails the job.
