@@ -1,0 +1,447 @@
+{
+  "note": "Real: v0.5.2's version run 47129391986, attempt 2, whose re-run `artifacts / ios` again never acquired: the second re-run.",
+  "run": {
+    "conclusion": "failure",
+    "event": "push",
+    "head_branch": "main",
+    "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986",
+    "id": 47129391986,
+    "name": "version",
+    "run_attempt": 2,
+    "run_number": 135,
+    "status": "completed",
+    "workflow_id": 433171163
+  },
+  "jobs": {
+    "total_count": 5,
+    "jobs": [
+      {
+        "id": 144358951846,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 2,
+        "node_id": "CR_kwDOV8fr7c8AAAAhnHbLpg",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144358951846",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144358951846",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "created_at": "2026-12-03T15:14:54Z",
+        "started_at": "2026-12-03T15:14:54Z",
+        "completed_at": "2026-12-03T15:29:58Z",
+        "name": "artifacts / ios",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144358951846",
+        "labels": [
+          "xcode-27"
+        ],
+        "runner_id": 0,
+        "runner_name": "",
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      },
+      {
+        "id": 144358953651,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 2,
+        "node_id": "CR_kwDOV8fr7c8AAAAhnHbSsw",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144358953651",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144358953651",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-03T15:14:54Z",
+        "started_at": "2026-12-03T14:40:36Z",
+        "completed_at": "2026-12-03T14:40:48Z",
+        "name": "version",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-03T14:40:37Z",
+            "completed_at": "2026-12-03T14:40:38Z"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-03T14:40:38Z",
+            "completed_at": "2026-12-03T14:40:40Z"
+          },
+          {
+            "name": "Run oven-sh/setup-bun@v2",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-03T14:40:40Z",
+            "completed_at": "2026-12-03T14:40:42Z"
+          },
+          {
+            "name": "install",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-03T14:40:42Z",
+            "completed_at": "2026-12-03T14:40:42Z"
+          },
+          {
+            "name": "versions agree",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-03T14:40:43Z",
+            "completed_at": "2026-12-03T14:40:43Z"
+          },
+          {
+            "name": "version PR or release",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-03T14:40:43Z",
+            "completed_at": "2026-12-03T14:40:45Z"
+          },
+          {
+            "name": "version check on the version PR",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 7,
+            "started_at": "2026-12-03T14:40:45Z",
+            "completed_at": "2026-12-03T14:40:45Z"
+          },
+          {
+            "name": "release tag",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-03T14:40:45Z",
+            "completed_at": "2026-12-03T14:40:45Z"
+          },
+          {
+            "name": "Post Run oven-sh/setup-bun@v2",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15,
+            "started_at": "2026-12-03T14:40:45Z",
+            "completed_at": "2026-12-03T14:40:46Z"
+          },
+          {
+            "name": "Post Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16,
+            "started_at": "2026-12-03T14:40:46Z",
+            "completed_at": "2026-12-03T14:40:46Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17,
+            "started_at": "2026-12-03T14:40:46Z",
+            "completed_at": "2026-12-03T14:40:46Z"
+          }
+        ],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144358953651",
+        "labels": [
+          "ubuntu-latest"
+        ],
+        "runner_id": 1000009324,
+        "runner_name": "GitHub Actions 1000009324",
+        "runner_group_id": null,
+        "runner_group_name": "GitHub Actions"
+      },
+      {
+        "id": 144358954325,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 2,
+        "node_id": "CR_kwDOV8fr7c8AAAAhnHbVVQ",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144358954325",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144358954325",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-03T15:14:54Z",
+        "started_at": "2026-12-03T14:40:50Z",
+        "completed_at": "2026-12-03T14:40:57Z",
+        "name": "artifacts / check",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-03T14:40:51Z",
+            "completed_at": "2026-12-03T14:40:52Z"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-03T14:40:52Z",
+            "completed_at": "2026-12-03T14:40:54Z"
+          },
+          {
+            "name": "release",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-03T14:40:54Z",
+            "completed_at": "2026-12-03T14:40:54Z"
+          },
+          {
+            "name": "Post Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-03T14:40:54Z",
+            "completed_at": "2026-12-03T14:40:55Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-03T14:40:55Z",
+            "completed_at": "2026-12-03T14:40:55Z"
+          }
+        ],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144358954325",
+        "labels": [
+          "ubuntu-latest"
+        ],
+        "runner_id": 1000009330,
+        "runner_name": "GitHub Actions 1000009330",
+        "runner_group_id": null,
+        "runner_group_name": "GitHub Actions"
+      },
+      {
+        "id": 144358955233,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 2,
+        "node_id": "CR_kwDOV8fr7c8AAAAhnHbY4Q",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144358955233",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144358955233",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-03T15:14:54Z",
+        "started_at": "2026-12-03T14:59:05Z",
+        "completed_at": "2026-12-03T15:14:11Z",
+        "name": "artifacts / macos",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-03T14:59:06Z",
+            "completed_at": "2026-12-03T14:59:07Z"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-03T14:59:07Z",
+            "completed_at": "2026-12-03T14:59:10Z"
+          },
+          {
+            "name": "toolchain",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-03T14:59:10Z",
+            "completed_at": "2026-12-03T14:59:20Z"
+          },
+          {
+            "name": "build, sign, notarize",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-03T14:59:20Z",
+            "completed_at": "2026-12-03T15:13:58Z"
+          },
+          {
+            "name": "upload",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-03T15:13:58Z",
+            "completed_at": "2026-12-03T15:14:01Z"
+          },
+          {
+            "name": "release notes and summary",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-03T15:14:01Z",
+            "completed_at": "2026-12-03T15:14:03Z"
+          },
+          {
+            "name": "Post Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-03T15:14:03Z",
+            "completed_at": "2026-12-03T15:14:04Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-03T15:14:04Z",
+            "completed_at": "2026-12-03T15:14:09Z"
+          }
+        ],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144358955233",
+        "labels": [
+          "xcode-27"
+        ],
+        "runner_id": 1000009347,
+        "runner_name": "GitHub Actions 1000009347",
+        "runner_group_id": null,
+        "runner_group_name": "GitHub Actions"
+      },
+      {
+        "id": 144359053173,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 2,
+        "node_id": "CR_kwDOV8fr7c8AAAAhnHhXdQ",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144359053173",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144359053173",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-03T15:15:02Z",
+        "started_at": "2026-12-03T14:40:59Z",
+        "completed_at": "2026-12-03T14:53:51Z",
+        "name": "artifacts / linux",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-03T14:41:00Z",
+            "completed_at": "2026-12-03T14:41:01Z"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-03T14:41:01Z",
+            "completed_at": "2026-12-03T14:41:03Z"
+          },
+          {
+            "name": "packages",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-03T14:41:03Z",
+            "completed_at": "2026-12-03T14:41:14Z"
+          },
+          {
+            "name": "toolchain",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-03T14:41:14Z",
+            "completed_at": "2026-12-03T14:41:24Z"
+          },
+          {
+            "name": "build",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-03T14:41:24Z",
+            "completed_at": "2026-12-03T14:53:45Z"
+          },
+          {
+            "name": "upload",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-03T14:53:45Z",
+            "completed_at": "2026-12-03T14:53:47Z"
+          },
+          {
+            "name": "release notes and summary",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-03T14:53:47Z",
+            "completed_at": "2026-12-03T14:53:49Z"
+          },
+          {
+            "name": "Post Run actions/checkout@v7",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14,
+            "started_at": "2026-12-03T14:53:49Z",
+            "completed_at": "2026-12-03T14:53:49Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15,
+            "started_at": "2026-12-03T14:53:49Z",
+            "completed_at": "2026-12-03T14:53:49Z"
+          }
+        ],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144359053173",
+        "labels": [
+          "ubuntu-24.04"
+        ],
+        "runner_id": 1000009331,
+        "runner_name": "GitHub Actions 1000009331",
+        "runner_group_id": null,
+        "runner_group_name": "GitHub Actions"
+      }
+    ]
+  },
+  "annotations": {
+    "144358951846": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/eli0shin/horde/blob/2cd9c257bb2a16095c4809b2a430718e605e1167/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "raw_details": ""
+      }
+    ]
+  },
+  "newest_run_id": 47129391986,
+  "expect": {
+    "action": "rerun-failed",
+    "jobs": [
+      "artifacts / ios"
+    ],
+    "reason": "failed jobs"
+  }
+}

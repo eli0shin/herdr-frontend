@@ -10,9 +10,10 @@ default:
 build:
     cargo build
 
-# Run the pin and version checks, fmt, clippy, the tests and the bindings check (CI runs it on Linux and macOS).
+# Run the pin and version checks, fmt, clippy, the tests, the bindings check and the CI scripts' tests (CI runs it on Linux and macOS).
 test: check-pins
     scripts/sync-version --check
+    python3 scripts/rerun_unacquired_test.py
     cargo fmt --all -- --check
     cargo clippy --all-targets --locked -- -D warnings
     cargo test --locked

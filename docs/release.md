@@ -157,7 +157,9 @@ One job per release halves the runners a release asks for; it doesn't remove the
 limit of 5 macOS jobs at a time per account isn't what cancelled those jobs: at most 3 ran at
 once that day. Its arm64 macOS pool sometimes doesn't hand a queued job a runner and cancels it
 about 15 minutes later with that message, while a job queued after it gets one at once. The
-remedy is re-running the job.
+remedy is re-running the job, which `rerun-unacquired.yml` does by itself, at most twice per run:
+when a `version` run finishes with a job cancelled that way, it re-runs the job, the
+release's even after a newer push to `main` (`docs/ci.md` "Jobs GitHub never started").
 
 The release notes are edited by two jobs, the `macos` job's **Install** section and the
 `linux-notes` job's **Install on Linux**. They share the concurrency group
