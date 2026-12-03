@@ -200,8 +200,9 @@ impl Terminal {
     /// [`Terminal::spawn`], with `urgent` called in place of `waker` for the first snapshot
     /// that answers a key press, an input method's commit or `send:` text ([`Terminal::input`]),
     /// or a click or release the program tracks (not the wheel or motion), if it comes within
-    /// [`Config::answer_within`] of it and the UI isn't waiting for it ([`Terminal::await_answer`]). Its
-    /// answer is output parsed after it, or the screen it changed itself (back to the bottom).
+    /// [`Config::answer_within`] of it and the UI isn't waiting for it
+    /// ([`Terminal::await_answer`]). Its answer is output parsed after it, or the screen it
+    /// changed itself (back to the bottom).
     /// One input wakes it at most once: output with no input, a flood included, never does.
     /// Rune's `AppHandle::wake_urgent` fits: that frame skips the display link's wait.
     pub fn spawn_urgent(config: Config, waker: Waker, urgent: Waker) -> Terminal {

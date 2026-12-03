@@ -62,7 +62,7 @@ pub struct Config {
     /// How long a program may hold its frame (synchronized output) before it shows anyway.
     pub render_hold_timeout: Duration,
     /// How soon after a key, a commit or a click a snapshot has to answer it to be urgent
-    /// ([`crate::ANSWER_WITHIN`]). Only a [`crate::Terminal`]'s worker uses it.
+    /// ([`crate::ANSWER_WITHIN`]). Only a [`crate::Terminal`] uses it.
     pub answer_within: Duration,
     /// The most bytes of kitty images each screen keeps; zero turns kitty graphics off. Images
     /// come only in the escape sequence itself: a herdr-core terminal's program may be on another
