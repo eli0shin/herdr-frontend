@@ -10,9 +10,10 @@
 //! keyboard, and a popup's or copy mode's own section while one is open. Each row is the key, then
 //! the action's title ([`crate::help::title`], the keys help's and palette's names), or a group:
 //! a key that leads to more keys, `+N keymaps`. Single keys first, then groups, each in
-//! which-key's order ([`order`]).
+//! which-key's order ([`order`]). A run of keys that does one thing in turn is one row
+//! ([`collapse`]): `1–9 ➜ Go to tab`, `h j k l ➜ Focus the pane`.
 
-use crate::action::Action;
+use crate::action::{Action, Direction};
 use crate::help;
 use crate::keys::{Chord, Context, Key, Keymap, Lookup, Mods, Press};
 
@@ -36,11 +37,12 @@ pub struct WhichKey {
     pub prefix: bool,
 }
 
-/// One key that can come next.
+/// One key that can come next, or a run of them ([`collapse`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     /// The key in Eli's syntax: the next chord after a prefix (`t`, `shift-q`, `ctrl-s`), or
-    /// the key held with the modifiers (`1`, `g`, `tab`).
+    /// the key held with the modifiers (`1`, `g`, `tab`). A run: its digits' range (`1–9`), or
+    /// its four direction keys (`h j k l`, `← ↓ ↑ →`), other modifiers written once before it.
     pub key: String,
     pub what: What,
 }
@@ -48,7 +50,7 @@ pub struct Row {
 /// What a row's key does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
-    /// Runs `action`, called `title`.
+    /// Runs `action`, called `title`. A run's is its first key's action and the run's title.
     Run { action: Action, title: String },
     /// Leads to `count` more bindings.
     Group { count: usize },
@@ -100,6 +102,21 @@ fn following(
     reachable: impl Fn(&Chord) -> bool,
     held: Mods,
 ) -> WhichKey {
+    WhichKey {
+        title: help::sequence(&keys.iter().map(|p| p.chord).collect::<Vec<_>>()),
+        rows: collapse(next_rows(keymap, contexts, keys, reachable, held)),
+        prefix: true,
+    }
+}
+
+/// [`following`]'s rows, each with its chord, runs not yet collapsed.
+fn next_rows(
+    keymap: &Keymap,
+    contexts: &[Context],
+    keys: &[Press],
+    reachable: impl Fn(&Chord) -> bool,
+    held: Mods,
+) -> Vec<(Chord, Row)> {
     let starts =
         |b: &[Chord]| b.len() > keys.len() && b.iter().zip(keys).all(|(c, p)| p.matches(c));
     let next = keymap
@@ -108,12 +125,7 @@ fn following(
         .filter(|b| contexts.contains(&b.context) && starts(&b.keys))
         .map(|b| b.keys[keys.len()])
         .filter(|c| reachable(c));
-    let rows = rows(keymap, contexts, keys, next, held);
-    WhichKey {
-        title: help::sequence(&keys.iter().map(|p| p.chord).collect::<Vec<_>>()),
-        rows,
-        prefix: true,
-    }
+    rows(keymap, contexts, keys, next, held)
 }
 
 /// Every binding in `contexts` whose first key is held with exactly `mods`.
@@ -123,10 +135,9 @@ pub fn held(keymap: &Keymap, contexts: &[Context], mods: Mods) -> WhichKey {
         .iter()
         .filter(|b| contexts.contains(&b.context) && b.keys[0].mods == mods)
         .map(|b| b.keys[0]);
-    let rows = rows(keymap, contexts, &[], first, mods);
     WhichKey {
         title: mods_name(mods),
-        rows,
+        rows: collapse(rows(keymap, contexts, &[], first, mods)),
         prefix: false,
     }
 }
@@ -141,14 +152,16 @@ pub fn mods_name(mods: Mods) -> String {
 /// runs, a longer one makes a group, and a key the terminal's program gets (or nothing) is left
 /// out. A shifted symbol bound both ways (`ctrl-g shift-1` and `ctrl-g !`, as `layout:eli`
 /// binds the agent rows) is one row, as it types (`!`). `held`: modifiers every chord in `next`
-/// is held with, left out of the rows' keys and their order. Sorted singles first, then groups.
+/// is held with, left out of the rows' keys and their order. Sorted singles first, then groups,
+/// each with its chord (`held` left out; a symbol bound both ways, the shifted key's,
+/// `shift-1` for `!`), for [`collapse`].
 fn rows(
     keymap: &Keymap,
     contexts: &[Context],
     keys: &[Press],
     next: impl Iterator<Item = Chord>,
     held: Mods,
-) -> Vec<Row> {
+) -> Vec<(Chord, Row)> {
     let unheld = |c: &Chord| {
         let m = c.mods;
         Chord::new(
@@ -205,7 +218,186 @@ fn rows(
         })
         .collect();
     rows.sort_by_key(|(a, sa, ra)| order(a, *sa, ra));
-    rows.into_iter().map(|(_, _, row)| row).collect()
+    rows.into_iter()
+        .map(|(chord, shifted, row)| (shifted.unwrap_or(chord), row))
+        .collect()
+}
+
+/// H, J, K and L, and the arrows, in the order a run of them shows: left, down, up, right.
+const DIRECTION_KEYS: [[Key; 4]; 2] = [
+    [
+        Key::Char('h'),
+        Key::Char('j'),
+        Key::Char('k'),
+        Key::Char('l'),
+    ],
+    [Key::Left, Key::Down, Key::Up, Key::Right],
+];
+
+/// The directions [`DIRECTION_KEYS`] go in.
+const DIRECTIONS: [Direction; 4] = [
+    Direction::Left,
+    Direction::Down,
+    Direction::Up,
+    Direction::Right,
+];
+
+/// Rows, sorted, with each run of keys that does one thing in turn made one row, where its
+/// first key's was (`docs/keys.md` "Which key"). `rows` pairs each row with its chord (held
+/// modifiers left out; a symbol bound both ways, the key it's shifted from). Two runs:
+///
+/// - **Digits** bound to a numbered action at their own numbers (0 for 10), two or more in a
+///   row: `1` to `9` on `tab.select:1` to `9` are `1–9 ➜ Go to tab`, `1` to `0` on the agent
+///   rows `1–9 · 0 ➜ Go to agent row`, and their shifted symbols as they type,
+///   `!–) ➜ Go to agent row` ([`numbered`]).
+/// - **H, J, K and L**, or the **arrows**, bound to one pane action's left, down, up and right:
+///   `h j k l ➜ Focus the pane` ([`directed`]).
+///
+/// A key bound to anything else keeps its own row and breaks the run.
+fn collapse(rows: Vec<(Chord, Row)>) -> Vec<Row> {
+    let action = |chord: Chord| {
+        rows.iter()
+            .find(|(c, _)| *c == chord)
+            .and_then(|(_, r)| match &r.what {
+                What::Run { action, .. } => Some(action),
+                What::Group { .. } => None,
+            })
+    };
+    let digit = |n: u8| Key::Char(char::from(b'0' + n % 10));
+    let typed = |chord: Chord| rows.iter().find(|(c, _)| *c == chord).map(|(_, r)| &r.key);
+    let mods = |c: &Chord| Chord::new(Key::Char('x'), c.mods).to_string();
+    // Each run's chords, its row, and whether that's been placed.
+    let mut runs: Vec<(Vec<Chord>, Row, bool)> = Vec::new();
+    for (chord, row) in &rows {
+        let What::Run { action: first, .. } = &row.what else {
+            continue;
+        };
+        let at = |key: Key| Chord::new(key, chord.mods);
+        if let Some((n, title, most)) = numbered(first)
+            && chord.key == digit(n)
+            && (n <= 1 || action(at(digit(n - 1))) != renumbered(first, n - 1).as_ref())
+        {
+            let mut last = n;
+            while last < most && action(at(digit(last + 1))) == renumbered(first, last + 1).as_ref()
+            {
+                last += 1;
+            }
+            if last > n {
+                let first_key = &row.key;
+                let key = if *first_key != chord.to_string() {
+                    // Symbols, as they type: the first and the last, other modifiers once.
+                    let last = typed(at(digit(last))).expect("the run's last key has a row");
+                    // (A shifted digit's symbol is never `-`.)
+                    let other = first_key.rfind('-').map_or("", |i| &first_key[..=i]);
+                    format!("{first_key}–{}", last.strip_prefix(other).unwrap_or(last))
+                } else if last == 10 {
+                    // 0 is 10, after 9, as the key hints write it.
+                    match n {
+                        9 => format!("{chord} · 0"),
+                        _ => format!("{chord}–9 · 0"),
+                    }
+                } else {
+                    format!("{chord}–{last}")
+                };
+                let what = What::Run {
+                    action: first.clone(),
+                    title: title.into(),
+                };
+                let chords = (n..=last).map(|m| at(digit(m))).collect();
+                runs.push((chords, Row { key, what }, false));
+            }
+        }
+        if let Some((Direction::Left, title)) = directed(first) {
+            for keys in DIRECTION_KEYS.iter().filter(|keys| keys[0] == chord.key) {
+                let all = keys
+                    .iter()
+                    .zip(DIRECTIONS)
+                    .all(|(key, d)| action(at(*key)) == turned(first, d).as_ref());
+                if all {
+                    let names = keys.iter().map(|key| match key {
+                        Key::Left => "←".to_owned(),
+                        Key::Down => "↓".to_owned(),
+                        Key::Up => "↑".to_owned(),
+                        Key::Right => "→".to_owned(),
+                        key => key.to_string(),
+                    });
+                    let key = format!(
+                        "{}{}",
+                        mods(chord).trim_end_matches('x'),
+                        names.collect::<Vec<_>>().join(" ")
+                    );
+                    let what = What::Run {
+                        action: first.clone(),
+                        title: title.clone(),
+                    };
+                    let chords = keys.iter().map(|key| at(*key)).collect();
+                    runs.push((chords, Row { key, what }, false));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (chord, row) in rows.iter() {
+        match runs
+            .iter_mut()
+            .find(|(chords, _, _)| chords.contains(chord))
+        {
+            Some((_, run, placed)) => {
+                if !*placed {
+                    *placed = true;
+                    out.push(run.clone());
+                }
+            }
+            None => out.push(row.clone()),
+        }
+    }
+    out
+}
+
+/// A numbered action's number, what a run of them is called, and its highest number:
+/// `tab.select:3` is 3, "Go to tab" (its title, `Tab 3`, without the number), up to 9.
+fn numbered(action: &Action) -> Option<(u8, &'static str, u8)> {
+    match action {
+        Action::TabSelect(n) => Some((*n, "Go to tab", 9)),
+        Action::SpaceSelect(n) => Some((*n, "Go to space", 9)),
+        Action::AgentSelect(n) => Some((*n, "Go to agent row", 10)),
+        _ => None,
+    }
+}
+
+/// The numbered `action` at number `n` instead.
+fn renumbered(action: &Action, n: u8) -> Option<Action> {
+    match action {
+        Action::TabSelect(_) => Some(Action::TabSelect(n)),
+        Action::SpaceSelect(_) => Some(Action::SpaceSelect(n)),
+        Action::AgentSelect(_) => Some(Action::AgentSelect(n)),
+        _ => None,
+    }
+}
+
+/// A pane action's direction, and its title without it: `pane.go:left` is left, "Focus the
+/// pane".
+fn directed(action: &Action) -> Option<(Direction, String)> {
+    let d = match action {
+        Action::PaneGo(d)
+        | Action::PaneNavigate(d)
+        | Action::PaneSwap(d)
+        | Action::PaneResize(d) => *d,
+        _ => return None,
+    };
+    let title = help::title(action).replacen(&format!(" {}", d.as_str()), "", 1);
+    Some((d, title))
+}
+
+/// The pane `action` in direction `d` instead.
+fn turned(action: &Action, d: Direction) -> Option<Action> {
+    match action {
+        Action::PaneGo(_) => Some(Action::PaneGo(d)),
+        Action::PaneNavigate(_) => Some(Action::PaneNavigate(d)),
+        Action::PaneSwap(_) => Some(Action::PaneSwap(d)),
+        Action::PaneResize(_) => Some(Action::PaneResize(d)),
+        _ => None,
+    }
 }
 
 /// Whether `shifted` (Shift and a symbol key, `shift-1`) looks like the key that types
@@ -224,10 +416,9 @@ fn typed_as(shifted: &Chord, typed: &Chord) -> bool {
 
 /// How many bindings a group leads to, as its levels show them.
 fn leaves(keymap: &Keymap, contexts: &[Context], keys: &[Press]) -> usize {
-    prefix(keymap, contexts, keys)
-        .rows
+    next_rows(keymap, contexts, keys, |_| true, Mods::NONE)
         .iter()
-        .map(|r| match r.what {
+        .map(|(_, r)| match r.what {
             What::Run { .. } => 1,
             What::Group { count } => count,
         })
@@ -279,6 +470,10 @@ mod tests {
             .iter()
             .map(|r| (r.key.clone(), r.what.label()))
             .collect()
+    }
+
+    fn label_of(w: &WhichKey, key: &str) -> Option<String> {
+        w.rows.iter().find(|r| r.key == key).map(|r| r.what.label())
     }
 
     fn mac() -> Keymap {
@@ -370,16 +565,15 @@ mod tests {
         assert_eq!(label("ctrl-l"), "Send \\u{c}");
         let outside = prefix(&k, Context::normal(false), &keys("ctrl-g"));
         assert!(outside.rows.iter().all(|r| r.key != "ctrl-l"));
-        // The agent rows `layout:eli` binds both ways show once, as they type.
-        assert_eq!(label("!"), "Agent row 1");
-        assert_eq!(label(")"), "Agent row 10");
+        // The agent rows `layout:eli` binds both ways show once, as they type, in one row.
+        assert_eq!(label("!–)"), "Go to agent row");
         let agents: Vec<&str> = w
             .rows
             .iter()
-            .filter(|r| r.what.label().starts_with("Agent row"))
+            .filter(|r| r.what.label().to_lowercase().contains("agent row"))
             .map(|r| r.key.as_str())
             .collect();
-        assert_eq!(agents, ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"]);
+        assert_eq!(agents, ["!–)"]);
         assert!(
             w.rows
                 .iter()
@@ -400,15 +594,16 @@ mod tests {
         assert!(!ctrl.prefix);
         let label =
             |w: &WhichKey, key: &str| w.rows.iter().find(|r| r.key == key).map(|r| r.what.label());
-        assert_eq!(label(&ctrl, "1").as_deref(), Some("Space 1"));
+        assert_eq!(label(&ctrl, "1–9").as_deref(), Some("Go to space"));
+        assert_eq!(label(&ctrl, "1"), None, "the digits are one row");
         assert_eq!(
             label(&ctrl, "tab").as_deref(),
             Some("Next tab / next agent on an agent's tab")
         );
-        // `layout:eli`'s Ctrl+H, not `global`'s or the terminal's pass-through.
+        // `layout:eli`'s Ctrl+H/J/K/L, not `global`'s or the terminal's pass-through, one row.
         assert_eq!(
-            label(&ctrl, "h").as_deref(),
-            Some("Focus the pane left (Neovim-aware)")
+            label(&ctrl, "h j k l").as_deref(),
+            Some("Focus the pane (Neovim-aware)")
         );
         // The prefix is a group, after the single keys.
         let g = ctrl.rows.iter().position(|r| r.key == "g").unwrap();
@@ -426,22 +621,211 @@ mod tests {
             Some("Previous tab / previous agent")
         );
         assert_eq!(label(&ctrl_shift, "1"), None);
+        assert_eq!(label(&ctrl_shift, "1–9"), None);
         let cmd = held(&k, Context::normal(false), mods("cmd"));
         assert_eq!(label(&cmd, "t").as_deref(), Some("New tab"));
+        assert_eq!(label(&cmd, "1–9").as_deref(), Some("Go to tab"));
+        // Cmd+0 resets the zoom: not a tab, so its own row.
+        assert_eq!(label(&cmd, "0").as_deref(), Some("Reset zoom"));
         assert_eq!(label(&cmd, "/").as_deref(), Some("Keys help"));
         // Ordered by the key alone: letters and digits before symbols, groups last.
         let order: Vec<&str> = ctrl.rows.iter().map(|r| r.key.as_str()).collect();
-        assert_eq!(
-            order,
-            [
-                "1", "2", "3", "4", "5", "6", "7", "8", "9", "h", "j", "k", "l", "v", ";", "tab",
-                "g"
-            ]
-        );
+        assert_eq!(order, ["1–9", "h j k l", "v", ";", "tab", "g"]);
         let alt_shift = held(&k, Context::normal(false), mods("alt-shift"));
         assert_eq!(
-            label(&alt_shift, "h").as_deref(),
-            Some("Resize the pane left")
+            shown(&alt_shift),
+            [("h j k l", "Resize the pane")].map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+        // The arrows: Cmd+Alt focuses, Cmd+Alt+Shift swaps.
+        let cmd_alt = held(&k, Context::normal(false), mods("cmd-alt"));
+        assert_eq!(
+            label(&cmd_alt, "← ↓ ↑ →").as_deref(),
+            Some("Focus the pane")
+        );
+        assert_eq!(label(&cmd_alt, "h").as_deref(), Some("Hide others"));
+        let cmd_alt_shift = held(&k, Context::normal(false), mods("cmd-alt-shift"));
+        assert_eq!(
+            shown(&cmd_alt_shift),
+            [("← ↓ ↑ →", "Swap the pane")].map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+    }
+
+    #[test]
+    fn eli_s_tab_digits_after_the_prefix_are_one_row() {
+        let w = prefix(&mac(), Context::normal(true), &keys("ctrl-g"));
+        assert!(
+            w.rows
+                .iter()
+                .all(|r| !r.key.starts_with(|c: char| c.is_ascii_digit()) || r.key == "1–9"),
+            "{:?}",
+            shown(&w)
+        );
+        assert_eq!(w.rows[0].key, "1–9", "where 1 was");
+        assert_eq!(
+            w.rows[0].what,
+            What::Run {
+                action: Action::TabSelect(1),
+                title: "Go to tab".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_rebound_digit_keeps_its_row_and_splits_the_run() {
+        let k = Keymap::from_json(
+            r#"{"global": {
+                "ctrl-g 1": "tab.select:1", "ctrl-g 2": "tab.select:2", "ctrl-g 3": "tab.select:3",
+                "ctrl-g 4": "tab.select:4", "ctrl-g 5": "tab.select:5", "ctrl-g 6": "tab.select:6",
+                "ctrl-g 7": "tab.select:7", "ctrl-g 8": "tab.select:8", "ctrl-g 9": "tab.select:9"
+            },
+            "layout:eli": {"ctrl-g 5": "tab.new"}}"#,
+        )
+        .unwrap();
+        let w = prefix(&k, Context::normal(false), &keys("ctrl-g"));
+        assert_eq!(
+            shown(&w),
+            [("1–4", "Go to tab"), ("5", "New tab"), ("6–9", "Go to tab"),]
+                .map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+    }
+
+    #[test]
+    fn only_digits_at_their_own_numbers_in_one_family_collapse() {
+        let k = Keymap::from_json(
+            r#"{"global": {
+                "ctrl-g 1": "tab.select:1", "ctrl-g 2": "tab.select:2",
+                "ctrl-g 3": "space.select:3", "ctrl-g 4": "space.select:4",
+                "ctrl-g 6": "tab.select:6",
+                "ctrl-g 7": "tab.select:8", "ctrl-g 8": "tab.select:9",
+                "ctrl-g ctrl-1": "tab.select:1", "ctrl-g ctrl-2": "tab.select:2",
+                "ctrl-g ctrl-3": "tab.select:3"
+            }}"#,
+        )
+        .unwrap();
+        let w = prefix(&k, Context::normal(false), &keys("ctrl-g"));
+        assert_eq!(
+            shown(&w),
+            [
+                ("1–2", "Go to tab"),
+                ("3–4", "Go to space"),
+                ("6", "Tab 6"),
+                ("7", "Tab 8"),
+                ("8", "Tab 9"),
+                ("ctrl-1–3", "Go to tab"),
+            ]
+            .map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+    }
+
+    #[test]
+    fn agent_rows_collapse_as_they_type_and_a_rebound_one_splits_them() {
+        let mut agents = String::new();
+        for (n, symbol) in (1..=10).zip("!@#$%^&*()".chars()) {
+            let digit = n % 10;
+            agents += &format!(
+                r#""ctrl-g shift-{digit}": "agent.select:{n}", "ctrl-g {symbol}": "agent.select:{n}","#
+            );
+        }
+        let k = Keymap::from_json(&format!(
+            r#"{{"global": {{{agents} "ctrl-g ctrl-1": "agent.select:9",
+                "ctrl-g ctrl-0": "agent.select:10"}},
+                "layout:eli": {{"ctrl-g shift-4": "tab.new", "ctrl-g $": "tab.new"}}}}"#
+        ))
+        .unwrap();
+        let w = prefix(&k, Context::normal(false), &keys("ctrl-g"));
+        assert_eq!(
+            shown(&w),
+            [
+                ("!–#", "Go to agent row"),
+                ("$", "New tab"),
+                ("%–)", "Go to agent row"),
+                ("ctrl-1", "Agent row 9"),
+                ("ctrl-0", "Agent row 10"),
+            ]
+            .map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+        // With other modifiers, written once.
+        let k = Keymap::from_json(
+            r#"{"global": {"alt-shift-1": "agent.select:1", "alt-!": "agent.select:1",
+                "alt-shift-2": "agent.select:2", "alt-@": "agent.select:2"}}"#,
+        )
+        .unwrap();
+        let w = prefix(&k, Context::normal(false), &[]);
+        assert_eq!(label_of(&w, "alt-!–@").as_deref(), Some("Go to agent row"));
+        assert_eq!(w.rows.len(), 2, "and the escape hatch: {:?}", shown(&w));
+        // With Shift armed, the digits, and 9 and 0 alone written as a pair.
+        let k = Keymap::from_json(
+            r#"{"global": {"ctrl-g shift-9": "agent.select:9", "ctrl-g shift-0": "agent.select:10"}}"#,
+        )
+        .unwrap();
+        let w = prefix_armed(&k, Context::normal(false), &keys("ctrl-g"), mods("shift"));
+        assert_eq!(
+            shown(&w),
+            [("9 · 0", "Go to agent row")].map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+    }
+
+    #[test]
+    fn hjkl_or_the_arrows_collapse_only_when_all_four_turn_one_action() {
+        let k = Keymap::from_json(
+            r#"{"global": {
+                "alt-h": "pane.go:left", "alt-j": "pane.go:down",
+                "alt-k": "pane.go:up", "alt-l": "pane.go:right",
+                "alt-left": "pane.resize:left", "alt-down": "pane.resize:down",
+                "alt-up": "pane.resize:up", "alt-right": "pane.resize:right",
+                "ctrl-h": "pane.go:left", "ctrl-j": "pane.go:down",
+                "ctrl-k": "pane.go:up", "ctrl-l": "pane.swap:right",
+                "ctrl-left": "pane.go:left", "ctrl-down": "pane.go:down",
+                "ctrl-up": "pane.go:up",
+                "cmd-h": "pane.go:right", "cmd-j": "pane.go:down",
+                "cmd-k": "pane.go:up", "cmd-l": "pane.go:left"
+            },
+            "layout:eli": {"ctrl-g shift-h": "pane.go:left", "ctrl-g shift-j": "pane.go:down",
+                "ctrl-g shift-k": "pane.go:up", "ctrl-g shift-l": "pane.go:right"}}"#,
+        )
+        .unwrap();
+        let alt = held(&k, Context::normal(false), mods("alt"));
+        assert_eq!(
+            shown(&alt),
+            [
+                ("h j k l", "Focus the pane"),
+                ("← ↓ ↑ →", "Resize the pane")
+            ]
+            .map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+        // One of the four on another action, or an arrow missing: each keeps its row.
+        let ctrl = held(&k, Context::normal(false), mods("ctrl"));
+        assert_eq!(
+            ctrl.rows.len(),
+            8,
+            "the seven keys and ctrl-g: {:?}",
+            shown(&ctrl)
+        );
+        assert_eq!(label_of(&ctrl, "l").as_deref(), Some("Swap the pane right"));
+        // The four on one action but in other directions don't either.
+        let cmd = held(&k, Context::normal(false), mods("cmd"));
+        assert_eq!(cmd.rows.len(), 4, "{:?}", shown(&cmd));
+        // After the prefix, with its other modifiers written once.
+        let w = prefix(&k, Context::normal(false), &keys("ctrl-g"));
+        assert_eq!(
+            shown(&w),
+            [("shift-h j k l", "Focus the pane")].map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_group_counts_every_key_of_a_run() {
+        let k = Keymap::from_json(
+            r#"{"global": {
+                "ctrl-g 1": "tab.select:1", "ctrl-g 2": "tab.select:2", "ctrl-g 3": "tab.select:3",
+                "ctrl-g t": "tab.new"
+            }}"#,
+        )
+        .unwrap();
+        let ctrl = held(&k, Context::normal(false), mods("ctrl"));
+        assert_eq!(
+            shown(&ctrl),
+            [("g", "+4 keymaps")].map(|(k, l)| (k.to_owned(), l.to_owned()))
         );
     }
 
@@ -468,19 +852,21 @@ mod tests {
         assert_eq!(label(&ctrl, "l").as_deref(), Some("Send \\u{c}"));
         assert_eq!(label(&ctrl, "t"), None, "ctrl-g ctrl-t is unbound");
         assert_eq!(ctrl.rows.len(), 2);
-        // ⌃G then shift: `q` is ctrl-g shift-q, and the digits are the agent rows.
+        // ⌃G then shift: `q` is ctrl-g shift-q, and the digits are the agent rows, one row with
+        // 0 for 10 as the key hints write it.
         let shift = shown("shift");
         assert_eq!(shift.title, "ctrl-g shift");
         assert_eq!(label(&shift, "q").as_deref(), Some("Close tab"));
-        assert_eq!(label(&shift, "1").as_deref(), Some("Agent row 1"));
-        assert_eq!(label(&shift, "0").as_deref(), Some("Agent row 10"));
+        assert_eq!(label(&shift, "1–9 · 0").as_deref(), Some("Go to agent row"));
+        assert_eq!(label(&shift, "1"), None);
+        assert_eq!(label(&shift, "0"), None);
         assert_eq!(label(&shift, "s"), None);
         // ⌃G alone: plain keys, and the capitals and symbols the keyboard types with Shift.
         let plain = shown("");
         assert_eq!(plain.title, "ctrl-g");
         assert_eq!(label(&plain, "s").as_deref(), Some("Space picker"));
         assert_eq!(label(&plain, "shift-q").as_deref(), Some("Close tab"));
-        assert_eq!(label(&plain, "!").as_deref(), Some("Agent row 1"));
+        assert_eq!(label(&plain, "!–)").as_deref(), Some("Go to agent row"));
         assert_eq!(label(&plain, "ctrl-s"), None);
     }
 

@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! ctrl-g
-//! 1   ➜      Tab 1
+//! 1–9 ➜      Go to tab
 //! t   ➜  +   New tab
 //! ...
 //! s   ➜      +3 keymaps
