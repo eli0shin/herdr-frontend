@@ -191,8 +191,8 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 /// A key bar modifier shows the which-key popup at once (`docs/keys.md` "Which key"): ⌃G armed
-/// lists ctrl-g's next keys, ctrl armed or latched its own; the key that spends it, or a tap that
-/// turns it off, closes it.
+/// lists ctrl-g's next keys (with ctrl armed too, those held with ctrl), ctrl armed or latched its
+/// own; the key that spends it, or a tap that turns it off, closes it.
 #[test]
 fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
     let (mut rt, _) = runtime("keybar-which-key");
@@ -217,6 +217,19 @@ fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
     tap(&mut rt, "keybar-ctrl");
     assert_eq!(title(&rt).as_deref(), Some("ctrl"));
     // The key it applies to spends it.
+    tap(&mut rt, "keybar-esc");
+    assert_eq!(title(&rt), None);
+    // ⌃G and ctrl together: the keys after ctrl-g held with ctrl, which `s` there sends.
+    tap(&mut rt, "keybar-prefix");
+    tap(&mut rt, "keybar-ctrl");
+    assert_eq!(title(&rt).as_deref(), Some("ctrl-g ctrl"));
+    let row_s = rt.elements().into_iter().any(|e| {
+        e.key
+            .as_deref()
+            .is_some_and(|k| k.starts_with("which-key-label-"))
+            && e.text.as_deref() == Some("New space in a picked folder")
+    });
+    assert!(row_s, "s: ctrl-g ctrl-s");
     tap(&mut rt, "keybar-esc");
     assert_eq!(title(&rt), None);
     // Shift alone shows nothing.

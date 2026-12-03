@@ -520,21 +520,30 @@ impl Model {
     }
 
     /// The which-key popup for modifiers armed on iOS's key bar, which apply to the next key
-    /// (`docs/ios.md` "Key bar"): at once, with no delay. An armed prefix (the bar's ⌃G, which
-    /// sends ctrl-g before the next key) shows ctrl-g's next keys, outside popups and copy mode;
-    /// else Cmd, Ctrl or Alt armed show their keys as holding them does. A prefix part-way
-    /// through or held modifiers ([`Model::which_key`]) come first.
+    /// (`docs/ios.md` "Key bar"): at once, with no delay. A prefix part-way through, or the bar's
+    /// ⌃G armed (it sends ctrl-g before the next key, outside popups and copy mode), lists the
+    /// keys that can follow it held with exactly the armed modifiers
+    /// ([`which_key::prefix_armed`]). Else held hardware modifiers ([`Model::which_key`]) come
+    /// first, then Cmd, Ctrl or Alt armed show their keys as holding them does.
     pub fn which_key_armed(&self, mods: Mods, prefix: bool, terminal: bool) -> Option<WhichKey> {
-        if let Some(popup) = self.which_key() {
-            return Some(popup);
-        }
-        let popup = if prefix && !self.mode.holds_keyboard() {
-            let ctrl_g = Press::new(Chord::ctrl('g'));
-            which_key::prefix(&self.keymap, Context::normal(terminal), &[ctrl_g])
-        } else if which_key::shows_held(mods) {
-            which_key::held(&self.keymap, self.held_contexts(terminal), mods)
-        } else {
-            return None;
+        let ctrl_g = Press::new(Chord::ctrl('g'));
+        let popup = match &self.mode {
+            Mode::Prefix { keys, terminal } => {
+                let mut keys = keys.clone();
+                if prefix {
+                    keys.push(ctrl_g);
+                }
+                let contexts = Context::normal(*terminal);
+                which_key::prefix_armed(&self.keymap, contexts, &keys, mods)
+            }
+            _ if self.held_shown().is_some() => return self.which_key(),
+            _ if prefix && !self.mode.holds_keyboard() => {
+                which_key::prefix_armed(&self.keymap, Context::normal(terminal), &[ctrl_g], mods)
+            }
+            _ if which_key::shows_held(mods) => {
+                which_key::held(&self.keymap, self.held_contexts(terminal), mods)
+            }
+            _ => return None,
         };
         Some(popup).filter(|w| !w.rows.is_empty())
     }

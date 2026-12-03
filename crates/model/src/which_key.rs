@@ -67,14 +67,48 @@ impl What {
 
 /// The keys that can follow `keys` in `contexts` (most specific first).
 pub fn prefix(keymap: &Keymap, contexts: &[Context], keys: &[Press]) -> WhichKey {
+    following(keymap, contexts, keys, |_| true, Mods::NONE)
+}
+
+/// The keys that can follow `keys` when the next key comes with `armed`, the iOS key bar's
+/// modifiers ([`crate::Model::which_key_armed`]): chords with exactly its Cmd, Ctrl and Alt, and
+/// with Shift when it's armed (without it a capital the keyboard types still carries Shift, so
+/// those stay). The armed modifiers are left out of the keys shown, as a held modifier's are
+/// ([`held`]), and named after the prefix in the title (`ctrl-g ctrl`).
+pub fn prefix_armed(
+    keymap: &Keymap,
+    contexts: &[Context],
+    keys: &[Press],
+    armed: Mods,
+) -> WhichKey {
+    let reachable = |c: &Chord| {
+        let m = c.mods;
+        (m.cmd, m.ctrl, m.alt) == (armed.cmd, armed.ctrl, armed.alt) && (m.shift || !armed.shift)
+    };
+    let mut popup = following(keymap, contexts, keys, reachable, armed);
+    if !armed.is_empty() {
+        popup.title = format!("{} {}", popup.title, mods_name(armed));
+    }
+    popup
+}
+
+/// The keys `reachable` keeps of those that can follow `keys`, with `held` left out of them.
+fn following(
+    keymap: &Keymap,
+    contexts: &[Context],
+    keys: &[Press],
+    reachable: impl Fn(&Chord) -> bool,
+    held: Mods,
+) -> WhichKey {
     let starts =
         |b: &[Chord]| b.len() > keys.len() && b.iter().zip(keys).all(|(c, p)| p.matches(c));
     let next = keymap
         .bindings()
         .iter()
         .filter(|b| contexts.contains(&b.context) && starts(&b.keys))
-        .map(|b| b.keys[keys.len()]);
-    let rows = rows(keymap, contexts, keys, next, Mods::NONE);
+        .map(|b| b.keys[keys.len()])
+        .filter(|c| reachable(c));
+    let rows = rows(keymap, contexts, keys, next, held);
     WhichKey {
         title: help::sequence(&keys.iter().map(|p| p.chord).collect::<Vec<_>>()),
         rows,
@@ -409,6 +443,45 @@ mod tests {
             label(&alt_shift, "h").as_deref(),
             Some("Resize the pane left")
         );
+    }
+
+    #[test]
+    fn an_armed_modifier_after_the_prefix_lists_only_the_keys_it_reaches() {
+        let k = mac();
+        let shown = |armed: &str| {
+            let armed = if armed.is_empty() {
+                Mods::NONE
+            } else {
+                mods(armed)
+            };
+            prefix_armed(&k, Context::normal(true), &keys("ctrl-g"), armed)
+        };
+        let label =
+            |w: &WhichKey, key: &str| w.rows.iter().find(|r| r.key == key).map(|r| r.what.label());
+        // ⌃G then ctrl: `s` sends ctrl-g ctrl-s, the new-space picker, not the space picker.
+        let ctrl = shown("ctrl");
+        assert_eq!(ctrl.title, "ctrl-g ctrl");
+        assert_eq!(
+            label(&ctrl, "s").as_deref(),
+            Some("New space in a picked folder")
+        );
+        assert_eq!(label(&ctrl, "l").as_deref(), Some("Send \\u{c}"));
+        assert_eq!(label(&ctrl, "t"), None, "ctrl-g ctrl-t is unbound");
+        assert_eq!(ctrl.rows.len(), 2);
+        // ⌃G then shift: `q` is ctrl-g shift-q, and the digits are the agent rows.
+        let shift = shown("shift");
+        assert_eq!(shift.title, "ctrl-g shift");
+        assert_eq!(label(&shift, "q").as_deref(), Some("Close tab"));
+        assert_eq!(label(&shift, "1").as_deref(), Some("Agent row 1"));
+        assert_eq!(label(&shift, "0").as_deref(), Some("Agent row 10"));
+        assert_eq!(label(&shift, "s"), None);
+        // ⌃G alone: plain keys, and the capitals and symbols the keyboard types with Shift.
+        let plain = shown("");
+        assert_eq!(plain.title, "ctrl-g");
+        assert_eq!(label(&plain, "s").as_deref(), Some("Space picker"));
+        assert_eq!(label(&plain, "shift-q").as_deref(), Some("Close tab"));
+        assert_eq!(label(&plain, "!").as_deref(), Some("Agent row 1"));
+        assert_eq!(label(&plain, "ctrl-s"), None);
     }
 
     #[test]

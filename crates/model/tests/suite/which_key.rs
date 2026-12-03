@@ -234,6 +234,34 @@ fn armed_key_bar_modifiers_show_at_once() {
     assert_eq!(w.title, "ctrl");
     let shift = Chord::parse("shift-x").unwrap().mods;
     assert_eq!(m.which_key_armed(shift, false, true), None);
+    // ⌃G and ctrl armed together: `s` sends ctrl-g ctrl-s, the new-space picker.
+    let w = m.which_key_armed(ctrl, true, true).expect("⌃G and ctrl");
+    assert_eq!(w.title, "ctrl-g ctrl");
+    assert_eq!(
+        label(&w, "s").as_deref(),
+        Some("New space in a picked folder")
+    );
+    assert_eq!(label(&w, "t"), None);
+    // ⌃G and shift: `q` closes the tab.
+    let w = m.which_key_armed(shift, true, true).expect("⌃G and shift");
+    assert_eq!(label(&w, "q").as_deref(), Some("Close tab"));
+    // A prefix from a hardware keyboard with ctrl armed on the bar: the same.
+    at(&mut m, 1.0, "ctrl-g");
+    let w = m
+        .which_key_armed(ctrl, false, true)
+        .expect("the prefix with ctrl armed");
+    assert_eq!(w.title, "ctrl-g ctrl");
+    assert_eq!(
+        label(&w, "s").as_deref(),
+        Some("New space in a picked folder")
+    );
+    // With nothing armed, the keys the on-screen keyboard reaches: no Ctrl.
+    let w = m
+        .which_key_armed(Mods::NONE, false, true)
+        .expect("the prefix");
+    assert_eq!(label(&w, "s").as_deref(), Some("Space picker"));
+    assert_eq!(label(&w, "ctrl-s"), None);
+    at(&mut m, 1.1, "escape");
     // In a popup, the bar's prefix lists nothing: popups take single keys.
     m.step(1.0, Action::Open(Popup::Palette));
     assert_eq!(m.which_key_armed(Mods::NONE, true, true), None);

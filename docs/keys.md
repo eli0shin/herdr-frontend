@@ -185,7 +185,11 @@ rows from the effective keymap; `view::which_key` draws them.
 - **iOS.** A hardware keyboard's modifiers are read as on the desktop (the host's
   `State::on_modifiers`). On the software key bar a modifier applies to the next key, so the
   popup shows at once: ⌃G armed lists `ctrl-g`'s next keys, and ctrl, opt or cmd armed or latched
-  list theirs (`Model::which_key_armed`). The key that spends it, or the tap that turns it off,
+  list theirs (`Model::which_key_armed`). With ⌃G and a modifier armed together, or a prefix
+  part-way through while one is, it lists the keys after the prefix held with exactly those
+  modifiers, which is what the next key sends: ⌃G and ctrl show `s` as the new-space picker
+  (`ctrl-g ctrl-s`), titled `ctrl-g ctrl`. Shift armed keeps only shifted keys; without it the
+  keyboard's capitals and symbols still reach them. The key that spends it, or the tap that turns it off,
   closes it.
 
 Scenes: `shell-which-key` (the prefix), `shell-which-key-held` (Ctrl held).
