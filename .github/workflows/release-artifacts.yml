@@ -140,9 +140,8 @@ jobs:
             exit 0
           fi
           rustup target add aarch64-apple-ios
-          # Inline rather than scripts/ci-background, which a tag run again by hand may predate.
-          # Its output goes to files here: the step below shows the log and passes the version and
-          # build on. The status is written to a temporary file and renamed into place, so that
+          # Inline, so a tag run again by hand needs no script from a later commit. Its output goes
+          # to files here: the step below shows the log and passes the version and build on. The status is written to a temporary file and renamed into place, so that
           # step never reads it half-written. The runner leaves it running until the job ends.
           dir=$RUNNER_TEMP/testflight
           mkdir -p "$dir"

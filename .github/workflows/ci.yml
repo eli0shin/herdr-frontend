@@ -117,12 +117,13 @@ jobs:
     # layers, the centered fonts), the iOS app, and the e2e scenarios in the runner's logged-in
     # desktop, where the window opens on its display.
     #
-    # The parts overlap instead of taking a runner each: `just test-build` builds the tests, which
-    # builds the scenarios' too, then `just e2e` starts in the background (scripts/ci-background)
-    # and runs while `just test` and `just ios-check` do. Cargo releases its build lock while tests
-    # run, and the tests open no windows. Each part has its own step, so the failing steps name the
-    # parts that failed; each runs even if the one before it failed, except the scenarios, which
-    # need the build.
+    # The parts run one after another: `just test-build` builds the tests, which builds the
+    # scenarios' too, then `just test`, `just ios-check`, and `just e2e` last, alone on the runner.
+    # Beside `just test` or a build, the runner's 3 cores are saturated, ScreenCaptureKit takes
+    # seconds to capture the window, and now and then fails with "could not create image from
+    # window" (ticket 103, docs/ci.md "After ticket 103"). Each part has its own step, so the
+    # failing steps name the parts that failed; each runs even if the one before it failed, except
+    # the scenarios, which need the build.
     #
     # One cache, `macos-ios`, holds the macOS build and the iOS targets'. It has its own name, not
     # the old `macos` cache's: rust-cache saves only after a restore that missed, and main's runs
@@ -170,12 +171,6 @@ jobs:
         if: env.RUN_MACOS_TESTS == 'true' || env.RUN_MACOS_E2E == 'true'
         timeout-minutes: 30
         run: just test-build
-      - id: e2e
-        name: e2e (start)
-        # Builds nothing more: `just e2e` runs `cargo test --workspace --test e2e`, the same
-        # feature set as `just test`'s `cargo test`.
-        if: steps.build.outcome == 'success' && env.RUN_MACOS_E2E == 'true'
-        run: scripts/ci-background start e2e just e2e --app frontend
       - name: macos (just test)
         # As `check`, on Apple silicon, where the macOS-only code and tests run too.
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.RUN_MACOS_TESTS == 'true' }}
@@ -193,13 +188,14 @@ jobs:
         timeout-minutes: 30
         run: just ios-check
       - name: e2e (just e2e)
-        # Waits for the scenarios started above, shows their output, and fails if they did.
-        if: ${{ !cancelled() && steps.e2e.outcome == 'success' }}
+        # Builds nothing more: `just e2e` runs `cargo test --workspace --test e2e`, the same
+        # feature set as `just test`'s `cargo test`. Last, with nothing beside it (see above).
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.RUN_MACOS_E2E == 'true' }}
         timeout-minutes: 30
-        run: scripts/ci-background wait e2e
+        run: just e2e --app frontend
       - name: e2e report
         # The run's report, screenshots, trees and app logs (target/e2e/<run>/).
-        if: always() && steps.e2e.outcome == 'success'
+        if: ${{ always() && steps.build.outcome == 'success' && env.RUN_MACOS_E2E == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: e2e-macos

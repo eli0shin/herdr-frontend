@@ -142,8 +142,8 @@ on the other's. Then the .dmg builds, signs, notarizes and uploads in the foregr
 step `TestFlight (build, sign, upload)` waits for the background build, shows its log, and fails
 if it failed. Each part fails its own steps and neither stops the other: a failed TestFlight
 upload still uploads the .dmg and writes its notes, and a failed .dmg still uploads to
-TestFlight. The background build is started inline, not with `scripts/ci-background`, because a
-tag run again by hand may predate that script.
+TestFlight. The background build is started inline, in the step itself, so a tag run again by
+hand needs no script from a later commit.
 
 Measured cold on one `xcode-27` runner, from the same commit, without signing, notarization or
 the upload (run 47136891702): the two builds side by side took 22 m 08 s, one after the other

@@ -52,7 +52,6 @@ scripts/check_rune_pins.py                          linux macos
 scripts/sync-version                                linux macos
 scripts/check-tagged-build                          tagged-build
 scripts/headless-wayland                            linux-e2e
-scripts/ci-background                               macos-e2e
 scripts/bundle-ios                                  ios
 # The rerun-unacquired workflow's script, its tests and their fixtures: `just test` runs the tests,
 # plain Python that runs the same on both, so Linux's `check` runs them.
