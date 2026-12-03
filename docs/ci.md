@@ -38,6 +38,45 @@ in the scenarios' way. The step `e2e (just e2e)` waits for the scenarios, shows 
 fails if they failed, so each part still fails its own step: `build`, `macos (just test)`,
 `ios (just ios-check)`, `e2e (just e2e)`.
 
+## Jobs GitHub never started
+
+GitHub's arm64 macOS pool sometimes never hands a queued job a runner, and cancels it about 15
+minutes later with the annotation "The job was not acquired by Runner of type hosted even after
+multiple attempts" (ticket 102). It happened four times on 2026-12-02 and 03: `main`'s ci run
+47135279164, PR #173's `macos`, and the release runs 46913106434 and 47129391986 (twice). Each was
+re-run by hand, and each re-run got a runner.
+
+`.github/workflows/rerun-unacquired.yml` re-runs them. It starts when a `ci` or `version` run
+(the release, `docs/release.md`) finishes without passing, on PRs and `main` alike, and
+`scripts/rerun-unacquired` decides:
+
+- **Only a job that never started counts**: cancelled, with no runner, no steps, and that
+  annotation. A job that ran and failed, or was cancelled for anything else (a newer push's
+  concurrency, a person, a timeout), never starts a re-run, and the run stays as it is.
+- **Re-run failed jobs**, as the button does, when every failed job is one that never started.
+  When another job failed as well, only the jobs that never started are re-run (each with its
+  dependents), so the real failure stays.
+- **At most twice per run.** Attempts 1 and 2 may be re-run; attempt 3 is left failed.
+- **Not over a newer run.** A `ci` re-run joins its concurrency group and would cancel a newer
+  push's run, and the `version` job would version or tag from an older `main`, so neither is re-run
+  once a newer run of its workflow has started on the branch. The release's own jobs
+  (`artifacts / …`) build their tag, so they're re-run anyway.
+- **It waits for its own attempt.** GitHub starts no workflow for something `GITHUB_TOKEN` did, so
+  the attempt it starts may never start this workflow again. It waits for that attempt to finish
+  (up to 130 minutes, looking every minute) and looks at it the same way, which is how a second
+  re-run happens. Runs of it for the same run take turns, so if GitHub does start it for that
+  attempt, that run finds the attempt already handled.
+- **The job summary says what it did**: each job that never started, with its annotation, and what
+  it re-ran, or why it re-ran nothing.
+
+Its token has `actions: write` (reading and re-running the run), `checks: read` (a job's
+annotations are its check run's) and `contents: read` (checking out the script). A `workflow_run`
+workflow always runs from `main`, never from the run's commit or a PR, so a change to it takes
+effect once merged, and it can't be tried on a PR. Its tests take its place:
+`scripts/rerun_unacquired_test.py`, which `just test` runs, checks what it decides for the jobs and
+annotations API's JSON in `scripts/fixtures/rerun-unacquired/` (real runs', and cases built from
+them, each fixture saying which), and how it re-runs, waits and stops.
+
 ## Work avoidance
 
 A change runs only the work it can affect: a docs change runs nothing, an iOS-only change no

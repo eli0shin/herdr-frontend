@@ -30,6 +30,7 @@ scripts/ci-affected                                 all
 .github/workflows/changeset-check.yml               none
 .github/workflows/package-linux.yml                 none
 .github/workflows/release-artifacts.yml             none
+.github/workflows/rerun-unacquired.yml              none
 .github/workflows/version-check.yml                 none
 .github/workflows/version.yml                       none
 
@@ -53,6 +54,11 @@ scripts/check-tagged-build                          tagged-build
 scripts/headless-wayland                            linux-e2e
 scripts/ci-background                               macos-e2e
 scripts/bundle-ios                                  ios
+# The rerun-unacquired workflow's script, its tests and their fixtures: `just test` runs the tests,
+# plain Python that runs the same on both, so Linux's `check` runs them.
+scripts/rerun-unacquired                            linux
+scripts/rerun_unacquired_test.py                    linux
+scripts/fixtures/rerun-unacquired/**                linux
 # Every other script is run by hand or by a release (release-artifacts.yml), never by ci.yml.
 scripts/**                                          none
 

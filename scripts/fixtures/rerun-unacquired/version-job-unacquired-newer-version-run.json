@@ -1,0 +1,179 @@
+{
+  "note": "Built from run 47129391986's attempt 1: the `version` job itself never acquired, and a newer version run started since (made up id). Re-running it would version or tag from an older main.",
+  "run": {
+    "conclusion": "failure",
+    "event": "push",
+    "head_branch": "main",
+    "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986",
+    "id": 47129391986,
+    "name": "version",
+    "run_attempt": 1,
+    "run_number": 135,
+    "status": "completed",
+    "workflow_id": 433171163
+  },
+  "jobs": {
+    "total_count": 5,
+    "jobs": [
+      {
+        "id": 144334611028,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOV8fr7c8AAAAhmwNiVA",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144334611028",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144334611028",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "created_at": "2026-12-03T14:40:34Z",
+        "started_at": "2026-12-03T14:40:36Z",
+        "completed_at": "2026-12-03T14:40:48Z",
+        "name": "version",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144334611028",
+        "labels": [
+          "ubuntu-latest"
+        ],
+        "runner_id": 0,
+        "runner_name": "",
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      },
+      {
+        "id": 144334770288,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOV8fr7c8AAAAhmwXQcA",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144334770288",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144334770288",
+        "status": "completed",
+        "conclusion": "skipped",
+        "created_at": "2026-12-03T14:40:48Z",
+        "started_at": "2026-12-03T14:40:50Z",
+        "completed_at": "2026-12-03T14:40:57Z",
+        "name": "artifacts / check",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144334770288",
+        "labels": [
+          "ubuntu-latest"
+        ],
+        "runner_id": null,
+        "runner_name": null,
+        "runner_group_id": 0,
+        "runner_group_name": "GitHub Actions"
+      },
+      {
+        "id": 144334879021,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOV8fr7c8AAAAhmwd5LQ",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144334879021",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144334879021",
+        "status": "completed",
+        "conclusion": "skipped",
+        "created_at": "2026-12-03T14:40:57Z",
+        "started_at": "2026-12-03T14:40:57Z",
+        "completed_at": "2026-12-03T14:56:00Z",
+        "name": "artifacts / ios",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144334879021",
+        "labels": [
+          "xcode-27"
+        ],
+        "runner_id": null,
+        "runner_name": null,
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      },
+      {
+        "id": 144334879623,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOV8fr7c8AAAAhmwd7hw",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144334879623",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144334879623",
+        "status": "completed",
+        "conclusion": "skipped",
+        "created_at": "2026-12-03T14:40:57Z",
+        "started_at": "2026-12-03T14:40:59Z",
+        "completed_at": "2026-12-03T14:53:51Z",
+        "name": "artifacts / linux",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144334879623",
+        "labels": [
+          "ubuntu-24.04"
+        ],
+        "runner_id": null,
+        "runner_name": null,
+        "runner_group_id": 0,
+        "runner_group_name": "GitHub Actions"
+      },
+      {
+        "id": 144334884126,
+        "run_id": 47129391986,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/horde/actions/runs/47129391986",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOV8fr7c8AAAAhmweNHg",
+        "head_sha": "2cd9c257bb2a16095c4809b2a430718e605e1167",
+        "url": "https://api.github.com/repos/eli0shin/horde/actions/jobs/144334884126",
+        "html_url": "https://github.com/eli0shin/horde/actions/runs/47129391986/job/144334884126",
+        "status": "completed",
+        "conclusion": "skipped",
+        "created_at": "2026-12-03T14:40:58Z",
+        "started_at": "2026-12-03T14:59:05Z",
+        "completed_at": "2026-12-03T15:14:11Z",
+        "name": "artifacts / macos",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/horde/check-runs/144334884126",
+        "labels": [
+          "xcode-27"
+        ],
+        "runner_id": null,
+        "runner_name": null,
+        "runner_group_id": 0,
+        "runner_group_name": "GitHub Actions"
+      }
+    ]
+  },
+  "annotations": {
+    "144334611028": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/eli0shin/horde/blob/2cd9c257bb2a16095c4809b2a430718e605e1167/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "raw_details": ""
+      }
+    ]
+  },
+  "newest_run_id": 47199999999,
+  "expect": {
+    "action": "none",
+    "jobs": [
+      "version"
+    ],
+    "reason": "newer version run"
+  }
+}
