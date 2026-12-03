@@ -232,6 +232,20 @@ fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
     assert!(row_s, "s: ctrl-g ctrl-s");
     tap(&mut rt, "keybar-esc");
     assert_eq!(title(&rt), None);
+    // A hardware keyboard hides the bar, and its armed modifiers no longer apply: no popup.
+    tap(&mut rt, "keybar-ctrl");
+    assert_eq!(title(&rt).as_deref(), Some("ctrl"));
+    rt.state.ios_hardware_keyboard(true);
+    frames(&mut rt, 2);
+    assert_eq!(title(&rt), None);
+    rt.state.ios_hardware_keyboard(false);
+    frames(&mut rt, 2);
+    assert_eq!(
+        title(&rt).as_deref(),
+        Some("ctrl"),
+        "back with the bar, as it was"
+    );
+    tap(&mut rt, "keybar-esc");
     // Shift alone shows nothing.
     tap(&mut rt, "keybar-shift");
     assert_eq!(title(&rt), None);

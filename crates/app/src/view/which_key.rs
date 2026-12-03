@@ -37,10 +37,12 @@ pub const ROW: f32 = 22.0;
 /// About how wide a key's character draws, for the keys' column: as wide as the longest key.
 const KEY_CHAR: f32 = 7.5;
 
-/// What the popup lists now, if it shows.
+/// What the popup lists now, if it shows. The key bar's armed modifiers count only while the bar
+/// shows: a hardware keyboard hides it and its keys never pass through it.
 pub fn shown(s: &State) -> Option<WhichKey> {
     let terminal = s.keyboard_surface().is_some();
-    match s.ios().filter(|ios| ios.keybar.active()) {
+    let bar = crate::ios::view::bar_shown(s);
+    match s.ios().filter(|ios| bar && ios.keybar.active()) {
         Some(ios) => {
             let (mods, prefix) = ios.keybar.armed();
             s.model.which_key_armed(mods, prefix, terminal)

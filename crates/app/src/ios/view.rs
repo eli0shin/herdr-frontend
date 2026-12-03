@@ -64,7 +64,7 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
 
 /// Whether the key bar shows: under a terminal, with the on-screen keyboard up or down, and no
 /// hardware keyboard connected (its keys are the bar's, and the terminal gets the rows).
-fn bar_shown(s: &State) -> bool {
+pub(crate) fn bar_shown(s: &State) -> bool {
     s.ios().is_some_and(|ios| !ios.hardware_keyboard) && s.keyboard_surface().is_some()
 }
 

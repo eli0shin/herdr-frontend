@@ -245,7 +245,8 @@ fn armed_key_bar_modifiers_show_at_once() {
     // ⌃G and shift: `q` closes the tab.
     let w = m.which_key_armed(shift, true, true).expect("⌃G and shift");
     assert_eq!(label(&w, "q").as_deref(), Some("Close tab"));
-    // A prefix from a hardware keyboard with ctrl armed on the bar: the same.
+    // A prefix part-way through while ctrl is latched on the bar, the next key coming from the
+    // on-screen keyboard: the same.
     at(&mut m, 1.0, "ctrl-g");
     let w = m
         .which_key_armed(ctrl, false, true)
