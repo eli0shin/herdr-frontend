@@ -65,20 +65,34 @@ jobs:
           test "v$(jq -r .version package.json)" = "$TAG"
           scripts/sync-version --check
 
-  # The release's macOS build: linking the app needs Apple's SDK, so it builds on a macOS runner,
-  # free for this public repository (docs/release.md "Where it builds"). ci.yml's macos job builds
-  # and tests PRs on the same runner and Xcode; only this one signs, notarizes and uploads the .dmg.
+  # Everything the release builds on a Mac, in one job so a release takes one macOS runner, never
+  # two (docs/release.md "One macOS runner"): the .dmg, built, signed, notarized and uploaded to the
+  # release, and the iOS and iPadOS app uploaded to TestFlight. Linking either needs Apple's SDK,
+  # so it builds on a macOS runner, free for this public repository (docs/release.md "Where it
+  # builds"). ci.yml's macos job builds and tests PRs on the same runner and Xcode; only this one
+  # signs, notarizes and uploads.
+  #
+  # The two builds run side by side: each spends most of its time in a fat-LTO step on one core,
+  # and the runner has three. The TestFlight build starts in the background from a second checkout
+  # of the tag, with a target folder of its own, so neither waits for Cargo's lock on the other's;
+  # its later step waits for it and fails if it failed. Each part fails its own steps and neither
+  # stops the other: a failed TestFlight upload still uploads the .dmg, and the reverse.
   macos:
     needs: check
     # GitHub's macOS 27 image on Apple silicon (there is no macos-27 label), with Xcode 27 as its
-    # default: its codesign, notarytool and stapler. ci.yml's macos job runs on it too.
+    # default: its codesign, notarytool and stapler, and the iOS SDK. ci.yml's macos job runs on it
+    # too.
     runs-on: xcode-27
-    # The signing secrets are this environment's. Its deployment branch policy allows only main,
-    # so a run from any other branch fails here instead of reaching them (docs/release.md "Signing").
+    # The signing secrets and the App Store Connect API key are this environment's. Its deployment
+    # branch policy allows only main, so a run from any other branch fails here instead of reaching
+    # them (docs/release.md "Signing").
     environment: signed-release
-    timeout-minutes: 120
+    # Each part has its own timeout, so one that hangs fails its step and the other still finishes;
+    # the job's is the cap on both.
+    timeout-minutes: 150
     permissions:
       contents: write # uploading to the release and editing its notes
+    # The linux-notes job's group: the two edit the release notes one at a time.
     concurrency:
       group: release-artifacts-${{ inputs.tag }}
       cancel-in-progress: false
@@ -89,16 +103,59 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag }}
+      - name: checkout for TestFlight
+        # The TestFlight build's own copy of the tag, so its target/ is its own.
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: testflight
       - name: toolchain
+        id: toolchain
         # The channel rust-toolchain.toml pins, for the runner's own aarch64-apple-darwin: the app
         # is Apple silicon only.
         run: |
           rustup toolchain install
           rustup show
+      - name: TestFlight (start)
+        id: testflight-start
+        # With the three secrets it starts the build, signing and upload in the background; with
+        # none it skips, with a notice (the release still ships); with some, scripts/ios-testflight
+        # fails, and its step below says so. A tag from before the script has no TestFlight build.
+        env:
+          TAG: ${{ inputs.tag }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        working-directory: testflight
+        run: |
+          set -euo pipefail
+          if [[ ! -x scripts/ios-testflight ]]; then
+            echo "::notice title=No TestFlight build::$TAG predates scripts/ios-testflight, so it has no TestFlight build."
+            echo "$TAG predates the TestFlight upload: no TestFlight build." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ -z $APP_STORE_CONNECT_API_KEY_ID && -z $APP_STORE_CONNECT_API_ISSUER_ID && -z $APP_STORE_CONNECT_API_KEY_P8 ]]; then
+            echo "::warning title=No TestFlight build::$TAG wasn't uploaded to TestFlight: the App Store Connect API key secrets are missing (scripts/bootstrap-testflight-secrets sets them)."
+            echo "$TAG wasn't uploaded to TestFlight: the App Store Connect API key secrets are missing." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          rustup target add aarch64-apple-ios
+          # Inline rather than scripts/ci-background, which a tag run again by hand may predate.
+          # Its output goes to files here: the step below shows the log and passes the version and
+          # build on. The status is written to a temporary file and renamed into place, so that
+          # step never reads it half-written. The runner leaves it running until the job ends.
+          dir=$RUNNER_TEMP/testflight
+          mkdir -p "$dir"
+          nohup bash -c 'scripts/ios-testflight >"$1/out" 2>"$1/log"; echo $? >"$1/status.tmp"; mv "$1/status.tmp" "$1/status"' \
+            bash "$dir" </dev/null >/dev/null 2>&1 &
+          echo "started=true" >> "$GITHUB_OUTPUT"
+          echo "scripts/ios-testflight: started in the background"
       - name: build, sign, notarize
         id: package
         # The same script `just package` runs. With the six secrets it signs with the Developer ID
         # and notarizes; with none it signs ad hoc; with some it fails.
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        timeout-minutes: 120
         env:
           DEVELOPMENT_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_BASE64 }}
           DEVELOPMENT_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_PASSWORD }}
@@ -108,6 +165,8 @@ jobs:
           NOTARY_APP_SPECIFIC_PASSWORD: ${{ secrets.NOTARY_APP_SPECIFIC_PASSWORD }}
         run: scripts/release-macos target/dist
       - name: upload
+        id: upload
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -117,6 +176,7 @@ jobs:
       - name: release notes and summary
         # The release notes get an install section, replaced on each run, that says whether the
         # download is notarized. The job summary says the same.
+        if: ${{ !cancelled() && steps.upload.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -165,53 +225,26 @@ jobs:
             echo
             echo "Uploaded \`$dmg\` and \`$dmg.sha256\` to $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)."
           } >> "$GITHUB_STEP_SUMMARY"
-
-  # The iOS and iPadOS app on TestFlight, for the team's internal testers (docs/release.md
-  # "TestFlight"): the same script `just testflight` runs, signing in with the App Store Connect
-  # API key instead of Xcode's account. Nothing goes on the GitHub Release.
-  ios:
-    needs: check
-    # Xcode 27 with the iOS SDK, as ci.yml's macos job builds the iOS app on.
-    runs-on: xcode-27
-    # The API key is this environment's, which only main can deploy to (docs/release.md "Signing").
-    environment: signed-release
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: refs/tags/${{ inputs.tag }}
-      - name: toolchain
-        run: |
-          rustup toolchain install
-          rustup target add aarch64-apple-ios
-          rustup show
-      - name: build, sign, upload
+      - name: TestFlight (build, sign, upload)
         id: testflight
-        # With the three secrets it builds, signs and uploads; with none it skips, with a notice
-        # (the release still ships); with some, scripts/ios-testflight fails. A tag from before the
-        # script has no TestFlight build.
-        env:
-          TAG: ${{ inputs.tag }}
-          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
-          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        # Waits for the background build started above, shows its log, and fails if it failed:
+        # the same script `just testflight` runs, signing in with the App Store Connect API key
+        # instead of Xcode's account. Nothing goes on the GitHub Release.
+        if: ${{ !cancelled() && steps.testflight-start.outputs.started == 'true' }}
+        timeout-minutes: 90
         run: |
           set -euo pipefail
-          if [[ ! -x scripts/ios-testflight ]]; then
-            echo "::notice title=No TestFlight build::$TAG predates scripts/ios-testflight, so it has no TestFlight build."
-            echo "$TAG predates the TestFlight upload: no TestFlight build." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [[ -z $APP_STORE_CONNECT_API_KEY_ID && -z $APP_STORE_CONNECT_API_ISSUER_ID && -z $APP_STORE_CONNECT_API_KEY_P8 ]]; then
-            echo "::warning title=No TestFlight build::$TAG wasn't uploaded to TestFlight: the App Store Connect API key secrets are missing (scripts/bootstrap-testflight-secrets sets them)."
-            echo "$TAG wasn't uploaded to TestFlight: the App Store Connect API key secrets are missing." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          scripts/ios-testflight | tee -a "$GITHUB_OUTPUT"
-      - name: summary
-        if: steps.testflight.outputs.build != ''
+          dir=$RUNNER_TEMP/testflight
+          tail -n +1 -f "$dir/log" &
+          tailer=$!
+          while [[ ! -f $dir/status ]]; do sleep 1; done
+          # tail shows what the script wrote last before it stops.
+          sleep 1
+          kill "$tailer"
+          cat "$dir/out" | tee -a "$GITHUB_OUTPUT"
+          exit "$(cat "$dir/status")"
+      - name: TestFlight summary
+        if: ${{ !cancelled() && steps.testflight.outputs.build != '' }}
         env:
           TAG: ${{ inputs.tag }}
           VERSION: ${{ steps.testflight.outputs.version }}
@@ -223,11 +256,11 @@ jobs:
             echo "Uploaded Horde $VERSION ($BUILD) for iPhone and iPad to App Store Connect. TestFlight offers it to the internal testers once Apple has processed it."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: xcodebuild log
-        if: failure()
+        if: ${{ failure() && (steps.testflight-start.outcome == 'failure' || steps.testflight.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
           name: testflight-xcodebuild-log
-          path: target/ios/testflight/xcodebuild.log
+          path: testflight/target/ios/testflight/xcodebuild.log
           if-no-files-found: ignore
 
   # The Linux x86_64 tarball (docs/release.md "Linux"). No secrets: nothing on Linux is signed.
@@ -237,10 +270,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
-      contents: write # uploading to the release and editing its notes
-    # The macos job's group: the two edit the release notes one at a time.
+      contents: write # uploading to the release
+    outputs:
+      tarball: ${{ steps.package.outputs.tarball }}
+    # A group of its own, so a run for the same tag (a redo by hand) waits for this one. Not the
+    # macos job's, which holds that for its whole build: the notes edit is the linux-notes job's.
     concurrency:
-      group: release-artifacts-${{ inputs.tag }}
+      group: release-artifacts-${{ inputs.tag }}-linux
       cancel-in-progress: false
       # Every job waits its turn: with the default queue a run for the same tag (a redo by hand)
       # would cancel the job still pending, as version.yml queues its runs.
@@ -280,13 +316,28 @@ jobs:
           TARBALL: ${{ steps.package.outputs.tarball }}
           SHA256: ${{ steps.package.outputs.sha256 }}
         run: gh release upload "$TAG" "$TARBALL" "$SHA256" --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The Linux tarball's install section in the release notes. A job of its own on the macos job's
+  # group, so the two never edit the notes at once (the second waits for the first), while the
+  # Linux build runs beside the macos job instead of waiting for it.
+  linux-notes:
+    needs: linux
+    if: needs.linux.outputs.tarball != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # editing the release notes
+    concurrency:
+      group: release-artifacts-${{ inputs.tag }}
+      cancel-in-progress: false
+      queue: max
+    steps:
       - name: release notes and summary
         # A Linux install section of its own, replaced on each run; the macos job's stays as it is.
-        if: steps.package.outputs.tarball != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-          TARBALL: ${{ steps.package.outputs.tarball }}
+          TARBALL: ${{ needs.linux.outputs.tarball }}
         run: |
           set -euo pipefail
           tarball=$(basename "$TARBALL")
