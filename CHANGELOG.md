@@ -1,5 +1,15 @@
 # herdr-frontend
 
+## 0.5.0
+
+### Minor Changes
+
+- [#177](https://github.com/eli0shin/horde/pull/177) [`b91d197`](https://github.com/eli0shin/horde/commit/b91d1978035792bdc91c502fb566f2f2309cc4d5) Thanks [@eli0shin](https://github.com/eli0shin)! - A which-key popup shows the keys you can press next, like which-key in Neovim, in the window's top right corner. Press the prefix (`ctrl-g`) and it lists every key that can follow, at once: press one to run it, Backspace to go back a level, or Esc to close. Hold Ctrl, Cmd or Alt on its own for a tenth of a second and it lists every key that goes with that modifier (with Shift held too, that combination's); let go and it closes. A quick tap or a Ctrl+C shows nothing, and Shift alone never does. Each row shows the key, the action's icon where Horde has one, and its name, the same name the keys help and palette use, so your `keys.json` changes show up there too. On iPhone and iPad, a modifier or ⌃G tapped on the key bar shows the popup at once, and a hardware keyboard's held modifiers work as on the Mac.
+
+### Patch Changes
+
+- [#176](https://github.com/eli0shin/horde/pull/176) [`01887f9`](https://github.com/eli0shin/horde/commit/01887f96d328dc12c4661e73c6b05acb0d82415f) Thanks [@eli0shin](https://github.com/eli0shin)! - A key that starts a sequence (`ctrl-g`) no longer gives up after a second: it waits for the next key however long you take, on the desktop and on iPhone and iPad. Esc cancels it, and the Esc doesn't reach the terminal.
+
 ## 0.4.1
 
 ### Patch Changes
