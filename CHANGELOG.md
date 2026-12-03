@@ -1,5 +1,11 @@
 # herdr-frontend
 
+## 0.5.1
+
+### Patch Changes
+
+- [#179](https://github.com/eli0shin/horde/pull/179) [`3dfb885`](https://github.com/eli0shin/horde/commit/3dfb885ae77e72ae40d3d94feb2e2911bf1a5c2d) Thanks [@eli0shin](https://github.com/eli0shin)! - The which-key popup lists a run of keys that does one thing in turn as one row: the tab digits after the prefix and with Cmd are `1–9 ➜ Go to tab`, Ctrl's space digits are `1–9 ➜ Go to space`, the agent rows after the prefix are `!–) ➜ Go to agent row` (`1–9 · 0` with Shift on the iOS key bar), and H/J/K/L or the arrows bound to one pane action's four directions are one row, such as `h j k l ➜ Focus the pane (Neovim-aware)` with Ctrl or `← ↓ ↑ → ➜ Focus the pane` with Cmd+Alt. A key your `keys.json` binds to something else keeps its own row.
+
 ## 0.5.0
 
 ### Minor Changes
