@@ -3,8 +3,8 @@
 Horde is versioned with [Changesets](https://changesets.dev), as Eli's other repos
 (eli0shin/repos, eli0shin/code-review-tui) are: each user-visible PR adds a changeset, a bot PR
 gathers them into a version bump and changelog, and merging that PR tags the version and creates
-its GitHub Release, and one macOS job builds, signs, notarizes and uploads the release's .dmg.
-Another uploads the iOS and iPadOS app to TestFlight. Everything else runs on `ubuntu-latest`.
+its GitHub Release, and one macOS job builds, signs, notarizes and uploads the release's .dmg
+and uploads the iOS and iPadOS app to TestFlight. Everything else runs on Linux.
 All of it is free: standard GitHub-hosted runners, macOS included, cost nothing in a public
 repository.
 
@@ -100,8 +100,8 @@ the release:
 - `horde-<version>-linux-x86_64.tar.gz` and its `.sha256`, from the `linux` job
   ([Linux](#linux)).
 
-Its `ios` job uploads the release's iOS and iPadOS app to TestFlight instead
-([TestFlight](#testflight)); nothing of it goes on the release.
+Its `macos` job also uploads the release's iOS and iPadOS app to TestFlight
+([TestFlight](#testflight)); nothing of that goes on the release.
 
 It takes the release's `tag` and runs:
 
@@ -122,6 +122,50 @@ and writes an **Install** section into the release notes, between
 `<!-- release-artifacts: install -->` markers that each run replaces. The section says whether the
 download is notarized, and the job summary says the same. The `macos` job needs `contents: write`
 for the upload and the notes edit, which `version.yml` grants the `artifacts` job.
+
+### One macOS runner
+
+A release takes one macOS runner, never two: the `macos` job builds the .dmg and the TestFlight
+upload, and the `linux` job builds the tarball beside it on its own Linux runner. Until ticket 102
+the TestFlight upload was an `ios` job of its own, also on `xcode-27`, and the two asked for a
+macOS runner at once. One of them waited, and twice GitHub cancelled the `ios` job after 15
+minutes without a runner ("The job was not acquired by Runner of type hosted even after multiple
+attempts": v0.4.1's run 46913106434 and v0.5.2's run 47129391986), so the TestFlight upload had to
+be run again by hand. `docs/ci.md` "Jobs" has the same rule for PRs.
+
+The two builds run side by side in the job, not one after the other. Each spends most of its
+time in one single-threaded step, the fat-LTO optimization and code generation of the final
+binary (`[profile.release]` has `lto = "fat"` and `codegen-units = 1`), and the runner has three
+cores. The TestFlight build starts first, in the background, from a second checkout of the tag
+(`testflight/`), so it has a target folder of its own and neither build waits for Cargo's lock
+on the other's. Then the .dmg builds, signs, notarizes and uploads in the foreground, and the
+step `TestFlight (build, sign, upload)` waits for the background build, shows its log, and fails
+if it failed. Each part fails its own steps and neither stops the other: a failed TestFlight
+upload still uploads the .dmg and writes its notes, and a failed .dmg still uploads to
+TestFlight. The background build is started inline, not with `scripts/ci-background`, because a
+tag run again by hand may predate that script.
+
+Measured cold on one `xcode-27` runner, from the same commit, without signing, notarization or
+the upload (run 47136891702): the two builds side by side took 22 m 08 s, one after the other
+24 m 46 s. Side by side reached about 0.8 GB of swap on the runner's 7 GB, and finished. The
+same build's time varies between runners: the macOS build took 6 m 40 s in v0.5.1's release and
+13 m 11 s in that run. End to end, v0.5.1's release (run 47116309879), the clean one before this,
+took 22 m 49 s with two macOS runners at once. v0.5.2's (run 47129391986) took 34 minutes and
+lost its TestFlight upload, which a third attempt redid.
+
+One job per release halves the runners a release asks for; it doesn't remove the wait. GitHub's
+limit of 5 macOS jobs at a time per account isn't what cancelled those jobs: at most 3 ran at
+once that day. Its arm64 macOS pool sometimes doesn't hand a queued job a runner and cancels it
+about 15 minutes later with that message, while a job queued after it gets one at once. The
+remedy is re-running the job.
+
+The release notes are edited by two jobs, the `macos` job's **Install** section and the
+`linux-notes` job's **Install on Linux**. They share the concurrency group
+`release-artifacts-<tag>`, so they never edit at once. Before ticket 102 the `linux` job held that
+group for its whole build, and in v0.5.1's run the `macos` job waited 13 minutes for it after its
+runner was free. Now the `linux` job builds and uploads under a group of its own
+(`release-artifacts-<tag>-linux`, so a run again by hand still waits for the running one), and
+only `linux-notes`, seconds long, waits for the `macos` job's group.
 
 ### Where it builds
 
@@ -231,8 +275,8 @@ environment's values, which take precedence over same-named repository secrets.
   in System Settings > Privacy & Security, or its quarantine attribute is removed. The release
   notes' Install section says, in bold, that it isn't notarized and how to open it, and the job
   summary and a warning annotation say it too.
-- **Some set:** the job fails and names the missing ones, rather than ship something other than
-  what was configured.
+- **Some set:** the step `build, sign, notarize` fails and names the missing ones, rather than
+  ship something other than what was configured. The TestFlight upload still runs.
 
 **Entitlements:** none. The entitlements file is an empty dictionary, explained in its comment: the
 app uses no JIT or unsigned executable memory, no DYLD variables, no plug-ins or other teams'
@@ -344,10 +388,12 @@ the release notes, between `<!-- release-artifacts: install-linux -->` markers, 
 one. It needs no secrets and no environment. It builds at the release's tag, so libghostty-vt's
 Zig build must not read our git state; CI's `tagged-build` job checks that on every PR
 that changes ghostty-vt-sys or what builds it (`docs/ci.md` "Work avoidance")
-([`terminal-rendering.md`](research/terminal-rendering.md) §1). It shares the `macos` job's
-concurrency group, so the two never edit the notes at once; the second waits for the first. A tag from before the Linux
-build, run again by hand, has no `scripts/release-linux`: the job uploads nothing and its summary
-says so.
+([`terminal-rendering.md`](research/terminal-rendering.md) §1). The **Install on Linux** section
+is written by the `linux-notes` job after it, on the `macos` job's concurrency group, so the two
+never edit the notes at once; the second waits for the first ([One macOS
+runner](#one-macos-runner)). A tag from before the Linux build, run again by hand, has no
+`scripts/release-linux`: the job uploads nothing, its summary says so, and `linux-notes` doesn't
+run.
 
 A release is the only time that job runs, so `package-linux.yml` runs the same script on every PR
 that changes what goes into the tarball (the script, the justfile, these two workflows, the Cargo
@@ -355,14 +401,15 @@ files, `assets/` and the license files), and uploads nothing.
 
 ### TestFlight
 
-`release-artifacts.yml`'s `ios` job uploads every release's iOS and iPadOS app to TestFlight,
-for the team's internal testers (`docs/ios.md` "TestFlight"). After the `check` job, on an
-`xcode-27` runner, it adds the `aarch64-apple-ios` target and runs `scripts/ios-testflight`, the
-script `just testflight` runs on a Mac: the release build of the app, an archive around it, and
-`xcodebuild -exportArchive`, which signs it with the team's cloud-managed Apple Distribution
-certificate and uploads it to App Store Connect. The build is the tag's version, its build
-number the UTC time of the build. The job summary gives both. On failure the job keeps
-`target/ios/testflight/xcodebuild.log` as the `testflight-xcodebuild-log` artifact.
+`release-artifacts.yml`'s `macos` job uploads every release's iOS and iPadOS app to TestFlight,
+for the team's internal testers (`docs/ios.md` "TestFlight"), beside the .dmg ([One macOS
+runner](#one-macos-runner)). In its `testflight/` checkout of the tag it adds the
+`aarch64-apple-ios` target and runs `scripts/ios-testflight`, the script `just testflight` runs on
+a Mac: the release build of the app, an archive around it, and `xcodebuild -exportArchive`, which
+signs it with the team's cloud-managed Apple Distribution certificate and uploads it to App Store
+Connect. The build is the tag's version, its build number the UTC time of the build. The job
+summary gives both. When it fails, the job keeps `testflight/target/ios/testflight/xcodebuild.log`
+as the `testflight-xcodebuild-log` artifact.
 
 On the runner, Xcode signs in with an App Store Connect API key, three more secrets of the
 `signed-release` environment, which `version.yml` passes by name like the others:
@@ -380,10 +427,11 @@ certificate or profile is a secret: Xcode makes or reuses the App Store profile 
 the certificate's key. `scripts/ios-testflight` writes the `.p8` to a file in a private temporary
 folder for `xcodebuild`, never on a command line, and removes it on exit.
 
-- **All three set:** it builds, signs and uploads. A failed signing or upload fails the job.
-- **None set:** the job builds nothing and uploads nothing. Its summary and a warning
-  annotation say the secrets are missing; the release's other downloads still ship.
-- **Some set:** the job fails and names them.
+- **All three set:** it builds, signs and uploads. A failed signing or upload fails the step
+  `TestFlight (build, sign, upload)`, and with it the job; the .dmg still ships.
+- **None set:** it builds nothing and uploads nothing. The job summary and a warning
+  annotation say the secrets are missing; the release's downloads still ship.
+- **Some set:** the step `TestFlight (build, sign, upload)` fails and names them.
 
 A tag from before `scripts/ios-testflight`, run again by hand, has no TestFlight build, and its
 summary says so. Running the workflow again for a tag uploads a new build of the same version
