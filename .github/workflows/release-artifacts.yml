@@ -29,7 +29,7 @@ on:
         required: false
       NOTARY_APP_SPECIFIC_PASSWORD:
         required: false
-      # The App Store Connect API key the ios job uploads to TestFlight with. Without them it
+      # The App Store Connect API key the macos job uploads to TestFlight with. Without them it
       # uploads nothing and says so.
       APP_STORE_CONNECT_API_KEY_ID:
         required: false
