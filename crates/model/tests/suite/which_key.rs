@@ -59,6 +59,9 @@ fn a_prefix_shows_its_next_keys_at_once() {
     assert_eq!(w.title, "ctrl-g");
     assert!(w.prefix);
     assert_eq!(label(&w, "t").as_deref(), Some("New tab"));
+    // The tab digits are one row.
+    assert_eq!(label(&w, "1–9").as_deref(), Some("Go to tab"));
+    assert_eq!(label(&w, "1"), None);
     // `layout:eli`'s ctrl-g n, and the terminal section's ctrl-g ctrl-l (a terminal has the
     // keyboard).
     assert_eq!(
@@ -123,10 +126,12 @@ fn a_modifier_held_alone_shows_its_keys_after_the_delay() {
     let w = m.which_key().expect("shown after the delay");
     assert_eq!(w.title, "ctrl");
     assert!(!w.prefix);
-    assert_eq!(label(&w, "1").as_deref(), Some("Space 1"));
+    // The space digits and the pane keys are a row each.
+    assert_eq!(label(&w, "1–9").as_deref(), Some("Go to space"));
+    assert_eq!(label(&w, "1"), None);
     assert_eq!(
-        label(&w, "h").as_deref(),
-        Some("Focus the pane left (Neovim-aware)")
+        label(&w, "h j k l").as_deref(),
+        Some("Focus the pane (Neovim-aware)")
     );
     assert_eq!(
         label(&w, "g").as_deref().map(|l| l.starts_with('+')),

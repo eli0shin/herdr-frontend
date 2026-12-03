@@ -122,10 +122,10 @@ fn ctrl_held_alone_shows_its_keys_after_100_ms_and_letting_go_closes_it() {
     frames(&mut rt, 6);
     assert!(element(&rt, "which-key").is_some(), "shown after 100 ms");
     assert_eq!(text(&rt, "which-key-title"), "ctrl");
-    assert_eq!(row(&rt, "1").as_deref(), Some("Space 1"));
+    assert_eq!(row(&rt, "1–9").as_deref(), Some("Go to space"));
     assert_eq!(
-        row(&rt, "h").as_deref(),
-        Some("Focus the pane left (Neovim-aware)")
+        row(&rt, "h j k l").as_deref(),
+        Some("Focus the pane (Neovim-aware)")
     );
     assert!(row(&rt, "g").is_some_and(|l| l.ends_with("keymaps")));
     assert!(
