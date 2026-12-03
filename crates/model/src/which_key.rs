@@ -153,7 +153,8 @@ pub fn mods_name(mods: Mods) -> String {
 /// out. A shifted symbol bound both ways (`ctrl-g shift-1` and `ctrl-g !`, as `layout:eli`
 /// binds the agent rows) is one row, as it types (`!`). `held`: modifiers every chord in `next`
 /// is held with, left out of the rows' keys and their order. Sorted singles first, then groups,
-/// each with its chord (`held` left out), for [`collapse`].
+/// each with its chord (`held` left out; a symbol bound both ways, the shifted key's,
+/// `shift-1` for `!`), for [`collapse`].
 fn rows(
     keymap: &Keymap,
     contexts: &[Context],
@@ -218,7 +219,7 @@ fn rows(
         .collect();
     rows.sort_by_key(|(a, sa, ra)| order(a, *sa, ra));
     rows.into_iter()
-        .map(|(chord, _, row)| (chord, row))
+        .map(|(chord, shifted, row)| (shifted.unwrap_or(chord), row))
         .collect()
 }
 
@@ -243,10 +244,12 @@ const DIRECTIONS: [Direction; 4] = [
 
 /// Rows, sorted, with each run of keys that does one thing in turn made one row, where its
 /// first key's was (`docs/keys.md` "Which key"). `rows` pairs each row with its chord (held
-/// modifiers left out). Two runs:
+/// modifiers left out; a symbol bound both ways, the key it's shifted from). Two runs:
 ///
-/// - **Digits** bound to a numbered action at their own numbers, two or more in a row: `1` to
-///   `9` on `tab.select:1` to `9` are `1–9 ➜ Go to tab` ([`numbered`]).
+/// - **Digits** bound to a numbered action at their own numbers (0 for 10), two or more in a
+///   row: `1` to `9` on `tab.select:1` to `9` are `1–9 ➜ Go to tab`, `1` to `0` on the agent
+///   rows `1–9 · 0 ➜ Agent row`, and their shifted symbols as they type, `!–) ➜ Agent row`
+///   ([`numbered`]).
 /// - **H, J, K and L**, or the **arrows**, bound to one pane action's left, down, up and right:
 ///   `h j k l ➜ Focus the pane` ([`directed`]).
 ///
@@ -260,7 +263,8 @@ fn collapse(rows: Vec<(Chord, Row)>) -> Vec<Row> {
                 What::Group { .. } => None,
             })
     };
-    let digit = |n: u8| Key::Char(char::from(b'0' + n));
+    let digit = |n: u8| Key::Char(char::from(b'0' + n % 10));
+    let typed = |chord: Chord| rows.iter().find(|(c, _)| *c == chord).map(|(_, r)| &r.key);
     let mods = |c: &Chord| Chord::new(Key::Char('x'), c.mods).to_string();
     // Each run's chords, its row, and whether that's been placed.
     let mut runs: Vec<(Vec<Chord>, Row, bool)> = Vec::new();
@@ -269,16 +273,32 @@ fn collapse(rows: Vec<(Chord, Row)>) -> Vec<Row> {
             continue;
         };
         let at = |key: Key| Chord::new(key, chord.mods);
-        if let Some((n, title)) = numbered(first)
+        if let Some((n, title, most)) = numbered(first)
             && chord.key == digit(n)
             && (n <= 1 || action(at(digit(n - 1))) != renumbered(first, n - 1).as_ref())
         {
             let mut last = n;
-            while last < 9 && action(at(digit(last + 1))) == renumbered(first, last + 1).as_ref() {
+            while last < most && action(at(digit(last + 1))) == renumbered(first, last + 1).as_ref()
+            {
                 last += 1;
             }
             if last > n {
-                let key = format!("{chord}–{last}");
+                let first_key = &row.key;
+                let key = if *first_key != chord.to_string() {
+                    // Symbols, as they type: the first and the last, other modifiers once.
+                    let last = typed(at(digit(last))).expect("the run's last key has a row");
+                    // (A shifted digit's symbol is never `-`.)
+                    let other = first_key.rfind('-').map_or("", |i| &first_key[..=i]);
+                    format!("{first_key}–{}", last.strip_prefix(other).unwrap_or(last))
+                } else if last == 10 {
+                    // 0 is 10, after 9, as the key hints write it.
+                    match n {
+                        9 => format!("{chord} · 0"),
+                        _ => format!("{chord}–9 · 0"),
+                    }
+                } else {
+                    format!("{chord}–{last}")
+                };
                 let what = What::Run {
                     action: first.clone(),
                     title: title.into(),
@@ -334,12 +354,13 @@ fn collapse(rows: Vec<(Chord, Row)>) -> Vec<Row> {
     out
 }
 
-/// A numbered action's number, and what a run of them is called: `tab.select:3` is 3, "Go to
-/// tab" (its title, `Tab 3`, without the number).
-fn numbered(action: &Action) -> Option<(u8, &'static str)> {
+/// A numbered action's number, what a run of them is called, and its highest number:
+/// `tab.select:3` is 3, "Go to tab" (its title, `Tab 3`, without the number), up to 9.
+fn numbered(action: &Action) -> Option<(u8, &'static str, u8)> {
     match action {
-        Action::TabSelect(n) => Some((*n, "Go to tab")),
-        Action::SpaceSelect(n) => Some((*n, "Go to space")),
+        Action::TabSelect(n) => Some((*n, "Go to tab", 9)),
+        Action::SpaceSelect(n) => Some((*n, "Go to space", 9)),
+        Action::AgentSelect(n) => Some((*n, "Agent row", 10)),
         _ => None,
     }
 }
@@ -349,6 +370,7 @@ fn renumbered(action: &Action, n: u8) -> Option<Action> {
     match action {
         Action::TabSelect(_) => Some(Action::TabSelect(n)),
         Action::SpaceSelect(_) => Some(Action::SpaceSelect(n)),
+        Action::AgentSelect(_) => Some(Action::AgentSelect(n)),
         _ => None,
     }
 }
@@ -543,16 +565,15 @@ mod tests {
         assert_eq!(label("ctrl-l"), "Send \\u{c}");
         let outside = prefix(&k, Context::normal(false), &keys("ctrl-g"));
         assert!(outside.rows.iter().all(|r| r.key != "ctrl-l"));
-        // The agent rows `layout:eli` binds both ways show once, as they type.
-        assert_eq!(label("!"), "Agent row 1");
-        assert_eq!(label(")"), "Agent row 10");
+        // The agent rows `layout:eli` binds both ways show once, as they type, in one row.
+        assert_eq!(label("!–)"), "Agent row");
         let agents: Vec<&str> = w
             .rows
             .iter()
             .filter(|r| r.what.label().starts_with("Agent row"))
             .map(|r| r.key.as_str())
             .collect();
-        assert_eq!(agents, ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"]);
+        assert_eq!(agents, ["!–)"]);
         assert!(
             w.rows
                 .iter()
@@ -697,6 +718,54 @@ mod tests {
     }
 
     #[test]
+    fn agent_rows_collapse_as_they_type_and_a_rebound_one_splits_them() {
+        let mut agents = String::new();
+        for (n, symbol) in (1..=10).zip("!@#$%^&*()".chars()) {
+            let digit = n % 10;
+            agents += &format!(
+                r#""ctrl-g shift-{digit}": "agent.select:{n}", "ctrl-g {symbol}": "agent.select:{n}","#
+            );
+        }
+        let k = Keymap::from_json(&format!(
+            r#"{{"global": {{{agents} "ctrl-g ctrl-1": "agent.select:9",
+                "ctrl-g ctrl-0": "agent.select:10"}},
+                "layout:eli": {{"ctrl-g shift-4": "tab.new", "ctrl-g $": "tab.new"}}}}"#
+        ))
+        .unwrap();
+        let w = prefix(&k, Context::normal(false), &keys("ctrl-g"));
+        assert_eq!(
+            shown(&w),
+            [
+                ("!–#", "Agent row"),
+                ("$", "New tab"),
+                ("%–)", "Agent row"),
+                ("ctrl-1", "Agent row 9"),
+                ("ctrl-0", "Agent row 10"),
+            ]
+            .map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+        // With other modifiers, written once.
+        let k = Keymap::from_json(
+            r#"{"global": {"alt-shift-1": "agent.select:1", "alt-!": "agent.select:1",
+                "alt-shift-2": "agent.select:2", "alt-@": "agent.select:2"}}"#,
+        )
+        .unwrap();
+        let w = prefix(&k, Context::normal(false), &[]);
+        assert_eq!(label_of(&w, "alt-!–@").as_deref(), Some("Agent row"));
+        assert_eq!(w.rows.len(), 2, "and the escape hatch: {:?}", shown(&w));
+        // With Shift armed, the digits, and 9 and 0 alone written as a pair.
+        let k = Keymap::from_json(
+            r#"{"global": {"ctrl-g shift-9": "agent.select:9", "ctrl-g shift-0": "agent.select:10"}}"#,
+        )
+        .unwrap();
+        let w = prefix_armed(&k, Context::normal(false), &keys("ctrl-g"), mods("shift"));
+        assert_eq!(
+            shown(&w),
+            [("9 · 0", "Agent row")].map(|(k, l)| (k.to_owned(), l.to_owned()))
+        );
+    }
+
+    #[test]
     fn hjkl_or_the_arrows_collapse_only_when_all_four_turn_one_action() {
         let k = Keymap::from_json(
             r#"{"global": {
@@ -783,19 +852,21 @@ mod tests {
         assert_eq!(label(&ctrl, "l").as_deref(), Some("Send \\u{c}"));
         assert_eq!(label(&ctrl, "t"), None, "ctrl-g ctrl-t is unbound");
         assert_eq!(ctrl.rows.len(), 2);
-        // ⌃G then shift: `q` is ctrl-g shift-q, and the digits are the agent rows.
+        // ⌃G then shift: `q` is ctrl-g shift-q, and the digits are the agent rows, one row with
+        // 0 for 10 as the key hints write it.
         let shift = shown("shift");
         assert_eq!(shift.title, "ctrl-g shift");
         assert_eq!(label(&shift, "q").as_deref(), Some("Close tab"));
-        assert_eq!(label(&shift, "1").as_deref(), Some("Agent row 1"));
-        assert_eq!(label(&shift, "0").as_deref(), Some("Agent row 10"));
+        assert_eq!(label(&shift, "1–9 · 0").as_deref(), Some("Agent row"));
+        assert_eq!(label(&shift, "1"), None);
+        assert_eq!(label(&shift, "0"), None);
         assert_eq!(label(&shift, "s"), None);
         // ⌃G alone: plain keys, and the capitals and symbols the keyboard types with Shift.
         let plain = shown("");
         assert_eq!(plain.title, "ctrl-g");
         assert_eq!(label(&plain, "s").as_deref(), Some("Space picker"));
         assert_eq!(label(&plain, "shift-q").as_deref(), Some("Close tab"));
-        assert_eq!(label(&plain, "!").as_deref(), Some("Agent row 1"));
+        assert_eq!(label(&plain, "!–)").as_deref(), Some("Agent row"));
         assert_eq!(label(&plain, "ctrl-s"), None);
     }
 

@@ -62,6 +62,8 @@ fn a_prefix_shows_its_next_keys_at_once() {
     // The tab digits are one row.
     assert_eq!(label(&w, "1–9").as_deref(), Some("Go to tab"));
     assert_eq!(label(&w, "1"), None);
+    // So are `layout:eli`'s agent rows, as they type.
+    assert_eq!(label(&w, "!–)").as_deref(), Some("Agent row"));
     // `layout:eli`'s ctrl-g n, and the terminal section's ctrl-g ctrl-l (a terminal has the
     // keyboard).
     assert_eq!(
