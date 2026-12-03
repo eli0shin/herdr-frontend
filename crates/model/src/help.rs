@@ -271,7 +271,7 @@ pub fn title(action: &Action) -> String {
             TerminalAction::Paste => "Paste".into(),
             TerminalAction::PasteImage => "Paste an image".into(),
             TerminalAction::SelectAll => "Select all".into(),
-            TerminalAction::Send(text) => format!("Send {}", text.escape_debug()),
+            TerminalAction::Send(text) => send_title(text),
         },
         Action::Popup(p) => match p {
             PopupAction::Up => "Up",
@@ -293,6 +293,52 @@ pub fn title(action: &Action) -> String {
         },
         other => other.to_string(),
     }
+}
+
+/// A `send:<text>` binding's title: what Eli's sequences do in the shell, else "Send" and the
+/// keys that type the text ([`typed_keys`]).
+fn send_title(text: &str) -> String {
+    match text {
+        "\u{c}" => "Clear screen".into(),
+        "\u{1b}b" => "Word back".into(),
+        "\u{1b}f" => "Word forward".into(),
+        "\u{17}" => "Delete word".into(),
+        "\u{1}" => "Line start".into(),
+        "\u{5}" => "Line end".into(),
+        "\u{15}" => "Delete to line start".into(),
+        _ => format!("Send {}", typed_keys(text)),
+    }
+}
+
+/// The keys that type `text`, in the key hints' style: a control byte as its key (`ctrl-l`,
+/// `esc`, `tab`, `enter`, `backspace`), a run of printable text as itself, each apart.
+fn typed_keys(text: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut run = String::new();
+    for c in text.chars() {
+        let key = match c {
+            '\t' => "tab".to_owned(),
+            '\r' => "enter".to_owned(),
+            '\u{1b}' => "esc".to_owned(),
+            '\u{7f}' => "backspace".to_owned(),
+            '\u{0}' => "ctrl-space".to_owned(),
+            '\u{1}'..='\u{1a}' => format!("ctrl-{}", char::from(b'a' + c as u8 - 1)),
+            '\u{1c}'..='\u{1f}' => format!("ctrl-{}", char::from(b'\\' + (c as u8 - 0x1c))),
+            c if c.is_control() => format!("U+{:04X}", c as u32),
+            c => {
+                run.push(c);
+                continue;
+            }
+        };
+        if !run.is_empty() {
+            parts.push(std::mem::take(&mut run));
+        }
+        parts.push(key);
+    }
+    if !run.is_empty() {
+        parts.push(run);
+    }
+    parts.join(" ")
 }
 
 #[cfg(test)]
@@ -360,10 +406,47 @@ mod tests {
         let clear = row(&rows, "send:\u{c}", Some("terminal"));
         assert_eq!(clear.keys, ["ctrl-g ctrl-l"]);
         assert_eq!(clear.group, "terminal");
-        assert_eq!(clear.title, "Send \\u{c}");
+        assert_eq!(clear.title, "Clear screen");
         let escape = row(&rows, "copy_mode.escape", Some("copy"));
         assert_eq!(escape.group, "copy mode");
         assert_eq!(escape.keys, ["escape"]);
+    }
+
+    #[test]
+    fn eli_send_bindings_say_what_they_do() {
+        let rows = rows(&mac());
+        for (key, name, title) in [
+            ("ctrl-g ctrl-l", "send:\u{c}", "Clear screen"),
+            ("alt-left", "send:\u{1b}b", "Word back"),
+            ("alt-right", "send:\u{1b}f", "Word forward"),
+            ("alt-backspace", "send:\u{17}", "Delete word"),
+            ("cmd-left", "send:\u{1}", "Line start"),
+            ("cmd-right", "send:\u{5}", "Line end"),
+            ("cmd-backspace", "send:\u{15}", "Delete to line start"),
+        ] {
+            let row = row(&rows, name, Some("terminal"));
+            assert_eq!(row.keys, [key]);
+            assert_eq!(row.title, title);
+        }
+        let linux = Keymap::from_json(crate::keys::ELI_LINUX_KEYS).unwrap();
+        for row in super::rows(&linux).iter().chain(&rows) {
+            assert!(!row.title.contains('\\'), "{row:?}");
+        }
+    }
+
+    #[test]
+    fn other_sends_are_titled_with_the_keys_that_type_them() {
+        let send = |text: &str| title(&Action::Terminal(TerminalAction::Send(text.into())));
+        assert_eq!(send("\u{b}"), "Send ctrl-k");
+        assert_eq!(send("\u{1b}d"), "Send esc d");
+        assert_eq!(send("\u{1b}"), "Send esc");
+        assert_eq!(send("ls -la\r"), "Send ls -la enter");
+        assert_eq!(send("\u{3}\u{3}"), "Send ctrl-c ctrl-c");
+        assert_eq!(send("a\tb\u{7f}"), "Send a tab b backspace");
+        assert_eq!(send("\u{0}\u{1c}\u{1f}"), "Send ctrl-space ctrl-\\ ctrl-_");
+        assert_eq!(send("\u{1b}[A"), "Send esc [A");
+        assert_eq!(send("\u{9b}"), "Send U+009B");
+        assert_eq!(send("é"), "Send é");
     }
 
     #[test]

@@ -70,7 +70,7 @@ fn a_prefix_shows_its_next_keys_at_once() {
         label(&w, "n").as_deref(),
         Some("Next tab / next agent on an agent's tab")
     );
-    assert_eq!(label(&w, "ctrl-l").as_deref(), Some("Send \\u{c}"));
+    assert_eq!(label(&w, "ctrl-l").as_deref(), Some("Clear screen"));
     // Pressing one runs it, and the popup goes with the prefix.
     at(&mut m, 10.2, "s");
     assert!(matches!(m.mode(), Mode::Popup(PopupState::List(l)) if l.popup == Popup::SpacePicker));
