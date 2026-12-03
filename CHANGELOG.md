@@ -1,5 +1,11 @@
 # herdr-frontend
 
+## 0.5.2
+
+### Patch Changes
+
+- [#181](https://github.com/eli0shin/horde/pull/181) [`3d6786b`](https://github.com/eli0shin/horde/commit/3d6786b06a673ede44a3052cfb72d70a381ef0f6) Thanks [@eli0shin](https://github.com/eli0shin)! - Restart to update checks for the latest release before it restarts. When a newer release came out after Horde downloaded the one it offered, it downloads the newer one and restarts onto that, so one click updates you to the latest release with one restart, not two. If the check fails or you're offline, it restarts onto the download it already has.
+
 ## 0.5.1
 
 ### Patch Changes
