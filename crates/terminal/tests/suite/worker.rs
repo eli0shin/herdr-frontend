@@ -726,7 +726,7 @@ fn the_ui_can_wait_for_the_echo_of_a_key_it_sent() {
 /// without waiting, even while a key sent just before still waits for its echo.
 #[test]
 fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
-    let (terminal, wakes) = spawn_urgent(config());
+    let (terminal, wakes) = spawn_urgent(in_time());
     terminal.write(b"\x1b[?1002h\x1b[?1006h".to_vec());
     started(&terminal, &wakes);
 
@@ -735,7 +735,8 @@ fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
     assert!(terminal.handled(PATIENCE));
     assert!(!terminal.await_answer(Duration::from_millis(1)));
 
-    // Within `ANSWER_WITHIN` of that key, the wheel and a drag go out: nothing new to wait for.
+    // While that key still waits for its answer, the wheel and a drag go out: nothing new to
+    // wait for. Waiting would last until the key's answer window ran out, the whole `PATIENCE`.
     let wheel = MouseEvent {
         action: MouseAction::Press,
         button: Some(MouseButton::WheelUp),
@@ -757,7 +758,7 @@ fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
         let start = Instant::now();
         assert!(!terminal.await_answer(PATIENCE));
         assert!(
-            start.elapsed() < terminal::ANSWER_WITHIN / 2,
+            start.elapsed() < PATIENCE / 2,
             "{:?} waited {:?}",
             event.action,
             start.elapsed()
