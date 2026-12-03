@@ -147,17 +147,36 @@ fn a_prefix_sequence_runs_from_the_focused_pane_and_never_reaches_it() {
 }
 
 #[test]
-fn a_prefix_times_out_and_plain_keys_type_again() {
+fn esc_cancels_a_prefix_and_a_prefix_waits_however_long() {
     let (mut rt, fake) = runtime();
     ch(&mut rt, "⌃", 'g');
+    press(&mut rt, "", Key::Escape);
+    assert_eq!(*rt.state.model.mode(), Mode::Normal);
+    ch(&mut rt, "", 't');
+    assert_eq!(
+        typed(&fake, "t1"),
+        [b"t".to_vec()],
+        "Esc reached nothing, and the next t is plain"
+    );
+
+    ch(&mut rt, "⌃", 'g');
     assert!(matches!(rt.state.model.mode(), Mode::Prefix { .. }));
-    for _ in 0..8 {
+    for _ in 0..50 {
         rt.invalidate();
         rt.frame(0.2);
     }
-    assert_eq!(*rt.state.model.mode(), Mode::Normal);
+    assert!(
+        matches!(rt.state.model.mode(), Mode::Prefix { .. }),
+        "no timeout: still waiting after 10 s"
+    );
+    let before = runs(&fake);
     ch(&mut rt, "", 't');
-    assert_eq!(typed(&fake, "t1"), [b"t".to_vec()]);
+    assert_eq!(runs(&fake), before + 1, "ctrl-g t: tab.new");
+    assert_eq!(
+        typed(&fake, "t1"),
+        [b"t".to_vec()],
+        "neither key reached the program"
+    );
 }
 
 #[test]

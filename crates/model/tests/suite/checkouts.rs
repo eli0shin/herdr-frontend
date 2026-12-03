@@ -172,7 +172,7 @@ fn a_repo_is_looked_up_again_after_a_minute_while_the_window_is_in_front() {
     let fx = drive(&mut m, &mut core, snapshot);
     assert!(fx.contains(&Effect::WakeAt(FALLBACK)), "{fx:?}");
     core.git.clear();
-    // An earlier wake (a prefix's timeout) takes the app's one timer: the fallback asks again.
+    // An earlier wake (another deadline's) takes the app's one timer: the fallback asks again.
     let fx = tick(&mut m, &mut core, FALLBACK - 1.0);
     assert!(core.git.is_empty());
     assert!(fx.contains(&Effect::WakeAt(FALLBACK)), "{fx:?}");

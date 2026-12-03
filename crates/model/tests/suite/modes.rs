@@ -61,8 +61,8 @@ fn a_prefix_waits_for_its_next_key_then_runs_the_sequence() {
     let fx = press(&mut m, "ctrl-g", true);
     assert!(fx.handled);
     assert!(
-        fx.list
-            .contains(&Effect::WakeAt(m.now() + model::mode::PREFIX_TIMEOUT))
+        fx.list.iter().all(|e| !matches!(e, Effect::WakeAt(_))),
+        "a prefix has no timeout to wake for"
     );
     assert!(matches!(m.mode(), Mode::Prefix { keys, .. } if keys.len() == 1));
     key(&mut m, &mut core, "s", true);
@@ -70,30 +70,41 @@ fn a_prefix_waits_for_its_next_key_then_runs_the_sequence() {
 }
 
 #[test]
-fn a_prefix_times_out_and_the_next_key_is_plain_again() {
+fn a_prefix_has_no_timeout() {
     let mut core = agents();
     let mut m = connected(&mut core);
-    // The app's clock comes with every input; ticks come only when a wake is due.
-    let fx = press_at(&mut m, 50.0, "ctrl-g", true);
-    assert!(fx.list.contains(&Effect::WakeAt(51.0)));
-    let fx = press_at(&mut m, 50.5, "t", true);
+    // The app's clock comes with every input; ticks come only when another wake is due.
+    press_at(&mut m, 50.0, "ctrl-g", true);
+    m.step(51.0, Event::Tick);
+    m.step(3600.0, Event::Tick);
+    assert!(matches!(m.mode(), Mode::Prefix { .. }), "still waiting");
+    let fx = press_at(&mut m, 7200.0, "t", true);
+    assert!(fx.handled, "the t is the sequence's, not the terminal's");
     assert!(
         fx.list.iter().any(|e| matches!(e, Effect::Call { .. })),
-        "in time: tab.new"
+        "ctrl-g t: tab.new, however long the wait"
     );
-    press_at(&mut m, 60.0, "ctrl-g", true);
-    m.step(60.9, Event::Tick);
-    assert!(matches!(m.mode(), Mode::Prefix { .. }), "not yet");
-    m.step(61.0, Event::Tick);
     assert_eq!(*m.mode(), Mode::Normal);
-    // A key that arrives after the timeout with no tick in between is plain too.
-    press_at(&mut m, 70.0, "ctrl-g", true);
-    let fx = press_at(&mut m, 75.0, "t", true);
-    assert!(!fx.handled, "a plain t goes to the terminal");
-    assert!(fx.list.iter().all(|e| !matches!(e, Effect::Call { .. })));
     // The clock never runs backwards.
     m.step(1.0, Event::Tick);
-    assert_eq!(m.now(), 75.0);
+    assert_eq!(m.now(), 7200.0);
+}
+
+#[test]
+fn esc_cancels_a_prefix_and_is_swallowed() {
+    let mut core = agents();
+    let mut m = connected(&mut core);
+    press(&mut m, "ctrl-g", true);
+    let fx = press(&mut m, "escape", true);
+    assert!(fx.handled, "the Esc doesn't reach the program");
+    assert!(fx.list.iter().all(|e| !matches!(e, Effect::Call { .. })));
+    assert_eq!(*m.mode(), Mode::Normal);
+    // The next key is plain again.
+    let fx = press(&mut m, "t", true);
+    assert!(!fx.handled, "a plain t goes to the terminal");
+    assert!(fx.list.iter().all(|e| !matches!(e, Effect::Call { .. })));
+    // With no prefix, Esc is the program's.
+    assert!(!press(&mut m, "escape", true).handled);
 }
 
 #[test]
@@ -876,11 +887,9 @@ fn every_binding_runs_in_every_mode() {
                 for chord in &binding.keys {
                     drive(&mut m, &mut core, Event::key(*chord, terminal));
                 }
-                core.now = 10.0;
-                drive(&mut m, &mut core, Event::Tick);
                 assert!(
                     !matches!(m.mode(), Mode::Prefix { .. }),
-                    "{setup:?} then {:?}: a prefix outlived its timeout",
+                    "{setup:?} then {:?}: a whole binding left a sequence part-way through",
                     binding.keys
                 );
                 let doc = core.doc(None);

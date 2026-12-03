@@ -96,9 +96,10 @@ on the `ctrl-g` sequences.
 
 ## Modes
 
-- **Prefix.** A key that starts longer bindings waits up to 1 s for the next one, until the
-  sequence runs, is dropped (an unbound sequence is swallowed whole) or times out. Nothing shows
-  the keys so far, as in Herdr app.
+- **Prefix.** A key that starts longer bindings waits for the next one however long it takes:
+  there is no timeout. The sequence runs, or is dropped (an unbound sequence is swallowed whole).
+  Esc cancels it and goes no further, so it never reaches the terminal. Nothing shows the keys so
+  far, as in Herdr app.
 - **Popup.** The file's `popup` keys come first, then the popup's own keys (§22 "Keys inside
   Eli's popups"), then one-key global bindings. `tab.close` and `pane.close` close the popup
   instead. Lists read ↑/↓, Ctrl+P/N, Page Up/Down (ten rows, `popup.page_up` and

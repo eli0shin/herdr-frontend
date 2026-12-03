@@ -14,20 +14,16 @@
 use crate::action::{Action, CopyAction, Popup, PopupAction};
 use crate::keys::{Chord, Key, Mods, Press};
 
-/// How long a prefix sequence waits for its next key, in seconds (GPUI's pending-keystroke
-/// timeout, which Herdr app's `ctrl-g` sequences use).
-pub const PREFIX_TIMEOUT: f64 = 1.0;
-
 /// Who has the keyboard.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Mode {
     /// Keys go through the keymap, and unbound ones to the focused terminal.
     #[default]
     Normal,
-    /// Part of a sequence: `keys` so far. At `due` (app clock, seconds) it is dropped.
+    /// Part of a sequence: `keys` so far. It waits for the next key however long it takes;
+    /// Esc cancels it.
     Prefix {
         keys: Vec<Press>,
-        due: f64,
     },
     Popup(PopupState),
     /// Copy mode in one terminal.
@@ -920,13 +916,7 @@ mod tests {
     #[test]
     fn only_popups_and_copy_mode_hold_the_keyboard() {
         assert!(!Mode::Normal.holds_keyboard());
-        assert!(
-            !Mode::Prefix {
-                keys: vec![],
-                due: 0.0
-            }
-            .holds_keyboard()
-        );
+        assert!(!Mode::Prefix { keys: vec![] }.holds_keyboard());
         assert!(Mode::Popup(list(Popup::Help)).holds_keyboard());
         assert!(Mode::Copy(CopyState::new("t")).holds_keyboard());
         assert_eq!(list(Popup::Help).popup(), Some(Popup::Help));
