@@ -30,7 +30,7 @@ fn main() {
         }
     }
     let code = format!(
-        "/// Every bundled icon, by its home-relative path.\npub const ICONS: &[(&str, &[u8])] = &[\n{}\n];\n",
+        "pub const ICONS: &[(&str, &[u8])] = &[\n{}\n];\n",
         lines.join("\n")
     );
     let out = Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join("icons.rs");

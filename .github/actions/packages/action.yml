@@ -34,7 +34,7 @@ runs:
         mkdir -p "$archives/partial"
         apt=(-o "Dir::Cache::Archives=$archives" -o APT::Keep-Downloaded-Packages=true)
         sudo apt-get update
-        # shellcheck disable=SC2086 # the package list splits into words on purpose
+        # shellcheck disable=SC2086
         sudo apt-get install -y --no-install-recommends "${apt[@]}" $PACKAGES
         sudo apt-get autoclean "${apt[@]}"
         sudo chown -R "$(id -u):$(id -g)" "$archives"

@@ -1,14 +1,11 @@
-// PROTOTYPE, throwaway (ticket 073). See the comment at the top of index.html.
 'use strict';
 
 const P = new URLSearchParams(location.search);
 const DEVICES = {
   'iphone-p': { w: 402, h: 874, kind: 'iphone', orient: 'p', name: 'iPhone portrait' },
   'iphone-l': { w: 874, h: 402, kind: 'iphone', orient: 'l', name: 'iPhone landscape' },
-  // Eli's iPad is an iPad mini (A17 Pro): 744×1133 pt. It's the iPad the layouts are designed for.
   'ipad-l': { w: 1133, h: 744, kind: 'ipad', orient: 'l', name: 'iPad mini landscape' },
   'ipad-p': { w: 744, h: 1133, kind: 'ipad', orient: 'p', name: 'iPad mini portrait' },
-  // Secondary: an 11-inch iPad, to check the layouts scale up.
   'ipad11-l': { w: 1210, h: 834, kind: 'ipad', orient: 'l', name: 'iPad 11" landscape' },
   'ipad11-p': { w: 834, h: 1210, kind: 'ipad', orient: 'p', name: 'iPad 11" portrait' },
 };
@@ -26,13 +23,10 @@ const RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 const SECTION = { blocked: 'Needs you', done: 'Done', working: 'Working', idle: 'Idle' };
 const LABELS = '1234567890asdfghjklqwertyuiopzxcvbnm';
 
-// A phone or iPad shows the prototype itself, full screen; a desktop browser shows a device frame.
 const REAL = matchMedia('(pointer: coarse)').matches && P.get('fill') !== '1';
 const FILL = REAL || P.get('fill') === '1';
 if (REAL) document.body.classList.add('realdev');
 if (P.get('fill') === '1') document.body.classList.add('shot');
-
-// ---------------------------------------------------------------- data
 
 let SPACES, TABS, TERMS, AGENTS, MACHINES, nextId;
 
@@ -124,8 +118,6 @@ function seed() {
   TERMS.a6 = agentTerm('a6', ['{c-cl|✳} {c-b|Claude Code}  {c-dim|~/code/ffs-mono-repo}', '', '{c-dim|>} review PR 92', '', '{c-green|●} Two comments left on the PR.', '  Nothing blocking.']);
 }
 
-// A TUI's box, drawn with a CSS border in ch units: the browser's fallback box-drawing glyphs
-// don't share the font's advance (the app draws them as cell sprites, as Ghostty does).
 function box(rows) { return ['{tbox|' + rows.join('¦') + '}']; }
 function shell(id, cwd, lines, user = '') {
   return { id, kind: 'shell', name: 'fish', cwd, user, lines: lines.slice(), input: '', last: '' };
@@ -133,8 +125,6 @@ function shell(id, cwd, lines, user = '') {
 function agentTerm(id, lines, ask = null, later = null) {
   return { id, kind: 'agent', name: id, lines: lines.slice(), input: '', ask, later };
 }
-
-// ---------------------------------------------------------------- state
 
 const S = {};
 function defaults() {
@@ -175,8 +165,6 @@ function ordered() {
 const needsCount = () => AGENTS.filter((a) => a.status === 'blocked').length;
 const mostUrgent = () => ordered().find((a) => a.status === 'blocked') || ordered().find((a) => a.status === 'done' && a.unseen);
 
-// ---------------------------------------------------------------- actions
-
 function openAgent(id) {
   const a = agentOf(id);
   leaveAgent(id);
@@ -187,7 +175,6 @@ function openAgent(id) {
   if (dev().kind === 'ipad' && dev().orient === 'p' && S.v !== 'C') S.sidebar = false;
 }
 function leaveAgent(next) {
-  // A viewed done agent stays in Done until you leave it (docs/sidebar.md "hold").
   if (S.held && S.held !== next) { const h = agentOf(S.held); if (h && h.status === 'done' && !h.unseen) h.status = 'idle'; S.held = null; }
 }
 function openTab(id) {
@@ -257,8 +244,6 @@ function copySelection() {
   S.sel = null; S.callout = null;
 }
 
-// ---------------------------------------------------------------- terminal input
-
 function promptLine(t) {
   const short = t.cwd.replace('~/code/', '~/c/');
   return `${t.user ? '{c-green|' + t.user + '}' : ''}{c-cyan|${short}} {c-mag|${spaceOf(spaceOfTerm(t.id))?.branch || 'main'}} {c-green|❯} `;
@@ -297,7 +282,6 @@ function termKey(tid, key) {
     else if (key.length === 1) t.input += key;
     return;
   }
-  // an agent
   const a = agentByTerm(tid);
   if (t.ask) {
     if (key === 'ArrowUp') t.ask.cur = (t.ask.cur + t.ask.opts.length - 1) % t.ask.opts.length;
@@ -348,8 +332,6 @@ function prefixKey(key) {
   }
 }
 
-// ---------------------------------------------------------------- markup helpers
-
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function plain(line) { return line.replace(/\{[\w-]+\|([^}]*)\}/g, '$1'); }
 function fmt(line) {
@@ -364,7 +346,6 @@ function fmt(line) {
   }
   return out + esc(line.slice(i));
 }
-// Lines hold raw text with {cls|text} markup; fmt escapes it as it draws.
 
 function mark(a, compact) {
   if (a.status === 'blocked') return compact ? '<span class="pill-needs">!</span>' : '<span class="pill-needs">Needs you</span>';
@@ -376,7 +357,7 @@ function progIcon(p, size = 14) { const g = PROG[p]; return `<span class="icon" 
 function termIcon(tid) { const a = agentByTerm(tid); return progIcon(a ? a.prog : TERMS[tid]?.kind === 'nvim' ? 'nvim' : 'fish'); }
 function termTitle(tid) { const a = agentByTerm(tid); if (a) return a.title; const t = TERMS[tid]; return t ? t.name : ''; }
 function tabTitle(tab, i) { return tab.name || String(i + 1); }
-function lift(hex) { // the space color lifted 28% toward #e8e8e8, as the Agents list draws it
+function lift(hex) {
   const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (232 - v) * 0.28));
   return `rgb(${c.join(',')})`;
 }
@@ -438,8 +419,6 @@ function termView(tid, opts = {}) {
     ${opts.head || ''}<div class="term" data-term="${tid}" style="--tfs:${fontSize()}px">${rows}</div>
     <button class="latest" data-act="latest" data-arg="${tid}" style="display:none">↓ Latest</button></div>`;
 }
-// The mini's points are about as small as an iPhone's (163 pt per inch, the iPhone about 153), so it
-// gets about the same size; an 11-inch iPad's points are bigger (132 per inch).
 function fontSize() { const d = dev(); return d.kind !== 'ipad' ? 12.5 : Math.min(d.w, d.h) > 800 ? 14 : 13; }
 
 function paneArea(splits) {
@@ -472,8 +451,6 @@ function attnButton() {
   return n ? `<button class="btn" data-act="urgent" title="Go to the agent that needs you"><span class="badge">! ${n}</span></button>` : '';
 }
 
-// ---------------------------------------------------------------- keyboard UI
-
 function kbArea(extra = '') {
   if (!S.kbOpen || S.kb !== 'soft') return '';
   const k = (label, key, cls = '') => `<button class="key ${cls}" data-act="key" data-arg="${esc(key)}">${label}</button>`;
@@ -491,8 +468,6 @@ function kbArea(extra = '') {
     <div class="kr"><button class="k f" data-act="digits">${S.digits ? 'ABC' : '123'}</button><button class="k sp" data-act="key" data-arg=" ">space</button><button class="k f" data-act="key" data-arg="Enter">return</button></div></div>`;
   return prefix + bar + soft;
 }
-
-// ---------------------------------------------------------------- overlays
 
 function bannerView() {
   if (!S.banner) return '';
@@ -568,8 +543,6 @@ function overlays() {
   return h + bannerView() + toastView() + calloutView();
 }
 
-// ---------------------------------------------------------------- variant A: desktop shell
-
 function variantA() {
   const d = dev();
   if (d.kind === 'ipad') {
@@ -598,10 +571,7 @@ function variantA() {
   const strip = `<div class="tabbar" style="height:36px;border-bottom:1px solid var(--line)">${a ? `<button class="tab compact on">${progIcon(a.prog)}<span class="ellip">${esc(a.title)}</span></button>` : ''}${tabPills(true)}<button class="btn" data-act="newtab">＋</button></div>`;
   return `<div class="col grow" style="position:relative">${top}${S.kbOpen && S.kb === 'soft' ? '' : strip}${paneArea(false)}</div>${drawerFull(drawer)}`;
 }
-// The drawer covers the whole screen, status bar included, so it renders outside .safe.
 function drawerFull(html) { S._drawer = html; return ''; }
-
-// ---------------------------------------------------------------- variant B: inbox
 
 function variantB() {
   const d = dev();
@@ -648,8 +618,6 @@ function bList(big) {
   return `${big ? `<div class="search" style="margin-top:0"><span>⌕</span><input id="q" placeholder="Search agents and terminals" value="${esc(S.query)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>` : ''}${agentList({ big, labels: false })}`;
 }
 
-// ---------------------------------------------------------------- variant C: terminal first
-
 function variantC() {
   const d = dev();
   const soft = S.kbOpen && S.kb === 'soft';
@@ -670,14 +638,11 @@ function variantC() {
   return `<div class="col grow">${top}${paneArea(false)}${dock}</div>`;
 }
 
-// ---------------------------------------------------------------- render
-
 const STAGE = document.getElementById('stage');
 let lastScroll = {};
 
 function render() {
   const d = dev();
-  // keep each terminal's place: at the bottom stays at the bottom
   document.querySelectorAll('.term').forEach((el) => { lastScroll[el.dataset.term] = { top: el.scrollTop, bottom: el.scrollHeight - el.scrollTop - el.clientHeight < 4 }; });
   const qFocused = document.activeElement && document.activeElement.id === 'q';
   S._drawer = ''; S._tabbar = '';
@@ -734,7 +699,6 @@ function afterRender(qFocused) {
   }
   const q = document.getElementById('q');
   if (q) {
-    // Typing re-renders only the list, so the field (and the on-screen keyboard) stays put.
     q.oninput = () => {
       S.query = q.value;
       if (S.overlay === 'palette') document.querySelector('.popup .alist').innerHTML = paletteRows();
@@ -825,8 +789,6 @@ function protoMenu() {
   document.body.appendChild(m);
 }
 
-// ---------------------------------------------------------------- events
-
 function act(name, arg) {
   switch (name) {
     case 'agent': openAgent(arg); break;
@@ -908,7 +870,6 @@ document.addEventListener('click', (e) => {
   act(el.dataset.act, el.dataset.arg);
 });
 
-// long-press selects a line; a horizontal swipe on a [data-swipe] header goes to the next agent
 let press = null;
 document.addEventListener('pointerdown', (e) => {
   const line = e.target.closest('.tl[data-tid]');
@@ -945,7 +906,6 @@ function keyName(e) {
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'q') return;
   if (e.target.id === 'realkbd') {
-    // printable keys and Backspace arrive as input events (so dictation and the on-screen keyboard work)
     const k = keyName(e);
     if (!k || ((k.length === 1 || k === 'Backspace') && !e.ctrlKey)) return;
     e.preventDefault(); termKey(S.pane, k); render(); return;
@@ -973,8 +933,6 @@ realkbd.addEventListener('blur', () => { setTimeout(() => { if (document.activeE
 
 addEventListener('resize', () => render());
 if (window.visualViewport) { visualViewport.addEventListener('resize', () => render()); visualViewport.addEventListener('scroll', () => render()); }
-
-// ---------------------------------------------------------------- scripts (for flows and screenshots)
 
 function runScript(script, reset) {
   if (reset) { seed(); defaults(); }

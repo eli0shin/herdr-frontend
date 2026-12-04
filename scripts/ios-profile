@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+(($# <= 1)) || { echo 'usage: scripts/ios-profile [udid]' >&2; exit 2; }
 [[ $(uname -s) == Darwin ]] || { echo 'ios-profile needs macOS with Xcode.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 

@@ -145,6 +145,8 @@ def long(cols):
 
 
 def main():
+    if sys.argv[1:] not in ([], ["long"]):
+        sys.exit("usage: python3 -I make.py [long]")
     if sys.argv[1:] == ["long"]:
         sys.stdout.write(long(shutil.get_terminal_size().columns))
         sys.stdout.flush()

@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+usage() {
+    echo "usage: scripts/ghostty-diff [--reuse] [SCREEN...]" >&2
+    echo "screens: colors boxes nvim nvim-checklist styles long long-20.4 images (default: all)" >&2
+    exit "$1"
+}
+case ${1:-} in -h | --help) usage 0 ;; esac
 reuse=false
 if [ "${1:-}" = "--reuse" ]; then
     reuse=true
@@ -76,7 +82,7 @@ for screen in "${screens[@]}"; do
                 ;;
             *)
                 echo "ghostty-diff: no screen named $screen" >&2
-                exit 2
+                usage 2
                 ;;
         esac
     fi

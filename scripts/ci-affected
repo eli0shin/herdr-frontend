@@ -240,7 +240,13 @@ def main():
     elif command == "check" and len(args) == 1:
         return check(rules)
     else:
-        print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+        print(
+            "usage: scripts/ci-affected files [PATH...]\n"
+            "       scripts/ci-affected diff BASE [HEAD]\n"
+            "       scripts/ci-affected check\n"
+            "       scripts/ci-affected github",
+            file=sys.stderr,
+        )
         return 2
     return 0
 

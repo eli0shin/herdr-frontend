@@ -17,8 +17,13 @@ license texts are in [licenses/](licenses/) unless another place is given.
 | ---- | ----------- | ------- |
 | `crates/app/src/view/terminal/sprite/raster.rs` | `src/painter.zig` `fill`, `src/internal/tess/fill_plotter.zig`, `Spline.zig`, `Polygon.zig`, `Pen.zig`, `src/internal/arc.zig`, `src/internal/raster/multisample.zig`, `src/compositor.zig` (source-over). `Spline.zig`, `arc.zig` and `Pen.zig` are themselves adapted from Cairo (© 2002 University of Southern California, used by z2d under the MPL). | MPL-2.0 |
 
-That file was modified for herdr-frontend and stays MPL-2.0; this section is its MPL notice
-(MPL-2.0 Exhibit A). Changes to it are MPL-2.0 too, and a binary that contains it must come with a way to get its source. It is the only MPL file. The crate that holds it,
+That file was modified for herdr-frontend and stays MPL-2.0. Its notice (MPL-2.0 Exhibit A):
+
+> `crates/app/src/view/terminal/sprite/raster.rs`: This Source Code Form is subject to the terms
+> of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file,
+> You can obtain one at https://mozilla.org/MPL/2.0/.
+
+Changes to it are MPL-2.0 too, and a binary that contains it must come with a way to get its source. It is the only MPL file. The crate that holds it,
 `herdr-frontend` (`crates/app`), is `MIT AND MPL-2.0` in its `Cargo.toml`.
 
 ## Herdr app (Apache-2.0)
