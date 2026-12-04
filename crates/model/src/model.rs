@@ -339,6 +339,8 @@ pub struct Model {
     pub(crate) peek: Option<String>,
     /// The terminal `cmd-r` came to the review from, to go back to (§13).
     pub(crate) review_back: Option<String>,
+    /// A `machine.list` arrived: a machine the world doesn't have is gone, not unknown yet.
+    pub(crate) machines_listed: bool,
     /// This computer's login shell (`$SHELL`), which a tab's program runs in ([`crate::shell`]).
     pub(crate) shell: String,
     /// What the core's own machine is called where machines are listed: the machine's name in
@@ -427,6 +429,7 @@ impl Model {
             pane_history: Vec::new(),
             peek: None,
             review_back: None,
+            machines_listed: false,
             shell: "/bin/sh".into(),
             local_name: None,
             navigator: BTreeMap::new(),
@@ -1055,6 +1058,7 @@ impl Model {
             }
             Event::Terminals(update) => self.terminals(update, fx),
             Event::Machines(list) => {
+                self.machines_listed = true;
                 self.world.set_machines(&list);
                 self.scan = true;
             }

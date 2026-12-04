@@ -16,7 +16,8 @@ review TUI (`review`) as a view of the window.
 - **`cmd-r`** focuses the review of the machine this screen reviewed last, showing its tab and
   space (`Model::review_machine`). With no machine reviewed yet, or one the core no longer has,
   it's the shown space's machine. The machine reviewed last is per screen and saved with the view
-  (`View::reviewed`, `""` for this computer), so it survives a restart. On the review, `cmd-r`
+  (`View::reviewed`, `""` for this computer), so it survives a restart. A press right after a
+  start, before the core's machine list has arrived, falls back without forgetting it. On the review, `cmd-r`
   goes back to the terminal it came from, if that terminal still runs. The terminal to go back
   to is per screen and kept in memory only.
 - **None running.** A review starts in a new tab named `review`, after the selected tab of a

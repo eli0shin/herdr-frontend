@@ -138,6 +138,17 @@ impl Model {
         }
     }
 
+    /// Whether the machine reviewed last is one the world doesn't know yet because no
+    /// `machine.list` has arrived (right after a start): `cmd-r` falls back without forgetting it.
+    fn reviewed_unknown_yet(&self) -> bool {
+        !self.machines_listed
+            && self
+                .view
+                .reviewed
+                .as_deref()
+                .is_some_and(|name| !name.is_empty() && self.world.machine(Some(name)).is_none())
+    }
+
     /// `cmd-r` (`navigator-status.review`): back from the review, else the review of
     /// [`Model::review_machine`], started when none runs there.
     pub(crate) fn review(&mut self, fx: &mut Effects) {
@@ -149,8 +160,13 @@ impl Model {
             }
             return;
         }
+        let saved = self.view.reviewed.clone();
+        let keep = self.reviewed_unknown_yet();
         let machine = self.review_machine();
         self.review_on(machine, fx);
+        if keep {
+            self.view.reviewed = saved;
+        }
     }
 
     /// Shows `machine`'s review ("Review on"'s pick, and `cmd-r`), or starts one there, and

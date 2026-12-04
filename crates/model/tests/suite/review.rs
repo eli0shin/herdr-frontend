@@ -421,3 +421,31 @@ fn a_finished_review_on_the_picked_machine_is_started_again() {
     assert_eq!(core.runs().len(), 1);
     assert_eq!(core.runs()[0].on.as_deref(), Some("devbox"));
 }
+
+#[test]
+fn cmd_r_before_the_machine_list_arrives_keeps_the_machine_last_reviewed() {
+    let mut core = world();
+    let view = View {
+        reviewed: Some("devbox".into()),
+        ..Default::default()
+    };
+    let mut m = Model::with_view(HOME, view);
+    drive(&mut m, &mut core, Event::Connected);
+    let snapshot = core.snapshot();
+    drive(&mut m, &mut core, snapshot);
+    // devbox isn't known yet: this press falls back to the shown space's machine.
+    key(&mut m, &mut core, "cmd-r", true);
+    assert_eq!(m.focused_terminal(), Some("t3"));
+    assert_eq!(
+        m.view().reviewed.as_deref(),
+        Some("devbox"),
+        "not forgotten"
+    );
+    key(&mut m, &mut core, "cmd-r", true);
+    assert_eq!(m.focused_terminal(), Some("t1"));
+    // Once the list has it, cmd-r goes there.
+    drive(&mut m, &mut core, machines());
+    key(&mut m, &mut core, "cmd-r", true);
+    let run = core.runs().pop().expect("a review started on devbox");
+    assert_eq!(run.on.as_deref(), Some("devbox"));
+}
