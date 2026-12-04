@@ -334,6 +334,10 @@ pub struct Model {
     pub(crate) published_order: Option<Vec<String>>,
     /// Focused panes, most recent last, for `pane.go`.
     pub(crate) pane_history: Vec<String>,
+    /// The shown tab's terminals that carry [`labels::CLOSE_TO`], in pane order, with the
+    /// terminal each names, qualified. A terminal that left the core keeps its entry while its
+    /// pane stays, so closing goes there however the batch orders the tab and its terminals.
+    pub(crate) close_to: Vec<(String, String)>,
     /// The terminal the peek overlay shows (`feature-inventory.md` §15). It has the keyboard
     /// while no popup does; the focused pane stays focused behind it.
     pub(crate) peek: Option<String>,
@@ -425,6 +429,7 @@ impl Model {
             published_rows: None,
             published_order: None,
             pane_history: Vec::new(),
+            close_to: Vec::new(),
             peek: None,
             review_back: None,
             shell: "/bin/sh".into(),
@@ -828,6 +833,7 @@ impl Model {
                 Some((a, tab))
             })
             .collect();
+        before.close_to = self.close_to.iter().map(|(_, to)| to.clone()).collect();
         before
     }
 
@@ -2002,8 +2008,11 @@ impl Model {
 
     fn settle(&mut self, before: &Before, fx: &mut Effects) {
         self.view.reconcile(&self.world, before);
-        self.close_focus(before);
+        if !self.close_to(before) {
+            self.close_focus(before);
+        }
         self.landed(before, fx);
+        self.focus_requests(before);
         // The peek closes when its terminal ends.
         if self.peek.as_ref().is_some_and(|a| !self.world.is_live(a)) {
             self.peek = None;
@@ -2016,6 +2025,7 @@ impl Model {
             self.close_mode(fx);
         }
         self.pin();
+        self.record_close_to();
         if let Some(pane) = self.focused_pane() {
             geometry::remember(&mut self.pane_history, &pane);
         }
@@ -2158,8 +2168,92 @@ impl Model {
         }
     }
 
+    /// The tab shown in `before` went (closed, or its space removed) and one of its terminals
+    /// carried [`labels::CLOSE_TO`]: focuses the first named terminal still in a pane, showing
+    /// its tab and space, ahead of the opener and slot rules ([`Self::close_focus`]). True when
+    /// it did.
+    fn close_to(&mut self, before: &Before) -> bool {
+        let Some(closed) = before
+            .active
+            .as_ref()
+            .and_then(|space| before.selected.get(space))
+        else {
+            return false;
+        };
+        if self.world.tab(closed).is_some() || !self.world.loaded_for(closed) {
+            return false;
+        }
+        let world = &self.world;
+        before
+            .close_to
+            .iter()
+            .find_map(|to| world.pane_of(to))
+            .is_some_and(|pane| self.view.focus_pane(world, &pane))
+    }
+
+    /// Writes down where closing the shown tab goes ([`Self::close_to`]).
+    fn record_close_to(&mut self) {
+        let kept = std::mem::take(&mut self.close_to);
+        let world = &self.world;
+        let Some(tab) = self.shown_tab() else {
+            return;
+        };
+        let record = tab
+            .root
+            .terminals()
+            .into_iter()
+            .filter_map(|n| {
+                let address = n.terminal()?;
+                let to = match world.terminal(address) {
+                    Some(t) => {
+                        let machine = machine_of(address);
+                        qualify(local(labels::close_to(&t.labels)?, machine), machine)
+                    }
+                    None => kept.iter().find(|(a, _)| a == address)?.1.clone(),
+                };
+                Some((address.to_owned(), to))
+            })
+            .collect();
+        self.close_to = record;
+    }
+
+    /// A terminal known in `before` whose [`labels::FOCUS_FROM`] changed to name a terminal the
+    /// tab shown then holds: focuses the labelled terminal's pane, showing its tab and space.
+    /// `<terminal id>#<nonce>` lets a repeated request change the label. Shown anywhere else,
+    /// focus stays.
+    fn focus_requests(&mut self, before: &Before) {
+        let Some(shown) = before
+            .active
+            .as_ref()
+            .and_then(|space| before.selected.get(space))
+        else {
+            return;
+        };
+        let world = &self.world;
+        let pane = world.terminals().find_map(|terminal| {
+            let old = before.focus_from.get(&terminal.address)?;
+            let new = terminal.labels.get(labels::FOCUS_FROM)?;
+            if old == new {
+                return None;
+            }
+            let machine = machine_of(&terminal.address);
+            let from = qualify(
+                local(labels::focus_from(&terminal.labels)?, machine),
+                machine,
+            );
+            world
+                .pane_of(&from)
+                .and_then(|p| world.tab_of(&p))
+                .is_some_and(|t| t.id == *shown)
+                .then(|| world.pane_of(&terminal.address))?
+        });
+        if let Some(pane) = pane {
+            self.view.focus_pane(world, &pane);
+        }
+    }
+
     /// Terminals that landed in a new tab since `before`, whichever client placed them: a tab a
-    /// read layout didn't have. [`labels::TAB_NAME`] names a tab that landed unnamed, once, as a
+    /// read layout didn't have, the first tab of a new space included. [`labels::TAB_NAME`] names a tab that landed unnamed, once, as a
     /// rename would. [`labels::FOCUS_FROM`] focuses the new tab when the tab shown before holds
     /// the terminal it names, and the new tab goes back there when it closes
     /// ([`crate::view::TabView::opener`]); shown anywhere else, focus stays.

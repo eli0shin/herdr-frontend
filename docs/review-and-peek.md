@@ -59,6 +59,8 @@ The window doesn't know these tabs are review's. Any tab a program opens works t
   The review command is often an agent (Pi), and its tab still goes back to the queue.
 - With the opener closed or settled, the usual rules apply. So do they for a tab placed in a
   space that wasn't shown, or one another screen placed without focusing it here.
+- A `herdr.close_to` label on one of the tab's terminals goes ahead of the opener: closing the
+  tab focuses the terminal it names ([`docs/cli.md`](cli.md#opening-a-tab)).
 
 ## The peek
 

@@ -20,10 +20,16 @@ pub use herdr_proto::terminal_set::SEEN_LABEL as SEEN;
 pub const SPACE: &str = "herdr.space";
 /// Its tab in that space. Without it, adoption makes a new tab.
 pub const TAB: &str = "herdr.tab";
-/// On a terminal placed in a new tab: a terminal id on its machine. A screen whose shown tab holds
-/// that terminal when the new tab lands focuses the new tab; any other screen leaves focus alone.
-/// Herdr app ignores it.
+/// A terminal id on its machine, optionally followed by `#<nonce>`. On a terminal placed in a new
+/// tab (or the first tab of a new space): a screen whose shown tab holds that terminal when the
+/// tab lands focuses it. Changed on a terminal already in a pane: a screen whose shown tab holds
+/// the terminal it names focuses the labelled terminal's pane; the nonce makes a repeated request
+/// a change. Any other screen leaves focus alone. Herdr app ignores it.
 pub const FOCUS_FROM: &str = "herdr.focus_from";
+/// A terminal id on its machine. When the tab a screen shows goes (closed, or its space removed)
+/// and one of its terminals carried this label, that screen focuses the named terminal's pane,
+/// ahead of the usual close rules. Herdr app ignores it.
+pub const CLOSE_TO: &str = "herdr.close_to";
 /// On a terminal placed in a new tab: the tab's name, written to the layout once when it lands
 /// unnamed, as a rename would. Herdr app ignores it.
 pub const TAB_NAME: &str = "herdr.tab_name";
@@ -69,10 +75,18 @@ pub fn tab(labels: &Labels) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// `herdr.focus_from`, when non-empty.
+/// The terminal `herdr.focus_from` names: the part before `#`, when non-empty.
 pub fn focus_from(labels: &Labels) -> Option<&str> {
     labels
         .get(FOCUS_FROM)
+        .and_then(|s| s.split('#').next())
+        .filter(|s| !s.is_empty())
+}
+
+/// `herdr.close_to`, when non-empty.
+pub fn close_to(labels: &Labels) -> Option<&str> {
+    labels
+        .get(CLOSE_TO)
         .map(String::as_str)
         .filter(|s| !s.is_empty())
 }
@@ -266,6 +280,15 @@ mod tests {
         l.insert(FOCUS_FROM.into(), "t7".into());
         l.insert(TAB_NAME.into(), " Diff ".into());
         assert_eq!((focus_from(&l), tab_name(&l)), (Some("t7"), Some("Diff")));
+        l.insert(FOCUS_FROM.into(), "t7#a1b2".into());
+        assert_eq!(focus_from(&l), Some("t7"));
+        l.insert(FOCUS_FROM.into(), "#a1b2".into());
+        assert_eq!(focus_from(&l), None);
+        assert_eq!(close_to(&l), None);
+        l.insert(CLOSE_TO.into(), "".into());
+        assert_eq!(close_to(&l), None);
+        l.insert(CLOSE_TO.into(), "t8".into());
+        assert_eq!(close_to(&l), Some("t8"));
     }
 
     #[test]

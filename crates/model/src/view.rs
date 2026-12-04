@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use herdr_proto::StatusState;
-use herdr_shared::{Node, Space, Tab};
+use herdr_shared::{Node, Space, Tab, labels};
 use serde::{Deserialize, Serialize};
 
 use crate::world::{SpaceExt, World};
@@ -186,6 +186,13 @@ pub struct Before {
     /// The machines whose layouts were read (`None`: this one), so a tab that shows up in one of
     /// them landed, rather than being read for the first time.
     pub loaded: BTreeSet<Option<String>>,
+    /// The terminals `herdr.close_to` names on the shown tab's terminals, qualified, in pane
+    /// order: where closing that tab goes (the model's record, so it holds after the terminals
+    /// carrying it went).
+    pub close_to: Vec<String>,
+    /// Each terminal's `herdr.focus_from` label (`""` without one), so a change to it on a
+    /// terminal already known is a focus request.
+    pub focus_from: BTreeMap<String, String>,
 }
 
 impl Before {
@@ -210,6 +217,14 @@ impl Before {
                 .machines()
                 .filter(|(_, m)| m.shown().is_some())
                 .map(|(key, _)| key.clone())
+                .collect(),
+            close_to: Vec::new(),
+            focus_from: world
+                .terminals()
+                .map(|t| {
+                    let label = t.labels.get(labels::FOCUS_FROM).cloned();
+                    (t.address.clone(), label.unwrap_or_default())
+                })
                 .collect(),
         }
     }

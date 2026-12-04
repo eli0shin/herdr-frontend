@@ -646,6 +646,213 @@ fn labels_on_tabs_already_there_at_startup_change_nothing() {
     assert_eq!(core.doc(None).tab("tbD").unwrap().name, "");
 }
 
+fn shown_space(m: &model::Model) -> Option<String> {
+    m.active_space().map(|s| s.id.clone())
+}
+
+/// A `terminal.label` call on `address` sets `label` to `value` (`""` removes it), and the core
+/// tells `m` about it.
+fn labelled(core: &mut Core, address: &str, label: &str, value: &str) -> Event {
+    let t = core.terminals.get_mut(address).unwrap();
+    if value.is_empty() {
+        t.labels.remove(label);
+    } else {
+        t.labels.insert(label.into(), value.into());
+    }
+    Event::Terminals(model::TerminalUpdate {
+        terminals: vec![t.clone()],
+        ..Default::default()
+    })
+}
+
+/// repos starts `terminal` labeled for a new space `space_id` and writes the space with it as
+/// its first tab `tab_id`; the event that tells `m` about the terminal and the layout write
+/// together.
+fn new_space_elsewhere(
+    core: &mut Core,
+    mut terminal: herdr_proto::Terminal,
+    space_id: &str,
+    tab_id: &str,
+) -> Event {
+    terminal
+        .labels
+        .insert("herdr.space".into(), space_id.into());
+    terminal.labels.insert("herdr.tab".into(), tab_id.into());
+    core.terminals
+        .insert(terminal.address.clone(), terminal.clone());
+    let mut value = core.docs[&None].0.clone();
+    let pane_id = format!("p-{tab_id}");
+    value["spaces"].as_array_mut().unwrap().push(space(
+        space_id,
+        vec![tab(tab_id, vec![pane(&pane_id, &terminal.address)])],
+    ));
+    let Event::Terminals(mut update) = core.write_elsewhere(None, value) else {
+        unreachable!()
+    };
+    update.terminals.push(terminal);
+    Event::Terminals(update)
+}
+
+/// A worktree's shell, labeled to show from the Review Queue's terminal.
+fn worker_from_queue() -> herdr_proto::Terminal {
+    let mut t = shell("w1", "/");
+    t.labels.insert("herdr.focus_from".into(), "r1".into());
+    t
+}
+
+#[test]
+fn focus_from_on_a_new_space_shows_it_only_from_the_tab_holding_the_named_terminal() {
+    // repos writes the space itself: every window learns of it from the layout.
+    let mut core = review_queue();
+    let mut on_queue = connected(&mut core);
+    drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
+    let mut elsewhere = connected(&mut core);
+    drive(&mut elsewhere, &mut core, Action::ShowTab("tb2".into()));
+    let mut other_space = connected(&mut core);
+    drive(&mut other_space, &mut core, Action::ShowTab("tb9".into()));
+    let event = new_space_elsewhere(&mut core, worker_from_queue(), "sp3", "tb5");
+    for m in [&mut on_queue, &mut elsewhere, &mut other_space] {
+        drive(m, &mut core, event.clone());
+    }
+    assert_eq!(shown_space(&on_queue).as_deref(), Some("sp3"));
+    assert_eq!(shown(&on_queue).as_deref(), Some("tb5"));
+    assert_eq!(on_queue.focused_terminal(), Some("w1"));
+    assert_eq!(shown(&elsewhere).as_deref(), Some("tb2"));
+    assert_eq!(shown(&other_space).as_deref(), Some("tb9"));
+
+    // The window places the terminal itself, adoption making the space: the same.
+    let mut core = review_queue();
+    let mut m = connected(&mut core);
+    drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
+    opened_by_a_program(&mut m, &mut core, worker_from_queue(), "sp3", "tb5");
+    assert!(core.doc(None).space("sp3").is_some(), "a new space");
+    assert_eq!(shown_space(&m).as_deref(), Some("sp3"));
+    assert_eq!(m.focused_terminal(), Some("w1"));
+}
+
+#[test]
+fn close_to_focuses_the_named_terminal_when_the_shown_tab_closes() {
+    let mut core = review_queue();
+    let mut on_tab = connected(&mut core);
+    drive(&mut on_tab, &mut core, Action::ShowTab("tb1".into()));
+    let mut elsewhere = connected(&mut core);
+    drive(&mut elsewhere, &mut core, Action::ShowTab("tb2".into()));
+    let event = labelled(&mut core, "t1", "herdr.close_to", "t9");
+    for m in [&mut on_tab, &mut elsewhere] {
+        drive(m, &mut core, event.clone());
+    }
+    assert_eq!(
+        shown(&on_tab).as_deref(),
+        Some("tb1"),
+        "the label moves nothing"
+    );
+
+    // tb1 closes elsewhere: the window on it goes to t9, in another space; the slot rule would
+    // have shown tb2.
+    let mut value = core.docs[&None].0.clone();
+    value["spaces"][0]["tabs"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|t| t["id"] != "tb1");
+    let event = core.write_elsewhere(None, value);
+    for m in [&mut on_tab, &mut elsewhere] {
+        drive(m, &mut core, event.clone());
+    }
+    assert_eq!(shown_space(&on_tab).as_deref(), Some("sp2"));
+    assert_eq!(on_tab.focused_terminal(), Some("t9"));
+    assert_eq!(shown(&elsewhere).as_deref(), Some("tb2"));
+
+    // Closed from the window, ahead of the tab's opener: review's Diff tab goes to tb4, not
+    // back to the queue.
+    let (mut m, mut core) = diff_opened_from_the_queue();
+    let event = labelled(&mut core, "d1", "herdr.close_to", "t4");
+    drive(&mut m, &mut core, event);
+    key(&mut m, &mut core, "cmd-w", false);
+    assert_eq!(core.kills(), ["d1"]);
+    assert_eq!(shown(&m).as_deref(), Some("tb4"));
+
+    // Naming a terminal no pane shows: the usual rules, back to the opener.
+    let (mut m, mut core) = diff_opened_from_the_queue();
+    let event = labelled(&mut core, "d1", "herdr.close_to", "t404");
+    drive(&mut m, &mut core, event);
+    key(&mut m, &mut core, "cmd-w", false);
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+}
+
+#[test]
+fn close_to_holds_when_the_space_and_its_terminal_go_in_one_batch() {
+    // repos closes the space it runs in: it labels its own terminal, the core drops the
+    // terminal, and the layout write without the space is read after.
+    let mut core = review_queue();
+    let mut on_space = connected(&mut core);
+    drive(&mut on_space, &mut core, Action::ShowTab("tb9".into()));
+    let mut elsewhere = connected(&mut core);
+    drive(&mut elsewhere, &mut core, Action::ShowTab("tb1".into()));
+    let event = labelled(&mut core, "t9", "herdr.close_to", "r1");
+    for m in [&mut on_space, &mut elsewhere] {
+        drive(m, &mut core, event.clone());
+    }
+    core.terminals.remove("t9");
+    let mut value = core.docs[&None].0.clone();
+    value["spaces"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s["id"] != "sp2");
+    let Event::Terminals(mut update) = core.write_elsewhere(None, value) else {
+        unreachable!()
+    };
+    update.removed.push("t9".into());
+    for m in [&mut on_space, &mut elsewhere] {
+        drive(m, &mut core, Event::Terminals(update.clone()));
+    }
+    // Without the label, sp1 would show its selected tab, tb1.
+    assert_eq!(shown(&on_space).as_deref(), Some("tbq"));
+    assert_eq!(on_space.focused_terminal(), Some("r1"));
+    assert_eq!(shown(&elsewhere).as_deref(), Some("tb1"));
+}
+
+#[test]
+fn a_changed_focus_from_on_a_placed_terminal_focuses_it_only_from_the_tab_holding_the_named_one() {
+    let mut core = review_queue();
+    let mut on_queue = connected(&mut core);
+    drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
+    let mut elsewhere = connected(&mut core);
+    drive(&mut elsewhere, &mut core, Action::ShowTab("tb2".into()));
+    let event = labelled(&mut core, "t9", "herdr.focus_from", "r1#n1");
+    for m in [&mut on_queue, &mut elsewhere] {
+        drive(m, &mut core, event.clone());
+    }
+    assert_eq!(shown_space(&on_queue).as_deref(), Some("sp2"));
+    assert_eq!(on_queue.focused_terminal(), Some("t9"));
+    assert_eq!(shown(&elsewhere).as_deref(), Some("tb2"));
+
+    // Back on the queue: the same value again is no change; a new nonce asks again.
+    drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
+    let event = labelled(&mut core, "t9", "herdr.focus_from", "r1#n1");
+    drive(&mut on_queue, &mut core, event);
+    assert_eq!(shown(&on_queue).as_deref(), Some("tbq"));
+    let event = labelled(&mut core, "t9", "herdr.focus_from", "r1#n2");
+    drive(&mut on_queue, &mut core, event);
+    assert_eq!(on_queue.focused_terminal(), Some("t9"));
+
+    // A plain id works too, and a label removed asks nothing.
+    drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
+    let event = labelled(&mut core, "t4", "herdr.focus_from", "r1");
+    drive(&mut on_queue, &mut core, event);
+    assert_eq!(shown(&on_queue).as_deref(), Some("tb4"));
+    drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
+    let event = labelled(&mut core, "t4", "herdr.focus_from", "");
+    drive(&mut on_queue, &mut core, event);
+    assert_eq!(shown(&on_queue).as_deref(), Some("tbq"));
+
+    // A window that starts with the labels already there stays where it was.
+    let mut fresh = model::Model::with_view(HOME, on_queue.saved_view());
+    drive(&mut fresh, &mut core, Event::Connected);
+    let snapshot = core.snapshot();
+    drive(&mut fresh, &mut core, snapshot);
+    assert_eq!(shown(&fresh).as_deref(), Some("tbq"));
+}
+
 #[test]
 fn closing_a_spaces_last_tab_asks_and_confirming_closes_the_space() {
     let mut core = Core::new(

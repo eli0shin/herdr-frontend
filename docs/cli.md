@@ -52,9 +52,11 @@ terminal with `hc run`, the `herdr.space` and `herdr.tab` labels that place it, 
 
 ### Opening a tab
 
-A tool opens, names and focuses a tab with labels on the terminal it starts, not with `ls` and
-`do`. The labels live in herdr-core, so every Horde window on any machine sees them, while `ls`
-and `do` reach only the window on the tool's own machine.
+A tool opens, names and focuses a tab, shows a space, and says where a window goes when a tab
+closes with labels on terminals, not with `ls` and `do`. The labels live in herdr-core, so every
+Horde window on any machine sees them, while `ls` and `do` reach only the window on the tool's
+own machine. Only a window whose shown tab holds the caller's terminal moves; nothing moves a
+window anywhere else.
 
 ```sh
 hc run --bg --keep --no-parent --cwd <folder> \
@@ -64,15 +66,20 @@ hc run --bg --keep --no-parent --cwd <folder> \
 
 | Label | What it does |
 | --- | --- |
-| `herdr.space`, `herdr.tab` | Place the terminal: a fresh tab id makes a new tab after the selected one in that space ([`docs/research/feature-inventory.md`](research/feature-inventory.md) §0). |
+| `herdr.space`, `herdr.tab` | Place the terminal: a fresh tab id makes a new tab after the selected one in that space, and a fresh space id a new space ([`docs/research/feature-inventory.md`](research/feature-inventory.md) §0). |
 | `herdr.tab_name=<name>` | The new tab's name, written to the shared layout as a rename would, once, when the tab lands unnamed. A later rename wins. On a terminal joining a tab that's already there, it does nothing. |
-| `herdr.focus_from=<terminal id>` | A window whose shown tab holds that terminal when the new tab lands focuses the new tab. Any other window places the tab and leaves focus alone, so a window on another tab, or on a machine you're away from, doesn't move. The new tab then goes back to the tab it was opened from when it closes ([`review-and-peek.md`](review-and-peek.md#the-tabs-review-opens)). The id is bare, on the terminal's machine, as `HC_TERMINAL_ID` is. |
+| `herdr.focus_from=<terminal id>` on a terminal that lands in a new tab | A window whose shown tab holds that terminal when the new tab lands focuses the new tab. That holds for the first tab of a new space too: the window shows the new space, focused on the terminal. Any other window places the tab and leaves focus alone, so a window on another tab, or on a machine you're away from, doesn't move. A new tab in the shown space then goes back to the tab it was opened from when it closes ([`review-and-peek.md`](review-and-peek.md#the-tabs-review-opens)). |
+| `herdr.focus_from=<terminal id>#<nonce>` set on a terminal already in a pane | A window whose shown tab holds the terminal before `#` focuses the labelled terminal's pane, showing its tab and space. It acts when the label changes, so a fresh nonce makes asking again a change; a plain `<terminal id>` works once. Set it with `terminal.label` (`hc connect`). A window that starts with the label already there doesn't move. |
+| `herdr.close_to=<terminal id>` | When the tab a window shows goes (closed, or its space removed) and a terminal in it carried this label, that window focuses the named terminal's pane, showing its tab and space, ahead of the opener and slot rules ([`review-and-peek.md`](review-and-peek.md#the-tabs-review-opens)). Only windows that were showing the closing tab move. The window records the label while the tab is shown, so it holds when the terminal carrying it ends in the same batch as the tab or space. A named terminal no pane holds leaves the usual rules. |
+
+Terminal ids are bare, on the labelled terminal's machine, as `HC_TERMINAL_ID` is.
 
 The tab "lands" when a window first sees it in a layout it has already read, whichever client
-placed it (a Horde window or Herdr app). Tabs already there when a window reads a layout for the
-first time aren't landings, so a restart neither renames nor focuses. Herdr app ignores the two
-new labels: it places the tab unnamed, and a Horde window seeing it land names it. Code:
-`Model::landed` (`crates/model/src/model.rs`), `herdr_shared::labels`.
+placed it (a Horde window, Herdr app, or a tool writing the layout, as repos does for a new
+space). Tabs already there when a window reads a layout for the first time aren't landings, so a
+restart neither renames nor focuses. Herdr app ignores these labels: it places the tab unnamed,
+and a Horde window seeing it land names it. Code: `Model::landed`, `Model::close_to` and
+`Model::focus_requests` (`crates/model/src/model.rs`), `herdr_shared::labels`.
 
 ### What each tool calls
 
@@ -80,7 +87,7 @@ Every call below is in `crates/app/tests/suite/tool_calls.rs`, made the way the 
 
 | Tool | Calls |
 | --- | --- |
-| `repos` (`src/workspace-manager/herdr-app-adapter.ts`) | `ls`; `do <command> '<json>'` for `space.new {name, folder, focus: false}` (and without `focus`), `space.rename {id, name}`, `space.select {id}`, `space.close {id, confirmed: true}`; the bare command to bring the window forward; `/no Herdr window/` on stderr |
+| `repos` (`src/workspace-manager/horde-adapter.ts`, `herdr-core.ts`) | Spaces through herdr-core: `hc connect` for `doc.get` and `doc.set` of the layout (find, create, rename and remove a space), `terminal.get`, `terminal.label` and `terminal.kill`; a new space's shell with `hc run --bg --json --no-parent --keep --cwd <worktree> --label herdr.space=<new id> --label herdr.tab=<new id> --label herdr.seen=0`. With Horde's focus labels ([Opening a tab](#opening-a-tab)), nothing else: `--label herdr.focus_from=$HC_TERMINAL_ID` on that `hc run` shows the new space; `terminal.label herdr.focus_from=$HC_TERMINAL_ID#<nonce>` on an existing space's first live terminal shows it; `repos clean` inside the space it closes labels its own terminal `herdr.close_to=<a terminal of the space to go to>` as it clears its `herdr.space` and `herdr.tab`, removes the space, then ends that terminal. Releases before that: `do space.select '{"id"}'` (again while it answers `no such space`) and the bare command to bring the window forward; `/no Herdr window/` on stderr |
 | `spawn-worker` | `ls`; `hc run --bg --keep --no-parent --cwd <worktree> --label herdr.space=<new or found id> --label herdr.tab=<new id>`, then `ls` until the space appears; `do space.rename --id <space> --name <worker>` |
 | `agent-status` skill (`scripts/agent-status`, `ACTIONS.md`) | `ls` (spaces' `id`, `name`, `machine`; tabs' `id`, `name`; terminals' `terminal`, `pane`, `app`, `status`); `do agent.focus --terminal <t>`; `do pane.close --pane <p>`; resume with `hc run … --label herdr.space=<space> --label herdr.tab=<new id>`, then `do tab.rename --id <tab> --name <label>` |
 | Pi `auto-session-name.ts` | `ls` (the tab holding `HC_TERMINAL_ID`, its first terminal with `app: "pi"`); `do tab.rename '{"id", "name"}'` |
