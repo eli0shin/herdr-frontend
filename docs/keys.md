@@ -94,6 +94,16 @@ on the `ctrl-g` sequences.
 4. When the model uses a key (`Effects::handled`), nothing else gets it. Otherwise the focused
    pane's `on_key` types it.
 
+## On the review
+
+While the review has the keyboard (its pane focused, no peek open), a key bound to the machine
+filter (`popup.agent-machines`, Eli's `ctrl-g /`) opens "Review on" instead: which machine's
+review shows (`docs/review-and-peek.md` "Review on another machine"). The rule is the model's
+(`Model::review_key`), not a key file section, so Eli's key file needs no new binding; elsewhere
+the key stays the machine filter. The keys help lists it as "Review on", labelled "on the
+review", and the which-key popup titles the key "Review on" while the review has the keyboard.
+`popup.review-on` names the dropdown in a key file, as any popup's name does.
+
 ## Modes
 
 - **Prefix.** A key that starts longer bindings waits for the next one however long it takes:
@@ -108,8 +118,8 @@ on the `ctrl-g` sequences.
   terminal menu, a machine's menu) reads ↑ and ↓ (wrapping), Enter and Esc, and holds every other
   key; prompts and confirm dialogs read Enter and Esc. What each popup lists is `docs/popups.md`.
 - **H/J/K/L in a popup without a text field.** The settings dialog, the Machines dialog, the
-  machine filter, the sort menu, the context menus and the confirm dialog have no field, so plain
-  H, J, K and L stand for ←, ↓, ↑ and → there and do what that popup's arrow does
+  machine filter, "Review on", the sort menu, the context menus and the confirm dialog have no
+  field, so plain H, J, K and L stand for ←, ↓, ↑ and → there and do what that popup's arrow does
   (`model::mode::popup_key`, one place for all of them): J and K move the cursor, wrapping as ↓
   and ↑ do. No popup reads ← or → yet, so H and L do nothing, and the confirm dialog reads no
   arrow, so none of the four does anything there. A popup with a field (the palette, the pickers,
@@ -227,7 +237,9 @@ effective keymap. A `global` key that `layout:eli` rebinds shows only under its 
 row lists its prefix sequences first, then its single keys (`ctrl-g t, cmd-t`), the order every
 key hint follows (`docs/popups.md`). Rows
 are grouped spaces, tabs, panes, agents, terminal and window, then popups and copy mode. Keys
-from the `terminal`, `popup` and `copy` sections carry their section's name. Typing filters by
+from the `terminal`, `popup` and `copy` sections carry their section's name. The machine
+filter's keys are listed a second time as "Review on", labelled "on the review"
+([On the review](#on-the-review)). Typing filters by
 substring over titles, command names and keys. Esc, `cmd-/` again or a click outside closes the
 dialog. Scenes: `shell-keys-help`, `shell-not-yet`.
 

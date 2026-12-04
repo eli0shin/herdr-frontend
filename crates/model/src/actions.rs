@@ -279,8 +279,8 @@ impl Model {
     }
 
     /// `tab.new`: a tab after the selected one of `space` (else the shown space), in the focused
-    /// terminal's folder, or the space's own when it isn't the shown one. With no space, a new
-    /// space on this machine.
+    /// terminal's folder, or the space's own when it isn't the shown one (with none, home here or
+    /// its core's default on another machine). With no space, a new space on this machine.
     fn new_tab(&mut self, space: Option<&str>, fx: &mut Effects) {
         self.new_tab_running(space, "", Vec::new(), fx);
     }
@@ -295,19 +295,21 @@ impl Model {
         argv: Vec<String>,
         fx: &mut Effects,
     ) {
-        let shell = self.shell.clone();
-        let wrap = |argv: Vec<String>, machine: Option<&str>| match (argv.is_empty(), machine) {
-            (true, _) => argv,
-            (false, Some(_)) => crate::shell::remote(argv),
-            (false, None) => crate::shell::login(&shell, argv),
-        };
         let shown = self.active_space().map(|s| s.id.clone());
         let space = match space {
             Some(id) => self.world.space(id),
             None => self.active_space(),
         };
+        // A space that isn't shown: its own folder, else its machine's default (home here, the
+        // core's default on another machine), never a folder from the shown space's machine.
         let folder = match space {
-            Some(s) if Some(&s.id) != shown.as_ref() && !s.folder.is_empty() => s.folder.clone(),
+            Some(s) if Some(&s.id) != shown.as_ref() => {
+                match (s.folder.is_empty(), machine_of(&s.id)) {
+                    (false, _) => s.folder.clone(),
+                    (true, Some(_)) => String::new(),
+                    (true, None) => self.home.clone(),
+                }
+            }
             _ => self.new_folder(),
         };
         let Some(space) = space else {
@@ -320,12 +322,13 @@ impl Model {
                 pane: fresh_id_on("p", None),
                 focus: true,
             };
-            self.launch(None, &folder, launch, wrap(argv, None), None, fx);
+            let argv = self.in_login_shell(argv, None);
+            self.launch(None, &folder, launch, argv, None, fx);
             return;
         };
         let machine = machine_of(&space.id).map(str::to_owned);
         let m = machine.as_deref();
-        let argv = wrap(argv, m);
+        let argv = self.in_login_shell(argv, m);
         let launch = Launch::Tab {
             space: space.id.clone(),
             tab: fresh_id_on("tb", m),
@@ -339,10 +342,33 @@ impl Model {
         self.launch(machine, &folder, launch, argv, None, fx);
     }
 
+    /// `argv` to run inside the login shell of `machine` ([`crate::shell`]); empty stays empty
+    /// (the login shell itself).
+    fn in_login_shell(&self, argv: Vec<String>, machine: Option<&str>) -> Vec<String> {
+        match (argv.is_empty(), machine) {
+            (true, _) => argv,
+            (false, Some(_)) => crate::shell::remote(argv),
+            (false, None) => crate::shell::login(&self.shell, argv),
+        }
+    }
+
     /// `space.new` from the window: a space on `machine` (this computer for `None`), shown at
     /// once, in `folder`; with none, in the focused terminal's folder when that is on the same
     /// machine, else home (on another machine, its core's default).
     fn new_space(&mut self, machine: Option<String>, folder: Option<String>, fx: &mut Effects) {
+        self.new_space_running(machine, folder, "", Vec::new(), fx);
+    }
+
+    /// [`Model::new_space`] with its tab named `tab_name` (empty: by its number), running `argv`
+    /// (empty: the login shell) inside the login shell of `machine`.
+    pub(crate) fn new_space_running(
+        &mut self,
+        machine: Option<String>,
+        folder: Option<String>,
+        tab_name: &str,
+        argv: Vec<String>,
+        fx: &mut Effects,
+    ) {
         let m = machine.as_deref();
         let folder = folder
             .filter(|f| !f.is_empty())
@@ -364,11 +390,12 @@ impl Model {
             name: String::new(),
             folder: folder.clone(),
             tab: fresh_id_on("tb", m),
-            tab_name: String::new(),
+            tab_name: tab_name.to_owned(),
             pane: fresh_id_on("p", m),
             focus: true,
         };
-        self.launch(machine, &folder, launch, Vec::new(), None, fx);
+        let argv = self.in_login_shell(argv, m);
+        self.launch(machine, &folder, launch, argv, None, fx);
     }
 
     /// The settings dialog's files: a new tab on this computer running `$EDITOR` (else `nvim`)
@@ -930,6 +957,14 @@ impl Model {
                 self.look_for_folders(fx);
                 PopupState::List(ListPopup::new(popup))
             }
+            Popup::ReviewOn => {
+                // It opens on the machine whose review is shown.
+                let rows = crate::review::machine_rows(self);
+                let mut list = ListPopup::new(popup);
+                list.set_rows(rows.len());
+                list.cursor = crate::review::machine_cursor(&rows);
+                PopupState::List(list)
+            }
             _ => PopupState::List(ListPopup::new(popup)),
         };
         self.open_popup(state, fx);
@@ -1028,6 +1063,18 @@ impl Model {
             (PopupState::List(list), PopupAction::Query(query)) => {
                 list.query = query;
                 list.cursor = 0;
+            }
+            // "Review on" shows the picked machine's review.
+            (PopupState::List(list), PopupAction::Choose) if list.popup == Popup::ReviewOn => {
+                let cursor = list.cursor;
+                self.mode = Mode::Normal;
+                let machine = crate::review::machine_rows(self)
+                    .into_iter()
+                    .nth(cursor)
+                    .map(|r| r.machine);
+                if let Some(machine) = machine {
+                    self.review_on(machine, fx);
+                }
             }
             // Enter while the folders are still coming with nothing matching waits, instead of
             // falling back to the focused folder the filter left out.

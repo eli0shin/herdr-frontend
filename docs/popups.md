@@ -127,6 +127,7 @@ The new-space picker and the PR finder keep their mods' own matching:
 | Which key | a prefix (`ctrl-g`); Cmd, Ctrl or Alt held alone 100 ms | 320 wide, the top right corner, at most the window tall | The keys so far, then a row per next key, or per run of keys that does one thing in turn (`1–9`, `!–)`, `h j k l`): the key, `➜`, its icon if the window has one, its title, or `+N keymaps` for a group; "esc close · backspace back" for a prefix (`docs/keys.md` "Which key"). Takes no keyboard. | — (the key runs it) | No |
 | Copy mode's bar | `ctrl-g [` | 420 × 32, 6 from the top (8 window points at least) | No rows: COPY, VISUAL, VISUAL LINE or VISUAL BLOCK; the hints, the `/` prompt or the last message; the keys typed so far; the cursor's row of all rows. The cursor and selection draw in the terminal (`docs/keys.md` "Modes"). | Copies the selection and leaves; with none, leaves. | No: Vim keys |
 | Machine filter | `ctrl-g /`, the sidebar's monitor button | 340 wide, 40 from the top, ≤ 0.5 | "All machines", this computer, each machine: a checkbox, "offline", the agent count, "⏎ only" on the cursor's row. J/K move too; Space or a click shows or hides one. | Shows only that machine (or all) and closes. | No: J/K move |
+| Review on | `ctrl-g /` on the review | 340 wide, 40 from the top, ≤ 0.5 | This computer and each machine: its status dot, "offline" when it isn't up, a check on the machine whose review shows (the cursor starts there), "⏎ review" on the cursor's row (`docs/review-and-peek.md`). | Shows that machine's review, starting one there if none runs, and closes. | No: J/K move |
 | Machines | the palette, the settings dialog's Machines row | 520 wide dialog | This computer and each machine: its line, hc version and what it needs run; "Add a machine". | Opens the machine's menu (Connect now, Copy <command>, Rename, Remove), or the add dialog. | No: J/K move (a machine's menu too) |
 | Add a machine | the palette, the Machines dialog | 560 wide dialog | A `user@host` field over the ssh config's hosts not added yet, then "Add <typed>". A row says when it's connecting and what went wrong. | Adds the machine and stays open; copies `hc machine add <target>` when it needs a terminal. | Yes |
 
@@ -163,8 +164,8 @@ the name only in the rename prompt, as its starting value.
 `shell-picker-earlier`, `shell-space-picker`, `shell-space-picker-typed`, `shell-new-space`,
 `shell-new-space-typed`, `shell-pr-finder`, `shell-pr-finder-typed`, `shell-prompt`,
 `shell-confirm`, `shell-tab-menu`, `shell-terminal-menu`, `shell-settings`, `shell-keys-help`,
-`shell-machine-filter`, `shell-machines`, `shell-machine-add`, `shell-which-key`,
-`shell-which-key-held`.
+`shell-machine-filter`, `shell-review-on`, `shell-machines`, `shell-machine-add`,
+`shell-which-key`, `shell-which-key-held`.
 The picker scenes run on `fixtures::busy_core`: agents in other spaces, one that needs you, a
 working one with a sub-agent, and a quiet space. The new-space scenes run on
 `fixtures::folders_core`, whose machine answers the folder lookups; the PR finder's on

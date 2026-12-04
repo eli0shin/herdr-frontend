@@ -1,12 +1,12 @@
 //! Machines (`feature-inventory.md` §9, `docs/machines.md`) through Rune's real runtime with no
 //! window, on the fake core with other machines ([`fixtures::machines_core`]): another machine's
-//! spaces and agents, the machine filter and the hidden list it keeps, the Machines dialog and
-//! its menu, and adding a machine.
+//! spaces and agents, the machine filter and the hidden list it keeps, "Review on", the Machines
+//! dialog and its menu, and adding a machine.
 
 use std::path::{Path, PathBuf};
 
 use herdr_frontend::config::settings::Settings;
-use herdr_frontend::fixtures::{machine, machines_core};
+use herdr_frontend::fixtures::{machine, machines_core, review_core};
 use herdr_frontend::home::Home;
 use herdr_frontend::link::{Fake, Offline};
 use herdr_frontend::shared::SHARED;
@@ -33,8 +33,12 @@ fn scratch(name: &str) -> PathBuf {
 
 /// A runtime on the machines core with its own home, settled and laid out.
 fn runtime(name: &str) -> (Runtime<State>, Fake, PathBuf) {
+    runtime_on(name, machines_core())
+}
+
+/// A runtime on `fake` with its own home, settled and laid out.
+fn runtime_on(name: &str, fake: Fake) -> (Runtime<State>, Fake, PathBuf) {
     let dir = scratch(name);
-    let fake = machines_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     rt.state = State::new(
         Box::new(Offline),
@@ -269,6 +273,58 @@ fn the_machine_filter_lists_machines_and_space_hides_one_in_the_shared_state() {
     prefixed(&mut rt, '/');
     letter(&mut rt, 'q');
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
+}
+
+#[test]
+fn ctrl_g_slash_on_the_review_picks_the_machine_whose_review_shows() {
+    let (mut rt, fake, _) = runtime_on("review-on", review_core());
+    let cmd = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    press(&mut rt, Key::Text("r".into()), cmd);
+    assert_eq!(rt.state.model.focused_terminal(), Some("t-review"));
+    prefixed(&mut rt, '/');
+    assert_eq!(list(&rt).popup, Popup::ReviewOn);
+    assert_eq!(focused(&rt).as_deref(), Some("review-on"));
+    assert_eq!(text_of(&rt, "review-on-title"), "Review on");
+    let labels: Vec<String> = (0..3)
+        .map(|i| text_of(&rt, &format!("review-on-label-{i}")))
+        .collect();
+    assert_eq!(labels, ["This computer", "devbox", "omarchy"]);
+    assert!(!has(&rt, "review-on-label-3"), "the sandbox is left out");
+    assert!(has(&rt, "review-on-offline"), "omarchy needs a login");
+    assert!(
+        has(&rt, "review-on-current"),
+        "this computer's review shows"
+    );
+    assert_eq!(list(&rt).cursor, 0, "on the review shown");
+    // A click on devbox: none runs there, so one starts in its space, which names it.
+    click(&mut rt, "review-on-1");
+    assert_eq!(*rt.state.model.mode(), Mode::Normal);
+    let run = fake
+        .core()
+        .calls
+        .iter()
+        .find_map(|c| match c {
+            model::Request::Run(r) => Some((**r).clone()),
+            _ => None,
+        })
+        .expect("a review started");
+    assert_eq!(run.on.as_deref(), Some("devbox"));
+    assert_eq!(run.labels["herdr.space"], "sp-api");
+    assert_eq!(
+        rt.state.model.active_space().map(|s| s.id.as_str()),
+        Some("devbox/sp-api")
+    );
+    assert_eq!(text_of(&rt, "tab-machine-name"), "devbox");
+    assert_eq!(rt.state.model.view().reviewed.as_deref(), Some("devbox"));
+    // Off the review, ctrl-g / is the machine filter.
+    rt.state.step(0.0, model::Action::FocusPane("pn-1".into()));
+    rt.state.settle();
+    frames(&mut rt, 2);
+    prefixed(&mut rt, '/');
+    assert_eq!(list(&rt).popup, Popup::AgentMachines);
 }
 
 #[test]

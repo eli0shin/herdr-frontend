@@ -37,7 +37,8 @@ the calls (`crates/app/src/machines.rs`, `Link::machine`). Tests: `crates/model/
 
 Eli's `agent-machines` mod. It opens from `ctrl-g /`, the palette's "Machine filter", or the
 Agents header's monitor button (which reads "N hidden" in the working blue while machines are
-hidden).
+hidden). On the review, `ctrl-g /` opens "Review on" instead, which picks the machine
+whose review shows (`docs/review-and-peek.md` "Review on another machine").
 
 - 340 wide, 40 from the top, at most half the window. "Agents from", then "All machines", this
   computer, the machines `machine.list` has, then any machine known only from an agent or the

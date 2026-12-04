@@ -2,21 +2,34 @@
 
 `research/feature-inventory.md` §13 and §15, as Horde builds them. The model side is
 `crates/model/src/review.rs` and `crates/model/src/peek.rs`. The window side is
-`crates/app/src/view/peek.rs` plus the peek surface in `State` (`state::PEEK`).
+`crates/app/src/view/peek.rs` plus the peek surface in `State` (`state::PEEK`), and "Review on"
+in `crates/app/src/view/machines.rs`. Tests: `crates/model/tests/suite/review.rs` and
+`crates/model/tests/suite/peek.rs`, and headless in `crates/app/tests/suite/machines.rs`.
 
 ## The review view (`cmd-r`)
 
 This is Eli's `navigator-status.review` (`cfg/mods/navigator-status/review-view.js`). It shows his
 review TUI (`review`) as a view of the window.
 
-- **One per machine.** The review is a live terminal with a non-empty `dotfiles.review` label,
-  looked up on the shown space's machine.
-- **`cmd-r`** focuses the review's pane, showing its tab and space. On the review, `cmd-r` goes
-  back to the terminal it came from, if that terminal still runs. The terminal to go back to is
-  per screen and kept in memory only.
-- **None running.** `cmd-r` starts a review in a new tab after the selected one in the shown
-  space. The tab is named `review` and starts in the focused terminal's folder, on that space's
-  machine. It runs
+- **One per machine.** The review is a live terminal with a non-empty `dotfiles.review` label.
+  Each machine runs its own.
+- **`cmd-r`** focuses the review of the machine this screen reviewed last, showing its tab and
+  space (`Model::review_machine`). With no machine reviewed yet, or one the core no longer has,
+  it's the shown space's machine. The machine reviewed last is per screen and saved with the view
+  (`View::reviewed`, `""` for this computer), so it survives a restart. A press right after a
+  start, before the core's machine list has arrived, falls back without forgetting it. On the review, `cmd-r`
+  goes back to the terminal it came from, if that terminal still runs. The terminal to go back
+  to is per screen and kept in memory only.
+- **None running.** A review starts in a new tab named `review`, after the selected tab of a
+  space on that machine:
+  1. the shown space, when it's on that machine (the tab starts in the focused terminal's
+     folder);
+  2. else the space last shown on that machine (`View::machine_spaces`, saved with the view);
+  3. else that machine's first space;
+  4. else a new space in the machine's home folder (on another machine, its core's default).
+
+  In a space that isn't shown, the tab starts in the space's folder; with none, in the
+  machine's home folder (on another machine, its core's default). It runs
   `/bin/sh -c 'hc label "$HC_TERMINAL_ID" dotfiles.review=1 >/dev/null 2>&1; review; hc kill "$HC_TERMINAL_ID"'`:
   the terminal labels itself, and it ends when `review` quits. The next press then starts a
   fresh one, and no shell is left behind. As Herdr app's `tab.new` does with any program, the
@@ -25,7 +38,28 @@ review TUI (`review`) as a view of the window.
   its Review and Diff tabs in the space and folder it runs in.
 - **Its tab is hidden** from the tab bar and the tab keys, the same as an agent's tab
   (`Model::is_hidden_tab`). A review started by hand has no label, so its tab stays an ordinary
-  one.
+  one. The tab bar's end names the review's machine, as it names any shown space's.
+
+### Review on another machine (`ctrl-g /` on the review)
+
+On the review (its pane focused, no peek open), the keys bound to the machine filter open
+"Review on" instead (`Model::review_key`); elsewhere they stay the machine filter
+(`docs/machines.md`). It works from Eli's key file as it is: no binding is added. The keys help
+lists those keys again as "Review on", labelled "on the review", and the which-key popup names
+`/` "Review on" after `ctrl-g` while the review has the keyboard.
+
+- **Drawn like the machine filter:** 340 wide, 40 from the top, at most half the window
+  (`view::machines::review_view`). "Review on", then this computer and each machine the
+  connected core has (`model::review::machine_rows`; temporary ones left out), each with its
+  status dot (up, connecting, not working) and "offline" when it isn't up. The machine whose
+  review shows has a check, and the cursor starts on it. The cursor's row says "⏎ review". On
+  iOS the machines are the ones the connected core relays, and this computer is called by the
+  core's machine name.
+- **Single choice.** Enter or a click shows that machine's review, starting one there if none
+  runs (above), and makes it the machine `cmd-r` opens. From the review, `cmd-r` still goes back
+  to the terminal the first review was opened from.
+- **Keys:** ↑/↓ or J/K move (wrapping), Enter picks, Esc or Q closes. It has no text field
+  (`docs/keys.md` "Modes").
 
 ### The tabs review opens
 
@@ -162,6 +196,8 @@ that ended stops being underlined.
 
 ## Scenes
 
+- `just snap shell-review-on`: "Review on" over this computer's review on the machines core,
+  the cursor on devbox.
 - `just snap shell-peek`: the agents core peeking the `explore` sub-agent.
 - `just snap shell-peek-find`: the same with its find bar open on `sidebar`.
 - `just snap shell-peek-menu`: the same with the terminal menu a right-click opens there.

@@ -10,6 +10,10 @@
 //!   then "All machines", this computer and each machine, with a checkbox, "offline", the
 //!   agent count and "⏎ only" on the cursor's row. ↑/↓ or J/K move, Space or a click shows or
 //!   hides a machine, Enter shows only it and closes, Esc or Q closes.
+//! - **Review on** (`ctrl-g /` on the review, `docs/review-and-peek.md`): drawn like the machine
+//!   filter. "Review on", then this computer and each machine with its status dot, a check on
+//!   the machine whose review shows and "⏎ review" on the cursor's row. ↑/↓ or J/K move, Enter
+//!   or a click shows that machine's review (starting one there if none runs), Esc or Q closes.
 //! - **Machines** (the palette's "Machines", the settings dialog's Machines row; Herdr app's
 //!   Settings → Machines): a 520-wide dialog listing this computer and every machine with its
 //!   line, hc version and what it needs run, then "Add a machine". Enter or a click opens a
@@ -52,8 +56,13 @@ pub const MACHINES_H: f32 = 8.0 * 50.0;
 /// The add dialog's list height: eight 36-point hosts; more scroll.
 pub const ADD_H: f32 = 8.0 * 36.0;
 
-/// The lists' scroll viewports: the machine filter's, the Machines dialog's, the add dialog's.
+/// "Review on" hangs where the machine filter does.
+pub const REVIEW_PLACE: Place = FILTER_PLACE;
+
+/// The lists' scroll viewports: the machine filter's, "Review on"'s, the Machines dialog's, the
+/// add dialog's.
 pub const FILTER_ROWS: &str = "am-rows";
+pub const REVIEW_ROWS: &str = "review-on-rows";
 pub const MACHINES_ROWS: &str = "machines-rows";
 pub const ADD_ROWS: &str = "add-rows";
 
@@ -134,6 +143,73 @@ pub fn filter_view(s: &State, list: &ListPopup) -> El {
             Some(overlay::note(s, "↑/↓ · Space · Enter only · Esc")),
         ))
         .child(list::view(s, FILTER_ROWS, items, None))
+}
+
+// ---- Review on ----------------------------------------------------------------------------------
+
+pub fn review_view(s: &State, list: &ListPopup) -> El {
+    let c = &s.chrome;
+    let small = |t: &str| text(t.to_owned()).font(s.ui_font(11.0, 400.0)).color(c.dim);
+    let items: Vec<Item> = model::review::machine_rows(&s.model)
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let here = i == list.cursor;
+            Item::row(
+                row()
+                    .key(format!("review-on-{i}"))
+                    .mx(4.0)
+                    .px(10.0)
+                    .h(32.0)
+                    .gap(10.0)
+                    .items_center()
+                    .radius(7.0)
+                    .fill(if here { c.selected } else { c.popover })
+                    .child(dot(line_color(s, r.line)).key(format!("review-on-dot-{i}")))
+                    .child(
+                        text(r.label)
+                            .key(format!("review-on-label-{i}"))
+                            .font(s.ui_font(13.0, 400.0))
+                            .color(c.foreground)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .truncate(),
+                    )
+                    .children(
+                        (r.line != Line::Up).then(|| small("offline").key("review-on-offline")),
+                    )
+                    .children(here.then(|| small("⏎ review").key("review-on-enter")))
+                    .children(r.current.then(|| {
+                        rune::icon(&CHECK, 12.0)
+                            .color(c.foreground)
+                            .key("review-on-current")
+                    })),
+                i,
+            )
+        })
+        .collect();
+    col()
+        .w_full()
+        .min_h(0.0)
+        .padding(14.0)
+        .gap(8.0)
+        .child(overlay::title(
+            s,
+            "review-on-title",
+            "Review on",
+            Some(overlay::note(s, "↑/↓ · Enter · Esc")),
+        ))
+        .child(list::view(s, REVIEW_ROWS, items, None))
+}
+
+/// A machine's status dot: up, on its way, or not working.
+fn line_color(s: &State, line: Line) -> Color {
+    let c = &s.chrome;
+    match line {
+        Line::Up => c.done,
+        Line::Connecting => c.working,
+        Line::Down => c.blocked,
+    }
 }
 
 // ---- Machines -----------------------------------------------------------------------------------
@@ -233,11 +309,7 @@ pub fn machines_view(s: &State, list: &ListPopup) -> El {
                         )
                 }
                 MachinesRow::Machine(v) => {
-                    let color = match machines::line(&v.state) {
-                        Line::Up => c.done,
-                        Line::Connecting => c.working,
-                        Line::Down => c.blocked,
-                    };
+                    let color = line_color(s, machines::line(&v.state));
                     let busy = s.machines.busy.get(&v.machine.name).map(|call| call.busy());
                     let needs = machines::needs(v).into_iter().enumerate().map(|(n, need)| {
                         col()

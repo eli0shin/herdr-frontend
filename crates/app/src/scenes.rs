@@ -61,6 +61,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("shell-terminal-menu", shell_terminal_menu),
     ("shell-settings", shell_settings),
     ("shell-machine-filter", shell_machine_filter),
+    ("shell-review-on", shell_review_on),
     ("shell-machines", shell_machines),
     ("shell-machine-add", shell_machine_add),
     ("shell-find", shell_find),
@@ -391,6 +392,15 @@ fn shell_machine_filter(s: &mut State) {
     s.set_hidden_machines(["devbox".to_owned()].into());
     s.step(0.0, model::Action::Open(model::Popup::AgentMachines));
     s.step(0.0, model::Action::Popup(model::PopupAction::Down));
+    s.step(0.0, model::Action::Popup(model::PopupAction::Down));
+}
+
+/// "Review on" over this computer's review (`ctrl-g /` on the review), the cursor on devbox.
+fn shell_review_on(s: &mut State) {
+    s.connect(Box::new(fixtures::review_core()));
+    s.settle();
+    s.step(0.0, model::Action::Review);
+    s.step(0.0, model::Action::Open(model::Popup::ReviewOn));
     s.step(0.0, model::Action::Popup(model::PopupAction::Down));
 }
 

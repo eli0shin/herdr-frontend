@@ -14,5 +14,6 @@ mod links;
 mod modes;
 mod peek;
 mod popups;
+mod review;
 mod tabs;
 mod which_key;
