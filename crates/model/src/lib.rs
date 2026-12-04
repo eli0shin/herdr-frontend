@@ -22,6 +22,8 @@
 //! - [`filter`]: Eli's filter matching, which the other typed filters use.
 //! - [`geometry`]: where panes sit, and which pane lies in a direction.
 //! - [`peek`]: a terminal in an overlay, its bar, and keeping it in a pane.
+//! - [`owner`]: which window holds a terminal's size (`herdr.owner`), and the links programs
+//!   open on its device.
 //! - [`review`]: the review view, `cmd-r`.
 //! - [`shell`]: a tab's program run in the login shell, as Herdr app's `tab.new` runs it.
 //! - [`effect`]: what a step asks the app to do.
@@ -47,6 +49,7 @@ pub mod machines;
 pub mod mode;
 mod model;
 pub mod names;
+mod owner;
 pub mod peek;
 pub mod popups;
 pub mod prs;

@@ -12,6 +12,7 @@ mod dead_spaces;
 mod layout;
 mod links;
 mod modes;
+mod owner;
 mod peek;
 mod popups;
 mod review;

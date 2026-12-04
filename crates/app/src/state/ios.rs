@@ -5,7 +5,7 @@ use rune::{Key, KeyEvent};
 use super::{Attach, State};
 use crate::config::fonts::files::SF_MONO_NAME;
 use crate::config::{Config, SETTINGS};
-use crate::ios::{Edit, Ends, Handle, Ios, Machine, Modifier, Press, Request, machines};
+use crate::ios::{Device, Edit, Ends, Handle, Ios, Machine, Modifier, Press, Request, machines};
 use terminal::{MouseAction, MouseButton, MouseEvent, SelectAction, SelectEvent};
 
 use super::TerminalCommand;
@@ -29,6 +29,13 @@ impl State {
             .clone()
             .unwrap_or_else(|| NO_MACHINE.to_owned());
         self.model.set_local_name(Some(name));
+        // Named for the device, before anything connects (`crate::owner`).
+        let device = match ios.device {
+            Device::Pad => "ipad",
+            Device::Phone => "iphone",
+        };
+        self.model
+            .set_window_id(crate::owner::window_id(Some(device)));
         self.ios = Some(Box::new(ios));
     }
 
@@ -801,6 +808,8 @@ impl State {
     /// stay detached until [`State::resume`].
     pub fn pause(&mut self) {
         self.paused = true;
+        // Nothing opens on a device whose app is away (`model::Model::set_away`).
+        self.model.set_away(true);
         self.in_use = None;
         for (address, viewer) in &mut self.viewers {
             if matches!(viewer.attach, Attach::Attaching | Attach::Attached) {
@@ -822,6 +831,7 @@ impl State {
     /// one [`State::connect`] put back.
     pub fn resume(&mut self) {
         self.paused = false;
+        self.model.set_away(false);
         self.redraw = true;
     }
 

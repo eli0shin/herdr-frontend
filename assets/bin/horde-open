@@ -1,0 +1,68 @@
+#!/bin/sh
+# horde-open <url>: opens a link on the device you're using, from a program in a herdr-core
+# terminal (docs/cli.md "Opening a link where you are"). Inside one ($HC_TERMINAL_ID set), it
+# labels the terminal herdr.open_url="<nonce> <url>"; the Horde window that holds the terminal's
+# size (its herdr.owner label) opens the URL on its device and answers herdr.opened=<nonce>.
+# When no window answers within $HORDE_OPEN_WAIT seconds (2), it says so and exits 1. Outside a
+# herdr-core terminal, for a terminal no Horde window has used, and for paths and file: URIs
+# (they name files on this machine), it runs this machine's opener: open, or xdg-open.
+#
+# Eli's dotfiles install it; Neovim's vim.ui.open and $BROWSER point at it.
+
+set -u
+
+usage() {
+    echo "usage: horde-open <url>" >&2
+    exit 2
+}
+
+[ $# -eq 1 ] && [ -n "$1" ] || usage
+url=$1
+
+opener() {
+    if [ "$(uname -s)" = Darwin ]; then
+        exec open "$url"
+    fi
+    exec xdg-open "$url"
+}
+
+# A URL has a scheme: a letter, then letters, digits, + - or ., then a colon.
+case $url in
+    [Ff][Ii][Ll][Ee]:*) opener ;;
+    [A-Za-z]*:*)
+        scheme=${url%%:*}
+        case $scheme in
+            ? | *[!A-Za-z0-9+.-]*) opener ;;
+        esac
+        ;;
+    *) opener ;;
+esac
+
+terminal=${HC_TERMINAL_ID:-}
+if [ -z "$terminal" ] || ! command -v hc >/dev/null 2>&1; then
+    opener
+fi
+
+record=$(hc get --json "$terminal" 2>/dev/null) || opener
+case $record in
+    *'"herdr.owner":"'[!\"]*) ;;
+    *) opener ;;
+esac
+
+nonce=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+if ! hc label "$terminal" "herdr.open_url=$nonce $url" >/dev/null; then
+    echo "horde-open: couldn't label terminal $terminal: $url" >&2
+    exit 1
+fi
+
+wait=${HORDE_OPEN_WAIT:-2}
+tries=$((wait * 10))
+while [ "$tries" -gt 0 ]; do
+    case $(hc get --json "$terminal" 2>/dev/null) in
+        *'"herdr.opened":"'"$nonce"'"'*) exit 0 ;;
+    esac
+    sleep 0.1
+    tries=$((tries - 1))
+done
+echo "horde-open: no Horde window opened it: $url" >&2
+exit 1

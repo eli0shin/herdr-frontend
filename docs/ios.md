@@ -232,7 +232,9 @@ desktop. The tab shown scrolls into view in the frame it shows.
   supervisor reconnects, as after any drop. The task lasts about 26 s on Eli's iPhone and iPad:
   back within it, the panes are there in about 0.1 to 0.3 s on Wi-Fi and 0.3 s on cellular;
   after it, a reconnect takes 0.5 to 1 s on Wi-Fi and 1 to 3 s on cellular
-  (`docs/research/durable-transport.md` §10).
+  (`docs/research/durable-transport.md` §10). While it's away the app opens no link a
+  program asks for (`herdr.open_url`, [`cli.md`](cli.md#opening-a-link-where-you-are)), even
+  for a pane it still owns, so `horde-open` says nothing opened it.
 - No notifications, no sounds: attention shows in the app only.
 
 ## Fonts and settings
