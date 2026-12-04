@@ -3,7 +3,8 @@
 //! arguments, the JSON form or the `--key value` form it uses, and the same `hc run` labels) and
 //! checks the fields and exit codes the tool reads. The tools themselves live in other repos:
 //!
-//! - `repos`: `src/workspace-manager/herdr-app-adapter.ts`.
+//! - `repos`: `src/workspace-manager/horde-adapter.ts` and `herdr-core.ts`; releases before
+//!   spaces moved to herdr-core, `herdr-app-adapter.ts`.
 //! - `spawn-worker`: `~/.dotfiles/home/.agents/skills/orchestrator/scripts/spawn-worker`.
 //! - `agent-status`: `~/.dotfiles/home/.agents/skills/agent-status/` (`scripts/agent-status`,
 //!   `ACTIONS.md`).
@@ -17,11 +18,12 @@ use std::path::Path;
 
 use crate::support::IsolatedCore;
 use crate::window::{
-    Scratch, bare_launch, cli, cli_without_window, connect, is_live, json_of, layout_until, ls, ok,
-    open, run, run_sh, set_layout, space_in, status, until,
+    Scratch, bare_launch, cli, cli_without_window, connect, is_live, json_of, layout, layout_until,
+    ls, ok, open, run, run_sh, set_layout, space_in, status, until,
 };
 use herdr_frontend::State;
 use herdr_frontend::fixtures::{pane, split, tab};
+use herdr_proto::methods::{TerminalKill, TerminalLabel};
 use rune::Runtime;
 use serde_json::{Value, json};
 
@@ -204,6 +206,142 @@ fn repos_workspace_manager_calls() {
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("no Herdr window"),
         "{out:?}"
+    );
+}
+
+/// `repos` with Horde's focus labels (`docs/cli.md` "Opening a tab"), calling only `hc`
+/// (`horde-adapter.ts`, `herdr-core.ts`), never `horde`. `repos work` for a new worktree starts
+/// its shell with `hc run` labeled for a new space and `herdr.focus_from=$HC_TERMINAL_ID`; for an
+/// existing space it labels that space's first live terminal `herdr.focus_from=$HC_TERMINAL_ID#
+/// <nonce>`. `repos clean` run inside the space it closes labels its own terminal
+/// `herdr.close_to=<a terminal of the space to go to>` as it unlabels it, writes the layout
+/// without the space, then ends that terminal. The window showing the caller's terminal moves
+/// each time.
+#[test]
+fn repos_label_calls() {
+    let Some(core) = IsolatedCore::new() else {
+        return;
+    };
+    let conn = connect(&core);
+    let (main, other) = (run(&conn, &core), run(&conn, &core));
+    let folder = core.folder().display().to_string();
+    set_layout(
+        &conn,
+        json!({"spaces": [
+            {"id": "sp-1", "name": "repo", "folder": folder, "tabs": [
+                tab("tb-1", "1", split("tb-1", "row", vec![pane("pn-m", &main)])),
+            ]},
+            {"id": "sp-2", "name": "repo@other", "folder": folder, "tabs": [
+                tab("tb-2", "1", split("tb-2", "row", vec![pane("pn-o", &other)])),
+            ]},
+        ]}),
+    );
+    let scratch = Scratch::new("repos-labels");
+    let home = scratch.0.as_path();
+    let mut rt = open(&core, home);
+    ls_until(&mut rt, home, "the seeded spaces", |l| {
+        local_spaces(l)
+            .iter()
+            .any(|s| terminals_of(s).contains(&other.as_str()))
+            .then_some(())
+    });
+    assert_eq!(status(&mut rt, home)["space"], "sp-1");
+    let label = |terminal: &str, labels: &[(&str, &str)]| {
+        conn.call(TerminalLabel {
+            terminal: terminal.into(),
+            labels: labels
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            ..Default::default()
+        })
+        .wait()
+        .expect("terminal.label");
+    };
+
+    // `repos work` for a new worktree, from sp-1's terminal: `startShell`.
+    let (space, tab_id) = (fresh("sp", 0x5e), fresh("tb", 0x5e));
+    let shell = hc_run(
+        &core,
+        &[
+            "--bg",
+            "--json",
+            "--no-parent",
+            "--keep",
+            "--cwd",
+            &folder,
+            "--label",
+            &format!("herdr.space={space}"),
+            "--label",
+            &format!("herdr.tab={tab_id}"),
+            "--label",
+            "herdr.seen=0",
+            "--label",
+            &format!("herdr.focus_from={main}"),
+            "--",
+            "/bin/sh",
+            "-c",
+            "exec cat",
+        ],
+    );
+    until(&mut rt, "the new space to take focus", |rt| {
+        rt.state.model.focused_terminal() == Some(shell.as_str())
+    });
+    assert_eq!(status(&mut rt, home)["space"], space.as_str());
+
+    // `repos work` for sp-2 from sp-1's terminal again: `showExistingSpace`.
+    ok(
+        &mut rt,
+        home,
+        &["do", "agent.focus", &json!({"terminal": main}).to_string()],
+    );
+    for nonce in ["5eed01", "5eed02"] {
+        label(&other, &[("herdr.focus_from", &format!("{main}#{nonce}"))]);
+        until(&mut rt, "sp-2 to take focus", |rt| {
+            rt.state.model.focused_terminal() == Some(other.as_str())
+        });
+        assert_eq!(status(&mut rt, home)["space"], "sp-2");
+        // Asked again from the same terminal, with a fresh nonce.
+        ok(
+            &mut rt,
+            home,
+            &["do", "agent.focus", &json!({"terminal": main}).to_string()],
+        );
+    }
+
+    // `repos clean` in the new space, going back to the repo's main space: `closeSpace`.
+    ok(
+        &mut rt,
+        home,
+        &["do", "agent.focus", &json!({"terminal": shell}).to_string()],
+    );
+    label(
+        &shell,
+        &[
+            ("herdr.space", ""),
+            ("herdr.tab", ""),
+            ("herdr.close_to", &main),
+        ],
+    );
+    let mut doc = layout(&conn);
+    doc["spaces"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s["id"] != space.as_str());
+    set_layout(&conn, doc);
+    conn.call(TerminalKill {
+        terminal: shell.clone(),
+        ..Default::default()
+    })
+    .wait()
+    .expect("terminal.kill");
+    until(&mut rt, "the space to leave", |rt| {
+        !rt.state.model.ls().to_string().contains(space.as_str())
+    });
+    let shown = status(&mut rt, home);
+    assert_eq!(
+        (&shown["space"], &shown["focused_pane"]),
+        (&json!("sp-1"), &json!("pn-m"))
     );
 }
 
