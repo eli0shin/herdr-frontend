@@ -7,8 +7,12 @@
 //!   write.
 //! - `horde-open <url>` labels its terminal [`labels::OPEN_URL`] `<nonce> <url>`. The window the
 //!   owner label names opens the URL on its device and, once the system took it, answers
-//!   [`labels::OPENED`] `<nonce>` ([`Model::link_opened`]). No other window acts, nor one that first sees the request in a resync: that request is from
-//!   before this window connected, and `horde-open` has given up on it.
+//!   [`labels::OPENED`] `<nonce>` ([`Model::link_opened`]). On the desktop that's when the
+//!   opener said it opened the link. On iOS it's when Rune handed the link to the host (the
+//!   embedded host doesn't open links natively: Rune queues them and reports success), which
+//!   opens it with `UIApplication openURL` on its next frame; iOS never reports whether that
+//!   worked. No other window acts, nor one that first sees the request in a resync: that
+//!   request is from before this window connected, and `horde-open` has given up on it.
 
 use std::collections::BTreeMap;
 
@@ -16,7 +20,7 @@ use herdr_proto::methods::TerminalLabel;
 use herdr_shared::labels;
 
 use crate::effect::{Effect, Effects, Request, Token};
-use crate::links::has_scheme;
+use crate::links::is_url;
 use crate::model::{Model, Pending};
 
 /// This window's side of [`labels::OWNER`] and [`labels::OPEN_URL`].
@@ -146,11 +150,7 @@ impl Model {
             let Some((nonce, url)) = labels::open_url(&t.labels) else {
                 continue;
             };
-            if !has_scheme(url)
-                || url
-                    .get(..5)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
-            {
+            if !is_url(url) {
                 continue;
             }
             fx.push(Effect::OpenFor {
