@@ -4,11 +4,6 @@ Ticket 078. Eli, December 2026: "I shouldn't feel the barrier of working on mult
 When a terminal runs on another machine, getting an image or a file to an agent there is as easy
 as on this one.
 
-The rules live in `crates/app/src/state/send.rs` (what goes where, the toasts) and
-`crates/app/src/link/put.rs` (the calls). Tests: `crates/app/tests/suite/send_files.rs` (the fake core
-and real, isolated cores), `crates/app/tests/suite/input.rs` (drops and pastes on this computer),
-`crates/app/tests/suite/ios_input.rs` and `crates/ios/src/files.rs`.
-
 ## Where a terminal runs
 
 - **Desktop.** The app is connected to the local core, so a bare address (`t4`) runs on this
@@ -17,13 +12,11 @@ and real, isolated cores), `crates/app/tests/suite/input.rs` (drops and pastes o
 - **iOS.** The app is connected to a Mac's core over SSH (`hc connect`), so nothing runs on the
   device: every terminal is on another machine, the Mac's own `t4` included.
 
-`State::on_this_device` is that rule, the one place that decides.
-
 ## What a paste or a drop does
 
 - **A terminal on this device** (desktop, bare address): copied or dropped files paste their
   paths, quoted for the shell, as Ghostty pastes them. An image alone is Ctrl+V for the program,
-  which reads the clipboard itself (Herdr app's `paste_image`). Nothing is sent.
+  which reads the clipboard itself, as in Herdr app. Nothing is sent.
 - **A terminal on another machine:** each file is sent beside it first (below) and the paths it
   landed at there are pasted, in order, as one paste. An image alone goes as
   `herdr-paste-<nanoseconds>.png`, since the program there can't read this clipboard.
@@ -38,15 +31,14 @@ the machine's.
   from a web page, files copied in Files. "Paste an image" (Ctrl+Shift+V) sends only an image,
   even when there's text too.
 - **Share** (the key bar's box with an arrow out of it) opens a menu by the key, Photos or Files,
-  then that picker (`crates/ios/src/host/share.rs`), each presented with no animation:
+  then that picker, each presented with no animation:
   - Photos (`PHPickerViewController`, run outside the app, so it needs no access to the
     library): images, as many as are picked, numbered as they're picked and sent in that
     order (its ordered selection), as JPEG where they're HEIC (its compatible representation).
   - Files (`UIDocumentPickerViewController`, import mode): any files, as many as are picked,
     under their own names; Files' copies in the app are removed once read. An image among them
     goes by its extension, as a paste's image goes by its type.
-- The host (`crates/ios/src/host/send.rs`) reads each item off the main thread, as a file
-  (`NSItemProvider`'s file representation), of the item's own type: not what Photos (its id in
+- Each item is read as a file of the item's own type: not what Photos (its id in
   the library) or Files (its node for the file) add beside it. An image is read as PNG, JPEG,
   GIF or WebP when the item has one; else (HEIC, TIFF) it's made into a JPEG, since agents
   can't read the others. Any other file goes as it is.
@@ -56,9 +48,8 @@ the machine's.
 - An image over 8 MB is made a JPEG at lower qualities, then smaller, until it fits; agents
   scale images down anyway. A file over 8 MB isn't sent, and says so.
 - A file goes under the item's own name, else the name of the copy iOS hands over, with the
-  copy's extension when the name has none, and `herdr-paste-<nanoseconds>` with neither
-  (`crates/ios/src/files.rs`); an image made a JPEG ends in `.jpg`.
-- The items of one paste go as one batch, in order, through `State::ios_send`. Items still
+  copy's extension when the name has none, and `herdr-paste-<nanoseconds>` with neither; an image made a JPEG ends in `.jpg`.
+- The items of one paste go as one batch, in order. Items still
   being read when the app connects to another machine are dropped, never sent to the same
   address there. An upload under way when the app goes to the background carries on while the
   app keeps its core (`docs/ios.md` "Machines and connections"): back in time, its toast is

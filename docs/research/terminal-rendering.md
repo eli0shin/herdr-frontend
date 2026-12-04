@@ -211,15 +211,13 @@ out everywhere (nothing uses it).
 **Pin:** libghostty-vt `vt-1.0.2` (`573c4a21e0`), from the release's checksummed xcframework,
 not a git submodule. Move to later 1.x releases on purpose. They only add API.
 
-`crates/ghostty-vt-sys` implements this: `build.rs` holds the pins (version, URLs, SHA-256s, and
-Zig's), caches the downloads outside `target/`, and links the macOS slice thinned to the target
-architecture. On Linux it builds the source once into that cache and links the static library.
-It runs Zig with no git repository (`GIT_DIR` pointing at nothing). The library's version always
-comes from `LIB_VERSION`, but with a repository around the source the build also checks any
-`vX.Y.Z` tag at HEAD against Ghostty's app version in `build.zig.zon` and stops when they differ.
-The source unpacks under our `target/`, so at one of our release tags it stopped. CI's
-`tagged-build` job (`just tagged-build`) builds it in a copy of the tree tagged `v9.9.9`.
-To bump, change the constants in `build.rs`, run `just bindings`, and commit both.
+The pins (version, URLs, SHA-256s, and Zig's) are fixed, and the downloads cache outside
+`target/`. The macOS slice is thinned to the target architecture; on Linux the source builds once
+into that cache. Zig runs with no git repository: the library's version always comes from
+`LIB_VERSION`, but with a repository around the source the build also checks any `vX.Y.Z` tag at
+HEAD against Ghostty's app version in `build.zig.zon` and stops when they differ, which stopped it
+at one of our release tags. CI's `tagged-build` job builds it in a copy of the tree tagged
+`v9.9.9`. To bump, change the pins, run `just bindings`, and commit both.
 
 Don't copy either reference pin:
 
@@ -291,9 +289,7 @@ Ghostty's:
      between them.
    - or count this as a failed gate and move to the custom pass.
 
-**Implemented** in `crates/app/src/view/terminal/` (ticket 012): the `GridRow` builder and row
-cache, Ghostty's box-drawing lines as sprites, the cursor and selection, and a pane view. The
-gates are measured in [`renderer-gates.md`](renderer-gates.md), along with the Ghostty pixel
+**Built** on grid (ticket 012). The gates are measured in [`renderer-gates.md`](renderer-gates.md), along with the Ghostty pixel
 diff (`just ghostty-diff`) and the many-pane budget (`just pane-budget`). The recommendation is to
 stay on grid.
 
@@ -342,16 +338,15 @@ Rune runs its UI on one thread with no render thread today (`rune:ARCHITECTURE.m
 frame model"). So VT parsing must stay on our own worker thread, and the two-phase update keeps
 the shared lock short.
 
-`crates/terminal` implements the worker side, with one change: there is no shared terminal lock.
+We take the worker side, with one change: there is no shared terminal lock.
 The worker thread owns the terminal and its render state and does the update itself. It copies
-the frame into an immutable `Snapshot` (rows are `Arc`s, the same `Arc` while a row stays clean,
-keyed by row id), and hands it over in a one-slot handoff:
+the frame into an immutable snapshot (a row that stays clean is shared, keyed by row id), and
+hands it over in a one-slot handoff:
 
 - it publishes only once the UI has taken the previous snapshot, then calls the app's waker.
   Output that arrives in between folds into the next snapshot, so at most one frame waits.
 - replies (`WRITE_PTY`), encoded keys, mouse and pastes, and effects go out on one ordered
-  channel as `Output::Reply` (send as AUTOMATIC_INPUT), `Output::Input` (DATA) and
-  `Output::Event`. Replies leave as soon as their bytes are parsed, without waiting for a frame.
+  channel: replies as AUTOMATIC_INPUT, input as DATA. Replies leave as soon as their bytes are parsed, without waiting for a frame.
 - keys, mouse and pastes are encoded on the worker, against the modes as they are when the
   worker reaches them, in order with the output before them.
 
@@ -394,17 +389,16 @@ fallback would do what Ghostty does: one atlas pair per (font configuration, dev
 shared by all panes and keyed by (face, glyph id, render options), with sprites rasterized into
 the grayscale atlas once per (codepoint, cell size).
 
-**Implemented** for the cells grid's line can't place as Ghostty does (tickets 018 and 037,
-`crates/app/src/view/terminal/glyph/`). Wide, fallback, emoji and Nerd Font cells, and the
+**Built** for the cells grid's line can't place as Ghostty does (tickets 018 and 037). Wide, fallback, emoji and Nerd Font cells, and the
 terminal font's own glyphs that Ghostty constrains, are resolved in Ghostty's fallback order and
 rasterized with Ghostty's CoreText calls and constraints, once per glyph. They're drawn as images
 over the grid at device pixels (`renderer-gates.md` "Fidelity").
 
-On Linux the same cells are drawn as Ghostty's FreeType face draws them (`glyph/freetype.rs`,
-`docs/research/linux.md` "The glyph atlas on Linux"): the same fallback order, with fontconfig's
+On Linux the same cells are drawn as Ghostty's FreeType face draws them
+(`docs/research/linux.md` "The glyph atlas on Linux"): the same fallback order, with fontconfig's
 discovery by character set, the installed Noto Color Emoji and the Noto Emoji Ghostty embeds;
 constrained outlines unhinted and the rest light-hinted, through skrifa; an exact-area
-rasterizer (`glyph/coverage.rs`); and color bitmaps resized as `stbir_resize_uint8` resizes them.
+rasterizer; and color bitmaps resized as `stbir_resize_uint8` resizes them.
 
 ### Font fallback and shaping
 
@@ -476,7 +470,7 @@ at exactly `k × cell_width`.
 The row's text must be drawn at that same `px`: the tracking that puts the line's glyphs one cell
 apart comes from this face's advance. The app's zoom makes the scale fractional (2.2), where
 `round(72 × scale)` and `72 × scale` differ, so the line is shaped at `px / scale` points, not at
-`points` (`Face::text_points`, ticket 046, `renderer-gates.md` "Zoomed scales").
+`points` (ticket 046, `renderer-gates.md` "Zoomed scales").
 
 Worked example, JetBrains Mono (bundled by herdr-app; `upm 1000`, typo 1020/−300/0,
 `USE_TYPO_METRICS` set, ASCII max advance 600) at 14 pt:
@@ -495,11 +489,10 @@ max advance of 550. Ghostty's CoreText face is sized at the unrounded `points ×
 - 1x: 10.285 × 22.44 rounds to a **10 × 22** px cell.
 - 2x (Retina): 20.57 × 44.88 rounds to a **21 × 45** px cell.
 
-**Implemented** in `crates/terminal` (ticket 010): `face.rs` (`FaceMetrics::from_data`, the
-`getMetrics` port), `metrics.rs` (`Metrics::calc`, `Modifiers`), and `size.rs` (the §4 grid,
-`window-padding-*` and `Size::report`). skrifa reads the tables, and `hmtx` and the outlines give
-the advances and bounds. `tests/suite/coretext.rs` makes Ghostty's CoreText calls on the same fonts:
-JetBrains and Geist Mono, Operator Mono when present, and the system monospace fonts. It finds:
+**Built** in ticket 010: Ghostty's `getMetrics`, its metrics and modifiers, and the §4 grid with
+`window-padding-*` and the size report, with skrifa reading the tables. Compared with Ghostty's
+CoreText calls on the same fonts (JetBrains and Geist Mono, Operator Mono when present, and the
+system monospace fonts):
 
 - The pixel size, the ASCII bounding box and the advances match exactly. The one exception is a
   variable font's advance: CoreText reports Geist Mono's 600 units as 600 × (1 − 2⁻¹⁶). That's
@@ -509,7 +502,7 @@ JetBrains and Geist Mono, Operator Mono when present, and the system monospace f
   undocumented, but it matches every such font on macOS 27 that has those letters (35 of 49). The
   port does the same.
 
-`tests/suite/golden.rs` pins the full cell (size, baseline, underline, strikethrough, box, cursor)
+The tests pin the full cell (size, baseline, underline, strikethrough, box, cursor)
 for Operator Mono, JetBrains Mono, Geist Mono and Menlo at several sizes, at 1x, 1.5x and 2x.
 `adjust-*` modifiers apply in field order. Ghostty applies them in its hash map's order, which
 matters only when `adjust-cell-height` is combined with a percent modifier on a position.
@@ -540,7 +533,7 @@ raster pixels, rasterize each sprite once per (codepoint, cell metrics) with tin
 already in Rune's tree. Ghostty's canvas is a plain path rasterizer. Then draw the result as an
 image cell, or in the custom pass's grayscale atlas.
 
-**Implemented** in `crates/app/src/view/terminal/sprite/` (ticket 018): box drawing, blocks,
+**Built** in ticket 018: box drawing, blocks,
 braille, Ghostty's geometric shapes and Powerline, and the five underline styles, strikethrough and
 overline. It ports Ghostty's canvas and the z2d rasterizer it pins, so antialiased edges match
 too. Each canvas becomes boxes of one alpha, which go into the row's vector layer at whole device
@@ -581,15 +574,14 @@ Ghostty does. Install the selection with `OPT_SELECTION` so the render state rep
 
 ### What herdr-frontend does (ticket 019)
 
-- **Herdr app's distances** (`State::pane_wheel`). A notch is three lines and trackpad travel is
-  a line per cell height (Herdr app's `scroll_delta_steps`, which are Ghostty's
-  `mouse-scroll-multiplier` defaults; Eli's config keeps them). `terminal_scroll_speed` multiplies
-  notches and trackpad travel, for the scrollback and for the wheel buttons and arrows a program
-  hears. Part of a notch counts as a whole one (Ghostty's `scrollCallback`), and a notch moves at
-  least a line. Rune divides the wheel's points by the zoom and the app multiplies them back, so
-  lines are counted to a thousandth before whole lines are taken (`state::whole`): nine notches at
-  zoom 1.1 are 27 lines, not 26. A program tracking the mouse hears whole wheel buttons, and the
-  alternate screen whole arrows, trackpad travel adding up to them (`Viewer::wheel`).
+- **Herdr app's distances.** A notch is three lines and trackpad travel is a line per cell height
+  (Herdr app's `scroll_delta_steps`, which are Ghostty's `mouse-scroll-multiplier` defaults;
+  Eli's config keeps them). `terminal_scroll_speed` multiplies notches and trackpad travel, for
+  the scrollback and for the wheel buttons and arrows a program hears. Part of a notch counts as a
+  whole one (Ghostty's `scrollCallback`), and a notch moves at least a line. Lines are counted to
+  a thousandth before whole lines are taken, so nine notches at zoom 1.1 are 27 lines, not 26. A
+  program tracking the mouse hears whole wheel buttons, and the alternate screen whole arrows,
+  trackpad travel adding up to them.
 - **Smooth scrollback** (ticket 051, Eli's rule over following Ghostty). Herdr app 0.1.18 and
   Ghostty move the scrollback by whole lines, and herdr-frontend did too (ticket 019), but Eli
   found scrolling a Pi session line by line janky next to Herdr app, worst as a flick sped up and
@@ -597,92 +589,65 @@ Ghostty does. Install the selection with `OPT_SELECTION` so the render state rep
   went through the worker, so a scroll waited a frame or two for the snapshot, and steps bunched
   up unevenly across frames. Now a trackpad (its momentum too) or a free-spinning wheel scrolls
   the scrollback by the pixel, and a notch by whole lines from wherever the screen sits:
-  - The worker holds the place (`Vt::scroll_rows`): whole rows move the viewport and the rest is
-    `Snapshot::nudge`, part of a row the screen sits lower with the row above in view. It never
-    goes past the top or the bottom. Typing, any other scroll, and output that moves the viewport
-    put the screen back on its rows, except output the bottom follows: a part row left at the
-    bottom stays with it, so a slow scroll still leaves a bottom an agent is streaming to. A frame
-    a program holds (synchronized output) reports the scroll and part row from when the hold
-    began, the ones that go with its rows.
-  - Snapshots carry `OVERSCAN` (12) rows above and below the viewport (`Snapshot::above`,
-    `below`), so the window can draw a scroll before the worker has made it: each smooth scroll is
-    numbered (`Terminal::scroll_rows`), and until a snapshot's `scrolled` reaches it, the pane
-    draws it itself (`TerminalPane::ahead`, `TerminalPane::nudge`), as far as the scrollback and
-    those rows reach. The screen moves in the frame the event lands, whole rows included, and the
-    worker's snapshot catches up.
-  - The grid moves on a whole device pixel and lands at once (`instant_changes`), never easing:
-    the no-animations rule covers transitions, and this only follows the fingers. The rows beside
-    the screen are drawn from their own row caches; they slide under the grid's top edge (the
-    space the pane leaves above whole rows stays the terminal's bare background, drawn over them)
-    and under the pane's bottom edge. Kitty images in them draw with them. Find hits are marked
-    only on the screen's own rows.
-  - The pointer is mapped through the nudge, so a click lands on the cell under it. What goes
-    to the worker (the mouse, selections, links, hover) reaches it after every scroll sent before
-    it, so only the worker's own part row is taken off (`State::grid_px`); what's looked up in the
-    shown snapshot (the underlined link, a terminal address to peek) takes off the whole nudge
-    the pane draws (`State::shown_px`).
-  - `just scroll-latency` (`examples/scroll-latency.rs`) measures it: the app on a fake core, its
-    worker on its thread, frames paced at 120 Hz in real time, on a loaded M-series Mac (release
-    build). Before (whole lines through the worker), a one-row scroll showed in the next frame only
-    20–25% of the time (p50 2 frames, 13–14 ms; worst 3–4 frames, 35–44 ms), and through a 79-row
-    flick and its momentum the screen was up to 4–8 rows off the fingers and stood still in 59–67 of
-    104 frames while they moved. After, every scroll shows in the next frame (p50 5 ms, p95 10 ms,
-    worst 12 ms), and the screen stays within 0.01 row of the fingers (a device pixel's rounding)
-    with no frame standing still.
-- **Scrollbar** (`pane_scrollbars`, `view::terminal::scrollbar`): Herdr app's lane, rail and
-  4-point thumb, hidden on the alternate screen, below five columns and with no scrollback.
-  Dragging the thumb, or pressing beside it, scrolls with `Scroll::Row`; the bottom row is
-  `Scroll::Bottom`, so output is followed again.
-- **Find** (`cmd-f`, `terminal::Vt::find`, `view::find`). Each terminal owns a `ghostty_search`,
-  made with its first query. While it has one, every snapshot first runs the search to
-  completion on the worker (so new output is searched as it comes), then reads the counts and the
-  viewport's hits as cells, which go on the rows (`Row::matches`, so a row whose hits change is a
-  new row to the row caches). Hits take Ghostty's search colors over the cell's own: black on
-  golden yellow (`search-background` `#FFE082`), the selected one black on soft peach
+  - It never goes past the top or the bottom. Typing, any other scroll, and output that moves the
+    viewport put the screen back on its rows, except output the bottom follows: a part row left at
+    the bottom stays with it, so a slow scroll still leaves a bottom an agent is streaming to.
+  - The screen moves in the frame the event lands, before the worker has caught up, as far as the
+    rows the window already has reach (12 above and below the screen).
+  - The grid moves on a whole device pixel and lands at once, never easing: the no-animations
+    rule covers transitions, and this only follows the fingers. Kitty images move with their rows.
+    Find hits are marked only on the screen's own rows.
+  - A click lands on the cell under the pointer, wherever the screen sits.
+  - `just scroll-latency` measures it: the app on a fake core, its worker on its thread, frames
+    paced at 120 Hz in real time, on a loaded M-series Mac (release build). Before (whole lines
+    through the worker), a one-row scroll showed in the next frame only 20–25% of the time (p50 2
+    frames, 13–14 ms; worst 3–4 frames, 35–44 ms), and through a 79-row flick and its momentum the
+    screen was up to 4–8 rows off the fingers and stood still in 59–67 of 104 frames while they
+    moved. After, every scroll shows in the next frame (p50 5 ms, p95 10 ms, worst 12 ms), and the
+    screen stays within 0.01 row of the fingers (a device pixel's rounding) with no frame standing
+    still.
+- **Scrollbar** (`pane_scrollbars`): Herdr app's lane, rail and 4-point thumb, hidden on the
+  alternate screen, below five columns and with no scrollback. Dragging the thumb, or pressing
+  beside it, scrolls there; the bottom row follows output again.
+- **Find** (`cmd-f`). Each terminal has its own `ghostty_search`, made with its first query, and
+  new output is searched as it comes. Hits take Ghostty's search colors over the cell's own: black
+  on golden yellow (`search-background` `#FFE082`), the selected one black on soft peach
   (`search-selected-background` `#F2A57E`), with the selection over both (`generic.zig`). Enter
-  selects the next hit up into history (`ghostty_search_select_next`, wrapping), Shift+Enter the
-  next down; the viewport scrolls to a hit off screen. The bar is Herdr app's: top right, at most
-  460 × 38, "k / n", "n matches", "No matches", "Searching…". Escape closes it and gives the
-  keyboard back to the pane; the query stays and `cmd-f` brings it back selected. A peeked
-  terminal's bar is over the peek instead (`docs/review-and-peek.md`).
-- **Links** (`terminal::links`, `terminal::Vt::link_at`). An OSC 8 hyperlink (the run of cells on
-  its row with the same URI), else Ghostty's URL and path pattern over the soft-wrapped line under
-  the cell, read from the rows the last snapshot showed. While Cmd is held the link under the
-  pointer is underlined as Ghostty marks it: its cells go on their rows (`Row::link`), which draw
-  them a single underline, or a double one where the program underlined them already (Pi's
-  links are SGR 4 and OSC 8), in the cell's underline color or final text color. Pressing or
-  letting go of Cmd with no motion updates it (`App::on_modifiers`), and the pointer leaving the
-  pane takes it away. Cmd-click on the underlined link never reaches the program or the
-  selection (anywhere else it is a click, as in Ghostty's `mouseButtonCallback`): the worker
-  answers `Output::Link`, and
-  `Action::OpenLink` decides (`model::links`, Eli's `nvim-links`). A URL goes to Rune's opener
-  (`Tx::open_url`, which opens `http:`, `https:` and `mailto:`, and refuses other schemes with a
-  toast). A `file:` URI is the path it names, with no place, as Herdr hands it to link handlers:
-  Pi prints every path it reads or edits that way. A path is looked up on the
-  pane's machine with `machine.exec` (`links::FIND`, a POSIX `sh` script that never evaluates the
-  clicked text), as written and then without its period and `:42:7`. A file Neovim edits opens in
-  `nvim +42 -- path` (or `"+call cursor(42, 7)"`) in a split to the right of the clicked pane, on
-  its machine, in its folder; anything else here goes to `Tx::open_path`, and nothing opens on
-  another machine. A failed lookup shows a toast. Cmd-clicking a terminal address peeks it,
-  ahead of any link there, and Cmd-hover underlines it ahead of a link the same way: the window
-  names the address word to the worker with the pointer (`docs/review-and-peek.md`).
-  **A plain click on a terminal on another machine** (`Model::runs_here` false) on an OSC 8 link,
-  in a program tracking the mouse, opens it on this computer: the program would open it on its
-  own machine (Pi runs `open` on a click). The window holds the press (`Gesture::Link`, found
-  with the snapshot's `Cell::hyperlink`, as its URI is the worker's). Let go on the same cell,
-  it asks the worker (`Terminal::click_link`): an `http:`, `https:` or `mailto:` URL, the ones
-  Rune's opener opens (`links::device_opens`), comes back as `Output::Link`, and anything else
-  (a `file:` URI names a file there; an `ssh:` link has no opener here) goes to the program as
-  the click it held, which clears the selection, as any click the program takes does
-  (`Output::NoLink`). The second click
-  of a double-click on a URL opens nothing more. Moved off the cell, the program hears the held
-  press and the drag. A terminal on this computer keeps
-  Ghostty's way: the program hears plain clicks. A tap in the iOS app works the same way, for
-  URLs in the text too while the program leaves the mouse (`docs/ios.md` "Touch").
+  selects the next hit up into history (wrapping), Shift+Enter the next down; the viewport
+  scrolls to a hit off screen. The bar is Herdr app's: top right, at most 460 × 38, "k / n",
+  "n matches", "No matches", "Searching…". Escape closes it and gives the keyboard back to the
+  pane; the query stays and `cmd-f` brings it back selected. A peeked terminal's bar is over the
+  peek instead (`docs/review-and-peek.md`).
+- **Links.** An OSC 8 hyperlink (the run of cells on its row with the same URI), else Ghostty's
+  URL and path pattern over the soft-wrapped line under the cell. While Cmd is held the link under
+  the pointer is underlined as Ghostty marks it: a single underline, or a double one where the
+  program underlined it already (Pi's links are SGR 4 and OSC 8), in the cell's underline color or
+  final text color. Pressing or letting go of Cmd with no motion updates it, and the pointer
+  leaving the pane takes it away. Cmd-click on the underlined link never reaches the program or
+  the selection (anywhere else it is a click, as in Ghostty's `mouseButtonCallback`), and opens it
+  as Eli's `nvim-links` does. A URL goes to the system's opener, which opens `http:`, `https:` and
+  `mailto:`, and refuses other schemes with a toast. A `file:` URI is the path it names, with no
+  place, as Herdr hands it to link handlers: Pi prints every path it reads or edits that way. A
+  path is looked up on the pane's machine with `machine.exec`, by a script that never evaluates
+  the clicked text, as written and then without its period and `:42:7`. A file Neovim edits opens
+  in `nvim +42 -- path` (or `"+call cursor(42, 7)"`) in a split to the right of the clicked pane,
+  on its machine, in its folder; anything else here goes to the system's opener, and nothing
+  opens on another machine. A failed lookup shows a toast. Cmd-clicking a terminal address peeks
+  it, ahead of any link there, and Cmd-hover underlines it ahead of a link the same way
+  (`docs/review-and-peek.md`).
+  **A plain click on a terminal on another machine** on an OSC 8 link, in a program tracking the
+  mouse, opens it on this computer: the program would open it on its own machine (Pi runs `open`
+  on a click). Let go on the same cell, an `http:`, `https:` or `mailto:` URL opens here, and
+  anything else (a `file:` URI names a file there; an `ssh:` link has no opener here) goes to the
+  program as the click it held, which clears the selection, as any click the program takes does.
+  The second click of a double-click on a URL opens nothing more. Moved off the cell, the program
+  hears the held press and the drag. A terminal on this computer keeps Ghostty's way: the program
+  hears plain clicks. A tap in the iOS app works the same way, for URLs in the text too while the
+  program leaves the mouse (`docs/ios.md` "Touch").
 - **Select all** (`terminal.select_all`, palette only in Eli's keys) selects the scrollback and
-  the screen; **copy on select** follows `copy_on_select`. The terminal right-click menu is ticket
-  026's: a right-click steps `Action::TerminalMenu` unless the terminal sends right-clicks to its
-  program; in the peek it steps `Action::PeekMenu`, the menu without the pane items.
+  the screen; **copy on select** follows `copy_on_select`. A right-click opens the terminal menu
+  (ticket 026) unless the terminal sends right-clicks to its program; in the peek it's the menu
+  without the pane items.
 
 ### Kitty graphics
 
@@ -698,48 +663,29 @@ terminal is sized with the cell the pane draws, so a settled pane needs no extra
 frame after a zoom or a move to another display draws in the face's new cell before the terminal
 is resized, so it scales each image by the face's cell over the terminal's.
 
-**Implemented** in ticket 042:
+**Built** in ticket 042:
 
-- **The worker** (`crates/terminal/src/vt/images.rs`) installs a PNG decoder (the `png` crate)
-  with `ghostty_sys_set` once, before the first terminal. It sets the storage limit to Ghostty's
-  `image-storage-limit` default, 320 MB a screen. Images come only in the escape sequence: a
-  herdr-core terminal's program may be on another machine, so the file, temporary-file and
-  shared-memory mediums stay off, and `kitten icat` falls back to sending the pixels inline.
-- **Each snapshot** carries `Snapshot::images`, the render state's list in drawing order (by
-  layer, then z). The list is read again only when `IMAGE_PLACEMENTS_GENERATION` changes; until
-  then the snapshot shares the last list's `Arc`. Every entry keeps its cell, offset, size and
-  source rectangle in the terminal's pixels.
-- **Pixels** are read from the storage once per image generation and converted to straight-alpha
-  RGBA (RGB, gray and gray-alpha are widened). Unchanged images share their `Arc` from snapshot to
-  snapshot. Once the list stops naming a generation, its pixels are dropped.
-- **Render holds:** during a hold the list is the one captured when the hold began. An image whose
-  storage pixels have moved on since then waits for the next frame instead of showing new pixels
-  early.
-- **Animations** play on the worker. Each snapshot calls `ghostty_kitty_graphics_animation_tick`,
-  and the worker wakes at the next frame's due time, at least 8 ms later, to publish it. With
-  nothing playing it sleeps.
-- **The pane** (`crates/app/src/view/terminal/images.rs`) uploads each generation once as a Rune
-  `Pixels` and draws each placement as an element at its cell, clipped to the grid, with
-  `pixels_wrap` for a source rectangle smaller than the image. It draws in the face's cell. If the
-  terminal was last sized with another cell (the frame after a zoom or a move to another
-  display), every image scales by the face's cell over the terminal's, so it still covers its
-  cells. That is #15254's rule, and the step Herdr app missed (§5, item 3).
-- **Layers:** images below the backgrounds go before the grid. Images above the text go after it
-  and after the cursor, as Ghostty draws its cursor in the text pass. Images between the
-  backgrounds and the text split the pane into two grids from the same cached rows: a grid of
-  backgrounds (`screen-backgrounds`), then the images, then the text grid (`screen`). A pane with
-  no such images keeps one grid.
+- **Inline images only.** A herdr-core terminal's program may be on another machine, so the file,
+  temporary-file and shared-memory mediums stay off, and `kitten icat` falls back to sending the
+  pixels inline. PNG is decoded, and the storage limit is Ghostty's `image-storage-limit`
+  default, 320 MB a screen.
+- **Render holds:** during a hold the images shown are the ones from when the hold began. An
+  image whose pixels have moved on since then waits for the next frame instead of showing new
+  pixels early.
+- **Animations** play, at least 8 ms apart; with nothing playing nothing wakes.
+- **Zoom:** if the terminal was last sized with another cell (the frame after a zoom or a move to
+  another display), every image scales by the face's cell over the terminal's, so it still covers
+  its cells. That is #15254's rule, and the step Herdr app missed (§5, item 3).
+- **Layers:** images below the backgrounds, between the backgrounds and the text, and above the
+  text and the cursor, as Ghostty draws its cursor in the text pass. The middle layer splits the
+  pane into a grid of backgrounds and a grid of text; a pane with no such images keeps one grid.
 - **Placeholder cells** (U+10EEEE) draw no glyph, as in Ghostty. The image list positions their
   pieces.
 - **Colors:** pixels are taken as sRGB, as kitty takes them and as Ghostty intends. Ghostty.app
   shows them as Display P3 values, so saturated images look more vivid there
   ([`renderer-gates.md`](renderer-gates.md) "Kitty graphics").
 
-`crates/terminal/tests/suite/images.rs` replays `kitten icat` output (`streams/kitty-icat.bin`) and
-hand-written commands: placements in each layer, scaled, cropped, with offsets and as
-placeholders; formats; scrolling, deletion, both screens, render holds and animation. The
-`terminal-images` scene draws the same recording, and `just ghostty-diff images` compares it with
-Ghostty.
+`just ghostty-diff images` compares a `kitten icat` recording with Ghostty.
 
 ## 3. Input
 
@@ -784,38 +730,35 @@ Ghostty.
 
 ### What herdr-frontend does (ticket 015)
 
-- **Keys** (`app/src/keys.rs`, `terminal::Vt::encode_key`). A pane's `on_key` and `on_key_up`
-  build the event from Rune's `tx.physical_key()` (W3C codes, the same names as
-  libghostty-vt's keys), `tx.key_base()` (the unshifted character) and `tx.key_repeat()`.
+- **Keys** carry the physical key (W3C codes, the same names as libghostty-vt's keys), the
+  unshifted character and whether it repeats.
   - Shift is consumed whenever it's held with text, and Option only when it typed the
     layout's character. With `macos-option-as-alt` (Eli's, and the default) Rune hands an Option
     chord over as the key it's on, and the encoder sends `ESC` and the key.
   - The text Ghostty passes is the key's own ("c" for Ctrl+C), so a program with
     modifyOtherKeys (Neovim) gets `CSI 27;5;99~`, and a plain shell gets `^C`.
   - libghostty-vt leaves Ctrl with `[`, `-`, `I` and `M` to fixterms (`CSI 91;5u`) in the
-    legacy encoding. `encode_key` sends xterm's `ESC`, `^_`, Tab and Return instead, as Herdr app
+    legacy encoding. Horde sends xterm's `ESC`, `^_`, Tab and Return instead, as Herdr app
     does, unless modifyOtherKeys asked for the chord (`CSI 27;…`) or the kitty protocol is on.
   - A release goes out only for a key whose press reached that terminal, and the encoder
     reports it only under kitty flag 2. Chords with Cmd stay the app's. A key that types sends
     the viewport back to the bottom and drops the selection, as in Ghostty.
 - **`terminal` key sends.** `send:` bindings (`alt-left` is `ESC b`, `cmd-backspace` is `^U`, …)
-  arrive as `Effect::Terminal`. Their text goes to the worker as raw input, in order with the
+  send their text to the worker as raw input, in order with the
   keys around it. The keymap (`docs/keys.md`) takes these keys before the pane hears them.
-- **IME.** The focused pane marks the cursor's cell `.ime_cursor()` (with
-  `.ime_option_as_alt_mode`), even while the program hides the cursor. `App::on_ime` keeps the
-  preedit on the viewer and draws it over the cell: underlined, on the terminal background.
+- **IME.** The input method composes at the cursor's cell, even while the program hides the
+  cursor. The preedit draws over the cell: underlined, on the terminal background.
   A commit goes to the program as its bytes (Herdr app does the same). Keys pressed during a
   composition are sent as `composing`, so they send nothing. A pane that loses focus, or a
   window that goes to the background, drops its composition. Rune commits a composition that
   was open as the window went to the background; that text is dropped, since only the
   terminal in use may send DATA.
-- **Mouse** (`State::pane_drag`, `pane_hover`, `pane_wheel`, `pane_right_click`).
+- **Mouse.**
   - While the program tracks the mouse and Shift isn't held, it gets presses, drags, releases
     and motion (any-event mode only), all in device pixels from the grid's corner.
-  - Otherwise the primary button selects through the selection gestures
-    (`terminal/src/vt/select.rs`): Rune's click count picks cell, word or line, Shift extends,
-    and Alt makes a block. A drag held past the top or bottom edge scrolls a row every 15 ms on
-    the worker (`AUTOSCROLL_EVERY`). Releasing copies the selection (`copy_on_select`), and the
+  - Otherwise the primary button selects: the click count picks cell, word or line, Shift
+    extends, and Alt makes a block. A drag held past the top or bottom edge scrolls a row every
+    15 ms. Releasing copies the selection (`copy_on_select`), and the
     middle button pastes.
   - Wheel: a notch is three lines (Ghostty's multiplier) and a trackpad scrolls a line per cell
     height, both times `terminal_scroll_speed`. The wheel goes to a tracking program as wheel
@@ -833,8 +776,8 @@ Ghostty.
     never moves focus. Its scrollback moves, or its program hears wheel buttons or arrows as
     above. That DATA takes the size like typing: a pane that doesn't hold its size (the window
     in the background) tells the core its grid first (`docs/interop.md`).
-- **Paste and files.** `terminal.paste`, the root's `on_paste_content` and a middle click all
-  paste the same way.
+- **Paste and files.** `terminal.paste`, a system paste and a middle click all paste the same
+  way.
   - Copied files paste like a drop: their paths, quoted for the shell. A remote terminal gets
     each file sent beside it first with `terminal.put`, on a thread, and its path there.
   - Text pastes through `ghostty_terminal_paste`, bracketed when mode 2004 is on. An image alone
@@ -843,7 +786,7 @@ Ghostty.
   - Parity with Herdr app, which never asks: text that could run commands is pasted with
     `allow_unsafe`, with unsafe control bytes still replaced. A confirmation would come with the
     dialogs (ticket 026).
-- **Focus.** Only the FOCUS frames of the viewer policy (`app/src/state.rs` `fit`) are sent.
+- **Focus.** Only the FOCUS frames of the viewer policy are sent.
   Nothing writes `CSI I` or `CSI O`, even when the program turned on mode 1004.
 
 ## 4. Sizing
@@ -911,7 +854,7 @@ That gives the renderer two requirements:
      our own RESIZE resizes the local terminal as it's sent, not when its event comes back. A
      full-screen program redraws once, as soon as the core applies the grid, and that redraw can
      arrive before the event. Parsed at the old width, it stays torn until the program redraws
-     again (ticket 047, `crates/app/tests/suite/resize_redraw.rs`). A size another viewer sets is still
+     again (ticket 047). A size another viewer sets is still
      followed from its event, so output around that change can be parsed at the old width. That
      is a known limit for non-observe viewers.
    - **Observers (`observe: true, resize_notifications: true`, for hidden panes):** resize on
@@ -1067,18 +1010,15 @@ reference dies"). Never keep one across a `vt_write`.
 
 ### What herdr-frontend does (ticket 020)
 
-- **Two halves, one pure crate** (`crates/copy-mode`). Its grammar (`Vim`) turns keys into
-  commands: counts, the `g`, `f`/`t`, `m`, `'` and `` ` `` prefixes, the `y` operator, text
-  objects after `i`/`a`, and the `/`/`?` prompt. It needs no text, so the model runs it as keys
-  arrive (`Mode::Copy`) and knows at once when copy mode ends; the commands go to the terminal
-  as `TerminalCommand::Copy`. Its engine (`Session`) runs a command over a `Buffer` of rows,
-  read lazily and at most once per command. The worker runs it on the live terminal
-  (`terminal::Vt::copy_run`); the motion tests run it on text fixtures.
+- **A grammar and an engine.** The grammar turns keys into commands (counts, the `g`, `f`/`t`,
+  `m`, `'` and `` ` `` prefixes, the `y` operator, text objects after `i`/`a`, and the `/`/`?`
+  prompt) and needs no text, so it's known at once when copy mode ends. The engine runs each
+  command over the terminal's rows, read lazily and at most once per command.
 - **Rows and lines.** Positions are screen points (rows from the oldest scrollback row).
   `j`/`k`, `0`/`^`/`$`, `H`/`M`/`L` and the page keys go by the screen's rows, as the mod did.
   Words, `f`/`t`, `%`, paragraphs and text objects read a soft-wrapped row and the rows it
   continues on as one line, and walk it as Vim walks a file (`fwd_word`, `bck_word`,
-  `end_word`, `findpar`): each line's end is a place of its own that counts as a blank, and the
+  `end_word`, `findpar` in Vim's source): each line's end is a place of its own that counts as a blank, and the
   blank cells after a row's text aren't part of its line, so an empty row is an empty line.
 - **Reading the buffer** goes through grid references with the `SCREEN` tag, a cell at a time
   (`CODEPOINT` and `WIDE`; a wide character's spacer is no place for the cursor), with
@@ -1088,15 +1028,14 @@ reference dies"). Never keep one across a `vt_write`.
   cursor whose text was pruned, or a switch to the other screen, starts copy mode over at the
   bottom of the view.
 - **The view** is pinned from the start: its top row is a tracked reference, and after each write
-  the view scrolls back to it (`Scroll::Row`) if output moved it. `Scroll::Row` alone isn't
-  enough: a view on the active area's top keeps following output. After each command the view
+  the view scrolls back to it if output moved it. Scrolling to a row alone isn't enough: a view
+  on the active area's top keeps following output. After each command the view
   scrolls the least that shows the cursor, and centers on a cursor more than half a view away,
   as Vim does after a long jump. Ctrl-U/D/B/F/E/Y move the view and the cursor together.
 - **The selection** is the terminal's own (`OPT_SELECTION`; a rectangle for Ctrl-V), so the
   render state draws it in the rows. A yank installs the range and formats it as `selection_text`
   does (`UNWRAP`, `TRIM`): the same text Ghostty copies, so the blanks at the end of a copied line
-  are left out, even a space `yw` ends on. It comes out as `Output::Yanked`, for the clipboard,
-  and the app tells the model (`Event::CopyYanked`), which ends copy mode. A yank that copies
+  are left out, even a space `yw` ends on. It goes to the clipboard and ends copy mode. A yank that copies
   nothing (no match, no word past a line's text, only blanks) sends nothing: copy mode goes on
   and the bar says why, as Vim stays put.
 - **Repeated text objects** grow a selection, as Vim's do: words and paragraphs take the next
@@ -1108,9 +1047,8 @@ reference dies"). Never keep one across a `vt_write`.
   the cursor, wrapping. `*` and `#` keep only whole-word matches. Its hits are marked on the rows
   in the find colors while copy mode runs, the one under the cursor as the selected one.
 - **Start and end.** Copy mode starts at the program's cursor, or at the bottom of the view when
-  that's scrolled out of it, and drops any selection. While it runs, snapshots carry its cursor
-  as the cursor (a steady block, drawn solid though the bar has the keyboard) and `Snapshot::copy`
-  (the cursor's row, the rows in all, the last message) for the bar. Leaving drops the selection
+  that's scrolled out of it, and drops any selection. While it runs, its cursor is the cursor (a
+  steady block, drawn solid though the bar has the keyboard). Leaving drops the selection
   and returns the view to the bottom when the screen has history.
 - **Departures from Vim:** `y` with nothing selected waits for a motion (Vim's operator), where
   the mod left; Enter and Cmd+C still copy a selection or just leave. Space selects characters

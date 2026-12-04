@@ -1,10 +1,10 @@
 # CI
 
-`.github/workflows/ci.yml` runs on every PR and on every push to `main`. Each of its jobs, and each
+CI runs on every PR and on every push to `main`. Each of its jobs, and each
 part of the `macos` job, runs only when the change can affect it ([Work avoidance](#work-avoidance)),
 and every job that runs must pass on a PR; nothing is run locally as a gate (AGENTS.md). The version
 PR is the exception: it runs none of these jobs, only `version check`
-([The version PR](#the-version-pr)). This page covers how the jobs are laid out, which changes run
+([The version PR](#the-version-pr)). This page records how the jobs are laid out and why, which changes run
 which of them, what they cache, what each option measured on GitHub's runners, and the timings
 before and after ticket 083.
 
@@ -12,13 +12,13 @@ before and after ticket 083.
 
 | Job | Runner | Runs | Cargo cache |
 | --- | --- | --- | --- |
-| `changes` | `ubuntu-latest` | `scripts/ci-affected github`: which of the jobs below this change can affect ([Work avoidance](#work-avoidance)) | none |
+| `changes` | `ubuntu-latest` | Which of the jobs below this change can affect ([Work avoidance](#work-avoidance)) | none |
 | `check` | `ubuntu-latest` | `just test`: pins, fmt, clippy, the tests, the bindings check | `linux`, saved |
 | `e2e (linux)` | `ubuntu-latest` | `just e2e --app frontend` on a headless sway (`docs/e2e.md`) | `linux`, restored only |
 | `tagged-build` | `ubuntu-latest` | `just tagged-build`: libghostty-vt's Zig build at a release tag | `tagged-build` |
 | `macos` | `xcode-27` | `just test-build`, `just test`, `just ios-check` (clippy for an iPhone and the simulator, the simulator bundle), then `just e2e --app frontend` in the runner's desktop, alone | `macos-ios`, saved |
-| `changeset` | `ubuntu-latest` | `changeset status` (`changeset-check.yml`) | none |
-| `versions agree` | `ubuntu-latest` | `scripts/sync-version --check` (`version-check.yml`), on the version PR only | none |
+| `changeset` | `ubuntu-latest` | `changeset status` | none |
+| `versions agree` | `ubuntu-latest` | That the version files agree, on the version PR only | none |
 
 One macOS job per run, never more. GitHub allows 5 concurrent macOS jobs per account on the
 Free, Pro and Team plans ([Actions limits](https://docs.github.com/en/actions/reference/limits)), and
@@ -26,7 +26,7 @@ the `macos-26` runners once kept failing to pick jobs up at all (PR #125), which
 checks became a single job. Tickets 083 and 088 split them across two runners again (`ios`, then
 `e2e (macos)`), and the runs for #168 and #169 had macOS jobs cancelled, never picked up ("not
 acquired by Runner"); ticket 090 put them back in one job. A release follows the same rule: its
-.dmg and its TestFlight upload share one `macos` job in `release-artifacts.yml`, which ticket 102
+.dmg and its TestFlight upload share one `macos` job, which ticket 102
 made one job after the TestFlight job went unpicked twice (`docs/release.md` "One macOS runner").
 
 That job runs its parts one after another: `just test-build` builds the tests, which builds what
@@ -46,9 +46,8 @@ multiple attempts" (ticket 102). It happened four times on 2026-12-02 and 03: `m
 47135279164, PR #173's `macos`, and the release runs 46913106434 and 47129391986 (twice). Each was
 re-run by hand, and each re-run got a runner.
 
-`.github/workflows/rerun-unacquired.yml` re-runs them. It starts when a `ci` or `version` run
-(the release, `docs/release.md`) finishes without passing, on PRs and `main` alike, and
-`scripts/rerun-unacquired` decides:
+They're re-run automatically when a `ci` or `version` run (the release, `docs/release.md`)
+finishes without passing, on PRs and `main` alike:
 
 - **Only a job that never started counts**: cancelled, with no runner, no steps, and that
   annotation. A job that ran and failed, or was cancelled for anything else (a newer push's
@@ -69,13 +68,8 @@ re-run by hand, and each re-run got a runner.
 - **The job summary says what it did**: each job that never started, with its annotation, and what
   it re-ran, or why it re-ran nothing.
 
-Its token has `actions: write` (reading and re-running the run), `checks: read` (a job's
-annotations are its check run's) and `contents: read` (checking out the script). A `workflow_run`
-workflow always runs from `main`, never from the run's commit or a PR, so a change to it takes
-effect once merged, and it can't be tried on a PR. Its tests take its place:
-`scripts/rerun_unacquired_test.py`, which `just test` runs, checks what it decides for the jobs and
-annotations API's JSON in `scripts/fixtures/rerun-unacquired/` (real runs', and cases built from
-them, each fixture saying which), and how it re-runs, waits and stops.
+A workflow that starts on another run always runs from `main`, so a change to it takes effect
+once merged and can't be tried on a PR; its tests, which `just test` runs, take its place.
 
 ## Work avoidance
 
@@ -84,10 +78,9 @@ scenarios, an app change no tagged build. Ticket 093 added it after PR #173, two
 nothing in CI runs, started every job, and its `macos` job waited for the one macOS runner the
 release's TestFlight job held.
 
-**The map** is `.github/ci-paths`, the one place that says which paths can affect which part. Each
-line is a path pattern and its parts; the first pattern that matches a path decides it, and a path
-that matches none runs every part, so a new file is tested everywhere until someone maps it. The
-parts:
+**The map** says which paths can affect which part; the first pattern that matches a path
+decides it, and a path that matches none runs every part, so a new file is tested everywhere
+until someone maps it. The parts:
 
 | Part | Where it runs |
 | --- | --- |
@@ -98,36 +91,25 @@ parts:
 | `ios` | the `macos` job's `just ios-check` |
 | `tagged-build` | the `tagged-build` job |
 
-It follows how the code is divided:
+The rules of thumb:
 
-- **Everything CI reads runs everything**: `ci.yml`, `.github/actions/`, the map and
-  `scripts/ci-affected`, the workspace `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, the
-  `justfile` (every job parses it), each crate's `Cargo.toml` (Cargo unifies features across the
-  workspace) and `build.rs`, and ghostty-vt-sys, which every build links.
-- **The app and the crates under it** run everything but the tagged build, the iOS app included:
-  `crates/ios` depends on the app crate. So do `assets/` (embedded and read by the tests) and
-  `install.sh` (embedded in the app for the update).
-- **Code only one platform compiles** runs that platform's parts: the `cfg(target_os = "linux")`
-  modules (Wayland spinners, fontconfig, FreeType) the Linux ones, the macOS-only ones the macOS
-  ones, CoreText and font discovery (`target_vendor = "apple"`) macOS's and iOS's, and the iOS
-  host (`crates/ios/src/host/`, `app.rs`) `just ios-check` plus `check` for cargo fmt, which
-  `just ios-check` doesn't run.
-- **The iOS bundle's files** run `just ios-check`, which builds the simulator's bundle: the Icon
-  Composer icon, `LICENSE` and `THIRD-PARTY-NOTICES.md`.
-- **Tests, examples and `#[cfg(test)]` modules** run `just test` on both, not the scenarios or
-  iOS: a crate's tests may read another crate's files, but all of them run in `just test`. The
-  scenarios and their harness (`crates/app/tests/e2e/`) run both e2e parts and `just test`, whose
-  clippy builds them.
-- **Each script CI runs** runs the part that runs it (`scripts/headless-wayland` the Linux
-  scenarios, `scripts/bundle-ios` iOS, `scripts/sync-version` and the pin check `just test`);
-  every other script is run by hand or by a release, and runs nothing.
+- **Everything CI reads runs everything**: the workflow and its actions, the map, the workspace
+  manifests and lock, the toolchain pin, the `justfile` (every job parses it), each crate's
+  manifest (Cargo unifies features across the workspace) and build script, and the libghostty-vt
+  bindings, which every build links.
+- **The app and the crates under it** run everything but the tagged build, the iOS app included.
+  So do the assets (embedded and read by the tests) and `install.sh` (embedded for the update).
+- **Code only one platform compiles** runs that platform's parts.
+- **Tests and examples** run `just test` on both, not the scenarios or iOS; the scenarios and
+  their harness run both e2e parts and `just test`.
+- **Each script CI runs** runs the part that runs it; every other script is run by hand or by a
+  release, and runs nothing.
 - **Nothing runs** for docs, changesets, the changelog, `licenses/`, prototypes, the other workflows,
-  bun's lock, or the release-only assets (the macOS icon files and entitlements).
+  bun's lock, or the release-only assets.
 
 Run it on a change to see what it runs: `scripts/ci-affected diff origin/main`, or
-`scripts/ci-affected files <path>...`. `scripts/ci-affected check`, which `changes` runs too,
-fails when a pattern no longer matches any file, so a rename doesn't leave the map naming a path
-that's gone.
+`scripts/ci-affected files <path>...`. A pattern that no longer matches any file fails the
+`changes` job, so a rename doesn't leave the map naming a path that's gone.
 
 **What's compared.** On a PR, the merge commit against the base it merged onto: the PR's own
 change. On a push to `main`, each part against the commit of the last `main` run where that part
@@ -137,10 +119,9 @@ part doesn't count, so the next run tests everything since the part last passed,
 never leaves a change on `main` untested. A part with no pass among `main`'s last 50 finished runs,
 or a commit that can't be read, runs.
 
-**When it can't tell, it runs.** Every job's `if` runs its part when `changes` didn't finish
-(`needs.changes.result != 'success'`), so a broken map or a failed checkout runs everything, and
-`changes` fails where it's seen. The script sets every part on any error, and on an event other
-than a PR or a push.
+**When it can't tell, it runs.** Every job runs its part when `changes` didn't finish, so a
+broken map or a failed checkout runs everything, and `changes` fails where it's seen. Any error,
+and any event other than a PR or a push, runs every part.
 
 **Skipping a job or a step.** A job skipped by its `if` shows as skipped, which GitHub counts as
 passed. The `macos` job stays one job ([Jobs](#jobs)): work avoidance skips its steps, and the job
@@ -202,9 +183,8 @@ The 30 PRs merged before ticket 093, each its squash commit against its parent
 
 The "chore: version packages" PR (`docs/release.md` "The flow") changes no code: it bumps the
 version in `package.json`, `Cargo.toml` and `Cargo.lock`, writes `CHANGELOG.md` and deletes the
-changesets. Its only check is `versions agree`, which `version.yml` starts on
-`changeset-release/main` with a dispatch of `version-check.yml` each time it updates the branch:
-`scripts/sync-version --check`, that the three files carry one version. The release builds and
+changesets. Its only check is `versions agree`, started each time the version branch updates: that the three
+files carry one version. The release builds and
 notarizes the macOS app on the tag, and builds the Linux tarball there too.
 
 Before ticket 089, `version.yml` dispatched all of `ci.yml` there, so every merge to `main` started
@@ -245,8 +225,7 @@ Its three steps each paid for a full compile (25+ minutes on PR #159's run 46794
 
 ## Caches
 
-- **Only `main` saves the Cargo caches.** A PR restores main's and saves nothing
-  (`save-if: github.ref == 'refs/heads/main'` in `.github/actions/setup`), so PRs can't evict
+- **Only `main` saves the Cargo caches.** A PR restores main's and saves nothing, so PRs can't evict
   main's caches and the total stays around 3 GB: `macos-ios` 1.2 GB (the macOS build and both iOS
   targets'), `linux` 0.86 GB,
   `tagged-build` 0.34 GB, plus the libghostty-vt and apt caches. A PR that changes `Cargo.lock`
@@ -258,7 +237,7 @@ Its three steps each paid for a full compile (25+ minutes on PR #159's run 46794
   mtime, and Cargo rebuilds a path crate whose sources are newer than its build, so caching the
   workspace's own crates would restore nothing usable. rust-cache also sets `CARGO_INCREMENTAL=0`:
   with no incremental state carried between runs, there's nothing to reuse.
-- **apt's downloads are cached** (`.github/actions/packages`), keyed on the runner image's version
+- **apt's downloads are cached**, keyed on the runner image's version
   and the package list. One run's 21 MB took 5 minutes from a slow Ubuntu mirror; a cached run
   downloads only the packages whose version changed.
 
@@ -270,29 +249,21 @@ binaries one after another. `app`, `model` and `terminal` had 59 such files, so 
 crate, most of a warm build's time went to compiling and linking them, and a slow file held up
 every file after it.
 
-- **One binary per crate.** Each of those crates has `tests/suite/main.rs`, with each test file a
-  module of it in `tests/suite/`. A new test file goes there, with a `mod` line in `main.rs`, and
-  its tests run in parallel with every other file's. Helpers shared by test files stay where they
-  were (`tests/support/`, `tests/common/`, `tests/frames/`, the app's `tests/window/`, and
-  herdr-client's `tests/support/` for isolated cores) and `main.rs` declares them once. Run one
-  file's tests with `cargo test -p <crate> --test suite <module>::`. Of the workspace's 79 test
+- **One binary per crate.** Each of those crates' test files are modules of one `suite` test
+  binary, so their tests run in parallel with every other file's. Run one file's tests with `cargo test -p <crate> --test suite <module>::`. Of the workspace's 79 test
   binaries, 21 are left; the app's integration tests are `suite` and the `e2e` and `latency`
   harnesses.
 - **No test in a suite changes what the whole process shares.** None sets an environment
   variable or stops what another test started:
   - What a test needs goes into the code under test (its home, its core's transport) or into the
     child process it starts (`HORDE_HOME`, an isolated core's `HC_SESSION` and `PATH`).
-  - The window tests' watchdog (`tests/window/watchdog.rs`) keeps each core and child process by
-    the test that started it: a hung test has only its own stopped and killed, and fails, and the
-    binary runs on.
-  - Children start under herdr-client's spawn lock with their output in files
-    (`support::child`), so no test's child holds another's pipes or sockets.
+  - A hung window test has only its own cores and child processes stopped and killed, and fails,
+    and the binary runs on.
+  - No test's child holds another's pipes or sockets.
   - A check of the app's environment runs the real `horde` binary with the variable set on that
-    child alone: `sidebar`'s check that `HERDR_APP_HOME` is never read or written, for one.
-- **No passes that test nothing.** No crate has a doc test, so each lib sets `doctest = false` and
-  `cargo test` skips rustdoc. `horde` and `pixel-diff` have no unit tests, so they set `test =
-  false`: `cargo test` still builds `horde` for the tests that run it, but skips a unit-test build
-  of each, the size of the app.
+    child alone.
+- **No passes that test nothing.** No crate has doc tests, and the binaries without unit tests
+  build none, so `cargo test` skips rustdoc and a unit-test build the size of the app.
 
 ## Options measured
 
@@ -377,7 +348,7 @@ Wall-clock time per job, from start to finish. A run takes as long as its slowes
   tests 2 m 20 s, the bindings check 10 s, then the e2e scenarios, 6 minutes of the 11.5. Of those
   6, `03-spaces` waited 75 seconds for the dead-space sweep (every 30 s, and a space must be
   found dead on two sweeps in a row). The harness window now sweeps every 2 s
-  (`HORDE_E2E_SWEEP_EVERY`, `docs/dead-spaces.md`) and the step waits 15 s: `03-spaces` went from
+  (`docs/dead-spaces.md`) and the step waits 15 s: `03-spaces` went from
   1 m 45 s to 52 s on macOS and from 1 m 34 s to 34 s on Linux (run 46813680178).
 
 ### After ticket 088
@@ -412,11 +383,10 @@ for a runner, behind other runs' macOS jobs (GitHub's 5 at a time per account), 
 four macOS jobs, and one more PR filled the fifth. The version PR no longer runs `ci.yml`
 ([The version PR](#the-version-pr)), so a merge starts two.
 
-- **`just ios-check` rebuilt ring every time.** `scripts/bundle-ios` sets
-  `IPHONEOS_DEPLOYMENT_TARGET`, which ring's build script watches, and the clippy steps didn't, so
-  ring, russh and the crates on them rebuilt for the simulator's clippy and again for its bundle,
-  on every run. The clippy steps now set the same value, read from the script
-  (`scripts/bundle-ios deployment-target`), so the two can't drift.
+- **`just ios-check` rebuilt ring every time.** The bundle set `IPHONEOS_DEPLOYMENT_TARGET`, which
+  ring's build script watches, and the clippy steps didn't, so ring, russh and the crates on them
+  rebuilt for the simulator's clippy and again for its bundle, on every run. Both now build at
+  the same deployment target.
 - **A cold run is slower.** `macos` now builds both the macOS and the iOS targets: cold, it took
   26 m 48 s on `main` (46836974200) and 23 m 51 s on a PR (46837170149, attempt 1), where the
   slowest cold job was 23 to 25 minutes before (46814546599, 46814850054).

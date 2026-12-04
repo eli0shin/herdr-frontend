@@ -37,10 +37,10 @@ and where that differs from the v4.5.0 sources above, the answers say so.
   Rune's changelog carries Hyprland-specific fixes. Nothing blocks a first run.
 - **Ctrl chords were broken on every Linux build:** Rune reports Ctrl as `cmd` off macOS, so the
   keymap read every Ctrl chord (`ctrl-g`, `ctrl-h`) as `cmd-ctrl-…`, and the terminal dropped
-  Ctrl+C. That's fixed (`chord::command`), and off macOS `cmd` is Super, Rune's `logo`. The
+  Ctrl+C. That's fixed, and off macOS `cmd` is Super, Rune's `logo`. The
   Linux default keys add Ghostty's Linux keys (`docs/keys.md` "On Linux",
   [answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)).
-- **Fonts are the main macOS-only piece.** Off macOS, `config::fonts::discover` finds nothing, so
+- **Fonts are the main macOS-only piece.** Off macOS, font discovery found nothing, so
   the terminals always fall back to JetBrains Mono, and the glyph atlas rasterizes nothing (Rune
   shapes those cells). Ghostty on Linux discovers with fontconfig and rasterizes with FreeType.
   Discovery has to come first, so Operator Mono shows at all. The atlas is a parity step.
@@ -78,7 +78,7 @@ Wayland for every toolkit in `default/hypr/envs.lua`.
 | Presenting | wgpu on Vulkan. Frames are paced on `wl_surface.frame` callbacks, with `Mailbox` where offered so Mesa's WSI doesn't stack a FIFO barrier on top (`window/surface.rs` `present_mode_with`). `wp_presentation` feedback gives presented timestamps (`platform/wayland/presentation.rs`). Rune picks the GPU the compositor uses (`zwp_linux_dmabuf_v1` feedback), which fixed black windows under Hyprland on NVIDIA (CHANGELOG). | `presentsWithTransaction` has no counterpart, and needs none ([§2](#presentswithtransaction)). |
 | Activation | `WindowHandle::activate(token)` focuses a mapped window with a forwarded `XDG_ACTIVATION_TOKEN` (`platform/activation.rs`). `focus()` alone only asks for attention on Wayland. | Omarchy sets `misc.focus_on_activate = true`, but Eli's config sets it false, so a bare `herdr-frontend` launch keeps asking for attention and forwards no token ([§2](#the-control-socket-and-cli), [Also found](#also-found)). |
 | File drops | `wl_data_device` drops (`platform/wayland/drop.rs`). | `docs/research/rune.md` §7 says Linux has no drag and drop. That's stale at this pin. |
-| Menus | No native pop-up menus on Linux. | Our menus are our own views (`view/menu.rs`). Nothing to do. |
+| Menus | No native pop-up menus on Linux. | Our menus are our own views. Nothing to do. |
 | Theme | The desktop's dark or light setting through the Settings portal, with Rune's default `dbus` feature. | We build Rune with its defaults, so it's there. |
 | Text | Fonts through fontconfig, opened at run time (fontique `fontconfig-dlopen`, `rune-text/src/fonts/system_fonts/fontconfig.rs`). Rasterizing is Rune's own (swash/skrifa outlines) on every OS: `FontSmoothing::Off` runs the CoreGraphics-like pipeline arithmetically, and `FontSmoothing::Hinted` is FreeType's light autohint (`hintslight`) on whole-pixel pens, as Chromium draws on Linux (`rune-text/src/raster/coretext_match.rs`). | `lib.rs` `SMOOTHING` is `Hinted` on Linux and `Off` elsewhere. `Hinted` matches Ghostty for TrueType fonts, not CFF ones ([The text on Linux](#the-text-on-linux)). |
 | Run-time libraries | Wayland, X11, Vulkan and fontconfig are all `dlopen`ed. `libxkbcommon` is linked (CI installs `libxkbcommon-dev`). | A release binary needs glibc, `libxkbcommon.so.0`, `libvulkan.so.1` with a Vulkan driver, `libwayland-client` and `libfontconfig`. Omarchy has all of them. |
@@ -94,11 +94,11 @@ there:
 
 ### Keys
 
-Off macOS Rune sets `cmd` together with Ctrl. `crates/app/src/chord.rs` used to copy `m.cmd`
-into the keymap's `cmd`, so Ctrl+G arrived as `cmd-ctrl-g` and matched nothing. The terminal's
-key encoder (`keys.rs`) dropped every Ctrl chord as the app's, and mouse reports held Super
-with Ctrl. Now all three ask `chord::command`: ⌘ on macOS; off macOS, Super (`m.logo`), and
-never Rune's `cmd` with Ctrl. So on Linux Ctrl is Ctrl and Super is `cmd`.
+Off macOS Rune sets `cmd` together with Ctrl. Horde used to take Rune's `cmd` as the keymap's
+`cmd`, so Ctrl+G arrived as `cmd-ctrl-g` and matched nothing. The terminal's
+key encoder dropped every Ctrl chord as the app's, and mouse reports held Super with Ctrl. Now
+all three take `cmd` as ⌘ on macOS; off macOS, Super (Rune's `logo`), and never Rune's `cmd`
+with Ctrl. So on Linux Ctrl is Ctrl and Super is `cmd`.
 
 **Counterpart, built ([answer 2](#2-keys-super-ctrl-and-what-cmd-maps-to)):** on Linux, the
 keymap's `cmd` is `m.logo` (Super, the key where ⌘ sits on a Mac keyboard and what Omarchy's manual
@@ -146,7 +146,7 @@ do nothing on Linux.
 
 ### The CoreText glyph atlas
 
-`view/terminal/glyph/coretext.rs` rasterizes the cells the row's line can't draw the way Ghostty
+The glyph atlas rasterizes the cells the row's line can't draw the way Ghostty
 does: wide characters, characters the font lacks, emoji, Nerd Font icons and the font's own
 constrained glyphs. Off macOS `rasterize` returns `None`, and every such cell stays a pinned cell
 that Rune shapes from its own fallback. That works (CI's `terminal_view` tests run it), but icon
@@ -155,9 +155,9 @@ sizes and placement are Rune's, not Ghostty's constraint table.
 **Counterpart:** Ghostty's Linux face is FreeType (`backend.zig`: `fontconfig_freetype` is the
 default off Darwin). Its `renderGlyph` loads with FreeType's light target, hinting on and the
 autohinter allowed (`freetype-load-flags` defaults: `hinting`, `autohint`, `light`), and skips
-hinting for a constrained glyph (`freetype.zig:361`). A port, `glyph/freetype.rs`, would:
+hinting for a constrained glyph (`freetype.zig:361`). A port would:
 
-- keep `constraint.rs` and `tables.rs`, which are platform-free already;
+- keep the glyph constraints and the Nerd Font table, which are platform-free already;
 - take fallback faces from fontconfig ([below](#font-discovery-and-the-centered-font-builder)),
   emoji from fontconfig's `emoji` match (Noto Color Emoji on Arch), and the Symbols Nerd Font we
   embed, in Ghostty's order;
@@ -169,8 +169,8 @@ against Ghostty on Linux. It's a parity step, not part of the first run.
 
 ### Font discovery and the centered-font builder
 
-`config/fonts.rs` `discover` is CoreText (`glyph/discovery.rs`, a port of Ghostty's CoreText
-discovery and `Score`). Off macOS it returns `None`, so the configured family is never found:
+Font discovery was CoreText (a port of Ghostty's CoreText discovery and `Score`). Off macOS it
+found nothing, so the configured family is never found:
 `status` says `font "Operator Mono" isn't installed` and the terminals draw JetBrains Mono.
 
 **Counterpart:** Ghostty's `Fontconfig.discover` (`discovery.zig:264`): the descriptor as an
@@ -190,8 +190,7 @@ flag (`docs/settings.md` "Fonts"), and fontconfig reads weight from the same `OS
 as on macOS, the default family is matched by style name (`Book`, `Bold`, `Book Italic`,
 `Bold Italic`), which fontconfig's `style` property matches exactly.
 
-The centered-font builder (`view/terminal/centered.rs`, `crates/font-shift`) and the private
-family registration (`config/fonts/sfnt.rs`) are platform-free: they read the faces' bytes and
+The centered faces and the private family registration are platform-free: they read the faces' bytes and
 write shifted copies into the state folder. Once discovery returns faces they work unchanged.
 
 **Operator Mono on Linux.** It's a licensed font. Eli has the `.otf` files in `~/Library/Fonts`
@@ -199,8 +198,8 @@ write shifted copies into the state folder. Once discovery returns faces they wo
 panels). On Linux they go in `~/.local/share/fonts/` followed by `fc-cache -f`, and nothing of
 Herdr app's is involved. herdr-frontend still reads no font folder of its own.
 
-**Size.** Ghostty sizes text at 72 DPI on macOS and 96 DPI elsewhere (`terminal/src/face.rs`
-`DEFAULT_DPI` already follows it). At the same point size, Linux text is 4/3 as large relative to
+**Size.** Ghostty sizes text at 72 DPI on macOS and 96 DPI elsewhere, and Horde already followed
+it. At the same point size, Linux text is 4/3 as large relative to
 the UI's logical points. The defaults (17 pt × zoom 1.1) would draw a 25 px em at scale 1 on
 Linux, against an 18.7 pt one on macOS. Ghostty does the same. Eli decided (2026-11-30): Linux uses the same
 `settings.json` `font_size` as the Mac, with no per-machine or per-OS size or override; he adjusts
@@ -214,9 +213,9 @@ The choice comes from a pixel diff against Ghostty on the same Linux machine
 
 ### Window placement, shadow, AeroSpace rules and Hyprland
 
-- `window::options` restores `position` and `physical_size` from `window.json`. On Wayland the
+- The window restores its position and physical size from `window.json`. On Wayland the
   position does nothing and the size is the tiler's. On Linux, skip both, and save nothing.
-- `window::mac()` (no shadow) and `no_zoom()` (`NSUserDefaults`) are macOS-only and stay so.
+- No shadow and no double-click zoom (`NSUserDefaults`) are macOS-only and stay so.
   Hyprland draws no client shadow (Omarchy: `decoration.shadow.enabled = false`). Omarchy
   suppresses maximize, which stands in for `no_zoom` there.
 - **AeroSpace → Hyprland.** AeroSpace needs a rule to tile us. Hyprland tiles us unasked. The
@@ -234,8 +233,7 @@ The choice comes from a pixel diff against Ghostty on the same Linux machine
 
 ### Spinner CALayers (#77)
 
-`spinners.rs` turns the working rings in Core Animation layers on macOS (`native_spinners`). Off
-macOS `native_spinners` is false, and Rune draws them with its `Cycle`s, which is what ran
+The working rings turned in Core Animation layers on macOS. Off macOS Rune drew them with its `Cycle`s, which is what ran
 everywhere before ticket 064.
 
 On macOS the cost was WindowServer re-rendering a shadowed window for every frame the spinners
@@ -267,7 +265,7 @@ Hyprland's cost there (foot posts it and costs the same), but a small surface co
 
 ### presentsWithTransaction
 
-`spinners::stage` makes the Metal layer present inside Core Animation's transaction, so the
+On macOS the Metal layer presents inside Core Animation's transaction, so the
 frame and the ring layers land in one refresh. It's macOS-only and stays so. The Linux rings'
 subsurfaces have nothing like it the app can reach: their places land with the window's next
 commit, which the app sends after Rune's frame, and the compositor may apply it a refresh later
@@ -275,7 +273,7 @@ commit, which the app sends after Rune's frame, and the compositor may apply it 
 
 ### The control socket and CLI
 
-`control.rs` is a Unix socket at `<state folder>/horde.sock` (`$XDG_STATE_HOME`, else
+The control socket is a Unix socket at `<state folder>/horde.sock` (`$XDG_STATE_HOME`, else
 `~/.local/state`). Everything in it is portable:
 
 - The path stays well under Linux's 108-byte `sun_path` (macOS's is 104).
@@ -285,8 +283,8 @@ commit, which the app sends after Rune's frame, and the compositor may apply it 
   Wayland only asks for attention. Forwarding the launch's `XDG_ACTIVATION_TOKEN` would let a
   compositor move the focus, but Eli sets `focus_on_activate = false` so that apps don't take the
   focus ([Also found](#also-found)), so it doesn't.
-- `lib.rs` `reveal` runs `open <dir>` for Finder on macOS and `xdg-open <dir>` elsewhere.
-- `process.rs`'s spawn lock exists for macOS's non-atomic close-on-exec. Rust on Linux makes
+- "Show the config folder" runs `open <dir>` for Finder on macOS and `xdg-open <dir>` elsewhere.
+- The process-wide spawn lock exists for macOS's non-atomic close-on-exec. Rust on Linux makes
   pipes with `pipe2(O_CLOEXEC)`, so the lock is unneeded there but harmless. Keep it.
 - `/bin/sh`, `/bin/bash` and `/bin/kill` exist on Arch (`/bin` links to `/usr/bin`).
 
@@ -294,7 +292,7 @@ commit, which the app sends after Rune's frame, and the compositor may apply it 
 
 herdr-core ships Linux builds (`linux-x86_64`, `linux-aarch64`, CI's `herdr-core` step), and its
 installer runs on Linux: it installs `~/.local/bin/herdr-core`, plus an `hc` link unless an `hc`
-exists. `find_hc` (`herdr-client/src/transport.rs`) already looks in `PATH`, `~/.local/bin`,
+exists. Horde already looks for `hc` in `PATH`, `~/.local/bin`,
 `/usr/local/bin`, mise, Nix and cargo, then the login shell's `PATH`. Only the two macOS
 `Herdr Core.app` folders are gated. A window started from Omarchy's launcher (through `uwsm-app`)
 gets the session's environment, which may lack `~/.local/bin`. The login shell fallback (fish,
@@ -306,8 +304,7 @@ isn't herdr-core. herdr-core still comes from its own installer.
 ### Auto-update and `install.sh`
 
 Built (Phase 3, `docs/release.md` "On Linux"). Before it, `install.sh` skipped Linux with exit 0
-(#87), and the update path knew only the bundle: `update::installed_app` looked for
-`herdr-frontend.app/Contents/MacOS/herdr-frontend`, and `install.sh` used `hdiutil`, `ditto`,
+(#87), and the update path knew only the bundle, and `install.sh` used `hdiutil`, `ditto`,
 `codesign`, `plutil` and `shasum` (which Arch's coreutils lacks; `sha256sum` is there). Now
 `update::Layout` names the installed app, the staged one and the download per platform.
 
@@ -392,22 +389,21 @@ picks the right manager even when herdr-core was started from inside a TUI pane.
 ## 4. The plan
 
 Each step is one PR into `main`, sized as a ticket. macOS behavior doesn't change in any of them:
-every split goes behind a function or module with a macOS and a Linux side, as `glyph::rasterize`
-and `fonts::discover` are today.
+every split goes behind a seam with a macOS and a Linux side, as glyph rasterizing and font
+discovery are today.
 
 ### Phase 1: it runs on Omarchy
 
 1. **Keys on Linux.** Done. Off macOS, Ctrl reads as Ctrl in the keymap, the terminal and
-   mouse reports, and `cmd` is Super (`m.logo`, `chord::command`). The Linux default key file
-   (`keys-linux.json`) adds Ghostty's Linux keys for the actions only taken Super chords reach,
+   mouse reports, and `cmd` is Super. The Linux default key file adds Ghostty's Linux keys for the actions only taken Super chords reach,
    and `ctrl-insert` and `ctrl-shift-c` copy (`docs/keys.md` "On Linux"). This was also step 14.
-2. **The window on Linux.** Done: the app id `com.eli0shin.horde` (`lib.rs` `APP_ID`), no
-   `window.json` place off macOS (`window::KEEPS_PLACE`), `reveal` through `xdg-open`, and
+2. **The window on Linux.** Done: the app id `com.eli0shin.horde`, no `window.json` place off
+   macOS, `reveal` through `xdg-open`, and
    README "With Hyprland". Dropped: forwarding the activation token on a raise, since Eli turns
    `focus_on_activate` off. `app.hide` stays as on macOS, where it isn't built yet either.
 3. **Font discovery with fontconfig.** Done: a port of Ghostty's `Fontconfig.discover` behind
    the same seam as CoreText's, with `libfontconfig` opened at run time
-   (`config/fonts/fontconfig.rs`, `docs/settings.md` "Fonts"). It takes the first sorted face of
+   (`docs/settings.md` "Fonts"). It takes the first sorted face of
    the asked family, with the style name when one is set, so Operator Mono is Book and Bold by
    style name. The centered faces and the private family work unchanged. Its tests run on a
    fontconfig of their own over the repository's fonts, not the machine's.
@@ -433,10 +429,9 @@ Then Eli runs it on Omarchy from a checkout ([Testing](#testing)).
 6. **`install.sh` on Linux.** Done: x86_64 with glibc (a musl Linux skips), `sha256sum`, a
    `sed` read of the tag, the folder swap into `~/.local/share/horde`, the
    `~/.local/bin` link, and the desktop entry (its `Exec` the installed binary) and icon in
-   `~/.local/share` (`docs/release.md` "On Linux"). `tests/suite/install_script_linux.rs` fakes the
-   machine, so it runs on macOS and Linux both.
-7. **Updates on Linux.** Done: `update::Layout` (a bundle on macOS, the tarball's folder on
-   Linux) finds the installed app, the staged one and the platform's download, and the restart
+   `~/.local/share` (`docs/release.md` "On Linux").
+7. **Updates on Linux.** Done: the update finds (a bundle on macOS, the tarball's folder on
+   Linux) the installed app, the staged one and the platform's download, and the restart
    runs the installed app's binary by its path, since on Linux the running process's own path
    names the swapped-out folder.
 
@@ -498,7 +493,7 @@ for Linux as the reference:
 - **Ours** draws the recorded bytes at the capture's scale over the same pixels, and `pixel-diff
   --scale` measures the cells at that scale. A headless snap draws one frame, and Rune's text
   takes only faces registered before it, so the app makes the face at the snap's scale, with its
-  centered faces, in `State::setup` (`state::headless_scale`). Before that, a snap at any scale but
+  centered faces, at start. Before that, a snap at any scale but
   the default 2 drew an installed font's line from the JetBrains Mono behind it.
 
 **What Eli sees in Ghostty on his monitors.** His main monitor is DP-2 at scale 1.5, beside
@@ -567,13 +562,13 @@ CoreText face everywhere. Three changes, each measured with the Ghostty diff on 
 - **Centering.** Ghostty's FreeType face moves a glyph by `round((cell − face width) / 2)`, whole
   pixels so the hinted outline stays on the grid, and only when the face is narrower than its cell
   (`renderGlyph` in `freetype.zig`). CoreText's moves it by the exact fraction. The centered faces
-  take the FreeType shift on Linux (`font_shift::freetype_dx`), which a monospace face's own
+  take the FreeType shift on Linux, which a monospace face's own
   rounded cell never leaves room for, so they're made only for a cell widened by
   `terminal_cell_width`.
 - **Cell metrics.** The font's tables are scaled by FreeType's whole-pixel ppem
-  (`DesiredSize::freetype_ppem`, `terminal::Engine::FreeType`), as Ghostty's FreeType face scales
+  as Ghostty's FreeType face scales
   them; the advances keep the exact size. Operator Mono 20.4 pt at 1x is now Ghostty's 15 × 32
-  cell, not 15 × 33 (`tests/suite/golden.rs` `freetype_cells_are_ghosttys_on_linux`).
+  cell, not 15 × 33.
 
 Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
 
@@ -609,7 +604,7 @@ Text cells against Ghostty 1.3.1, before (`main`, the macOS look) and after:
   `Hinted` always autohints. JetBrains Mono, a TrueType font, is autohinted in light mode by both,
   which is why it matches. It's known and accepted ([CFF fonts](#cff-fonts)).
 
-All of it is behind `terminal::face::FREETYPE` and `Engine`: macOS draws, measures and centers
+None of it reaches macOS: macOS draws, measures and centers
 exactly as before.
 
 ### CFF fonts
@@ -648,7 +643,7 @@ gap is known and accepted.
 
 The cells Ghostty constrains or falls back for (Nerd Font icons, emoji, wide and fallback
 characters) go through the glyph atlas on Linux too, drawn as Ghostty 1.3.1's FreeType face draws
-them (`glyph/freetype.rs`). Before, Rune shaped them, and with no Nerd Font of its own on Linux
+them. Before, Rune shaped them, and with no Nerd Font of its own on Linux
 it drew the prompt's file-type icons as empty boxes.
 
 - **Fallback order:** the terminal font; the JetBrains Mono backup behind another terminal font;
@@ -664,7 +659,7 @@ it drew the prompt's file-type icons as empty boxes.
 - **Outlines:** through skrifa. A glyph its constraint moves or sizes is unhinted, and any other
   is light-hinted (CFF by its own hinter, the rest autohinted). Its points are moved to the
   constrained box, centered by whole pixels in a cell wider than the face, and rasterized by
-  exact area, as FreeType's smooth rasterizer does (`glyph/coverage.rs`).
+  exact area, as FreeType's smooth rasterizer does.
 - **Color glyphs:** a bitmap strike's PNG, quantized to whole pixels, resized as
   `stbir_resize_uint8` resizes it (Mitchell down, Catmull-Rom up), with the darker edges
   Ghostty's shader gives them.
@@ -804,7 +799,7 @@ So for herdr-frontend:
 | `Super+V` | Ctrl+V | Ctrl+V (Eli's override) |
 | `Super+C` | Ctrl+C: interrupts the program | Ctrl+Insert |
 
-**What reaches the window.** Matching the 51 `cmd` chords in `crates/model/src/keys.json`, read as
+**What reaches the window.** Matching the 51 `cmd` chords in the default `keys.json`, read as
 Super, against the live `hyprctl binds -j` (228 binds; keycode binds read from Omarchy's
 `bindings/tiling.lua` and `utilities.lua`): **37 are taken and 14 reach the window**. On 4.0.4,
 `Super+Q` is unbound, so `cmd-q` reaches the window. The other 13 that reach it match

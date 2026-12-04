@@ -142,26 +142,24 @@ So Ghostty doesn't stream more cheaply than herdr-frontend; on these floods it c
 
 ## 2. The prototype
 
-The prototype isn't on main. It's on the branch `067-native-panes-prototype`
-(`crates/app/src/native_pane/` there), and a build of it turns it on with
+The prototype isn't on main. It's on the branch `067-native-panes-prototype`, and a build of it turns it on with
 `HERDR_FRONTEND_NATIVE_PANES=1`. Rune still draws the window: the
 sidebar, the tab strip, popups. Each terminal pane gets a `CAMetalLayer` of its own over Rune's
 layer, drawn by our own renderer. libghostty-vt stays the terminal's state.
 
 - **Layout.** Rune lays out an empty box where each pane's grid goes. After every frame it draws,
-  the box's place moves the pane's layer, as the working rings' layers move (`spinners.rs`).
+  the box's place moves the pane's layer, as the working rings' layers move.
 - **Rendering**, after Ghostty's Metal renderer (`shaders.metal`): one pass draws every cell's
   background from a buffer in a single triangle (Ghostty's `cell_bg`). A second draws each glyph,
   sprite box and cursor box as an instanced quad at whole device pixels (`cell_text`). Colors
   blend as sRGB-encoded values, as Ghostty's default `alpha-blending = native` does.
-- **Rows.** `build.rs` reads the rows `rows::build` makes for Rune's grid, so colors, selection,
+- **Rows.** The pane reads the rows built for Rune's grid, so colors, selection,
   find hits, decorations and sprites are the same port of Ghostty's `rebuildRow`. Only the text
-  differs: every glyph comes from the glyph atlas, rasterized by `glyph::coretext` as Ghostty's
+  differs: every glyph comes from the glyph atlas, rasterized as Ghostty's
   `renderGlyph` does. That centers the glyph in its cell by `(cell − advance) / 2` at its subpixel
   position.
 - **Snapshots.** A pane's terminal wakes the layer, not Rune, when it publishes a snapshot
-  (`Terminal::set_snapshot_waker`). A run-loop source on the UI thread takes the snapshot
-  (`terminal::Taker`) and draws the pane at once, at most once a refresh. So while a pane streams,
+  A run-loop source on the UI thread takes the snapshot and draws the pane at once, at most once a refresh. So while a pane streams,
   only its layer presents: Rune draws no frame. The snapshot is kept for Rune's next poll, so the
   rest of the app sees it whenever Rune next draws.
 - `herdr-frontend --native-snap <out.png> <w>x<h> <scale>` draws a screen file offscreen with the
@@ -285,7 +283,7 @@ built them, so one build measures both orders.
 ### Transparent holes, with Rune as pinned
 
 Yes, with Rune's own option and no change to Rune. `WindowOptions { transparent: true }`
-(`window::options`, under the spike's mode) does all of it at `15041b21`:
+(under the spike's mode) does all of it at `15041b21`:
 
 - The surface takes the non-opaque alpha mode its backend offers (`window/host/create.rs`
   `alpha_mode`). On Metal that's `PostMultiplied`, which sets the `CAMetalLayer`'s `opaque` to
@@ -323,7 +321,7 @@ Three things the window needs, all in the app:
 
 - **The host paints the terminals' background.** Main clears the window to it, and the app
   relies on that: after the tab area grows (a resize, a zoom step), the panes are laid out from the
-  model's geometry, which `State::laid_out` updates from `on_layout_tx`, so they catch up a frame
+  model's geometry, which Rune's layout report updates, so they catch up a frame
   later. For that one frame main shows the background where the panes will be (until ticket 071,
   which lays them out in the frame the area changes). Transparent, that
   strip would show the desktop. The host's `backgroundColor` is the background, so it shows the
@@ -356,8 +354,7 @@ present (`window/host/render.rs`), but writes the layer only when its own reason
 (`system_material::PresentFlag`): a live resize, a moving frame or native materials ending turn
 it off, whatever the app set. So setting it from `on_frame_drawn` doesn't reach the next frame's
 present whenever Rune has just turned it off. The spike sets it from `on_frame_stage` as Rune
-enters `FrameStage::Acquire`, after Rune's last word and before it takes the drawable
-(`native_pane::frame_stage`).
+enters `FrameStage::Acquire`, after Rune's last word and before it takes the drawable.
 
 ![the drag desync, before the fix: the frame before, then the pane's layer left of its gap](../images/native-under-desync.png)
 
@@ -374,7 +371,7 @@ The green frames are the app's own lag, the same on main, where they show the ba
 instead. Fixing it means laying the panes out from the tab area's size in the frame it changes,
 not the next one. That's its own ticket, and it would help main too: its panes reach a resized
 edge a frame late. Ticket 071 did that on main: the view reads the tab area's size
-(`Cx::layout_size`) and lays the panes out in it (`view::shell`), so they reach a resized or
+(`Cx::layout_size`) and lays the panes out in it, so they reach a resized or
 zoomed area's edges in its frame.
 
 Smooth scrolling draws the snapshot's rows above or below the screen at the grid's part-row
@@ -386,7 +383,7 @@ scrollback.
 The same applied to main's rings: `spinners` set `presentsWithTransaction` in `on_frame_drawn`,
 so a ring's layer could land a refresh after the frame that moved its row, as the panes' did
 before the fix. At 12 pt nobody reported it. Ticket 071 sets it from `on_frame_stage` at
-`FrameStage::Acquire`, as the spike does (`spinners::frame_stage`).
+`FrameStage::Acquire`, as the spike does.
 
 ### GPU while terminals stream, isolated, under Rune
 
@@ -568,8 +565,7 @@ the first.
 #### Built: outlines shifted in the font
 
 The line draws from copies of the installed terminal faces with every outline moved by Ghostty's
-offset, `(cell − face width) / 2` ([`font-shift`](../../crates/font-shift/src/lib.rs),
-[`view::terminal::centered`](../../crates/app/src/view/terminal/centered.rs)). Rune draws the line
+offset, `(cell − face width) / 2`. Rune draws the line
 exactly as before, on the same pens, at the same cost; only the outlines it rasterizes sit where
 Ghostty's do. Bold, italic, pinned cells and the text under a block cursor draw from the same
 faces and follow. The cell, the character map and the glyph atlas keep the installed faces: the

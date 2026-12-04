@@ -6,27 +6,16 @@ overlay. The machine popups are described in `docs/machines.md`.
 
 ## How a popup works
 
-- **The model holds the keyboard** while one is open (`model::Mode::Popup`, `docs/keys.md`
-  "Modes"). Its states: `List` (a query, a cursor, a row count), `Prompt`, `Confirm` and `Menu`
-  (items that carry the actions they run). The keys each one reads are `model::mode::popup_key`.
-- **Rows are pure model code** (`crates/model/src/popups.rs`, `folders.rs`, `prs.rs`): what each
-  popup lists, where its cursor starts, and what picking a row runs (`PickerRow::action`,
-  `PaletteRow::action`, `MenuItem::actions`, `new_space_pick`). The window passes only what it
-  alone knows: the programs' names from `programs.json`, for the picker, and the Agents list it
-  builds (`model::agents::List`), for the PR finder.
-- **The window draws** (`crates/app/src/view/popup.rs`). After every step (a key, core news, a
-  control call) and before a click picks a row, it counts an open list's rows again and tells
-  the model (`Event::PopupRows`), so a tab or space made or closed elsewhere is reachable at once
-  and a click picks the row drawn. When the list opens or its query changes it also says where
-  the cursor starts (`Event::PopupCursor`). Enter closes a list and sends
-  `Effect::Pick`; the window runs the picked row's action as a step of its own, after the step's
-  other effects, so a pick that opens a prompt keeps the prompt's focus.
-- **Every `Prompt`, `Confirm` and `Menu` draws the same way**, whichever feature opened it. A
-  feature that needs a menu builds `model::Menu` items and opens it; it draws no overlay.
+- **A popup holds the keyboard** while it's open (`docs/keys.md` "Modes").
+- **A list is counted again** after every key, core news or control call, and before a click
+  picks a row, so a tab or space made or closed elsewhere is reachable at once and a click picks
+  the row drawn.
+- **A pick that opens a prompt keeps the prompt's focus.**
+- **Every prompt, confirm and menu draws the same way**, whichever feature opened it.
 
 ## Where the folders and PRs come from
 
-- **Folders.** When the new-space picker opens, the model asks the shown space's machine
+- **Folders.** When the new-space picker opens, Horde asks the shown space's machine
   (`machine.exec`, `on` it when it's another machine, 5 s each) for `zoxide query -l`, the repos
   config (`sh -c 'cat "${XDG_CONFIG_HOME:-$HOME/.config}/repos/config.json"'`) and, on another
   machine, `sh -c 'printf %s "$HOME"'` for `~`. A lookup that fails or exits non-zero counts as
@@ -41,8 +30,7 @@ overlay. The machine popups are described in `docs/machines.md`.
 
 ## The frame and the list
 
-`crates/app/src/view/overlay.rs` is Herdr app's overlay frame (`app/src/window.rs`
-`render_overlays`): a box in the popover color with a 1 pt border, radius 8 and a shadow.
+Every popup uses Herdr app's overlay frame: a box in the popover color with a 1 pt border, radius 8 and a shadow.
 
 | Kind | Where | Behind it |
 | --- | --- | --- |
@@ -51,28 +39,25 @@ overlay. The machine popups are described in `docs/machines.md`.
 | Menu | at the last right-click, kept inside the window | nothing |
 
 A press outside closes it (a right-click too); a press inside stays inside. A right-click on a
-tab pill opens the tab menu (`Menu::tab`); one on a pane opens the terminal menu, unless its
+tab pill opens the tab menu; one on a pane opens the terminal menu, unless its
 terminal takes right-clicks (`herdr.right-click=program`, Shift+right-click still opens it).
 Either opens where the right-click was. The keyboard goes to
-the popup's text field (`popup-filter`), or to the box itself when it has none
-(`PopupState::has_field`, the Field column below). The field is one `TextEdit` in the state: a
-list's filter, or the prompt's name. A popup without a field reads plain H/J/K/L as its arrows: J
+the popup's text field, or to the box itself when it has none (the Text field column below). A
+popup without a field reads plain H/J/K/L as its arrows: J
 and K move as ↓ and ↑ do, and H and L do what ← and → do, which is nothing in every popup today
 (`docs/keys.md` "Modes"). One with a field types them.
 
-`crates/app/src/view/list.rs` is the list the pickers, the palette, settings and the machine
-dialogs share: one flat column of every row and group title, always laid out (nothing windowed,
-folded or drawn only once on screen), in a Rune scroll viewport of a fixed most height (the
-palette's and the picker's 320 points, ten rows). The wheel and the trackpad scroll the viewport
+The pickers, the palette, settings and the machine dialogs share one list: a column of every row
+and group title, scrolling within a fixed most height (the palette's and the picker's 320
+points, ten rows). The wheel and the trackpad scroll the viewport
 and leave the cursor where it is; a list that fits doesn't scroll. When the cursor moves (a key),
-the list opens or its query changes, the window asks Rune to reveal the cursor's row, which
-scrolls only as far as it must (a row that opens a group shows with its title), as Herdr app's
+the list opens or its query changes, the cursor's row scrolls into view, only as far as it must (a row that opens a group shows with its title), as Herdr app's
 lists scroll; core news never scrolls it back. A press on a row picks it.
 
 ## Matching
 
-Every typed filter but the keys help's uses Eli's matching (`crates/model/src/filter.rs`, a port
-of `cfg/mods/space-picker/match.js`): each space-separated term must match, in any order, and a
+Every typed filter but the keys help's uses Eli's matching (`cfg/mods/space-picker/match.js`):
+each space-separated term must match, in any order, and a
 term's letters match in order. The item's name counts first, then its other fields. Within a
 field, a whole field beats a word start, which beats a match mid-word, which beats scattered
 letters; shorter fields win; ties keep the list's order.
@@ -93,15 +78,15 @@ computer is never a checkout). The top it gives names an unnamed space (a worktr
 and stands until git answers for a folder the terminal moved to. A folder is looked up again only
 when the answer could have changed, as Herdr app does: the terminal moved, a program in front of
 its shell or an agent's working turn ended (a checkout, a commit), or, in a repo while the window
-is in front, a minute went by (`crates/model/src/checkouts.rs`).
+is in front, a minute went by.
 
 The new-space picker and the PR finder keep their mods' own matching:
 
-- **Folders** (`crates/model/src/folders.rs`, a port of `cfg/mods/new-space/folders.js`): every
+- **Folders** (`cfg/mods/new-space/folders.js`): every
   term must match the folder as shown (`~` for home), its letters in order. A term in the last
   segment beats one elsewhere, a segment start beats mid-word, shorter names win, ties keep the
   gathered order. A typed `/…`, `~` or `~/…` path is offered first, tagged "path".
-- **PRs** (`crates/model/src/prs.rs`, a port of `cfg/mods/pr-finder/match.js`): terms split on
+- **PRs** (`cfg/mods/pr-finder/match.js`): terms split on
   whitespace and `#`, and every term must match one PR. A number matches the PR's number (exact,
   then a prefix, then inside it); a word matches the repo (its name exact, then its start, then
   anywhere in `owner/repo`, then its letters in order: "fmr" finds ffs-mono-repo). Rows rank by
@@ -111,7 +96,7 @@ The new-space picker and the PR finder keep their mods' own matching:
 
 | Popup | Keys | Size | Rows | Enter | Text field |
 | --- | --- | --- | --- | --- | --- |
-| Command palette | `cmd-shift-p` | 620 wide, 60 from the top, ≤ 0.85 | Empty: up to 5 recent commands, then every group (Tab, Pane, Space, Layout, Terminal, Agent, Window, App), each with its key (below). Typed: matches, best first, recent first among equals, each with its group. 10 show and the rest scroll; ↑/↓ stop at the ends; Page Up/Down move 10. | Runs it (`Action::FromPalette`), remembered among the recent commands in the saved view. A command that needs a name asks in the prompt. | Yes |
+| Command palette | `cmd-shift-p` | 620 wide, 60 from the top, ≤ 0.85 | Empty: up to 5 recent commands, then every group (Tab, Pane, Space, Layout, Terminal, Agent, Window, App), each with its key (below). Typed: matches, best first, recent first among equals, each with its group. 10 show and the rest scroll; ↑/↓ stop at the ends; Page Up/Down move 10. | Runs it, remembered among the recent commands in the saved view. A command that needs a name asks in the prompt. | Yes |
 | Tab and agent picker | `cmd-p` | 640 wide, 40 from the top, ≤ 0.8 | Spaces with an agent first (one that needs you first), each under its avatar (first emoji or letter, in the space's color, as the sidebar keeps it) and its tabs: status glyph (a spinner while working), name (semibold when shown), "needs you" / "finished", the agents' programs and "+N" sub-agents. Then "earlier: N quiet spaces ▾", then "new tab", "new space" and "new space on <machine>" per connected machine. 10 show. | Shows the tab; makes a tab or space. "earlier" unfolds and stays open. Ctrl+D closes the selected tab. | Yes |
 | Space picker | `ctrl-g s` | 520 wide, 40 from the top, ≤ 0.6 | Number (1-9), status glyph, name (semibold when shown), machine when remote, "N tabs". Opens on the shown space, and goes back to it when the field empties. 12 show; the rest scroll. | Shows the space, on its first terminal tab when its selected tab is an agent's or the review's. | Yes |
 | New space in a folder | `cmd-n`, `ctrl-g ctrl-s` | 640 wide, 40 from the top, ≤ 0.6; "New space" or "New space on <machine>" | The focused terminal's folder ("here"), then `zoxide query -l` in frecency order, then the `repos` config's paths zoxide hasn't seen ("repo"). Each row: the folder's name (semibold), its parent (dim, `~` for home) and its tag. 12 show; the rest scroll; "Loading folders…" until the lookups answer. | Makes a space there and shows it (`space.new {machine, folder}`). With nothing matching, where plain `space.new` starts; while loading with nothing matching, Enter waits. | Yes |
@@ -122,7 +107,7 @@ The new-space picker and the PR finder keep their mods' own matching:
 | Terminal menu | right-click a pane, or the peek's terminal | 220 wide menu | Rename, Split right, Split down, Zoom; "Send right-clicks to pane" or "Use Herdr right-click menu"; "Send back to <parent>" for a sub-agent; Close pane. Pane items are left out for a terminal outside a tab, and always in the peek (`docs/review-and-peek.md`). | Runs the item on that pane, or the peeked terminal. | No: J/K move |
 | Settings | `cmd-,`, `ctrl-g c` | 520 wide dialog | `settings.json`, `keys.json`, `programs.json` and the theme's file (when the theme came from the config folder's `themes/`, or the settings name one that isn't built in), each with its path; what is wrong with the files now; "Machines"; "Show the config folder". | Opens the file in a new tab running `$EDITOR`, else Neovim; the window follows the saved file. "Machines" opens the Machines dialog. The last row shows the config folder in Finder. | No: J/K move |
 | Keys help | `cmd-/` | 640 × 520 dialog | `docs/keys.md` "Keys help". | — | Yes |
-| Sort menu | the sidebar's sort button | under that button, in the sidebar's own frame (`view::sidebar`) | The sorts, the current one checked. | Sorts the Agents list. | No: J/K move |
+| Sort menu | the sidebar's sort button | under that button, in the sidebar's own frame | The sorts, the current one checked. | Sorts the Agents list. | No: J/K move |
 | Agent-jump bar | `ctrl-;` | 360 × 32, 6 from the top (8 window points at least) | No rows: "JUMP", the labels it takes ("1–9 · 0 · a s d · Esc"), the letter typed so far; the sidebar's rows show their labels, bright (`docs/sidebar.md`). | No Enter: a whole label focuses its row. | No: letters are labels |
 | Which key | a prefix (`ctrl-g`); Cmd, Ctrl or Alt held alone 100 ms | 320 wide, the top right corner, at most the window tall | The keys so far, then a row per next key, or per run of keys that does one thing in turn (`1–9`, `!–)`, `h j k l`): the key, `➜`, its icon if the window has one, its title, or `+N keymaps` for a group; "esc close · backspace back" for a prefix (`docs/keys.md` "Which key"). Takes no keyboard. | — (the key runs it) | No |
 | Copy mode's bar | `ctrl-g [` | 420 × 32, 6 from the top (8 window points at least) | No rows: COPY, VISUAL, VISUAL LINE or VISUAL BLOCK; the hints, the `/` prompt or the last message; the keys typed so far; the cursor's row of all rows. The cursor and selection draw in the terminal (`docs/keys.md` "Modes"). | Copies the selection and leaves; with none, leaves. | No: Vim keys |
@@ -135,7 +120,7 @@ A key shown beside a command (the palette's rows, menu items, the keys help's fi
 prefix key when it has one, since Eli drives almost everything by his `ctrl-g` prefix: New tab
 shows `ctrl-g t`, not `cmd-t`; Close tab `ctrl-g shift-q`; Rename tab `ctrl-g r`. A command with
 no sequence shows its other key (Zoom pane: `cmd-shift-enter`). Only `global` and `layout:eli`
-keys count (`model::help::hint`). There is no command to reset the keys: the key file is the
+keys count. There is no command to reset the keys: the key file is the
 keymap, and the built-in escape hatch (`docs/keys.md`) stays a key only.
 "Send right-clicks to pane" sets the terminal's `herdr.right-click=program` label, which Herdr
 app reads too; "Use Herdr right-click menu" clears it. "Send back to <parent>" is
@@ -150,26 +135,13 @@ shown space when it is this computer's, else the first of this computer's spaces
 ## Pane names
 
 The terminal menu's Rename is Herdr app's `pane.rename` (since 0.1.17; read at 0.1.18). The name is
-the pane's block `title` in the shared `herdr-app` document (`app:src/layout.rs` `Node::title`),
-written as Herdr app's `pane.rename` writes it (`app:src/window.rs`): trimmed, and an empty name
+the pane's block `title` in the shared `herdr-app` document, written as Herdr app's `pane.rename`
+writes it: trimmed, and an empty name
 removes `title` rather than writing `""`. Each app reads a name the other one wrote, and the name
 moves with its pane on swaps and drags. Herdr app shows pane names in its stock `pane` header mod
 and gives them to mods (`panes()[].name`, `agents()[].pane_name`). Eli's layout has no pane
 headers, and none of his mods read pane names (`feature-inventory.md` §5), so Horde shows
 the name only in the rename prompt, as its starting value.
-
-## Scenes
-
-`just snap <scene>`: `shell-palette`, `shell-palette-typed`, `shell-picker`,
-`shell-picker-earlier`, `shell-space-picker`, `shell-space-picker-typed`, `shell-new-space`,
-`shell-new-space-typed`, `shell-pr-finder`, `shell-pr-finder-typed`, `shell-prompt`,
-`shell-confirm`, `shell-tab-menu`, `shell-terminal-menu`, `shell-settings`, `shell-keys-help`,
-`shell-machine-filter`, `shell-review-on`, `shell-machines`, `shell-machine-add`,
-`shell-which-key`, `shell-which-key-held`.
-The picker scenes run on `fixtures::busy_core`: agents in other spaces, one that needs you, a
-working one with a sub-agent, and a quiet space. The new-space scenes run on
-`fixtures::folders_core`, whose machine answers the folder lookups; the PR finder's on
-`fixtures::agents_core`, where a Pi orchestrator and its worker watch PRs.
 
 ![the picker](images/shell-picker.png)
 

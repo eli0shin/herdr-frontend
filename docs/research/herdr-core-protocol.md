@@ -524,8 +524,7 @@ front take the size again. And three hardenings: a click in the pane in use take
 once another viewer has moved it; DATA from a viewer that isn't shown in the window in front
 first reports the grid it should hold; and on a stream without `automatic_input`, only a viewer
 shown in the window in front sends its replies (as DATA), while no other viewer has moved its
-grid. `crates/herdr-client/tests/multi_viewer.rs` checks the core's side of these rules with two
-framed connections on an isolated core.
+grid.
 
 Until ticket 048 only the pane in use took the size, and shown panes that weren't focused stayed
 at whatever grid the core held, so that Herdr app showing the same terminals kept its sizes.
@@ -719,69 +718,6 @@ pub struct Mirror { machine: MachineKey, doc: Option<RawDocument>, version: u64,
 pub enum Intent { NewSpace{..}, NewTab{..}, Split{..}, ClosePane{..}, MoveSpace{..}, Rename{..}, Resize{..}, /* … */ }
 ```
 
-### herdr-proto as built
-
-`crates/herdr-proto` follows the sketch, with these specifics:
-
-- `Frame` constructors and readers for each kind (`credit`, `resize`, `focus`, `facts`, …;
-  `credit_bytes`, `resize_grid`, `close_reason`). `Decoder::next_frame` errors on a payload above
-  16 MiB. `LineSplitter::into_rest` hands the bytes after the plain-mode `hello` line to the
-  `Decoder`.
-- One params struct per method, named after it (`TerminalAttach`, `DocSet`, …), each a `Call` with
-  its `METHOD` and `Result`. Optional params left at their default aren't sent. `server.stop` and
-  `server.restart` have no types on purpose. `terminal.put_begin/chunk/finish/abort` are typed for
-  a client's own puts in pieces to a terminal on the core it's connected to
-  (`docs/send-files.md`).
-- Records mirror the core's serialization: a recorded record decodes and encodes back to the same
-  JSON. Unknown words (`ErrorKind`, `Reason`, `StatusState`, `EventKind`, …) decode as `Other`.
-- `Notification` is `Event`, `Heartbeat`, `Missed(Snapshot)` or `Other`; `Event.data` is typed per
-  event type. `TerminalSet::apply` returns `Changes`: `resynced`, `updated`, `removed`,
-  `restarted`, `turns`, the per-batch `seen` highs, and the highest version per document.
-  `apply_into` coalesces a batch. Heartbeats change nothing.
-- Tests replay messages recorded from an isolated core by `scripts/record_proto_fixtures.py`
-  (`crates/herdr-proto/tests/fixtures`), including the check that applying the recorded events to
-  the subscribe snapshot gives the core's final `terminal.list`.
-
-### herdr-shared as built
-
-`crates/herdr-shared` ports herdr-app's rules from `app:` v0.1.18 (`src/mirror.rs`,
-`src/layout.rs`, `src/model.rs`, `src/mirror_sync.rs`, and `reconcile`, `adopt`,
-`checked_closed`, `share_seen` and `kill_targets` in `src/window.rs`):
-
-- `Document` → `Space` → `Tab` → `Node` types only what herdr-frontend reads. Every other field,
-  at every level, stays in `extra` as read, including the root's and every node's (which
-  herdr-app drops). A node's `type` it doesn't know is `Kind::Other`, whose `children` are still
-  walked when they read as nodes. Block `content` is kept whole and read through
-  `Content::shows` in herdr-app's untagged order. `size`, a stack's `active`, `floating` and looks
-  live in `extra` behind accessors. Fields herdr-app always writes are always written, with
-  herdr-app's defaults when a document left them out. Sizes are computed in `f32` and written
-  widened to `f64`, as herdr-app's `serde_json::to_value` writes them.
-- Golden tests (`tests/golden.rs`) decode and encode real documents recorded read-only from the
-  live core by `scripts/record_shared_fixtures.py`, and compare against the core's exact bytes.
-  The core stores documents with sorted keys and no spaces. The script replaces space and tab
-  names and folders, after checking that re-printing the untouched value gives the core's bytes.
-- `Intent`s carry every id they create and are idempotent: one whose new ids exist, or whose
-  terminal already has a pane, does nothing. A swap records where its pane was and does nothing
-  once it has moved. So a replay never doubles or undoes an edit, and a terminal both apps placed
-  never shows twice. Intents use qualified ids, as the app holds them.
-- `Mirror` does no I/O. `next_round` returns the `DocGet` or `DocSet` to make, one in flight at a
-  time; `finish_read` and `finish_write` take the reply. A conflict re-reads, then replays the
-  intents on the fresh copy, dropping those that no longer apply; after `MAX_REPLAYS` (5)
-  conflicts in a row the rest are given up. The count starts again whenever nothing is left
-  to write. Reads come from `note_doc` (a newer version),
-  `note_missed` and `reconnected`. `needs_update`/`needs_login` block until one of those, and a
-  document that can't be read is never written. Its `shown()` is the base with pending edits
-  applied, qualified.
-- `labels`: the label keys and writes (new pane, keep, park, pin, seen, unread); `SeenTracker`
-  ports `share_seen` and the per-batch echo check (`Changes::seen`).
-- `attention`: `Agent` (`set_word`, `displayed`), `rollup`, `alert`, `alert_for`, `toast`,
-  `root_agent`, and `Attention`, which raises nothing on the first listing.
-- `adoption` (`orphans`, `adoptable`, `needs_keep`, `folder`, `Intent::Adopt`) and `closed`
-  (`stream_closed`, `missing`, `closed_by_lookup`, `Births`, `close_targets`,
-  `kill_tree_targets`, `legacy_child_lifetime`). Two deliberate differences from herdr-app: an
-  adopted terminal whose labeled tab exists but is empty goes into that tab instead of a
-  duplicate tab with the same id, and a new space never reuses a tab id another space has.
-
 ### Threading
 
 - Each connection runs a reader thread (decode frames, route replies to a oneshot per id, route
@@ -799,61 +735,6 @@ pub enum Intent { NewSpace{..}, NewTab{..}, Split{..}, ClosePane{..}, MoveSpace{
   `write`.
 - The supervisor owns reconnect. Every handle carries the connection generation, so results from
   an old connection are ignored, as herdr-app's `core_generation` guards do.
-
-### herdr-client as built
-
-`crates/herdr-client` follows the sketch and the threading above, with these specifics:
-
-- Channels are `std::sync::mpsc`, not `flume`: nothing in the client needs async receive.
-  `Pending<R>` is its own one-shot slot with `wait`, `wait_timeout`, `try_take` and `Future`.
-  The wake hook is `Wake = Arc<dyn Fn() + Send + Sync>`, the same type as `rune::Waker`. The
-  connection's hook fires when a call is answered, a stream has something new, or the
-  connection is lost. `attach_with` and `subscribe_with` give a stream its own hook, such as a
-  no-op for a worker thread that blocks on it.
-- `Transport::Hc(HcCommand)` runs `hc connect`. `HcCommand` carries the binary, `--session` and
-  any environment changes, and `command()` runs other `hc` commands under the same environment.
-  `find_hc` searches like `app:src/core_bin.rs`: the setting, `PATH`, the usual install places,
-  then the login shell's `PATH`. A binary counts only if `--version` prints `hc …`.
-  `Transport::Socket` dials the socket directly. `socket_path()` follows
-  `core:crates/herdr-core/src/paths.rs`: `HC_SOCKET`, then config `socket`, then the runtime dir,
-  then the state dir.
-- `Connection::open` writes the plain hello line before the writer thread starts. The reader
-  takes the one-line reply, then hands the bytes after it to the frame decoder. The check covers
-  `Hello::check` (generation, `MIN_CORE`, `USES`), `framed`, and the features in `NEEDS`
-  (`framed`, `attach`, `events`). If `hc connect` ends before replying, its stderr JSON becomes
-  `Error::Startup`.
-- Stream routes are registered by the reader thread itself, at the moment it reads the attach or
-  subscribe reply. A frame of the stream can't arrive before its route that way. Frames for a
-  channel with no route are still buffered (up to 8 MiB) and delivered when the route comes.
-- When a call times out (10 s by default; `call_timeout(_, None)` for `terminal.wait` and
-  `machine.exec`), the timer thread drops its route, sends `$/cancelRequest` and fails it with
-  `Error::Timeout`. If a timed-out attach or subscribe gets a reply anyway, that channel is
-  CLOSEd. Dropping an `AttachStream` or `EventStream` detaches it unless the core already ended
-  it. Frames on a detached channel are dropped until the core's CLOSE.
-- When the connection drops, every pending call fails with `Lost` (or `Closed` after
-  `Connection::close`), and every stream gets `StreamItem::Lost`.
-- `AttachStream` (and `StreamControl`, a clone-able sender for another thread) sends `input`
-  (DATA), `automatic` (AUTOMATIC_INPUT only when `StreamCaps` allows, else DATA), `resize`,
-  `focus`, `facts` and `credit`. Payloads too big for one frame are split. The owner credits
-  bytes after writing them into the VT. `EventStream` credits each frame once it parses it, and
-  `subscribe` grants an extra 1 MiB up front, as herdr-app does.
-- `Supervisor` runs one thread. It opens a connection with the next generation and subscribes
-  with no filter. It installs the snapshot as a new `TerminalSet` and posts
-  `Update::Connected`. Then it pumps events into the set, posting one `Update::Changed` per batch
-  of ready notifications. When the connection drops it posts `Update::Lost`. A failed attempt
-  posts `Update::Unavailable` and retries after a backoff of 250 ms doubling to 1 s. Reattaching
-  views with `resumed: true` and reading documents again on `Connected` are left to the app.
-  Stopping or dropping it returns promptly, so the UI thread can own it: a connect still in its
-  hello or subscribe wait is cancelled through a closer published before the handshake.
-- `MachineWatcher` polls `machine.list` every 2.5 s, and also at once whenever the supervisor
-  connects or terminals come or go. It posts only when the list changed. Stopping it doesn't
-  wait out a poll in flight. `MachineStatus` checks
-  each machine's last-seen version against `MIN_CORE`, plus `needs_update` (rule 10).
-- The integration tests (`crates/herdr-client/tests/isolated_core.rs`) start their own isolated
-  core per test: `HC_SESSION=test-hfc…`, scratch XDG dirs under `/tmp`, inherited `HC_*`
-  removed, and `hc server stop` afterwards. `hc` comes from `HERDR_TEST_HC`, else `find_hc`.
-  Without one the tests skip, except under CI, where CI installs the pinned, checksummed 0.1.22
-  release.
 
 ## Probe
 

@@ -112,8 +112,8 @@ anomalyco/rune together:
   33⅓ ppem ([`native-panes.md`](native-panes.md) "Cheaper routes").
 - An app-wide switch for the mouse wheel's glide, on `App` or `RunOptions`. Only
   `Runtime::set_wheel_glide` turns it off, and an `App` never gets its `Runtime`; Reduce Motion
-  turns it off too, but also stops every loop. Until then `view::wheel` takes each of the app's
-  scroll viewports' notches itself ("No animations" below).
+  turns it off too, but also stops every loop. Until then the app takes each of its scroll
+  viewports' notches itself ("What building on Rune taught us" below).
 
 ### Features
 
@@ -574,228 +574,38 @@ Keep `model` free of Rune types where practical, so core logic tests run without
   `pane-<id>`, addressed as the path `pane-<id>/screen`), so scripts, tests
   and focus all address the same elements.
 
-### `model` as built
+### What building on Rune taught us
 
-`crates/model` depends on `herdr-proto` and `herdr-shared` only, with no Rune types. Its shape:
-
-- **One transition.** `Model::step(now, Event | Action) -> Effects`. `now` is the app clock
-  (Rune's `Tx::clock`), passed with every input so deadlines never run on a stale time. Events
-  are core news (`Connected`, `Lost`, `Terminals(TerminalUpdate)` built with
-  `TerminalUpdate::from_changes`, `Machines`), replies (`DocRead`, `DocWritten`,
-  `Reply { token }`, `Executed { token }` for `machine.exec`, `StreamClosed`), input (`Key { chord, terminal }`), and `Tick` when a
-  `WakeAt` comes due.
-  `Effects` lists what to do (`Call` with a `Token`, `Doc` rounds, `Terminal` commands, `App`,
-  `Focus`, `Toast`, `Alert`, `Pick`, `NotYet`, `WakeAt`, `SaveView`, `Answer`), plus `handled`:
-  whether a key was used, so it must not reach the terminal.
-- **Control calls.** A `do` from the control socket is a third input, `Call { id, name, args }`,
-  answered by exactly one `Effect::Answer { id, reply }`, in the same step or once a launch
-  returns. `Model::ls` and `Model::status` are read-only (`docs/cli.md`).
-- **World and view.** `World` holds one `Mirror` per machine (this one first, then by name;
-  temporary machines left out) and the terminal records. `View` holds this screen's choices by
-  id and falls back to the first space, tab or pane. `View::reconcile` forgets ids a read layout
-  lost, keeps a machine's ids until its layout is read, and replaces a closed space or tab with
-  the one that slides into its place. Eli's close rule (left first, skipping hidden and settled
-  tabs; an agent's tab hands over to the next agent) runs on top for the shown space. After each
-  step the shown space, tab and pane are written down, so a swap or a tab moved first can't move
-  what is shown. `View::to_json` is the saved file; the jump list is in memory only.
-- **Launches are two-phase.** `tab.new`, splits and new spaces make their ids, send
-  `terminal.run` with `herdr.space`/`herdr.tab`/`herdr.seen=0`, `keep` and herdr-app's `TERM`
-  env, and put the pane in the layout only when the reply brings the address. A labeled terminal
-  whose tab has a launch pending is not adopted meanwhile. A launch on a machine whose layout
-  can't take an edit is refused before any terminal starts. The model also adopts labeled
-  orphans, removes panes whose stream ended or whose terminal the core no longer has, and backs a
-  failing machine's layout reads off for `RETRY` (2 s).
-- **Keys** (`docs/keys.md`). `Keymap::from_json` reads a key file in Eli's `keys.json` form, with
-  contexts `Global`, `Layout` (`layout:eli`), `Terminal`, `Popup` and `Copy`. `Keymap::eli()`
-  reads Eli's own file, which is bundled. A key arrives as a `Press`: its chord, plus the spelling
-  Shift typed (`shift-1` and `!`). `Mode` is `Normal`, `Prefix` (no timeout: it waits for its
-  next key, Esc cancels it, an unbound sequence is swallowed whole), `Popup` or `Copy`. Popups and
-  copy mode read the file's `popup` or `copy` keys first, then their own keys (§22), then fall
-  back to one-key global bindings, as Herdr app runs window keys over a dialog;
-  `tab.close`/`pane.close` close the popup or leave copy mode instead. `help::rows` builds the
-  keys help from the keymap. List popups keep a query and a wrapping cursor; the feature that fills them reports
-  `PopupRows` and resolves `Effect::Pick`. Prompts, confirms and the agent-jump bar resolve in the model.
-- **Panes** (`feature-inventory.md` §5, ticket 022). Splits, close, zoom (a one-pane tab doesn't
-  zoom; the pill says " Z"), `pane.go` (the most recently focused along the edge) and
-  `pane.swap` are layout intents or view changes. `pane.resize` moves the focused pane's nearest
-  divider along the direction's axis 5 columns or 2 rows of the terminal's cell
-  (`geometry::resize_step`), as dragging it would (`geometry::resize_divider`,
-  `geometry::drag_sizes`: either side keeps 24 pt and its `min`/`max`, a `px` side stays `px`,
-  two weighted sides share their weight). `Action::DragDivider` is the same drag from the mouse.
-  `Action::RearrangePane` drops a pane on another of its tab: the center swaps, an edge places
-  it beside (`Intent::MovePane`, Herdr app's `move_pane`); not in zoomed or one-pane tabs, nor
-  under `movable: false`. Ctrl+H/J/K/L on a terminal labeled `dotfiles.navigator.editor=<server>`
-  run `nvim --server <server> --remote-send <C-h>` with `machine.exec` on the terminal's machine
-  (2 s timeout). Exit 0: Neovim took it. Another exit: the Neovim is gone, so the label is cleared
-  and the pane moves if focus didn't. An exec error or timeout: an error toast. A fresh
-  `dotfiles.navigator=<n>:<n>:<dir>` label (Neovim at its edge) moves the pane once, only while
-  its terminal is focused; every value is noted on arrival, so none replays.
-- **Review and peek** (`docs/review-and-peek.md`, ticket 029). `cmd-r` is `model::review`; the
-  peek is `Model::peek`, a terminal shown over the window that has the keyboard while no popup
-  does, without moving the focused pane.
-- **Not built here** (they return `Effect::NotYet`): sub-agent folds and links.
-- **Attention** (ticket 025, `docs/attention.md`). The model keeps `Attention` for displayed
-  status, marks what the person looks at as seen, and shares it as `herdr.seen` through a
-  `SeenTracker` after every step. An alert is `Effect::Alert`; the app shows
-  `Model::alert_toast` for it.
-
-### The app shell as built
-
-`crates/app` wires the model to a live core and draws it (ticket 014):
-
-- **`link`.** A `Link` trait the UI thread drives without blocking and drains once a frame in
-  `AppSpec::poll`. `Live` runs herdr-client's `Supervisor` and `MachineWatcher`, makes calls and
-  document rounds whose `Pending`s it `try_take`s, and reads every attach stream on one thread
-  (`hc-streams`), which writes a terminal's output straight into its terminal worker through a
-  `terminal::Writer`. The worker returns the credit once it parsed the bytes (`write_then`), so
-  a parser that falls behind holds the stream to the core's 256 KiB window. The UI hears only
-  when a stream starts or ends, so a hidden terminal's output never wakes it. `Fake` is an in-process core for scenes and tests:
-  it answers on the next poll, paints each terminal's recorded screen on attach, and keeps
-  every frame sent.
-- **`State::pump`.** Link news goes through `Model::step`; effects become link calls, focus
-  (`Tx::focus_when_shown` on `pane-<id>`), wakes and view saves. One `Viewer` per terminal the
-  shown tab draws: a `Terminal` worker and the `TerminalPane` drawing its snapshots. Viewers
-  stay attached while their pane is in the layout, shown or not.
-- **Viewer policy** (`herdr-core-protocol.md` §4). Every terminal attaches `resumed: true` at
-  the record's current grid, with `history: 2000` and this window's `display`. While the window
-  is in front, every terminal it shows sends FACTS, then RESIZE with its pane's grid (Ghostty's
-  whole-pixel cell, `terminal::Size::report`, no padding), and RESIZE again on each grid change
-  at most every 25 ms per pane. The pane in use, the focused pane, then sends FOCUS(1), and
-  FOCUS(0) when it stops being in use. The grid is at the pane's left, under padding of what the
-  pane's height leaves under whole rows, so at the pane's size its bottom row is on the pane's
-  bottom edge. The
-  local terminal follows the record's `cols` × `rows` (kept by `size` events), never the pane.
-  After a reconnect or a `restarted` event, viewers reattach `resumed` and reset their screen
-  for the repaint.
-- **Window.** Borderless (`WindowOptions::borderless`): AppKit's borderless style has square
-  corners, no title bar and no traffic lights. `Chrome { drag_regions: true }` makes only the
-  38 pt sidebar top row and tab strip (`.window_drag()`) move it. The view is the Agents
-  sidebar (366 pt by default, `docs/sidebar.md`), the tab strip, and the tab area, where panes
-  sit at the model's `pane_rects` (`Geometry { gap: 1, cell }`: split panes are whole cells)
-  on the terminal's background, with each gap between them filled in the border color. Each pane
-  is a slot keyed by its id (`slot-<id>`), so another tab's pane is a new slot, not this one
-  moved to a new rect. Each divider has a
-  6 pt handle centered on its gap (`on_drag`, the resize cursor) that writes sizes as it moves; a
-  cancelled drag puts them back. A movable pane's 18 pt top strip shows a 28 × 18 grip while the
-  pointer is on it. The tab area, the panes' parent, follows the pointer for this, so only the
-  grip itself covers a terminal's top row, and presses elsewhere on it reach the terminal.
-  Dragging the grip 4 pt picks the pane under the pointer and the drop zone (outer quarter:
-  beside, middle: swap), drawn as a tinted preview, and the release rearranges. The tab area's
-  size is the work column's under the top bar, which lends the panes its padding for a row
-  when what's left over is close to one (`view::top_bar`). The work column's `on_layout_tx`
-  reports it; before the first layout it comes from the window size
-  (`App::on_window_geometry`, `SIZE` headless). That report comes after the frame that drew the
-  new size, so the view also reads the column's size (`Cx::layout_size`, which re-runs the view
-  in the commit that changes it) and lays the bar and the panes out in it: a resize or zoom step
-  moves them in its own frame. The bar goes by the column alone, which it doesn't change, so
-  that read settles in one re-run.
-- **No animations** (`AGENTS.md`). Rune animates by default: every element fades in and out
-  in an input-caused commit (`El::transition`, 0.3 s in, 0.24 s out), layout springs (a
-  resize, the sidebar's room, a split), colours spring, and a hover highlight fades out over
-  0.1 s. The pinned Rune has no app-wide switch for this: Reduce Motion (`Cx::reduced_motion`)
-  still fades opacity and colour "briefly" and holds rotating loops still, and
-  `Cx::time_scale` is clamped to 8×. What it has are three inherited settings, and the
-  window's root sets all three (`lib.rs` `still`), so they hold for every element below it,
-  the popups, menus, toasts, peek and panes included:
-  `El::instant_changes` (layout, opacity and transforms land, and what comes or goes enters
-  and leaves in the commit's frame), `El::motion(Spring::NONE)` (colours, which
-  `instant_changes` leaves on their springs, change at once) and
-  `El::hover_motion_within(Anim::INSTANT, Anim::INSTANT)` (hover tracks). Nothing below the
-  root opts out (`El::animated_changes`) or sets a spring of its own. Loops are separate from
-  all three and keep running: the working spinners (`view::spinner`) are the one motion
-  allowed. They all point the same way at once, as Herdr app's do: `LoopSpec::rotation` starts
-  each loop's turn when its element mounts, so a spinner is instead its frames stacked, each
-  shown in its slot of the turn by a `Cycle`, which Rune samples from the window's one clock
-  (the ring's arc at 12 angles, the peek bar's ten braille frames). In the window the ring
-  turns in a Core Animation layer of its own instead (`src/spinners.rs`), on a clock started
-  as the window opens, close to Rune's; Rune's `Cycle`s draw it only while a popup, copy mode's
-  bar or the peek is open, and headless. A mouse wheel's notch eases
-  over 100 to 200 ms in Rune's own scroll viewports, and the switch for that is out of an
-  `App`'s reach ("Asks for Rune" above). So the Agents list, the popup lists, the keys help and
-  the tab strip's pills take their notches in `El::on_wheel`, which runs before Rune scrolls, and move by the
-  notch with `Tx::scroll_to_instant`, from the offset `El::on_scroll_offset` last reported
-  (`view::wheel`). A trackpad's precise deltas and momentum still go to Rune, which follows
-  them 1:1. Not covered: macOS's native `El::help` tooltips.
-  `tests/suite/no_animations.rs` checks a sidebar toggle, the palette opening, paging and closing,
-  a menu opening and closing, a split, a resize, a toast coming and going and a wheel notch,
-  and
-  `tests/suite/switching.rs` agent, tab and space switches, frame by frame from `--frames` dumps:
-  every frame of the window is the look before the input or after it. A frame that is neither
-  fails with where it differs from each look, and whether the run drawn again draws it and
-  both looks again:
-  the app draws on a virtual clock, so a frame between the looks that comes back is the app's,
-  and one that doesn't came from the renderer or the machine. The looks and both draws stay in
-  `target/tmp/frames-failures/<run>/`, which CI keeps as an artifact. They run in the Linux CI
-  job and locally, not on the macOS runner, whose GPU loses glyphs (§7).
-- **Input.** Every key goes through the keymap first (ticket 016, `docs/keys.md`). While
-  something has focus, the window root's `on_key_preview` reads it. While nothing has focus,
-  `AppSpec::on_key` reads it, and never when `tx.focused()` is set, so no key is matched twice.
-  Keys the model doesn't use are plain typing (`keys::encode`): text, Return, Backspace, Tab,
-  Escape, arrows and editing keys, and Ctrl with a letter. The terminal's worker encodes them
-  for the program's modes and sends them as DATA. The focused pane's element takes them in
-  `El::on_key`. With nothing focused, `AppSpec::on_key` types into the model's focused pane and
-  gives it focus back. A click focuses a pane (`Action::FocusPane`).
-- **Tab strip** (ticket 021, `view::tabs`, `feature-inventory.md` §4). `Model::tab_pills` says
-  what each shown tab's pill reads (`model::names`: a name, a Pi session from its first Pi pane's
-  title with ` · N` on duplicates, else its number among the shown tabs), whether it is
-  selected or zoomed (" Z"), and its status. Pills are 29 pt rows in one row (`tab-pills`)
-  inside a `scroll_x` row: `scroll_x` stretches its content to the viewport, and a lone pill
-  would be that content. A pill's
-  `on_drag` renames on the second press of a double-click (`Drag::clicks`); on release it picks
-  the pill under the pointer (`Tx::element_at_in` reading the pill's `El::data`) and shows its
-  own tab or moves to the other's place (`Action::MoveTab`, by id). `on_secondary_press` opens
-  the tab menu, and the × runs `Action::CloseTabOf`. Pills keep their width when they don't
-  fit, and the strip scrolls: a trackpad's sideways swipe goes to Rune, which follows it 1:1; a
-  sideways notch, and the strip's own `on_wheel` for a vertical one (Shift and the wheel off
-  macOS too), move the pills by the notch in its frame (`view::wheel`). The tab shown, whichever
-  way it was (a key, a click, the picker, a new tab, another space), is scrolled into view in
-  the frame it shows (`Tx::scroll_into_view_in`, from `State::apply_ui` when the shown tab
-  changes). On iOS Rune gives a finger's drag on an `on_drag` pill to the pill, never to the
-  strip, and its long press would cut the drag short, so a pill there is
-  `El::touch_drags_at_once` and tells the gestures apart itself (`ios::TabTouch`): moved off
-  within half a second, it scrolls the strip with the finger (`Offsets::scroll_to`), and let go
-  while moving it coasts on with Rune's touch fling, stepped from `poll` (`ios::StripCoast`:
-  Rune's `SCROLL_DECAY`, `FLING_HOLD` and top speed; Rune's coast isn't reachable from a
-  handler); held, then
-  moved, it drags the tab as the mouse does; held and let go, it opens the tab menu. The strip
-  doesn't drag the window there. Glyphs (spinner, ×, monitor, server) are `rune::Icon`s (`view::icons`); the spinner
-  is `view::spinner`'s, which every spinner shares (**No animations** above).
-- **Overlays.** The key file reloads live from the home. The tab strip shows the prefix
-  indicator. Toasts sit at the bottom right (the model's toasts, and "not yet" for unbuilt
-  actions and for popups the window doesn't draw yet). The window draws two popups so far: the
-  keys help (`cmd-/`), a dialog in the middle, and the Agents sort menu, anchored under the
-  sidebar's sort button (`ag-sort`, `El::anchored`).
-- **Home**: a config folder (`$XDG_CONFIG_HOME/horde`, else
-  `~/.config/horde`) with `keys.json` (the key file) and the look's files, which the app
-  never writes, and a state folder (`$XDG_STATE_HOME/horde`, else
-  `~/.local/state/horde`) with `view.json` (the model's saved view), `window.json`
-  (position and physical size, saved on close and quit only), `zoom.json`, and `shared.json` and
-  `agents.json` (the app-local shared state and the Agents list's times, `docs/sidebar.md`).
-  `$HORDE_HOME` is one folder for both (`docs/settings.md` "Config and state"). Writes
-  go through a saver thread, written whole and renamed; close and quit write at once. A saved
-  place mostly off every display (one that's gone, or the corner AeroSpace parks a hidden
-  workspace's windows in) opens centered.
-  `WindowHandle::placement` reads winit's `is_maximized`, which on a borderless macOS window
+- **Rune animates by default**: every element fades in and out in an input-caused commit
+  (`El::transition`, 0.3 s in, 0.24 s out), layout springs (a resize, the sidebar's room, a
+  split), colours spring, and a hover highlight fades out over 0.1 s. The pinned Rune has no
+  app-wide switch: Reduce Motion (`Cx::reduced_motion`) still fades opacity and colour "briefly"
+  and holds rotating loops still, and `Cx::time_scale` is clamped to 8×. Three inherited settings
+  on the window's root turn it all off below it: `El::instant_changes` (layout, opacity and
+  transforms land, and what comes or goes enters and leaves in the commit's frame),
+  `El::motion(Spring::NONE)` (colours, which `instant_changes` leaves on their springs) and
+  `El::hover_motion_within(Anim::INSTANT, Anim::INSTANT)` (hover tracks). Loops are separate and
+  keep running. `LoopSpec::rotation` starts each loop's turn when its element mounts, so spinners
+  that must all point the same way are frames stacked, each shown in its slot of the turn by a
+  `Cycle`, which Rune samples from the window's one clock. macOS's native `El::help` tooltips
+  aren't covered.
+- **A mouse wheel's notch eases** over 100 to 200 ms in Rune's own scroll viewports, and the
+  switch for that is out of an `App`'s reach ("Asks for Rune" above). A viewport can take its
+  notches in `El::on_wheel`, which runs before Rune scrolls, and move by the notch with
+  `Tx::scroll_to_instant` from the offset `El::on_scroll_offset` last reported. A trackpad's
+  precise deltas and momentum still go to Rune, which follows them 1:1.
+- **`scroll_x` stretches its content to the viewport**, so a lone child would be that content.
+- **On iOS** Rune gives a finger's drag on an `on_drag` element to the element, never to the
+  scroll view around it, and its long press cuts the drag short; `El::touch_drags_at_once` lets
+  the element tell the gestures apart itself. Rune's touch coast isn't reachable from a handler.
+- **`WindowHandle::placement`** reads winit's `is_maximized`, which on a borderless macOS window
   sets a titled style mask and takes it off again, rebuilding AppKit's title bar views: call it
   only on close, never per resize.
-- **Look and settings** (ticket 017, `docs/settings.md`). `config::Config` is what the home's
-  `settings.json`, theme and `programs.json` say, with the installed fonts `font` and `ui_font`
-  name, defaulting to Eli's look; a
-  watcher thread reloads it when they change and `State::configure` applies it live. The view
-  calls `Cx::zoom(settings.zoom)` every run, so terminals, panels and layout sizes scale as a
-  page zoom does and cells stay whole device pixels. Panels use the theme's `Chrome` colors and
-  the `ui_font`; terminals get the theme's colors with `Terminal::set_theme`. Tab pills show
-  program icons rasterized with `ImageCache::svg` and tinted with `El::pixels_tint`.
-- **Headless.** `--snap`, `--tree` and `--script` never connect: `main` runs the app with no
-  core. The `shell*` scenes run on `Fake`; `State::settle` makes every pump wait on the
-  terminals (`Terminal::snapshot_now`) so a frame never races a worker. While the screen is
-  locked, macOS reports the real window covered and Rune draws no frames.
-- **End-to-end harness** (`docs/e2e.md`). A real window started with `HORDE_E2E=1`
-  takes keys from its control socket through `Tx::send_key` (delivered in `poll`'s turn, as
-  typed keys). It keeps the last drawn frame's tree from `App::on_frame_drawn`
-  (`Runtime::elements`, since Rune's `--tree` writer is crate-private). It reports
-  `WindowHandle::window_number` for `screencapture -l`. Rune has no API to read a live window's
-  pixels back.
+- **A layout report comes after the frame that drew the new size**; `Cx::layout_size` re-runs the
+  view in the commit that changes it, so a resize or zoom step can move things in its own frame.
+- **Rune's `--tree` writer is crate-private**; `Runtime::elements` gives the drawn frame's tree.
+  Rune has no API to read a live window's pixels back.
+- **While the screen is locked**, macOS reports the window covered and Rune draws no frames.
 
 [rune]: https://github.com/anomalyco/rune/tree/4918969f04dce020f63b34e024368a86e5e1857d
 [rune-readme]: https://github.com/anomalyco/rune/blob/4918969f04dce020f63b34e024368a86e5e1857d/README.md

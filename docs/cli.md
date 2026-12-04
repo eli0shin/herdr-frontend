@@ -78,8 +78,7 @@ The tab "lands" when a window first sees it in a layout it has already read, whi
 placed it (a Horde window, Herdr app, or a tool writing the layout, as repos does for a new
 space). Tabs already there when a window reads a layout for the first time aren't landings, so a
 restart neither renames nor focuses. Herdr app ignores these labels: it places the tab unnamed,
-and a Horde window seeing it land names it. Code: `Model::landed`, `Model::close_to` and
-`Model::focus_requests` (`crates/model/src/model.rs`), `herdr_shared::labels`.
+and a Horde window seeing it land names it.
 
 ### Opening a link where you are
 
@@ -92,13 +91,13 @@ program runs. Herdr app ignores these labels.
 | --- | --- | --- |
 | `herdr.owner=<window id>` | Each Horde window, on taking the terminal's size | Names the window that holds the terminal's size: the one that last sent it RESIZE, typing or FOCUS(1) (focusing the pane, a click, typing, the window coming to the front, a grid change, and on the desktop the mouse moving over the pane; [`interop.md`](interop.md)). A window writes it only when it names another window, or none. Input never waits on that write: it goes out as it always did. |
 | `herdr.open_url=<nonce> <url>` | `horde-open` | The window `herdr.owner` names opens the URL on its device, as Cmd-click does. No other window acts. The nonce makes the same link asked for again a change; a window acts only when the label changes, never on one it first sees when it connects. A path or `file:` URI gets no answer: it names a file on the terminal's machine. Nor does a link the system's opener refuses (only `http:`, `https:` and `mailto:` open) or fails to open; the window shows "Can't open the link". |
-| `herdr.opened=<nonce>` | The owner window | Its answer, once the system took the link with that nonce (`Tx::open_url_then`). On the desktop that's when the opener said it opened the link. On iOS it's when Rune handed the link to the host: the embedded host doesn't open links natively, so Rune queues the link and reports success, and the host opens it with `UIApplication openURL` on its next frame. iOS never reports whether that worked. |
+| `herdr.opened=<nonce>` | The owner window | Its answer, once the system took the link with that nonce. On the desktop that's when the opener said it opened the link. On iOS it's when the app passed the link to iOS, which never reports whether opening it worked. |
 
 A window id is the device's name and 16 random hex digits (`mac-3f9a…`, `iphone-…`), made when
-the window opens (`crate::owner`), and kept for its life, across reconnects. The iOS app's
+the window opens, and kept for its life, across reconnects. The iOS app's
 window keeps its id through the background and back, and opens nothing while it's away.
 
-`horde-open` is a POSIX shell script, `assets/bin/horde-open`, for Eli's dotfiles to install
+`horde-open` is a POSIX shell script, shipped with Horde, for Eli's dotfiles to install
 on every machine programs run on (Horde itself isn't installed on a server):
 
 - Inside a herdr-core terminal (`$HC_TERMINAL_ID` set) that a Horde window owns, it runs
@@ -111,13 +110,7 @@ on every machine programs run on (Horde itself isn't installed on a server):
   machine's own opener: `open` on macOS, else `xdg-open`.
 - Usage errors exit 2.
 
-Code: `Model::claim` and `Model::open_requests` (`crates/model/src/owner.rs`), `State::own`
-and `State::take_back` (`crates/app/src/state.rs`). Tests: `crates/model/tests/suite/owner.rs`,
-`crates/app/tests/suite/open_links.rs` (the script against an isolated core and two windows).
-
 ### What each tool calls
-
-Every call below is in `crates/app/tests/suite/tool_calls.rs`, made the way the tool makes it.
 
 | Tool | Calls |
 | --- | --- |
@@ -127,28 +120,25 @@ Every call below is in `crates/app/tests/suite/tool_calls.rs`, made the way the 
 | Pi `auto-session-name.ts` | `ls` (the tab holding `HC_TERMINAL_ID`, its first terminal with `app: "pi"`); `do tab.rename '{"id", "name"}'` |
 | code-review-tui `review` (`src/tools/herdr-adapter.ts`) | With Horde's tab labels ([Opening a tab](#opening-a-tab)): `hc run --bg --keep --no-parent --json --cwd <folder> --label herdr.space=<space> --label herdr.tab=<new id> --label herdr.tab_name=<name> --label herdr.focus_from=$HC_TERMINAL_ID`, and nothing else. The window showing the Review Queue focuses the tab; the tab's program just exits, and the window goes back to the Review Queue, as it does when the tab is closed from the window ([`review-and-peek.md`](review-and-peek.md#the-tabs-review-opens)). Releases before that: `ls` (the local space holding `HC_TERMINAL_ID`); the same `hc run` without the last two labels, then `ls` until that tab shows the terminal; `do tab.rename '{"id", "name"}'`; `do agent.focus '{"terminal"}'`; the tab's program ends with `do agent.focus '{"terminal": <Review Queue>}'` |
 
-Code: `crates/app/src/control.rs` (socket and client) and `crates/model/src/control.rs` (commands,
-`ls` and `status`).
-
 ## Transport
 
 - **State folder:** `$HORDE_HOME`, else `$XDG_STATE_HOME/horde`, else
   `~/.local/state/horde`; empty variables count as unset. The socket is state, not
   config, so it lives here and not beside `settings.json` (`docs/settings.md` "Config and
   state"). herdr-app keeps its socket in its home (`$HERDR_APP_HOME`, `$XDG_CONFIG_HOME/herdr-app`,
-  `~/.config/herdr-app`; `src/mods.rs` `app_dir`). The window and the CLI use the same rule
-  (`control::state_home`), so they agree on the socket. `$HORDE_HOME` is one folder for
+  `~/.config/herdr-app`). The window and the CLI use the same rule, so they agree on the
+  socket. `$HORDE_HOME` is one folder for
   config and state both, which tests use to isolate a window.
 - **Socket:** `<state folder>/horde.sock`. The window serves it. When nothing answers
   there, the CLI and a bare launch try `<config folder>/horde.sock`
-  (`$XDG_CONFIG_HOME/horde`, else `~/.config/horde`; `control::socket_paths`),
+  (`$XDG_CONFIG_HOME/horde`, else `~/.config/horde`),
   where a window of 0.1.1 or older keeps serving until it's quit. Without that, right after an
   install, tools would find no window, and a bare launch would open a second one. With no
   window on either, the `no Herdr window at` message names the state folder's socket. One window serves a home: a
   second one finds the live socket and doesn't take it. A socket that nobody answers on is left
   from a window that died, and the next window replaces it. A window removes its socket when it
   closes.
-- **Wire:** one JSON line each way, as `herdr-app.sock` uses (herdr-app `src/control.rs`).
+- **Wire:** one JSON line each way, as `herdr-app.sock` uses.
   Requests are `{"ls": true}`, `{"status": true}`, `{"commands": true}`, `{"raise": true}`,
   `{"restart": true}` or `{"do": "<command>", "args": <object or null>}`. `restart` is
   [`update`](#update)'s: the window answers `{"ok": true, "pid": <its process id>}`, then starts
@@ -157,9 +147,8 @@ Code: `crates/app/src/control.rs` (socket and client) and `crates/model/src/cont
 - A window the end-to-end harness started (`HORDE_E2E=1`) also answers `keys`, `type`,
   `tree` and `window` (`docs/e2e.md` "Horde's harness requests"). Any other window
   refuses them as unknown requests. The CLI has no subcommand for them.
-- The window runs every request on its UI thread, through the model (`Model::ls`,
-  `Model::status`, and `Model::step` with a `Call` for `do`), so a command changes state exactly as
-  the same key or click would.
+- A command changes state exactly as the same key or click would. A window with no home
+  (scenes, `--snap`, headless tests) serves no socket.
 
 ## Subcommands
 
@@ -285,7 +274,7 @@ itself again from there.
 
 `horde migrate` moves what the app left under its old name, herdr-frontend, to Horde's places. It's
 run by hand, once on each machine, after Horde is installed and with herdr-frontend quit. Neither
-the app nor its updates migrate anything themselves (`crates/app/src/migrate.rs`).
+the app nor its updates migrate anything themselves.
 
 1. Checks first, and moves nothing if any check fails: no herdr-frontend window answers on its
    socket (`<old state folder>/herdr-frontend.sock`, or the old config folder's), no Horde window
@@ -329,7 +318,7 @@ otherwise leaves them alone.
 
 ## `ls`
 
-herdr-app's shape (herdr-app `src/window.rs` `world`):
+herdr-app's shape:
 
 ```json
 {
@@ -383,12 +372,11 @@ herdr-app's shape (herdr-app `src/window.rs` `world`):
 - `errors`: the window's own errors (settings, keys) first, then `layout <machine|local>: <why>`
   for each machine whose layout can't be read or written.
 - `version`: the version the window runs, which [`update`](#update) reports after a restart.
-- `zoom`, `font_size` and `ui_font_size` come from the window, not the model
-  (`State::window_status`, with the settings files' errors; `docs/settings.md`).
+- `zoom`, `font_size` and `ui_font_size`: the window's (`docs/settings.md`).
 
 ## `do` commands
 
-Arguments follow herdr-app's rules (`src/commands.rs` `validate_args`, `missing`):
+Arguments follow herdr-app's rules:
 
 - An unknown argument fails: `<command>: unknown argument(s): <names>; valid arguments: <list>`.
 - Target ids (`id`, `pane`, `space`, `terminal`, `target`) must be strings:
@@ -428,22 +416,3 @@ is `the connection to herdr-core dropped`.
 These are herdr-app commands Eli's tools don't use: `tab.new`, `pane.split`, `terminal.*` (except `terminal.peek`),
 `agent.next`/`prev`/`select`, the rest of `layout.*`, `mod.*`, `shot`, `feedback` and the mods'
 own `<mod>.<command>`. Each one gets the unknown-command error.
-
-## Status
-
-The window serves the socket. `State::setup` listens on the socket in its state folder before the core link
-starts. Each `State::pump` runs the requests that came in through `Control::drain`, carries out
-their effects as it does any step's, and sends each later `Effect::Answer` (`space.new`'s) through
-`Control::answer`. `on_close` takes the socket away. A window with no home (scenes, `--snap`,
-headless tests on `app()`) serves nothing.
-
-Tests:
-
-- `crates/app/tests/suite/window_control.rs` runs the whole app (`live`, headless) on an isolated core
-  and an isolated home, and drives every command above with the real binary.
-- `crates/app/tests/suite/tool_calls.rs` does the same with each tool's own calls
-  ([What each tool calls](#what-each-tool-calls)), one isolated core and home per tool.
-- Both share `crates/app/tests/window/`, which bounds every step and reports what a stuck one
-  waited on (`docs/plan.md` "Testing rules").
-- `crates/app/tests/suite/control.rs` and `crates/model/tests/suite/control.rs` cover the socket, the
-  client and each command's rules against the model on a fake core.
