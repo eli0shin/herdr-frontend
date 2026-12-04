@@ -185,3 +185,35 @@ fn a_remote_pane_looks_up_and_opens_there_with_no_opener() {
     assert!(!fx.iter().any(|e| matches!(e, Effect::Open(_))));
     assert_eq!(core.runs().len(), runs);
 }
+
+/// In the iOS app the core is another machine's, wherever its terminals run: a path found there
+/// never goes to the device's opener, and a URL does.
+#[test]
+fn in_the_ios_app_a_path_on_the_core_has_no_opener_and_a_url_opens_on_the_device() {
+    let mut core = one_pane();
+    let mut m = connected(&mut core);
+    assert!(m.runs_here("t1"));
+    m.set_local_name(Some("MacBook".into()));
+    assert!(!m.runs_here("t1"));
+    assert!(!m.runs_here("devbox/t9"));
+
+    core.exec = printed("0\tf\t/home/me/shot.png\n");
+    let fx = click(&mut m, &mut core, "p1", "~/shot.png");
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Open(_))));
+    // A source file still opens in Neovim beside the pane, there.
+    core.exec = printed("1\tf\t/home/me/code/one/src/main.rs\n");
+    click(&mut m, &mut core, "p1", "src/main.rs");
+    assert!(core.runs().pop().is_some());
+
+    let fx = click(&mut m, &mut core, "p1", "https://example.com/");
+    assert!(fx.contains(&Effect::Open("https://example.com/".into())));
+}
+
+#[test]
+fn urls_are_links_with_a_scheme_other_than_file() {
+    assert!(links::is_url("https://example.com"));
+    assert!(links::is_url("mailto:me@example.com"));
+    assert!(!links::is_url("FILE:///etc/hosts"));
+    assert!(!links::is_url("src/main.rs:12"));
+    assert!(!links::is_url("~/x"));
+}

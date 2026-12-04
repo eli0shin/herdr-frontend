@@ -37,6 +37,7 @@ mod machines;
 mod migrate;
 mod multi_viewer;
 mod no_animations;
+mod open_links;
 mod panes;
 mod peek;
 mod popups;

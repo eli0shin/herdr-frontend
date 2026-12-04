@@ -294,6 +294,12 @@ impl State {
         /// A finger moving less than this is a tap.
         const SLOP: f32 = 8.0;
         let now = tx.clock();
+        if d.phase == rune::Phase::Down
+            && let Some(ios) = self.ios.as_mut()
+        {
+            // A new touch: a tap on a link that never got its answer is forgotten.
+            ios.tapped_link = None;
+        }
         let Some(ios) = self.ios.as_mut().filter(|ios| ios.finger) else {
             return false;
         };
@@ -334,10 +340,12 @@ impl State {
                     if ios.selection.is_some() {
                         // A tap puts a touch selection away, as on iOS.
                         self.ios_clear_selection();
-                    } else {
+                    } else if !self.tap_link(pane, d) {
                         // A tap: the pane is focused (the press did that), the keyboard comes
                         // up, and a program that takes the mouse hears a click there.
-                        ios.keyboard = true;
+                        if let Some(ios) = self.ios.as_mut() {
+                            ios.keyboard = true;
+                        }
                         self.tap_click(pane, d);
                     }
                     self.after_input(tx);
@@ -368,18 +376,66 @@ impl State {
         // The program took the click: an old selection can't be copied again, as for the
         // pointer's.
         viewer.terminal.clear_selection();
-        for action in [MouseAction::Press, MouseAction::Release] {
-            viewer.terminal.mouse(MouseEvent {
-                action,
-                button: Some(MouseButton::Left),
-                mods: Default::default(),
-                x,
-                y,
-                any_button_pressed: false,
-            });
+        for event in left_click(x, y) {
+            viewer.terminal.mouse(event);
         }
         // Its bytes go out in this frame, as a pointer's click's do.
         viewer.terminal.handled(super::ENCODE_WAIT);
+    }
+
+    /// A finger's tap on a link in `pane`, which opens it on this device, never the program on
+    /// its machine (`docs/ios.md` "Touch"): an OSC 8 link whatever the program does with the
+    /// mouse, and a URL in the text when the program leaves the mouse. True when the tap is on
+    /// one, and its terminal's worker decides: the keyboard stays as it was if the link opens.
+    /// An OSC 8 link that isn't a URL (a `file:` URI) opens nothing here: the tap is a tap, as
+    /// anywhere ([`State::ios_tap_answered`]). The second tap of a double tap opens nothing.
+    fn tap_link(&mut self, pane: &str, d: &rune::Drag) -> bool {
+        let Some(address) = self.surface_address(pane) else {
+            return false;
+        };
+        let (x, y) = self.grid_px(&address, d.x, d.y);
+        let (sx, sy) = self.shown_px(&address, d.x, d.y);
+        let Some(viewer) = self.viewers.get(&address) else {
+            return false;
+        };
+        let tracks = viewer.tracks_mouse();
+        let (takes, otherwise): (fn(&terminal::Link) -> bool, _) =
+            if viewer.hyperlink_at(sx, sy).is_some() {
+                if tracks {
+                    (super::hyperlinked_url, left_click(x, y).to_vec())
+                } else {
+                    (super::any_url, Vec::new())
+                }
+            } else if !tracks && viewer.url_text_at(sx, sy) {
+                (super::any_url, Vec::new())
+            } else {
+                return false;
+            };
+        viewer
+            .terminal
+            .click_link(x, y, takes, d.clicks > 1, otherwise);
+        viewer.terminal.handled(super::ENCODE_WAIT);
+        if let Some(ios) = self.ios.as_mut() {
+            ios.tapped_link = Some(address);
+        }
+        true
+    }
+
+    /// Terminal `address`'s worker answered a click on a link: it `took` the link (it opens
+    /// here), or the program heard the click. For a finger's tap on a link that didn't open,
+    /// the keyboard comes up, as for any tap on a terminal.
+    pub(crate) fn ios_tap_answered(&mut self, address: &str, took: bool) {
+        let Some(ios) = self
+            .ios
+            .as_mut()
+            .filter(|ios| ios.tapped_link.as_deref() == Some(address))
+        else {
+            return;
+        };
+        ios.tapped_link = None;
+        if !took {
+            ios.keyboard = true;
+        }
     }
 
     /// One frame of a coasting flick: the terminal scrolls on as the momentum dies down.
@@ -784,6 +840,19 @@ impl State {
         self.started = false;
         self.lost(why.to_owned());
     }
+}
+
+/// The left button pressed and let go at `(x, y)`, device pixels from the grid's corner: a tap,
+/// as a program tracking the mouse hears it.
+fn left_click(x: f32, y: f32) -> [MouseEvent; 2] {
+    [MouseAction::Press, MouseAction::Release].map(|action| MouseEvent {
+        action,
+        button: Some(MouseButton::Left),
+        mods: Default::default(),
+        x,
+        y,
+        any_button_pressed: false,
+    })
 }
 
 #[cfg(test)]

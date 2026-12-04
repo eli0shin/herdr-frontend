@@ -778,3 +778,63 @@ fn the_ui_waits_only_for_input_marked_since_it_last_waited() {
         Some("clicked".into())
     );
 }
+
+/// A click the app opens itself on a link it takes: the link comes out, and the program hears
+/// nothing. Anywhere else, or on a link it doesn't take, the worker says so and the program
+/// hears the click it would have had, in order with what was sent before.
+#[test]
+fn a_click_on_a_link_the_app_takes_opens_it_and_any_other_reaches_the_program() {
+    let (terminal, wakes) = spawn(config());
+    terminal.write(
+        b"\x1b[?1000h\x1b[?1006h\x1b]8;;https://b.org/x\x1b\\click\x1b]8;;\x1b\\ \x1b]8;;file:///etc/hosts\x1b\\hosts\x1b]8;;\x1b\\"
+            .to_vec(),
+    );
+    snapshot_where(&terminal, &wakes, |s| s.line(0).starts_with("click hosts"));
+    sync(&terminal);
+    // A selection, which a click the program hears clears.
+    terminal.select(SelectEvent::new(SelectAction::Press, 0.0, 5.0));
+    terminal.select(SelectEvent::new(SelectAction::Drag, 35.0, 5.0));
+    terminal.select(SelectEvent::new(SelectAction::Release, 35.0, 5.0));
+    snapshot_where(&terminal, &wakes, |s| s.screen[0].selection.is_some());
+    let urls = |link: &terminal::Link| link.hyperlink && link.target.starts_with("https:");
+    let click = |x: f32| {
+        [MouseAction::Press, MouseAction::Release].map(|action| MouseEvent {
+            action,
+            button: Some(MouseButton::Left),
+            mods: Mods::NONE,
+            x,
+            y: 5.0,
+            any_button_pressed: false,
+        })
+    };
+
+    terminal.click_link(15.0, 5.0, urls, false, click(15.0).to_vec());
+    match next_output(&terminal) {
+        Output::Link(link) => assert_eq!(link.target, "https://b.org/x"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(sync(&terminal), []);
+    // The second click of a double-click there: the first opened it, so nothing.
+    terminal.click_link(15.0, 5.0, urls, true, click(15.0).to_vec());
+    assert_eq!(sync(&terminal), []);
+
+    // A link it doesn't take, and plain text: the click.
+    // A repeat there is the program's too: its double-click.
+    for (x, repeat) in [(75.0, false), (55.0, false), (55.0, true)] {
+        terminal.click_link(x, 5.0, urls, repeat, click(x).to_vec());
+        let col = (x / 10.0) as u16 + 1;
+        let mut outputs = sync(&terminal).into_iter();
+        assert_eq!(outputs.next(), Some(Output::NoLink));
+        let sent: Vec<u8> = outputs
+            .flat_map(|o| match o {
+                Output::Input(bytes) => bytes,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            String::from_utf8(sent).unwrap(),
+            format!("\x1b[<0;{col};1M\x1b[<0;{col};1m")
+        );
+    }
+    snapshot_where(&terminal, &wakes, |s| s.screen[0].selection.is_none());
+}

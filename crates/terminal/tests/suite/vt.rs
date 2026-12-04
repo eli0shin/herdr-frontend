@@ -745,6 +745,19 @@ fn links_are_urls_paths_and_hyperlinks_under_a_cell() {
         }]
     );
 
+    // The snapshot finds the same text links, and leaves the hyperlink (its URI is the worker's).
+    let s = vt.snapshot();
+    assert_eq!(
+        s.found_link(6, 0).map(|l| l.target).as_deref(),
+        Some("https://a.com")
+    );
+    assert_eq!(
+        s.found_link(0, 2).map(|l| l.target).as_deref(),
+        Some("./src/vt/link.rs:42")
+    );
+    assert_eq!(s.found_link(2, 3), None);
+    assert!(s.screen[3].cells[2].hyperlink);
+
     // Hovering underlines it; leaving takes the underline away.
     assert!(vt.hover(Some((25.0, 3.0 * 22.0 + 5.0)), None));
     assert_eq!(vt.snapshot().link, link.spans);

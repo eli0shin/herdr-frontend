@@ -97,6 +97,18 @@ pub fn has_scheme(link: &str) -> bool {
     })
 }
 
+/// Whether `link` is a URL the device that clicked it opens: one with a scheme, other than a
+/// `file:` URI, which names a file on the terminal's machine as a path does.
+pub fn is_url(link: &str) -> bool {
+    has_scheme(link) && !is_file_uri(link)
+}
+
+/// Whether `link` is a `file:` URI (Pi's OSC 8 links to files).
+fn is_file_uri(link: &str) -> bool {
+    link.get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+}
+
 /// The path a `file:` URI names on its own machine (no host, or `localhost`), as Herdr reads
 /// it; `None` for another host or a URI that isn't a path.
 pub fn file_uri_path(raw: &str) -> Option<String> {

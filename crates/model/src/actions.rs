@@ -462,19 +462,16 @@ impl Model {
         self.launch(machine, &folder, launch, Vec::new(), None, fx);
     }
 
-    /// A Cmd-click on a link in pane `pane` ([`crate::links`]): a URL goes to the system's
-    /// opener; a path or a `file:` URI is looked up on the pane's machine, and the answer
-    /// ([`Model::link_found`]) opens it.
+    /// A link opened in pane `pane` ([`crate::links`]): a Cmd-click, or a plain click or tap the
+    /// app takes for this device. A URL goes to this device's opener; a path or a `file:` URI is
+    /// looked up on the pane's machine, and the answer ([`Model::link_found`]) opens it.
     fn open_link(&mut self, pane: &str, link: &str, fx: &mut Effects) {
         let Some(address) = self.world.address_of(pane).map(str::to_owned) else {
             return;
         };
         let machine = machine_of(&address).map(str::to_owned);
         // A `file:` URI (Pi's OSC 8 links) names a file on the pane's machine, as a path does.
-        let file_uri = link
-            .get(..5)
-            .is_some_and(|s| s.eq_ignore_ascii_case("file:"));
-        if links::has_scheme(link) && !file_uri {
+        if links::is_url(link) {
             fx.push(Effect::Open(link.to_owned()));
             return;
         }
@@ -497,7 +494,7 @@ impl Model {
             Request::Exec(exec),
             Some(Pending::Link {
                 pane: pane.to_owned(),
-                local: machine.is_none(),
+                local: self.runs_here(&address),
                 lookup,
             }),
         );

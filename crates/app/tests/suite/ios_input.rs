@@ -1970,3 +1970,142 @@ fn a_hardware_keyboard_hides_the_key_bar_until_it_goes_away() {
         }
     }
 }
+
+/// Where cell `(col, row)` of `t1`, the focused pane's terminal, is: its middle.
+fn t1_cell(rt: &Runtime<State>, col: u16, row: u16) -> (f32, f32) {
+    let grid = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("screen") && e.path.contains("pane-pn-1/"))
+        .expect("t1's grid");
+    let (w, h) = rt.state.face(2.0).cell_pt();
+    (
+        grid.rect[0] + (f32::from(col) + 0.5) * w,
+        grid.rect[1] + (f32::from(row) + 0.5) * h,
+    )
+}
+
+/// A finger's tap on `t1`'s cell `(col, row)`, `at` seconds in, and what `t1` was typed for it.
+fn tap_at(
+    rt: &mut Runtime<State>,
+    fake: &herdr_frontend::link::Fake,
+    (col, row): (u16, u16),
+    at: f64,
+) -> String {
+    use herdr_frontend::link::Out;
+    let (x, y) = t1_cell(rt, col, row);
+    let from = fake.sent_to("t1").len();
+    rt.touch(9, TouchPhase::Started, x, y, at);
+    rt.touch(9, TouchPhase::Ended, x, y, at + 0.08);
+    frames(rt, 3);
+    rt.state.settle();
+    frames(rt, 2);
+    let sent: Vec<u8> = fake.sent_to("t1")[from..]
+        .iter()
+        .filter_map(|o| match o {
+            Out::Input(bytes) => Some(bytes.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    String::from_utf8(sent).unwrap()
+}
+
+/// Pi on the Mac (`docs/research/open-links-where-clicked.md`): a tap on its OSC 8 link opens it
+/// on the device, and Pi never hears it, so it can't open it on the Mac. A tap beside it is still
+/// Pi's click, and a hold still selects.
+#[test]
+fn a_tap_on_a_hyperlink_opens_it_on_the_device_whatever_the_program_does_with_the_mouse() {
+    let (mut rt, fake, _) = runtime_with_core("tap-hyperlink");
+    fake.output(
+        "t1",
+        b"\x1bc\x1b[?1000h\x1b[?1006hsee \x1b]8;;https://example.com/pr\x1b\\the PR\x1b]8;;\x1b\\ and \x1b]8;;file:///srv/notes.md\x1b\\notes\x1b]8;;\x1b\\",
+    );
+    frames(&mut rt, 3);
+    rt.state.settle();
+    frames(&mut rt, 2);
+    rt.take_url_requests();
+
+    let sent = tap_at(&mut rt, &fake, (6, 0), 0.0);
+    assert_eq!(rt.take_url_requests(), ["https://example.com/pr"]);
+    assert_eq!(sent, "", "Pi never hears the tap");
+    assert!(
+        !rt.state.ios().unwrap().keyboard,
+        "a tap on a link leaves the keyboard down"
+    );
+
+    // The second tap of a double tap opens it no second time, and Pi hears neither.
+    let sent = tap_at(&mut rt, &fake, (6, 0), 0.2);
+    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(sent, "");
+    assert!(!rt.state.ios().unwrap().keyboard);
+
+    // A link to a file is a file on the Mac: Pi hears the tap as before, and the keyboard comes
+    // up, as for any tap.
+    let sent = tap_at(&mut rt, &fake, (21, 0), 1.0);
+    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(sent, "\x1b[<0;22;1M\x1b[<0;22;1m");
+    assert!(rt.state.ios().unwrap().keyboard);
+    rt.state.ios_keyboard(false);
+
+    // Beside the link, the tap is Pi's click, and the keyboard comes up.
+    let sent = tap_at(&mut rt, &fake, (1, 0), 2.0);
+    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(sent, "\x1b[<0;2;1M\x1b[<0;2;1m");
+    assert!(rt.state.ios().unwrap().keyboard);
+
+    // A hold on the link selects, as before.
+    let (x, y) = t1_cell(&rt, 6, 0);
+    rt.touch(10, TouchPhase::Started, x, y, 3.0);
+    hold(&mut rt, 0.9);
+    rt.touch(10, TouchPhase::Ended, x, y, 3.9);
+    rt.state.settle();
+    frames(&mut rt, 3);
+    assert!(
+        rt.state.ios().unwrap().selection.is_some(),
+        "the hold selected"
+    );
+    assert!(rt.take_url_requests().is_empty());
+}
+
+/// A URL in the text opens on a tap when the program leaves the mouse; with the mouse tracked,
+/// a tap there is the program's click, as anywhere else.
+#[test]
+fn a_tap_on_a_url_in_the_text_opens_it_when_the_program_leaves_the_mouse() {
+    let (mut rt, fake, _) = runtime_with_core("tap-url");
+    fake.output("t1", b"\x1bcsee https://example.com/x or src/main.rs\r\n$ ");
+    frames(&mut rt, 3);
+    rt.state.settle();
+    frames(&mut rt, 2);
+    rt.take_url_requests();
+
+    let sent = tap_at(&mut rt, &fake, (8, 0), 0.0);
+    assert_eq!(rt.take_url_requests(), ["https://example.com/x"]);
+    assert_eq!(sent, "");
+    assert!(!rt.state.ios().unwrap().keyboard);
+
+    // A path is a file on the Mac: the tap brings up the keyboard, as before.
+    tap_at(&mut rt, &fake, (30, 0), 1.0);
+    assert!(rt.take_url_requests().is_empty());
+    assert!(rt.state.ios().unwrap().keyboard);
+
+    // So does a link to a file, marked with OSC 8 (`ls --hyperlink`).
+    rt.state.ios_keyboard(false);
+    fake.output(
+        "t1",
+        b"\r\n\x1b]8;;file:///srv/notes.md\x1b\\notes.md\x1b]8;;\x1b\\\r\n$ ",
+    );
+    frames(&mut rt, 3);
+    rt.state.settle();
+    frames(&mut rt, 2);
+    let sent = tap_at(&mut rt, &fake, (2, 2), 1.5);
+    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(sent, "");
+    assert!(rt.state.ios().unwrap().keyboard);
+
+    fake.output("t1", b"\x1b[?1000h\x1b[?1006h");
+    frames(&mut rt, 3);
+    let sent = tap_at(&mut rt, &fake, (8, 0), 2.0);
+    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(sent, "\x1b[<0;9;1M\x1b[<0;9;1m");
+}

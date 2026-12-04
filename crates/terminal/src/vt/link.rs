@@ -12,7 +12,7 @@ use std::sync::Arc;
 use ghostty_vt_sys::*;
 
 use super::Vt;
-use crate::snapshot::{Row, Span, Width};
+use crate::snapshot::{Row, Snapshot, Span, Width};
 
 /// A link in a terminal: what it opens, and where it is on screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +118,15 @@ impl Vt {
             buf.truncate(len);
             String::from_utf8(buf).ok().filter(|u| !u.is_empty())
         }
+    }
+}
+
+impl Snapshot {
+    /// The URL or path the text on viewport cell `(col, row)` reads as, as [`Vt::link_at_cell`]
+    /// finds it where the cell isn't an OSC 8 hyperlink: for the UI thread, whose snapshot has
+    /// the text but not the hyperlinks' URIs ([`crate::Cell::hyperlink`] says where they are).
+    pub fn found_link(&self, col: u16, row: u16) -> Option<Link> {
+        found_in(&self.screen, col, row)
     }
 }
 

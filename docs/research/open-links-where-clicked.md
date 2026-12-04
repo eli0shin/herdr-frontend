@@ -4,6 +4,10 @@ Ticket `108-links-open-on-the-device-where-they-were-clicked`, researched 2026-1
 code: Pi 1.8.0 (`~/.pi/agent/install/current-version`), Neovim 0.12.7, Eli's dotfiles, Horde
 `main` at `8bdf151`, Rune at the pinned `15041b2`, herdr-core 0.1.23 (`hc schema`).
 
+Built: options A, B and C, in ticket `109-horde-opens-the-links-it-draws-on-the-device-clicked`
+(`docs/ios.md` "Touch", `docs/research/terminal-rendering.md` "Links"). The opener route is a
+later ticket. The sections below describe Horde as it was before.
+
 Eli: "when I'm on my phone or my iPad and I click a link in a chat, it opens it on the computer
 because Pi opens it ... It should open on the device where I clicked that link, not on the device
 where that terminal was running."

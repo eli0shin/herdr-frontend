@@ -82,8 +82,10 @@ pub enum Output {
     Input(Vec<u8>),
     /// The selected text, for the clipboard ([`Terminal::copy`]).
     Selection(String),
-    /// The link a [`Terminal::open_link`] found.
+    /// The link a [`Terminal::open_link`] found, or a [`Terminal::click_link`] took.
     Link(Link),
+    /// A [`Terminal::click_link`] found no link it takes: the program heard the click instead.
+    NoLink,
     /// What a copy-mode yank copied, for the clipboard. A yank that copies nothing sends
     /// nothing and leaves its reason in [`Snapshot::copy`]; copy mode goes on.
     Yanked(String),
@@ -133,6 +135,13 @@ enum Request {
     OpenLink {
         x: f32,
         y: f32,
+    },
+    ClickLink {
+        x: f32,
+        y: f32,
+        takes: fn(&Link) -> bool,
+        repeat: bool,
+        otherwise: Vec<MouseEvent>,
     },
     CopyStart,
     CopyRun(copy_mode::Command),
@@ -390,6 +399,30 @@ impl Terminal {
     /// Looks up the link at a pixel position: [`Output::Link`] if there is one.
     pub fn open_link(&self, x: f32, y: f32) {
         self.send(Request::OpenLink { x, y });
+    }
+
+    /// A plain click or a tap at a pixel position that the app opens itself when it's on a link
+    /// it `takes`: that link, as [`Output::Link`]. Otherwise [`Output::NoLink`], and the program
+    /// hears `otherwise`, the click it would have had, as [`Terminal::mouse`] sends it; a click it
+    /// hears clears the selection, which can't be copied again, as for any click it takes. The
+    /// link is looked up in order with everything sent before, on the screen the worker has
+    /// then. A `repeat` click (the second of a double-click) on a link it takes opens nothing
+    /// and sends nothing: the first opened it.
+    pub fn click_link(
+        &self,
+        x: f32,
+        y: f32,
+        takes: fn(&Link) -> bool,
+        repeat: bool,
+        otherwise: Vec<MouseEvent>,
+    ) {
+        self.send(Request::ClickLink {
+            x,
+            y,
+            takes,
+            repeat,
+            otherwise,
+        });
     }
 
     /// The selected text, as [`Output::Selection`]. With nothing selected, `or_key` is encoded
@@ -699,22 +732,7 @@ impl Worker {
                 typed && self.typed_answers()
             }
             Request::Mouse(event) => {
-                self.flush();
-                let bytes = self.vt.encode_mouse(&event);
-                // A click or release: the wheel and dragging keep the display's pace.
-                let wheel = matches!(
-                    event.button,
-                    Some(
-                        MouseButton::WheelUp
-                            | MouseButton::WheelDown
-                            | MouseButton::WheelLeft
-                            | MouseButton::WheelRight
-                    )
-                );
-                if !bytes.is_empty() && event.action != MouseAction::Motion && !wheel {
-                    self.await_answer();
-                }
-                self.input(bytes);
+                self.mouse(&event);
                 false
             }
             Request::Paste { text, allow_unsafe } => {
@@ -766,6 +784,30 @@ impl Worker {
                 }
                 false
             }
+            Request::ClickLink {
+                x,
+                y,
+                takes,
+                repeat,
+                otherwise,
+            } => match self.vt.link_at(x, y).filter(takes) {
+                Some(_) if repeat => false,
+                Some(link) => {
+                    self.out(Output::Link(link));
+                    false
+                }
+                None => {
+                    self.out(Output::NoLink);
+                    let had = !otherwise.is_empty() && self.vt.has_selection();
+                    if had {
+                        self.vt.clear_selection();
+                    }
+                    for event in &otherwise {
+                        self.mouse(event);
+                    }
+                    had
+                }
+            },
             Request::Copy(or_key) => {
                 self.flush();
                 match (self.vt.selection_text(), or_key) {
@@ -827,6 +869,26 @@ impl Worker {
         for event in events {
             self.out(Output::Event(event));
         }
+    }
+
+    /// A mouse report for the program, encoded for its modes.
+    fn mouse(&mut self, event: &MouseEvent) {
+        self.flush();
+        let bytes = self.vt.encode_mouse(event);
+        // A click or release: the wheel and dragging keep the display's pace.
+        let wheel = matches!(
+            event.button,
+            Some(
+                MouseButton::WheelUp
+                    | MouseButton::WheelDown
+                    | MouseButton::WheelLeft
+                    | MouseButton::WheelRight
+            )
+        );
+        if !bytes.is_empty() && event.action != MouseAction::Motion && !wheel {
+            self.await_answer();
+        }
+        self.input(bytes);
     }
 
     fn input(&mut self, bytes: Vec<u8>) {
