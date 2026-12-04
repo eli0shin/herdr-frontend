@@ -1,5 +1,13 @@
 # herdr-frontend
 
+## 0.8.0
+
+### Minor Changes
+
+- [#196](https://github.com/eli0shin/horde/pull/196) [`f8aac54`](https://github.com/eli0shin/horde/commit/f8aac5420f1dd0e99586379f0e54fd5ccb6be82c) Thanks [@eli0shin](https://github.com/eli0shin)! - A link a program opens itself now opens on the device whose Horde window owns the program's pane. Each window labels a terminal `herdr.owner` when it takes the terminal's size: focusing the pane, a click, typing, and on the desktop the mouse moving over it, which now takes a pane back from the phone. The new `horde-open <url>` script (`assets/bin/horde-open`, for your dotfiles to install) labels its terminal `herdr.open_url`. Only the owner window opens the link, on its Mac, Linux desktop, iPad or iPhone, and then it answers. When no window answers, `horde-open` says so. Outside a herdr-core terminal it uses the machine's own opener.
+
+- [#195](https://github.com/eli0shin/horde/pull/195) [`ccaf0f2`](https://github.com/eli0shin/horde/commit/ccaf0f2decbcfba903c924454403adecfc32581d) Thanks [@eli0shin](https://github.com/eli0shin)! - Links open on the device where you click them. On iPhone and iPad, a tap on a link opens it on the device, and the program never hears that tap, so Pi no longer opens it on the Mac. That covers Pi's links whether or not the program tracks the mouse, and URLs in the text when it doesn't. Cmd-click with an iPad keyboard and trackpad opens links too. On the desktop, a plain click on a Pi link in a terminal on another machine opens it on this computer instead of that one. A press that moves still drags and selects. Terminals on this computer work as before. On iOS, tap and hold on a link still selects.
+
 ## 0.7.0
 
 ### Minor Changes
