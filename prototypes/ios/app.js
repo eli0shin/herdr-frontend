@@ -238,7 +238,7 @@ function copySelection() {
   const t = TERMS[S.sel.tid];
   const [a, b] = [Math.min(S.sel.a, S.sel.b), Math.max(S.sel.a, S.sel.b)];
   const text = t.lines.slice(a, b + 1).map(plain).join('\n');
-  const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) { /* prototype */ } ta.remove(); };
+  const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} ta.remove(); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).catch(fallback); else fallback();
   showToast(`Copied ${b - a + 1} line${b > a ? 's' : ''}`);
   S.sel = null; S.callout = null;
@@ -806,7 +806,6 @@ function act(name, arg) {
     case 'browse':
       if (S.v === 'A') { if (dev().kind === 'ipad') S.sidebar = true; else S.drawer = true; }
       if (S.v === 'B') { S.bNav = 'list'; S.bTab = 'agents'; if (dev().kind === 'ipad') S.sidebar = true; }
-      if (S.v === 'C' && dev().kind === 'iphone' && dev().orient === 'p') { /* the dock is always there */ }
       break;
     case 'spaces':
       if (S.v === 'B') { S.bTab = 'spaces'; S.bNav = 'list'; if (dev().kind === 'ipad') S.sidebar = true; else if (dev().orient === 'p') S.bNav = 'list'; }
