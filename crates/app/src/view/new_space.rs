@@ -1,12 +1,3 @@
-//! The new-space folder picker (`cmd-n`, `ctrl-g ctrl-s`; Eli's `new-space` mod,
-//! `feature-inventory.md` §11): 640 wide, at most 0.6 of the window, 40 from the top, titled "New
-//! space" (or "New space on <machine>") with a "New space in…" field. Rows: the folder's name
-//! (semibold), its parent (dim, `~` for home) and its tag ("here", "repo", "path"). Twelve show at
-//! once and the rest scroll; "Loading folders…" until the space's machine answers.
-//!
-//! The folders and their ranking are [`model::folders`]; Enter makes the space there
-//! ([`model::Action::NewSpaceIn`]).
-
 use model::folders::Folder;
 use model::mode::ListPopup;
 use rune::{El, col, row, text};
@@ -21,10 +12,8 @@ pub const PLACE: Place = Place::Top {
     height: 0.6,
 };
 
-/// The list's height: twelve 32-point rows; more scroll.
 pub const LIST_H: f32 = 12.0 * 32.0;
 
-/// The list's scroll viewport.
 pub const ROWS: &str = "folder-rows";
 
 pub fn rows(s: &State, list: &ListPopup) -> Vec<Folder> {

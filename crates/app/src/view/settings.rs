@@ -1,9 +1,3 @@
-//! The settings dialog (`cmd-,`, `ctrl-g c`, the palette's "Settings"). herdr-frontend is set up
-//! by files (`docs/settings.md`, `docs/keys.md`), so this lists them instead of editing values:
-//! each file of the config folder with its path, what is wrong with the files now, and a row that
-//! shows the config folder in Finder. Enter (or a click) on a file opens it in a new tab running
-//! `$EDITOR`, else Neovim ([`model::Action::EditFile`]); the window follows the saved file live.
-
 use std::path::PathBuf;
 
 use model::mode::ListPopup;
@@ -20,10 +14,8 @@ pub const PLACE: Place = Place::Dialog {
     height: None,
 };
 
-/// The list's scroll viewport.
 pub const ROWS: &str = "settings-rows";
 
-/// One row: a file to edit, or the config folder to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     File {
@@ -31,13 +23,10 @@ pub enum Row {
         name: String,
         about: &'static str,
     },
-    /// The Machines dialog.
     Machines,
     Reveal(PathBuf),
 }
 
-/// The config folder's files: settings, keys, programs, and the theme's file when the theme came
-/// from one, or the settings name a theme that isn't built in (its file is to be made).
 pub fn rows(s: &State) -> Vec<Row> {
     let home = s.config_dir();
     let mut files = vec![

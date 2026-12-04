@@ -1,14 +1,3 @@
-//! The many-pane budget (`docs/research/renderer-gates.md`, gate 3): N terminal panes all changing
-//! at once, drawn through Rune's real runtime with no window, against the 8.3 ms frame at 120 Hz.
-//!
-//!     cargo run --release -p herdr-frontend --example pane-budget
-//!
-//! Each frame, every pane's terminal takes new output and hands over a snapshot, as its worker
-//! would, then the runtime builds the frame: the view builds the changed rows, Rune shapes them,
-//! lays the window out and paints its instances. That's the UI thread's work per frame. The VT
-//! parse and snapshot run on each terminal's worker thread in the app; they're timed apart. GPU
-//! time isn't included.
-
 use std::time::{Duration, Instant};
 
 use herdr_frontend::config::settings::Settings;
@@ -17,16 +6,11 @@ use herdr_frontend::view::terminal::look::arctic;
 use rune::Env;
 use terminal::{Config, Vt};
 
-/// What the panes' programs do each frame.
 #[derive(Clone, Copy)]
 enum Load {
-    /// A character typed at the prompt: one row changes.
     Type,
-    /// One new line, as `tail -f` or a build log prints.
     Line,
-    /// A screenful of new lines: the whole screen scrolls.
     Flood,
-    /// Every row rewritten in place with new text, as a full-screen program repaints.
     Repaint,
 }
 
@@ -40,8 +24,6 @@ impl Load {
         }
     }
 
-    /// What pane `pane` is sent on frame `frame`. Every line is new text: no pane or frame
-    /// repeats another's, so nothing comes from the text system's shaping cache.
     fn output(self, frame: usize, pane: usize, cols: u16, rows: u16) -> Vec<u8> {
         let line = |n: usize| {
             let mut s = format!("\x1b[3{}m{pane:>2}:{n:>8}\x1b[0m ", n % 8);
@@ -74,7 +56,6 @@ fn percentile(sorted: &[Duration], p: f64) -> f64 {
     sorted[i].as_secs_f64() * 1000.0
 }
 
-/// Runs `frames` frames of `n` panes of `cols` × `rows` under `load` in a window of `size` points.
 fn run(n: usize, cols: u16, rows: u16, size: (f32, f32), load: Load, frames: usize) {
     let (theme, _) = arctic();
     let mut rt = herdr_frontend::app().headless_runtime(size, Env::new(true, 2.0));
@@ -140,7 +121,6 @@ fn run(n: usize, cols: u16, rows: u16, size: (f32, f32), load: Load, frames: usi
 
 fn main() {
     let frames = 240;
-    // A 14-inch MacBook Pro's screen in points, as panes split it, and Rune's 200 × 60 reference.
     let screen = (1512.0, 945.0);
     let layouts: [(usize, u16, u16, (f32, f32)); 5] = [
         (1, 200, 60, (1700.0, 1110.0)),

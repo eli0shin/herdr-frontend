@@ -1,16 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! How a tab's program runs, as Herdr app's `tab.new {argv}` runs it (`app:src/window.rs`
-//! `agent_argv`, `unix_agent_argv`; `app:src/remote_shell.rs` `launch`): inside the person's
-//! login shell, so the profiles that put tools on `PATH` (Homebrew, `~/.local/bin`) are loaded,
-//! and then that shell stays in the terminal. A program that should leave no shell behind ends
-//! its terminal itself, as the review's does.
-
-/// `cmd` in `shell` (this computer's `$SHELL`) as a login shell (macOS terminal sessions load
-/// login profiles), then that shell, interactive.
 pub fn login(shell: &str, cmd: Vec<String>) -> Vec<String> {
     let fish = std::path::Path::new(shell)
         .file_name()
@@ -31,9 +18,6 @@ pub fn login(shell: &str, cmd: Vec<String>) -> Vec<String> {
     run
 }
 
-/// `cmd` on another machine: in the shell there (its `$SHELL`, not this computer's), as a login
-/// shell, since its core may have started with only the SSH session's minimal `PATH`. Only fixed
-/// scripts become shell source; `cmd` stays as arguments.
 pub fn remote(cmd: Vec<String>) -> Vec<String> {
     let quote = |s: &str| s.replace('\'', "'\\''");
     let fish = "command $argv[2..]; exec $argv[1] -li";

@@ -1,21 +1,3 @@
-//! The terminal font, found by name among the installed fonts the way Ghostty finds its
-//! `font-family` (`ghostty:src/font/SharedGridSet.zig` `Key.init` and `collection`, at `v1.4.0`,
-//! `83fb9562`):
-//!
-//! - Each of the four styles asks CoreText for the family (`glyph::discovery`), or fontconfig on
-//!   Linux ([`fontconfig`]): the regular style with its `font_style` name if one is set; bold,
-//!   italic and bold italic with theirs, or, with none, the bold and italic traits. The best face
-//!   by Ghostty's `Score` (by fontconfig's sort on Linux) draws the style.
-//! - A family name is what CoreText matches: a typographic family ("Operator Mono") or a legacy
-//!   one, which can name one weight ("Operator Mono Book").
-//! - A regular style found nowhere means the family isn't installed: the terminals fall back to
-//!   the bundled JetBrains Mono, as Ghostty falls back to the one it embeds.
-//!
-//! Each face found is read (never written) from its file and given to Rune as a private family
-//! ([`sfnt`] says why). A style with no face is drawn from the faces there are: bold from the
-//! regular face, italic as Rune's oblique of it. Ghostty synthesizes those
-//! (`Collection.completeStyles`, `font-synthetic-style`); herdr-frontend doesn't yet.
-
 pub mod files;
 #[cfg(target_os = "linux")]
 pub mod fontconfig;
@@ -25,7 +7,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// A terminal text style: regular, bold, italic or bold italic (Ghostty's `font.Style`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Regular,
@@ -45,7 +26,6 @@ impl Slot {
         matches!(self, Slot::Italic | Slot::BoldItalic)
     }
 
-    /// The settings key that names this style's face.
     pub fn key(self) -> &'static str {
         match self {
             Slot::Regular => "font_style",
@@ -56,35 +36,23 @@ impl Slot {
     }
 }
 
-/// A face as found: its installed file, the file's bytes and the face's index in it (a
-/// collection holds several).
 pub type Source = (PathBuf, Arc<[u8]>, u32);
 
-/// One face a style draws with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FaceFile {
-    /// The installed file it came from, and its PostScript name.
     pub path: PathBuf,
     pub postscript: String,
-    /// The face as a font of its own in the family's private name, tagged with its style.
     pub bytes: Arc<[u8]>,
 }
 
-/// A terminal font family: the face each style draws with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Family {
-    /// The family the settings name.
     pub name: String,
-    /// The name its faces are registered under with Rune: theirs alone, so two families (or the
-    /// same one with other faces) never mix.
     pub private: String,
-    /// Regular, bold, italic and bold italic, as [`Slot::ALL`]; the regular face is always there.
     pub faces: [Option<FaceFile>; 4],
 }
 
 impl Family {
-    /// The family made of these faces, one [`Source`] a style. `None` without a regular face, or
-    /// when one isn't a font.
     pub fn from_faces(name: &str, faces: [Option<Source>; 4]) -> Option<Family> {
         faces[0].as_ref()?;
         let mut hasher = DefaultHasher::new();
@@ -111,7 +79,6 @@ impl Family {
         })
     }
 
-    /// The regular face, which the cell is measured from.
     pub fn regular(&self) -> &FaceFile {
         self.faces[0]
             .as_ref()
@@ -132,24 +99,18 @@ fn postscript(data: &[u8], index: u32) -> Option<String> {
     Some(name.to_string())
 }
 
-/// What looking a family up found.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
-    /// `None` when the family isn't installed (no regular face).
     pub family: Option<Family>,
-    /// The styles whose style name no face of the family has.
     pub unmatched: Vec<Slot>,
 }
 
-/// The installed faces of `family` for each style, `styles` naming them as [`Slot::ALL`]
-/// (`None` finds a style by its traits).
 pub fn find(family: &str, styles: [Option<&str>; 4]) -> Found {
     let family = family.trim();
     let mut unmatched = Vec::new();
     let mut faces: [Option<Source>; 4] = Default::default();
     for (slot, out) in Slot::ALL.into_iter().zip(&mut faces) {
         let style = styles[slot as usize].map(str::trim);
-        // Files the app reads itself first (picked in Files on iOS), then the system's fonts.
         *out = files::find(family, style, slot).or_else(|| discover(family, style, slot));
         if out.is_none() && style.is_some() {
             unmatched.push(slot);
@@ -161,13 +122,9 @@ pub fn find(family: &str, styles: [Option<&str>; 4]) -> Found {
     }
 }
 
-/// The face Ghostty's discovery takes for one style: the first of the sorted matches
-/// (`DiscoverIterator.next`), read from its file.
 #[cfg(target_vendor = "apple")]
 fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
     use crate::view::terminal::glyph::discovery::{self, Descriptor};
-    // An explicit style name replaces the traits: with both, a font-style-bold of "Italic" would
-    // find nothing (`Key.init`).
     let want = Descriptor {
         family: Some(family),
         style,
@@ -176,7 +133,6 @@ fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
         ..Descriptor::default()
     };
     let (descriptor, font) = discovery::discover(&want).into_iter().next()?;
-    // SAFETY: CoreText getters on a live descriptor and font; the URL attribute is a CFURL.
     let (path, name) = unsafe {
         let url = descriptor.attribute(objc2_core_text::kCTFontURLAttribute)?;
         let url = url.downcast::<objc2_core_foundation::CFURL>().ok()?;
@@ -187,8 +143,6 @@ fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
     Some((path, data, index))
 }
 
-/// The face Ghostty's fontconfig discovery takes for one style ([`fontconfig`]), read from its
-/// file.
 #[cfg(target_os = "linux")]
 fn discover(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
     let query = fontconfig::Query {
@@ -210,7 +164,6 @@ fn discover(_: &str, _: Option<&str>, _: Slot) -> Option<Source> {
     None
 }
 
-/// How many faces a font file holds: a collection's count, else 1.
 #[cfg(target_vendor = "apple")]
 fn face_count(data: &[u8]) -> u32 {
     match skrifa::raw::FileRef::new(data) {
@@ -268,7 +221,6 @@ mod tests {
             ]
         );
         assert!(found.unmatched.is_empty());
-        // Menlo is one collection: each face is its own font now.
         assert!(
             family
                 .faces
@@ -284,9 +236,6 @@ mod tests {
         assert!(styled.family.unwrap().face(Slot::Bold).is_none());
     }
 
-    /// Eli's default, when Operator Mono is installed (`~/Library/Fonts` on macOS,
-    /// `~/.local/share/fonts` on Linux): Book and its own Bold, found by style name, nothing
-    /// synthesized. On Linux a bare "Operator Mono" sorts Bold first, so the style names matter.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn operator_mono_is_book_and_bold_by_style_name() {

@@ -1,6 +1,3 @@
-//! The tab bar (`feature-inventory.md` §4, `cfg/mods/eli-tabs`): what its pills read and show,
-//! the mouse's actions on them, and the tab menu, through `Model::step` against a fake core.
-
 use crate::support;
 
 use herdr_proto::{StatusState, Terminal};
@@ -34,8 +31,6 @@ fn labels(m: &model::Model) -> Vec<String> {
     pills(m).into_iter().map(|p| p.label).collect()
 }
 
-/// tb1 shell, tb2 an agent (hidden), tb3 shell, tb4 named "logs", tb5 and tb6 Pi sessions named
-/// alike, tb7 a Pi split whose second pane is the Pi one.
 fn strip() -> Core {
     Core::new(
         doc(vec![space(
@@ -71,13 +66,10 @@ fn unnamed_tabs_are_numbered_among_the_shown_tabs_and_pi_tabs_take_their_session
         labels(&m),
         [
             "1",
-            // The agent's tb2 is hidden, so tb3 is the second shown tab, as Cmd+2 counts.
             "2",
             "logs",
-            // Same Pi session twice: each gains its place among all the space's tabs.
             "fix the bar \u{b7} 5",
             "fix the bar \u{b7} 6",
-            // A split's first Pi pane names it, not its first pane.
             "review",
         ]
     );
@@ -128,8 +120,6 @@ fn pills_show_the_selected_tab_its_zoom_and_its_terminals_status() {
     let p = pills(&m);
     assert!(!p[0].active && p[0].zoomed, "the zoom is the tab's own");
     assert!(p[1].active);
-    // Shells report no status. (A terminal that does makes its tab an agent's, which the bar
-    // leaves out, so in Eli's layout a pill's status mark rarely shows.)
     assert_eq!(p[1].status, None::<Displayed>);
 }
 
@@ -139,7 +129,6 @@ fn clicking_moving_and_closing_tabs_from_their_pills() {
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::ShowTab("tb3".into()));
     assert_eq!(m.shown_tab().unwrap().id, "tb3");
-    // Press on tb1, release on tb4: tb1 goes where tb4 is among all the space's tabs.
     drive(
         &mut m,
         &mut core,
@@ -153,7 +142,6 @@ fn clicking_moving_and_closing_tabs_from_their_pills() {
         ["tb2", "tb3", "tb4", "tb1", "tb5", "tb6", "tb7"]
     );
     assert_eq!(m.shown_tab().unwrap().id, "tb3", "moving selects nothing");
-    // The pill's ×: Eli's rule shows the nearest shown tab to the left.
     drive(&mut m, &mut core, Action::CloseTabOf("tb3".into()));
     assert!(core.doc(None).tab("tb3").is_none());
     assert_eq!(core.kills(), ["t3"]);
@@ -162,7 +150,6 @@ fn clicking_moving_and_closing_tabs_from_their_pills() {
         "tb4",
         "tb2 to its left is an agent's"
     );
-    // Double-click renames.
     drive(&mut m, &mut core, Action::RenameTabOf("tb4".into()));
     assert!(matches!(
         m.mode(),
@@ -209,21 +196,17 @@ fn right_click_opens_the_tab_menu_with_its_items_and_key_hints() {
     assert_eq!(
         rows,
         [
-            // Eli's prefix keys.
             ("Rename".into(), Some("ctrl-g r".into())),
             ("New tab".into(), Some("ctrl-g t".into())),
             ("Close".into(), Some("ctrl-g shift-q".into())),
         ]
     );
     assert!(m.mode().holds_keyboard());
-    // It holds every key: none reaches the terminal.
     let fx = m.step(m.now(), model::Event::key(model::Chord::char('x'), true));
     assert!(fx.handled);
     assert!(matches!(m.mode(), Mode::Popup(PopupState::Menu(_))));
-    // Esc closes it.
     key(&mut m, &mut core, "escape", false);
     assert_eq!(*m.mode(), Mode::Normal);
-    // A tab that isn't there opens nothing.
     drive(&mut m, &mut core, Action::TabMenu("nope".into()));
     assert_eq!(*m.mode(), Mode::Normal);
 }
@@ -232,7 +215,6 @@ fn right_click_opens_the_tab_menu_with_its_items_and_key_hints() {
 fn the_tab_menu_runs_rename_new_tab_and_close_on_its_tab() {
     let mut core = strip();
     let mut m = connected(&mut core);
-    // Rename: the first item, the prompt for that tab (not the shown one).
     drive(&mut m, &mut core, Action::TabMenu("tb4".into()));
     key(&mut m, &mut core, "enter", false);
     assert!(matches!(
@@ -240,7 +222,6 @@ fn the_tab_menu_runs_rename_new_tab_and_close_on_its_tab() {
         Mode::Popup(PopupState::Prompt(p)) if p.rename == Rename::Tab("tb4".into())
     ));
     drive(&mut m, &mut core, Action::Popup(PopupAction::Close));
-    // New tab: down once; it goes after the selected tab, in its space.
     drive(&mut m, &mut core, Action::TabMenu("tb4".into()));
     key(&mut m, &mut core, "down", false);
     assert_eq!(menu(&m).cursor, 1);
@@ -256,7 +237,6 @@ fn the_tab_menu_runs_rename_new_tab_and_close_on_its_tab() {
         run.labels.get("herdr.space").map(String::as_str),
         Some("sp1")
     );
-    // Close: up from the top wraps to it; it closes that tab, not the shown one.
     drive(&mut m, &mut core, Action::TabMenu("tb3".into()));
     key(&mut m, &mut core, "up", false);
     key(&mut m, &mut core, "enter", false);

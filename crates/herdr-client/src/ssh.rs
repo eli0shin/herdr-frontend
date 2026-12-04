@@ -1,22 +1,3 @@
-//! `hc connect` on a machine through SSH: a remote core, as `core:schema/README.md` "Connecting"
-//! puts it ("`ssh box hc connect` is a remote core"). The iOS app reaches its cores this way
-//! (`docs/ios.md` "Connections"); the protocol over the channel is the socket's.
-//!
-//! A pure-Rust client (russh), since iOS has no `ssh` to run. The app has its own key
-//! ([`Identity`]), which the person adds to the machine's `authorized_keys` once. The machine's
-//! host key is trusted on first use and pinned after ([`Target::host_key`]): a changed key fails
-//! the connect.
-//!
-//! The channel is bridged to one end of a Unix socket pair, so the connection reads and writes it
-//! as plain byte streams, as it does a core's socket. The bridge runs on a small Tokio runtime of
-//! its own. Closing the connection shuts the socket, which ends the remote `hc connect`; a dropped
-//! SSH session ends the socket, which the connection reads as a lost core, and the supervisor
-//! reconnects. Keepalives find a session that went quiet (a phone off Wi-Fi) within a minute.
-//!
-//! The session is compressed (zlib, after authentication, as OpenSSH's sshd offers by default):
-//! the snapshot and scrollback a reconnect downloads shrink several times over, which is most of
-//! a reconnect's time on a slow link (`docs/research/durable-transport.md` §1).
-
 use std::fmt;
 use std::io::{self, Write};
 use std::net::IpAddr;
@@ -32,31 +13,21 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::error::Error;
 use crate::transport::{Closer, Opened, StderrLog};
 
-/// What runs on the machine: `hc connect`, found where herdr-core's installers put it, else on the
-/// login shell's `PATH` (a non-interactive SSH command doesn't load the profile that sets it). It's
-/// one `sh -c` line so it means the same under any login shell, fish included.
 pub const HC_CONNECT: &str = r#"sh -c 'for hc in "$HOME/.local/bin/hc" /opt/homebrew/bin/hc /usr/local/bin/hc "$HOME/.local/share/herdr-core/current/Contents/MacOS/herdr-core" "$HOME/.cargo/bin/hc"; do [ -x "$hc" ] && exec "$hc" connect; done; exec "${SHELL:-/bin/sh}" -lc "exec hc connect"'"#;
 
-/// How long a connect may take, to the channel's start.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// How often a dial under way checks whether it should give up.
 const STOP_CHECK: Duration = Duration::from_millis(50);
 
-/// A keepalive this often, and the session counts as gone after this many go unanswered.
 const KEEPALIVE: Duration = Duration::from_secs(15);
 const KEEPALIVE_MAX: usize = 3;
 
-/// The compression the client asks for, first choice first: OpenSSH's `zlib@openssh.com`, which
-/// starts after authentication (sshd's default `Compression yes` offers only that), then RFC 4253
-/// `zlib`, then none for a server that compresses nothing. The client's order decides.
 const COMPRESSION: &[compression::Name] = &[
     compression::ZLIB_LEGACY,
     compression::ZLIB,
     compression::NONE,
 ];
 
-/// The session's settings: keepalives, no Nagle delay on keys, and compression.
 fn config() -> client::Config {
     client::Config {
         keepalive_interval: Some(KEEPALIVE),
@@ -71,13 +42,10 @@ fn config() -> client::Config {
     }
 }
 
-/// The app's own SSH key: Ed25519, made on the device.
 #[derive(Clone)]
 pub struct Identity(Arc<PrivateKey>);
 
 impl Identity {
-    /// A new key from the system's random source, commented `comment` (it shows in the machine's
-    /// `authorized_keys`).
     pub fn generate(comment: &str) -> io::Result<Identity> {
         let mut seed = [0u8; 32];
         getrandom::fill(&mut seed).map_err(|e| io::Error::other(e.to_string()))?;
@@ -87,14 +55,12 @@ impl Identity {
         Ok(Identity(Arc::new(key)))
     }
 
-    /// A key saved by [`Identity::to_openssh`].
     pub fn from_openssh(text: &str) -> Result<Identity, String> {
         PrivateKey::from_openssh(text)
             .map(|key| Identity(Arc::new(key)))
             .map_err(|e| e.to_string())
     }
 
-    /// The private key in OpenSSH's format, unencrypted, to keep in the app's container.
     pub fn to_openssh(&self) -> String {
         self.0
             .to_openssh(ssh_key::LineEnding::LF)
@@ -102,12 +68,10 @@ impl Identity {
             .unwrap_or_default()
     }
 
-    /// The public key as an `authorized_keys` line.
     pub fn public_line(&self) -> String {
         self.0.public_key().to_openssh().unwrap_or_default()
     }
 
-    /// The command that adds this key to a machine's `authorized_keys`, to run there once.
     pub fn authorize_command(&self) -> String {
         format!(
             "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '{}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys",
@@ -122,18 +86,13 @@ impl fmt::Debug for Identity {
     }
 }
 
-/// A machine to reach: where, as whom, with which key, and its pinned host key.
 #[derive(Clone)]
 pub struct Target {
     pub host: String,
     pub port: u16,
     pub user: String,
     pub identity: Identity,
-    /// The machine's host key as an OpenSSH public key line, once known. Empty, the first
-    /// connect trusts the key it sees and puts it here, for the app to save; after that only
-    /// that key is accepted.
     pub host_key: Arc<Mutex<Option<String>>>,
-    /// The command that speaks the protocol on stdin and stdout ([`HC_CONNECT`]).
     pub command: String,
 }
 
@@ -154,7 +113,6 @@ impl Target {
         }
     }
 
-    /// The pinned host key, if any.
     pub fn pinned(&self) -> Option<String> {
         self.host_key
             .lock()
@@ -162,9 +120,6 @@ impl Target {
             .clone()
     }
 
-    /// Dials the machine and starts `hc connect` there, giving up after [`CONNECT_TIMEOUT`], or
-    /// with `Closed` as soon as `stopped` says so (checked every 50 ms): the app letting its core
-    /// go never waits out a dial to a machine that sleeps.
     pub(crate) fn open(&self, stopped: &dyn Fn() -> bool) -> Result<Opened, Error> {
         let rt = runtime()?;
         let target = self.clone();
@@ -189,7 +144,6 @@ impl Target {
         .map_err(|e| self.say(e))
     }
 
-    /// `e`, saying which machine it's about.
     fn say(&self, e: Error) -> Error {
         match e {
             Error::Io(io) => Error::from(io::Error::new(
@@ -205,7 +159,6 @@ impl Target {
         let checker = HostCheck {
             pinned: self.host_key.clone(),
         };
-        // Dialed here rather than by russh, to know the address the connection leaves from.
         let socket = tokio::net::TcpStream::connect((self.host.as_str(), self.port)).await?;
         socket.set_nodelay(config.nodelay)?;
         let local = socket.local_addr().ok().map(|a| a.ip());
@@ -256,7 +209,6 @@ impl fmt::Debug for Target {
     }
 }
 
-/// Copies between the channel and the socket until either side ends, then ends the session.
 async fn bridge(
     session: client::Handle<HostCheck>,
     channel: russh::Channel<client::Msg>,
@@ -307,8 +259,6 @@ async fn bridge(
         .await;
 }
 
-/// `ip`, an IPv4 address in IPv6 form (a dual-stack socket's) as plain IPv4, as the device's
-/// interfaces list it.
 fn unmapped(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
@@ -324,7 +274,6 @@ impl Closer for SocketCloser {
     }
 }
 
-/// Trusts the first host key it sees and pins it; after that, accepts only that key.
 struct HostCheck {
     pinned: Arc<Mutex<Option<String>>>,
 }
@@ -343,7 +292,6 @@ impl client::Handler for HostCheck {
     }
 }
 
-/// Whether `key` is the pinned host key, pinning it if none is.
 fn pin(pinned: &Mutex<Option<String>>, key: &PublicKey) -> bool {
     let Ok(line) = key.to_openssh() else {
         return false;
@@ -358,7 +306,6 @@ fn pin(pinned: &Mutex<Option<String>>, key: &PublicKey) -> bool {
     }
 }
 
-/// Two `authorized_keys`-style lines name the same key: type and data, whatever the comments.
 fn same_key(a: &str, b: &str) -> bool {
     let fields = |s: &str| {
         s.split_whitespace()
@@ -384,7 +331,6 @@ fn ssh_error(e: russh::Error) -> Error {
     Error::from(io::Error::new(kind, e.to_string()))
 }
 
-/// The runtime every SSH connection's tasks run on: one worker thread.
 fn runtime() -> Result<&'static tokio::runtime::Runtime, Error> {
     static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
     RUNTIME
@@ -444,8 +390,6 @@ mod tests {
         assert!(!same_key("ssh-ed25519 AAAA", "ssh-ed25519 BBBB"));
     }
 
-    /// An SSH server in the test: it accepts `allowed`, and runs every exec by bridging the channel
-    /// to `core`'s socket, as sshd runs `hc connect` and it bridges to the core.
     struct Server {
         allowed: String,
         core: std::path::PathBuf,
@@ -502,8 +446,6 @@ mod tests {
         }
     }
 
-    /// Serves SSH on a local port for each connection; returns the port, the host key's line and
-    /// the commands each exec ran.
     fn serve(
         allowed: &Identity,
         core: std::path::PathBuf,
@@ -511,8 +453,6 @@ mod tests {
         serve_compressing(allowed, core, &[compression::NONE])
     }
 
-    /// [`serve`], offering only the compression in `offered`, as sshd offers per its
-    /// `Compression` setting.
     fn serve_compressing(
         allowed: &Identity,
         core: std::path::PathBuf,
@@ -579,14 +519,12 @@ mod tests {
         .unwrap();
         assert_eq!(connection.hello().version.to_string(), "0.1.22");
         assert_eq!(*commands.lock().unwrap(), [HC_CONNECT]);
-        // The host key was trusted on first use, and pinned.
         assert!(same_key(&target.pinned().unwrap(), &host_line));
         connection.close();
     }
 
     #[test]
     fn the_session_is_compressed_wherever_the_machine_offers_it() {
-        // A server that offers only one method connects only if the client asks for it.
         for offered in [
             &[compression::ZLIB_LEGACY][..],
             &[compression::ZLIB],
@@ -630,8 +568,6 @@ mod tests {
 
     #[test]
     fn a_dial_that_gets_no_answer_gives_up_as_soon_as_it_is_stopped() {
-        // A machine that takes the connection and never says a word, as a sleeping one's
-        // network stack can.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let held = std::thread::spawn(move || listener.accept().map(|(s, _)| s));

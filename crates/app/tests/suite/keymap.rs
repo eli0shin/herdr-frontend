@@ -1,8 +1,3 @@
-//! The keymap through Rune's real runtime with no window: keys reach the one keymap from the
-//! root's preview while a pane has focus and from `AppSpec::on_key` while nothing has, never
-//! both; sequences wait, with nothing drawn, and time out; unbuilt actions say "not yet"; the keys
-//! help lists the bindings and filters; the key file in the home applies live.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -28,7 +23,6 @@ fn runtime_with(home: Option<Home>) -> (Runtime<State>, Fake) {
         rt.state = s;
         State::setup(&mut rt.state, std::sync::Arc::new(|| {}));
     }
-    // At zoom 1 and Ghostty's 14 pt, which the geometry here is measured at.
     rt.state.with_settings(Settings::fixture());
     rt.state.connect(Box::new(fake.clone()));
     rt.state.settle();
@@ -47,7 +41,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// An element on screen, not one fading out after it left the view.
 fn element(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -71,7 +64,6 @@ fn mods(spec: &str) -> Mods {
     }
 }
 
-/// A key as macOS delivers it: ⌘ chords as `Command`, the rest as text or named keys.
 fn press(rt: &mut Runtime<State>, held: &str, key: Key) {
     rt.key(KeyEvent {
         key,
@@ -89,7 +81,6 @@ fn ch(rt: &mut Runtime<State>, held: &str, c: char) {
     press(rt, held, key);
 }
 
-/// What the app typed into a terminal.
 fn typed(fake: &Fake, address: &str) -> Vec<Vec<u8>> {
     fake.sent_to(address)
         .into_iter()
@@ -100,7 +91,6 @@ fn typed(fake: &Fake, address: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// How many `terminal.run` calls the app made.
 fn runs(fake: &Fake) -> usize {
     fake.core()
         .calls
@@ -123,13 +113,11 @@ fn a_prefix_sequence_runs_from_the_focused_pane_and_never_reaches_it() {
     let (mut rt, fake) = runtime();
     assert_eq!(focused(&rt).as_deref(), Some("pane-pn-1"));
     ch(&mut rt, "⌃", 'g');
-    // Read once: a second read of ctrl-g would have dropped the sequence.
     let Mode::Prefix { keys, .. } = rt.state.model.mode() else {
         panic!("{:?}", rt.state.model.mode())
     };
     assert_eq!(keys.len(), 1);
     frames(&mut rt, 1);
-    // The which-key popup shows the keys so far, and the pane keeps the keyboard.
     assert!(
         rt.elements()
             .iter()
@@ -184,7 +172,6 @@ fn esc_cancels_a_prefix_and_a_prefix_waits_however_long() {
 #[test]
 fn shifted_keys_match_by_their_key_or_the_character_they_type() {
     let (mut rt, _) = runtime();
-    // ⇧⌘] on a US layout: Command('}') with the key's base `]`.
     rt.key_with(
         KeyEvent {
             key: Key::Command('}'),
@@ -219,7 +206,6 @@ fn with_nothing_focused_the_window_reads_the_keymap_once_then_types() {
     ch(&mut rt, "", 't');
     assert_eq!(runs(&fake), before + 1);
 
-    // An unbound key types into the model's focused pane, which takes the keyboard back.
     rt.state.settle();
     let pane = rt.state.model.focused_pane().unwrap();
     let address = rt.state.model.world().address_of(&pane).unwrap().to_owned();
@@ -250,7 +236,6 @@ fn unbuilt_actions_show_a_not_yet_toast_that_goes() {
     }
     assert!(rt.state.toasts.shown.is_empty());
     assert!(element(&rt, "toasts").is_none());
-    // `eli` is the only layout: switching to the next one stays on it, without a toast.
     ch(&mut rt, "⌘⇧", 'l');
     assert!(rt.state.toasts.shown.is_empty());
 }
@@ -268,14 +253,12 @@ fn the_keys_help_lists_the_bindings_filters_and_closes() {
     assert_eq!(help.rect[2..], [640.0, 520.0]);
     assert_eq!(focused(&rt).as_deref(), Some("popup-filter"));
     assert!(element(&rt, "help-group-tabs").is_some());
-    // The help mod's header: "Keybinds", and Esc at its end.
     let title = element(&rt, "help-title").expect("the title");
     assert_eq!(title.text.as_deref(), Some("Keybinds"));
     assert!(element(&rt, "popup-esc").is_some());
     let all = list.rows;
     assert!(all > 50, "{all} rows");
 
-    // Typing goes to the filter, never to the terminal behind.
     for c in "split".chars() {
         ch(&mut rt, "", c);
     }
@@ -319,7 +302,6 @@ fn save(path: &std::path::Path, text: &str) {
     std::fs::rename(&tmp, path).unwrap();
 }
 
-/// Frames until `done`, for news from the key file's thread.
 fn until(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !done(&rt.state) {
@@ -336,7 +318,6 @@ fn the_key_file_in_the_home_applies_live_and_a_bad_one_keeps_the_keys() {
     let file = dir.join(model::KEY_FILE);
     save(&file, r#"{"global": {"cmd-k": "mod.open:picker"}}"#);
     let (mut rt, _) = runtime_with(Some(Home::at(&dir)));
-    // The file is the whole keymap: cmd-t isn't in it.
     assert_eq!(
         rt.state
             .model

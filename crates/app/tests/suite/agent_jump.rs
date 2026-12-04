@@ -1,7 +1,3 @@
-//! The agent-jump bar (`ctrl-;`, `feature-inventory.md` §7) on the agents core, through Rune's
-//! real runtime with no window: where it hangs and what it says, a label's jump, the labels
-//! brightening, the ways out, and a hidden sidebar shown just for the jump.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::agents_core;
 use herdr_frontend::view::jump;
@@ -26,7 +22,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// An element on screen, not one fading out after it left the view.
 fn element(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -99,7 +94,6 @@ fn the_bar_hangs_at_the_top_and_a_label_focuses_its_row() {
     assert_ne!(bright, dim, "the rows' labels brighten");
     assert_eq!(bright, Some(rt.state.chrome.working));
 
-    // A key no label has is dropped; a label closes the bar and focuses its row.
     typed(&mut rt, "7");
     assert!(jumping(&rt));
     assert!(!has(&rt, "jump-typed"));
@@ -122,14 +116,12 @@ fn esc_ctrl_semicolon_and_a_press_outside_leave_without_a_jump() {
     ctrl_semicolon(&mut rt);
     assert!(!jumping(&rt), "Ctrl+; again");
 
-    // A press on the bar keeps it; one beside it, either button, leaves.
     ctrl_semicolon(&mut rt);
     let (x, y) = rt.find("agent-jump").unwrap();
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     frames(&mut rt, 2);
     assert!(jumping(&rt));
-    // Over a sidebar row: the row isn't clicked.
     let (x, y) = rt.find("ag-t10").unwrap();
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -177,7 +169,6 @@ fn a_hidden_sidebar_shows_for_the_jump_and_hides_after() {
     frames(&mut rt, 60);
     assert!(!has(&rt, "sidebar"), "and after leaving");
 
-    // A sidebar that was showing stays.
     press(&mut rt, Key::Text("b".into()), cmd);
     ctrl_semicolon(&mut rt);
     press(&mut rt, Key::Escape, Mods::default());

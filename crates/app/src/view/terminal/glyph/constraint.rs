@@ -1,8 +1,3 @@
-//! How a glyph is sized and placed in its cells: a port of `RenderOptions.Constraint` in
-//! `ghostty:src/font/Glyph.zig` at `v1.4.0`, with the rules for which glyphs get one
-//! (`renderer/cell.zig` `isSymbol` and `constraintWidth`, `font/SharedGrid.zig` for emoji, and
-//! `font/nerd_font_attributes.zig` for Nerd Font icons).
-
 use terminal::Metrics;
 
 use super::tables::{CONSTRAINTS, NERD};
@@ -10,13 +5,9 @@ use super::tables::{CONSTRAINTS, NERD};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
     None,
-    /// Scale down to fit the bounds, keeping the aspect ratio.
     Fit,
-    /// Scale up or down to the bounds, keeping the aspect ratio.
     Cover,
-    /// Fit, but scale up to cover at least one cell (a Nerd Font rule).
     FitCover1,
-    /// Stretch to the bounds in both directions.
     Stretch,
 }
 
@@ -26,19 +17,15 @@ pub enum Align {
     Start,
     End,
     Center,
-    /// Centered in the first cell, even for a multi-cell constraint (a Nerd Font rule).
     Center1,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Height {
-    /// The primary face's line height.
     Cell,
-    /// The grid's icon height.
     Icon,
 }
 
-/// A glyph's sizing and alignment rules.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Constraint {
     pub size: Size,
@@ -57,8 +44,6 @@ pub struct Constraint {
     pub height: Height,
 }
 
-/// A glyph's box in pixels: its size, and its left and bottom edges from the cell's left and
-/// bottom (+y up).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlyphBox {
     pub width: f64,
@@ -85,8 +70,6 @@ impl Constraint {
         height: Height::Cell,
     };
 
-    /// `SharedGrid.renderGlyph`'s rule for every emoji: as large as fits, centered, with a
-    /// little room at the sides.
     pub const EMOJI: Constraint = Constraint {
         size: Size::Cover,
         align_horizontal: Align::Center,
@@ -96,7 +79,6 @@ impl Constraint {
         ..Constraint::NONE
     };
 
-    /// A symbol with no Nerd Font rule: scaled down to fit, never moved.
     pub const FIT: Constraint = Constraint {
         size: Size::Fit,
         ..Constraint::NONE
@@ -108,7 +90,6 @@ impl Constraint {
             || self.align_vertical != Align::None
     }
 
-    /// `constrain`: where and how big `glyph` draws, with `constraint_width` cells free.
     pub fn constrain(&self, glyph: GlyphBox, m: &Metrics, constraint_width: u32) -> GlyphBox {
         if !self.does_anything() {
             return glyph;
@@ -241,7 +222,6 @@ impl Constraint {
     }
 }
 
-/// The Nerd Font constraint for `cp`, if it has one (`getConstraint`).
 pub fn nerd(cp: u32) -> Option<Constraint> {
     let at = NERD.partition_point(|&(_, hi, _)| hi < cp);
     NERD.get(at)
@@ -249,9 +229,6 @@ pub fn nerd(cp: u32) -> Option<Constraint> {
         .map(|&(_, _, i)| CONSTRAINTS[usize::from(i)])
 }
 
-/// Whether `cp` is "symbol-like" (`isSymbol`): private use, or in the Arrows, Dingbats,
-/// Emoticons, Miscellaneous Symbols, Enclosed Alphanumerics (and Supplement), Miscellaneous
-/// Symbols and Pictographs, or Transport and Map Symbols blocks.
 pub fn is_symbol(cp: u32) -> bool {
     matches!(cp,
         0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD
@@ -259,14 +236,10 @@ pub fn is_symbol(cp: u32) -> bool {
         | 0x2460..=0x24FF | 0x1F100..=0x1F1FF | 0x1F300..=0x1F5FF | 0x1F680..=0x1F6FF)
 }
 
-/// `isGraphicsElement`: box drawing, blocks, legacy computing and Powerline.
 fn is_graphics(cp: u32) -> bool {
     matches!(cp, 0x2500..=0x259F | 0x1FB00..=0x1FBFF | 0x1CC00..=0x1CEBF | 0xE0B0..=0xE0D7)
 }
 
-/// `constraintWidth`: how many cells the glyph at column `x` may take. A wide character takes
-/// its two; a symbol may spread into the next cell when that's blank, unless the one before it
-/// is a symbol too (so a run of icons lines up) or it's the last column.
 pub fn constraint_width(cps: &[u32], wide: bool, x: usize) -> u32 {
     if wide {
         return 2;
@@ -284,8 +257,6 @@ pub fn constraint_width(cps: &[u32], wide: bool, x: usize) -> u32 {
     }
 }
 
-/// The constraint a non-emoji glyph for `cp` draws with: its Nerd Font rule, `fit` for another
-/// symbol, none otherwise.
 pub fn for_text(cp: u32) -> Constraint {
     nerd(cp).unwrap_or(if is_symbol(cp) {
         Constraint::FIT
@@ -305,7 +276,6 @@ mod tests {
         assert!(nerd(0xFF66).is_none());
         assert!(nerd(0x2630).is_some());
         assert!(nerd(0x110000).is_none());
-        // A Powerline separator is a sprite, but Nerd Fonts constrain the symbol too.
         assert!(nerd(0xF015).is_some(), "nf-fa-home");
     }
 

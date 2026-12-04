@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Runs a command under a headless Wayland compositor: sway with no screen or input devices
-# (WLR_BACKENDS=headless), rendering in software, its one 1200x800 output holding nothing but
-# the windows the command opens. CI's Linux e2e job runs `just e2e` in it (docs/e2e.md "On CI").
-#
-#   scripts/headless-wayland just e2e --app frontend
-#
-# Needs sway and grim (for the harness's screenshots), and a Vulkan driver for the app itself
-# (Mesa's lavapipe on CI). WAYLAND_DISPLAY is exported as an absolute path, and SWAYSOCK so
-# `swaymsg` reaches this sway; the compositor stops when the command ends.
 set -euo pipefail
 
 if [[ $# -eq 0 ]]; then

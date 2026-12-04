@@ -1,16 +1,3 @@
-//! The window tests' hard timeout. Every step that can block runs watched ([`watch`]): opening
-//! or closing the window, a frame loop, a CLI call, a call to the core. A step past its limit is
-//! stuck in a call that doesn't return (a frame, a drop, a read), so no assertion of its own can
-//! fail it. This thread then prints what it was waiting on (the command, the socket, the
-//! window's state, the test's processes still alive), stops that test's isolated cores and kills
-//! the processes that test started, which ends what the call waits on. When the call returns,
-//! the step fails its test with the same report. The other tests in the binary run on: their
-//! cores and processes are theirs, and the binary isn't ended under them. A call that still never
-//! returns is a hang in the process itself, which CI's step timeout ends.
-//!
-//! Steps that loop have their own, shorter deadline and fail the test with the same report
-//! ([`Watched::report`]); the watchdog is for the call that never returns.
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -26,7 +13,6 @@ use crate::support::{child, core_processes, stop_owned};
 
 struct Step {
     test: String,
-    /// The test's thread, which its cores and processes are kept by.
     thread: ThreadId,
     what: String,
     command: Option<String>,
@@ -34,12 +20,9 @@ struct Step {
     window: Option<Window>,
     started: Instant,
     deadline: Instant,
-    /// Whether the watchdog found the test hung: marked before it stops anything, so the step
-    /// fails with the test's report ([`REPORTS`]) however soon its call returns.
     hung: bool,
 }
 
-/// The window as a step last saw it.
 struct Window {
     summary: String,
     frames: u64,
@@ -50,21 +33,16 @@ static STEPS: Mutex<BTreeMap<u64, Step>> = Mutex::new(BTreeMap::new());
 static CHANGED: Condvar = Condvar::new();
 static NEXT: Mutex<u64> = Mutex::new(0);
 static START: Once = Once::new();
-/// The watchdog's report on each hung test, by its thread, once written.
 static REPORTS: Mutex<Vec<(ThreadId, String)>> = Mutex::new(Vec::new());
 static REPORTED: Condvar = Condvar::new();
-/// How long a hung step waits for its test's report: the watchdog stops the test's cores first,
-/// each `hc server stop` given up to a minute.
 const REPORT_WAIT: Duration = Duration::from_secs(300);
 
 fn steps() -> MutexGuard<'static, BTreeMap<u64, Step>> {
     STEPS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A step being watched, until dropped.
 pub struct Watched(u64);
 
-/// Watches `what` for `limit`.
 pub fn watch(what: impl Into<String>, limit: Duration) -> Watched {
     START.call_once(|| {
         std::thread::Builder::new()
@@ -102,20 +80,17 @@ impl Watched {
         }
     }
 
-    /// The command line it runs.
     pub fn command(self, command: impl Into<String>) -> Watched {
         let command = command.into();
         self.with(|step| step.command = Some(command));
         self
     }
 
-    /// The control socket it talks to.
     pub fn socket(self, socket: &Path) -> Watched {
         self.with(|step| step.socket = Some(socket.to_owned()));
         self
     }
 
-    /// The window drew a frame: counts it, and reads its state again at most every 100 ms.
     pub fn frame(&self, rt: &Runtime<State>) {
         let now = Instant::now();
         let stale = steps()
@@ -137,7 +112,6 @@ impl Watched {
         });
     }
 
-    /// The window's state now, before the first frame.
     pub fn window(self, rt: &Runtime<State>) -> Watched {
         let summary = window_summary(rt);
         self.with(|step| {
@@ -150,8 +124,6 @@ impl Watched {
         self
     }
 
-    /// What it waits on, the processes still alive and, given, the output of the CLI it ran:
-    /// the message a step that timed out fails with.
     pub fn report(&self, printed: Option<(String, String)>) -> String {
         let mut text = steps()
             .get(&self.0)
@@ -173,16 +145,12 @@ impl Drop for Watched {
     fn drop(&mut self) {
         let step = steps().remove(&self.0);
         CHANGED.notify_all();
-        // The call the watchdog found hung returned: the test fails with its report, unless it
-        // is failing already.
         if step.is_some_and(|s| s.hung) && !std::thread::panicking() {
             panic!("{}", report(std::thread::current().id()));
         }
     }
 }
 
-/// The watchdog's report on the test on `thread`, waiting until it's written: stopping the
-/// test's cores can free its call before the watchdog is done.
 fn report(thread: ThreadId) -> String {
     let reports = REPORTS.lock().unwrap_or_else(|e| e.into_inner());
     let (mut reports, _) = REPORTED
@@ -196,7 +164,6 @@ fn report(thread: ThreadId) -> String {
     })
 }
 
-/// What the window shows: its core connection, its spaces, and its `status`.
 fn window_summary(rt: &Runtime<State>) -> String {
     let spaces = rt.state.model.ls()["spaces"].as_array().map_or(0, Vec::len);
     format!(
@@ -232,8 +199,6 @@ fn describe(step: &Step) -> String {
     text
 }
 
-/// The processes the test on `thread` started that still run (its CLI calls, and theirs) and its
-/// cores' processes, as report lines.
 fn alive(thread: ThreadId) -> String {
     let mut alive = child::owned(thread);
     for process in core_processes(thread) {
@@ -254,8 +219,6 @@ fn alive(thread: ThreadId) -> String {
     )
 }
 
-/// The watchdog's thread: waits for the first deadline, and when one passes, ends that test's
-/// cores and processes and marks its steps hung.
 fn guard() {
     let mut steps = steps();
     loop {
@@ -290,22 +253,17 @@ fn guard() {
         for step in running {
             text.push_str(&format!("also running: {}\n", describe(step)));
         }
-        // Every step of the test fails with the report, marked before its cores stop and free the
-        // call; none sets the watchdog off again.
         for step in steps.values_mut().filter(|s| s.thread == thread) {
             step.hung = true;
         }
         drop(steps);
         text.push_str(alive(thread).trim_start_matches('\n'));
         text.push('\n');
-        // The cores first, so their programs end as `hc server stop` ends them, then whatever
-        // the test started: CLI calls. Another test's are left alone.
         for line in stop_owned(thread) {
             text.push_str(&format!("{line}\n"));
         }
         child::kill_owned(thread);
         text.push_str("killed the test's child processes; it fails when the hung call returns\n");
-        // Past the test harness's capture, which would keep this until the test ends.
         let _ = std::io::stderr().write_all(text.as_bytes());
         REPORTS
             .lock()

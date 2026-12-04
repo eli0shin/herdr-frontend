@@ -1,6 +1,3 @@
-//! A fake core for driving [`Model::step`]: it answers document rounds under compare-and-set and
-//! terminal calls, and posts the events a real core would, so tests read back what was written.
-
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, VecDeque};
@@ -18,33 +15,19 @@ pub struct Core {
     pub terminals: BTreeMap<String, Terminal>,
     pub calls: Vec<Request>,
     next: u32,
-    /// Fail every document read for these machines.
     pub down: Vec<Option<String>>,
-    /// How a read on a machine in `down` fails.
     pub down_kind: ErrorKind,
-    /// The `doc.get` calls answered.
     pub reads: usize,
-    /// The app clock, in seconds, passed with every step.
     pub now: f64,
-    /// What every `machine.exec` answers, but those in `exec_by`.
     pub exec: Result<ExecResult, RpcError>,
-    /// What a `machine.exec` of this argv answers.
     pub exec_by: BTreeMap<Vec<String>, Result<ExecResult, RpcError>>,
-    /// `machine.exec` calls left unanswered (the answers are held back).
     pub exec_held: bool,
-    /// What `terminal.read` answers for each terminal.
     pub screens: BTreeMap<String, String>,
-    /// Git checkouts on each machine, as (machine, top, branch): a folder at or under `top` is
-    /// in it. Checkout lookups (`git -C <folder> rev-parse …`) are answered from these, as git
-    /// would, and kept out of `calls`.
     pub repos: Vec<(Option<String>, String, Option<String>)>,
-    /// The checkout lookups asked, as their folder and machine.
     pub git: Vec<(String, Option<String>)>,
-    /// Checkout lookups left unanswered, as their token, folder and machine.
     pub git_held: Option<Vec<(Token, String, Option<String>)>>,
 }
 
-/// A `machine.exec` result that exited 0 and printed `stdout`.
 pub fn printed(stdout: &str) -> Result<ExecResult, RpcError> {
     use base64::Engine;
     Ok(ExecResult {
@@ -54,7 +37,6 @@ pub fn printed(stdout: &str) -> Result<ExecResult, RpcError> {
     })
 }
 
-/// A `machine.exec` result that exited with `code`.
 pub fn exited(code: i32) -> Result<ExecResult, RpcError> {
     Ok(ExecResult {
         code: Some(code),
@@ -98,8 +80,6 @@ impl Core {
         }
     }
 
-    /// What git answers about `cwd` on `machine`: its checkout's top and branch, else "not a git
-    /// repository".
     pub fn git_answer(&self, cwd: &str, machine: Option<&str>) -> Result<ExecResult, RpcError> {
         use base64::Engine;
         let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
@@ -132,7 +112,6 @@ impl Core {
         self.docs[&machine.map(str::to_owned)].1
     }
 
-    /// Another client writes the document.
     pub fn write_elsewhere(&mut self, machine: Option<&str>, value: Value) -> Event {
         let entry = self.docs.get_mut(&machine.map(str::to_owned)).unwrap();
         entry.0 = value;
@@ -171,7 +150,6 @@ impl Core {
             .collect()
     }
 
-    /// The `machine.exec` calls made, as their argv and machine.
     pub fn execs(&self) -> Vec<(Vec<String>, Option<String>)> {
         self.calls
             .iter()
@@ -182,7 +160,6 @@ impl Core {
             .collect()
     }
 
-    /// Another client (Neovim, say) sets a terminal's label; the event the core posts.
     pub fn label_elsewhere(&mut self, address: &str, key: &str, value: &str) -> Event {
         let t = self.terminals.get_mut(address).expect("a terminal");
         t.labels.insert(key.into(), value.into());
@@ -192,8 +169,6 @@ impl Core {
         })
     }
 
-    /// A terminal's program reports a new status word at `turn`; the event the core posts. Its
-    /// labels stay.
     pub fn report(&mut self, address: &str, state: StatusState, turn: u64) -> Event {
         let t = self.terminals.get_mut(address).expect("a terminal");
         t.status = Some(Status {
@@ -215,7 +190,6 @@ impl Core {
         .into()
     }
 
-    /// The reply to a call, and the event the core posts with it (sent first).
     fn answer(&mut self, request: &Request) -> (Result<Box<Terminal>, RpcError>, Option<Input>) {
         match request {
             Request::Run(run) => {
@@ -284,7 +258,6 @@ impl Core {
     }
 }
 
-/// The folder a checkout lookup asks about (`git -C <folder> rev-parse --show-toplevel …`).
 fn checkout_lookup(argv: &[String]) -> Option<String> {
     match argv {
         [git, c, cwd, rev_parse, top, ..]
@@ -299,17 +272,12 @@ fn checkout_lookup(argv: &[String]) -> Option<String> {
     }
 }
 
-/// Steps `input`, then answers every round and call it asks for until none is left. Returns
-/// every other effect, in order.
 pub fn drive(m: &mut Model, core: &mut Core, input: impl Into<Input>) -> Vec<Effect> {
     let effects = m.step(core.now, input).list;
     run_effects(m, core, effects)
 }
 
-/// Answers the rounds and calls among `effects` (from a step made elsewhere), and every one
-/// those answers ask for, until none is left. Returns every other effect, in order.
 pub fn run_effects(m: &mut Model, core: &mut Core, effects: Vec<Effect>) -> Vec<Effect> {
-    // More steps than any test takes: rounds that never settle fail instead of hanging.
     const STEPS: usize = 10_000;
     let mut steps = 0;
     let mut queue: VecDeque<Input> = VecDeque::new();
@@ -418,7 +386,6 @@ pub fn run_effects(m: &mut Model, core: &mut Core, effects: Vec<Effect>) -> Vec<
     out
 }
 
-/// A model connected to `core`, its layout read.
 pub fn connected(core: &mut Core) -> Model {
     let mut m = Model::new(HOME);
     drive(&mut m, core, Event::Connected);
@@ -461,7 +428,6 @@ pub fn pane(id: &str, terminal: &str) -> Value {
     json!({"id": id, "type": "block", "content": {"terminal": terminal}})
 }
 
-/// A tab whose root row holds `children`.
 pub fn tab(id: &str, children: Vec<Value>) -> Value {
     json!({"id": id, "name": "", "root": {"id": id, "type": "row", "children": children}})
 }
@@ -474,7 +440,6 @@ pub fn doc(spaces: Vec<Value>) -> Value {
     json!({ "spaces": spaces })
 }
 
-/// The ids of a space's tabs in the document.
 pub fn tab_ids(doc: &Document, space: &str) -> Vec<String> {
     doc.space(space)
         .map(|s| s.tabs.iter().map(|t| t.id.clone()).collect())

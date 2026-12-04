@@ -1,7 +1,3 @@
-//! Font fallback and rasterizing with CoreText, as Ghostty's macOS face does
-//! (`ghostty:src/font/face/coretext.zig` `renderGlyph`, `font/Collection.zig` `scaleFactor`, at
-//! `v1.4.0`).
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -25,28 +21,20 @@ use super::discovery;
 use super::{Presentation, SYMBOLS_NERD_FONT, ghostty_straight};
 use crate::view::terminal::font::{Face, FaceKey};
 
-/// A glyph's pixels and place, as `renderGlyph` returns them.
 pub(super) struct Rendered {
     pub x: i32,
     pub top: i32,
     pub width: u32,
     pub height: u32,
     pub color: bool,
-    /// RGBA, straight alpha, for a color glyph; an alpha mask otherwise.
     pub data: Vec<u8>,
 }
 
-/// The faces one terminal font falls back to, at its size.
 struct Faces {
-    /// The embedded JetBrains Mono behind another terminal font, resized as Ghostty resizes a
-    /// fallback face (`default_fallback_adjustment`, the ideograph width).
     backup: Option<CFRetained<CTFont>>,
     nerd: CFRetained<CTFont>,
     emoji: Option<CFRetained<CTFont>>,
-    /// The terminal font, which CoreText's fallback is asked from.
     primary: CFRetained<CTFont>,
-    /// Fallback faces CoreText found, resized to match the terminal font, in the order they were
-    /// found, with their PostScript names.
     fallbacks: Vec<(String, CFRetained<CTFont>)>,
 }
 
@@ -54,16 +42,9 @@ thread_local! {
     static FACES: RefCell<HashMap<FaceKey, Faces>> = RefCell::new(HashMap::new());
 }
 
-/// Face `index` of a font file's bytes (a collection holds several) at `px` pixels.
 fn from_data(data: &[u8], index: u32, px: f64) -> Option<CFRetained<CTFont>> {
     let bytes = CFData::from_bytes(data);
-    // SAFETY: CoreText calls on live objects; the array holds font descriptors, and their name
-    // attribute is a string.
     unsafe {
-        // The single-descriptor call takes a collection's first face only, and the array call
-        // lists a variable font's named instances (JetBrains Mono's starts with Thin). So a
-        // single font takes the first, which is its default instance, and a collection's face is
-        // picked by its PostScript name.
         let single = || CTFontManagerCreateFontDescriptorFromData(&bytes);
         let descriptor = if data.starts_with(b"ttcf") {
             let name = skrifa::FontRef::from_index(data, index)
@@ -95,13 +76,11 @@ fn from_data(data: &[u8], index: u32, px: f64) -> Option<CFRetained<CTFont>> {
     }
 }
 
-/// The glyph `font` has for `c`, if any.
 pub(super) fn glyph(font: &CTFont, c: char) -> Option<u16> {
     let mut units = [0u16; 2];
     let encoded = c.encode_utf16(&mut units);
     let n = encoded.len();
     let mut glyphs = [0u16; 2];
-    // SAFETY: both buffers hold `n` (1 or 2) elements.
     let mapped = unsafe {
         font.glyphs_for_characters(
             NonNull::new_unchecked(units.as_mut_ptr()),
@@ -113,7 +92,6 @@ pub(super) fn glyph(font: &CTFont, c: char) -> Option<u16> {
 }
 
 fn is_color(font: &CTFont) -> bool {
-    // SAFETY: a CoreText getter on a live font.
     unsafe { font.symbolic_traits() }.contains(CTFontSymbolicTraits::TraitColorGlyphs)
 }
 
@@ -123,13 +101,11 @@ impl Faces {
         let primary = from_data(face.regular_data(), face.index(), px)?;
         let nerd = from_data(SYMBOLS_NERD_FONT, 0, px)?;
         let name = CFString::from_static_str("AppleColorEmoji");
-        // SAFETY: a CoreText constructor.
         let emoji = unsafe { CTFont::with_name(&name, px, std::ptr::null()) };
         let emoji = is_color(&emoji).then_some(emoji);
         let backup = face.backup().and_then(|data| {
             let found = from_data(data, 0, px)?;
             let scale = scale_factor(face, &found);
-            // SAFETY: a CoreText constructor from a live font.
             Some(unsafe { found.copy_with_attributes(px * scale, std::ptr::null(), None) })
         });
         Some(Faces {
@@ -141,7 +117,6 @@ impl Faces {
         })
     }
 
-    /// `CodepointResolver.getIndex`: the face for `c` in `presentation`.
     fn resolve(
         &mut self,
         face: &Face,
@@ -154,8 +129,6 @@ impl Faces {
             Presentation::Text => false,
             Presentation::Default => super::is_emoji_presentation(c),
         };
-        // The terminal font comes first, in any presentation unless one is asked for: it isn't a
-        // fallback face (`Entry.hasCodepoint`). It's here for the glyphs Ghostty constrains.
         if presentation != Presentation::Emoji
             && let Some(g) = glyph(&self.primary, c)
         {
@@ -173,7 +146,6 @@ impl Faces {
         if emoji_wanted && let (Some(e), Some(g)) = (&self.emoji, emoji_has) {
             return Some((e.clone(), g));
         }
-        // Faces already loaded come before asking CoreText again (`Collection.getIndex`).
         if !emoji_wanted
             && let Some(found) = self
                 .fallbacks
@@ -186,21 +158,16 @@ impl Faces {
         if let Some(found) = self.discover(face, c, emoji_wanted) {
             return Some(found);
         }
-        // Any presentation.
         if let (Some(e), Some(g)) = (&self.emoji, emoji_has) {
             return Some((e.clone(), g));
         }
         glyph(&self.nerd, c).map(|g| (self.nerd.clone(), g))
     }
 
-    /// The first face Ghostty's discovery finds for `c` ([`discovery`]) that has it in the
-    /// wanted presentation, resized so its ideograph width matches the terminal font's.
     fn discover(&mut self, face: &Face, c: char, emoji: bool) -> Option<(CFRetained<CTFont>, u16)> {
         let found = discovery::candidates(&self.primary, c, f64::from(face.points))
             .into_iter()
-            // A fallback face has to have `c` in the presentation asked for (`Entry.hasCodepoint`).
             .find(|f| is_color(f) == emoji && glyph(f, c).is_some())?;
-        // SAFETY: CoreText getters on a live font.
         let name = unsafe { found.post_script_name() }.to_string();
         let font = match self.fallbacks.iter().find(|(n, _)| *n == name) {
             Some((_, f)) => f.clone(),
@@ -210,7 +177,6 @@ impl Faces {
                 } else {
                     scale_factor(face, &found)
                 };
-                // SAFETY: a CoreText constructor from a live font.
                 let resized = unsafe {
                     found.copy_with_attributes(face.pixels() * scale, std::ptr::null(), None)
                 };
@@ -223,13 +189,9 @@ impl Faces {
     }
 }
 
-/// `Collection.scaleFactor` with `ic_width`: the ratio of the terminal font's ideograph width
-/// to `font`'s, each in ems, falling back to the ex height, the cap height and the line height
-/// when `font` doesn't have the one before.
 fn scale_factor(face: &Face, font: &CTFont) -> f64 {
     let p = &face.face_metrics;
     let p_em = 1.0 / p.px_per_em;
-    // SAFETY: CoreText getters on a live font.
     let (size, x_height, cap_height, line) = unsafe {
         (
             font.size(),
@@ -245,7 +207,6 @@ fn scale_factor(face: &Face, font: &CTFont) -> f64 {
             width: 0.0,
             height: 0.0,
         }];
-        // SAFETY: one glyph, one advance.
         unsafe {
             font.advances_for_glyphs(
                 CTFontOrientation::Horizontal,
@@ -265,8 +226,6 @@ fn scale_factor(face: &Face, font: &CTFont) -> f64 {
     if own > 0.0 { primary / own } else { 1.0 }
 }
 
-/// The constraint Ghostty gives this glyph: every emoji covers its cells; anything else takes
-/// its Nerd Font rule, `fit` if it's another symbol, or none.
 fn constraint_for(c: char, color: bool) -> Constraint {
     if color {
         Constraint::EMOJI
@@ -275,7 +234,6 @@ fn constraint_for(c: char, color: bool) -> Constraint {
     }
 }
 
-/// Resolves and rasterizes `c` for a cell.
 pub(super) fn render(
     face: &Face,
     c: char,
@@ -301,8 +259,6 @@ pub(super) fn render(
     })
 }
 
-/// `renderGlyph`: the glyph's box, constrained and centered in the cell, drawn at its subpixel
-/// position into a bitmap just big enough for it.
 fn rasterize(
     font: &CTFont,
     glyph: u16,
@@ -312,7 +268,6 @@ fn rasterize(
     constraint_width: u32,
 ) -> Option<Rendered> {
     let mut glyphs = [glyph];
-    // SAFETY: one glyph.
     let rect: CGRect = unsafe {
         font.bounding_rects_for_glyphs(
             CTFontOrientation::Horizontal,
@@ -344,7 +299,6 @@ fn rasterize(
             x -= dx.trunc();
         }
     }
-    // A bitmap glyph (sbix) renders in whole pixels, so its box is quantized to them.
     if color {
         width = cell_w - (cell_w - width - x).round() - x.round();
         height = cell_h - (cell_h - height - y).round() - y.round();
@@ -362,23 +316,17 @@ fn rasterize(
     }
     let depth = if color { 4 } else { 1 };
     let mut buf = vec![0u8; px_w * px_h * depth];
-    // SAFETY: the bitmap context draws into `buf`, which is `px_w * px_h * depth` bytes with rows
-    // of `px_w * depth`, and outlives the context; the rest are CoreGraphics calls on it.
     unsafe {
-        // Ghostty draws color glyphs in Display P3 for its P3 surface; ours is sRGB, so they're
-        // drawn in sRGB, which is what Ghostty's P3 colors are once shown on an sRGB capture.
         let space = CGColorSpace::with_name(Some(if color {
             kCGColorSpaceSRGB
         } else {
             kCGColorSpaceLinearGray
         }));
-        // kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst, or kCGImageAlphaOnly.
         let info = if color { (2 << 12) | 2 } else { 7 };
         let data = buf.as_mut_ptr() as *mut c_void;
         let create = |space: Option<&CGColorSpace>| {
             CGBitmapContextCreate(data, px_w, px_h, 8, px_w * depth, space, info)
         };
-        // Ghostty draws a mask in linear gray; CoreGraphics may want no color space for one.
         let ctx: CFRetained<CGContext> = create(space.as_deref()).or_else(|| create(None))?;
         let cg: &CGContext = &ctx;
         let ctx = Some(cg);
@@ -418,8 +366,6 @@ fn rasterize(
         );
     }
     let data = if color {
-        // BGRA premultiplied (little-endian ARGB) to RGBA with straight alpha, as Ghostty's shader
-        // sees it.
         buf.as_chunks::<4>()
             .0
             .iter()
@@ -436,8 +382,6 @@ fn rasterize(
     } else {
         buf
     };
-    // Ghostty's offsets: from the cell's left to the bitmap's, and from the cell's bottom to the
-    // bitmap's top.
     let offset_y = px_y + px_h as i32;
     Some(Rendered {
         x: px_x,
@@ -463,7 +407,6 @@ mod tests {
         let face = face();
         let r = render(&face, '🙂', Presentation::Default, 2).expect("Apple Color Emoji");
         assert!(r.color);
-        // Two 17 px cells, 2.5% of a face width in from each side.
         let m = face.metrics;
         assert!(r.x >= 0 && r.x <= 2, "{}", r.x);
         assert!(r.width as i32 + r.x <= 2 * m.cell_width as i32);
@@ -473,14 +416,12 @@ mod tests {
 
     #[test]
     fn a_collections_face_is_the_one_at_its_index() {
-        // Menlo ships as one collection: regular, bold, italic, bold italic.
         let Ok(data) = std::fs::read("/System/Library/Fonts/Menlo.ttc") else {
             return;
         };
         let names: Vec<String> = (0..4)
             .map(|i| {
                 let font = from_data(&data, i, 28.0).expect("a face at the index");
-                // SAFETY: a CoreText getter on a live font.
                 unsafe { font.post_script_name() }.to_string()
             })
             .collect();
@@ -493,21 +434,16 @@ mod tests {
         use crate::view::terminal::font::{JETBRAINS_MONO, JETBRAINS_MONO_ITALIC};
         let name = |data: &[u8]| {
             let font = from_data(data, 0, 28.0).expect("a face");
-            // SAFETY: a CoreText getter on a live font.
             unsafe { font.post_script_name() }.to_string()
         };
-        // Not its first named instance, Thin.
         assert_eq!(name(JETBRAINS_MONO), "JetBrainsMono-Regular");
         assert_eq!(name(JETBRAINS_MONO_ITALIC), "JetBrainsMono-Italic");
     }
 
     #[test]
     fn a_partly_covered_color_pixel_darkens_as_in_ghosttys_shader() {
-        // Opaque and empty pixels keep their color.
         assert_eq!(ghostty_straight(200, 255), 200);
         assert_eq!(ghostty_straight(0, 0), 0);
-        // Half covered white is premultiplied 128: Ghostty decodes it to 0.216, divides by 0.5
-        // and encodes 0.430 as 175, not 255.
         assert_eq!(ghostty_straight(128, 128), 175);
     }
 
@@ -522,7 +458,6 @@ mod tests {
 
     #[test]
     fn a_wide_character_thats_text_by_default_draws_as_text() {
-        // 〰 is in Apple Color Emoji, but not Emoji_Presentation: Ghostty draws a text glyph.
         let face = face();
         let r = render(&face, '〰', Presentation::Default, 2).expect("a text face");
         assert!(!r.color);
@@ -536,7 +471,6 @@ mod tests {
         let r = render(&face, '日', Presentation::Default, 2).expect("a CJK fallback");
         assert!(!r.color);
         let m = face.metrics;
-        // The ideograph sits inside its two cells, above the cell's bottom.
         assert!(r.top >= 0 && r.top + (r.height as i32) <= m.cell_height as i32);
         assert!(r.x >= 0 && r.x + (r.width as i32) <= 2 * m.cell_width as i32 + 1);
     }

@@ -1,6 +1,3 @@
-//! The Agents list (`model::agents`), as `eli-agents` builds it (`feature-inventory.md` §6), on a
-//! model connected to a fake core.
-
 use crate::support;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +16,6 @@ use StatusState::*;
 
 const NOW: u64 = 1_800_000_000_000;
 
-/// The program table the tests use: an agent's report names it, else its command.
 fn program(t: &Terminal) -> Program {
     match t
         .status
@@ -91,8 +87,6 @@ fn named_space(id: &str, name: &str, tabs: Vec<Value>) -> Value {
     s
 }
 
-/// What each row reads, one line each: `# label` for headers, `title [status] label` for
-/// agents, `  name` for sub-agents.
 fn lines(list: &List) -> Vec<String> {
     list.rows
         .iter()
@@ -158,8 +152,6 @@ fn update(m: &mut Model, core: &mut Core, terminals: Vec<Terminal>) {
     );
 }
 
-/// Two spaces of agents: `work` (a Claude in tab "api", an unnamed Codex tab) and `notes` (a
-/// shell tab, then an agent).
 fn two_spaces() -> Core {
     let doc = doc(vec![
         named_space(
@@ -227,20 +219,16 @@ fn priority_sorts_by_rank_into_sections_with_counts_and_numbers_every_row() {
     );
     assert_eq!(list.rows_order, ["t2", "t1", "t4"]);
     assert_eq!(list.nav, list.rows_order);
-    // Without a space header above, line 2 names the space; under a priority header blocked
-    // is the compact "!".
     let codex = row(&list, "t2");
     assert_eq!(codex.space.as_deref(), Some("work"));
     assert!(codex.compact);
     assert_eq!(codex.machine, None);
-    // A space color is assigned to each and kept.
     let colors = list.space_colors.clone().expect("assigned");
     assert_eq!(colors["sp1"], "ansi6");
     assert_eq!(colors["sp2"], "ansi3");
     assert_eq!(codex.space_color.as_deref(), Some("#59bbb0"));
     assert_eq!(list.empty, None);
 
-    // Ties break by the last state change, then the change sequence: the newest first.
     update(&mut m, &mut core, vec![agent_of("claude", "t1", Blocked)]);
     let list = build(
         &mut tracker,
@@ -338,12 +326,10 @@ fn a_viewed_done_agent_stays_in_done_until_you_leave_it() {
     let mut core = two_spaces();
     let mut m = connected(&mut core);
     let mut tracker = Tracker::default();
-    // t1 finishes while nobody looks: done.
     update(&mut m, &mut core, vec![agent_of("claude", "t1", Idle)]);
     let list = build(&mut tracker, &m, &Opts::default());
     assert_eq!(row(&list, "t1").status, Displayed::Done);
     assert_eq!(list.rows_order, ["t2", "t1", "t4"]);
-    // Looking at it makes it idle, but it keeps its place under Done.
     drive(&mut m, &mut core, Action::FocusAgent("t1".into()));
     update(&mut m, &mut core, vec![agent_of("claude", "t1", Idle)]);
     let list = build(&mut tracker, &m, &Opts::default());
@@ -352,7 +338,6 @@ fn a_viewed_done_agent_stays_in_done_until_you_leave_it() {
     assert!(t1.focused);
     assert!(lines(&list).contains(&"# Done 1".to_owned()));
     assert_eq!(list.rows_order, ["t2", "t1", "t4"]);
-    // Leaving it lets it go.
     drive(&mut m, &mut core, Action::FocusAgent("t2".into()));
     let list = build(&mut tracker, &m, &Opts::default());
     assert_eq!(
@@ -373,7 +358,6 @@ fn sub_agents_nest_with_tree_lines_lift_their_parent_and_fold() {
         name: Some(format!("{address}-name")),
         ..agent(address, state)
     };
-    // t4 (idle) has two sub-agents; the first has one of its own, which needs the person.
     update(
         &mut m,
         &mut core,
@@ -423,7 +407,6 @@ fn sub_agents_nest_with_tree_lines_lift_their_parent_and_fold() {
     assert!(fold.open);
     assert_eq!(fold.count, 3);
     assert_eq!(fold.top, Some(Displayed::Blocked));
-    // Folding hides them; the row's number stays.
     tracker.toggle_fold("t4");
     let list = build(&mut tracker, &m, &Opts::default());
     assert!(subs(&list).is_empty());
@@ -440,7 +423,6 @@ fn pi(address: &str, state: StatusState, watch: Value) -> Terminal {
     t
 }
 
-/// An orchestrator (t1) with two workers (t2, t4), and a worker of an orchestration nobody runs.
 fn orchestration() -> Core {
     let doc = doc(vec![
         named_space(
@@ -490,7 +472,6 @@ fn pi_workers_nest_under_their_orchestrator_while_it_or_a_worker_is_focused() {
     let mut tracker = Tracker::default();
     drive(&mut m, &mut core, Action::FocusAgent("t5".into()));
     let list = build(&mut tracker, &m, &Opts::default());
-    // A working worker lifts its idle orchestrator; folded, the workers are left out.
     assert_eq!(
         lines(&list),
         [
@@ -512,7 +493,6 @@ fn pi_workers_nest_under_their_orchestrator_while_it_or_a_worker_is_focused() {
     );
     assert_eq!(row(&list, "t5").workers, 0, "its orchestrator isn't listed");
 
-    // Focus a worker: they show, with elbows and no space.
     drive(&mut m, &mut core, Action::FocusAgent("t4".into()));
     let list = build(&mut tracker, &m, &Opts::default());
     assert_eq!(
@@ -535,7 +515,6 @@ fn pi_workers_nest_under_their_orchestrator_while_it_or_a_worker_is_focused() {
     assert!(prs.paused);
     assert_eq!(list.rows_order, ["t1", "t2", "t4", "t5"]);
 
-    // The label counts only on Pi: another program's label is ignored.
     let mut not_pi = pi(
         "t2",
         Working,
@@ -547,7 +526,6 @@ fn pi_workers_nest_under_their_orchestrator_while_it_or_a_worker_is_focused() {
     assert_eq!(row(&list, "t1").workers, 1);
 }
 
-/// Each agent row's left border, as `address:status` (`-` for none).
 fn edges(list: &List) -> Vec<String> {
     agent_rows(list)
         .iter()
@@ -560,7 +538,6 @@ fn an_orchestrator_has_its_sections_border_and_its_workers_none() {
     let mut core = orchestration();
     let mut m = connected(&mut core);
     let mut tracker = Tracker::default();
-    // Focus a worker so the workers show.
     drive(&mut m, &mut core, Action::FocusAgent("t4".into()));
     let worker = |address: &str, state| {
         pi(
@@ -570,7 +547,6 @@ fn an_orchestrator_has_its_sections_border_and_its_workers_none() {
         )
     };
 
-    // A working worker puts its idle orchestrator in Working, with the working border.
     let list = build(&mut tracker, &m, &Opts::default());
     assert_eq!(
         lines(&list),
@@ -585,17 +561,14 @@ fn an_orchestrator_has_its_sections_border_and_its_workers_none() {
     );
     assert_eq!(edges(&list), ["t1:working", "t2:-", "t4:-", "t5:-"]);
 
-    // A blocked worker puts it in Needs you, with that border; the worker keeps its status mark.
     update(&mut m, &mut core, vec![worker("t2", Blocked)]);
     let list = build(&mut tracker, &m, &Opts::default());
     assert_eq!(lines(&list)[..2], ["# Needs you 1", "orchestrate [idle] 1"]);
     assert_eq!(row(&list, "t2").status, Displayed::Blocked);
     assert_eq!(edges(&list), ["t1:blocked", "t2:-", "t4:-", "t5:-"]);
 
-    // A done worker doesn't lift it: it stays idle, with no border, and the worker has none.
     update(&mut m, &mut core, vec![worker("t2", Done)]);
     let list = build(&mut tracker, &m, &Opts::default());
-    // (At the same time, the stray was seen later, so it leads.)
     assert_eq!(
         lines(&list),
         [
@@ -608,8 +581,6 @@ fn an_orchestrator_has_its_sections_border_and_its_workers_none() {
     );
     assert_eq!(edges(&list), ["t5:-", "t1:-", "t2:-", "t4:-"]);
 
-    // An orchestrator that finished while nobody looked, with a working worker, sits in Done,
-    // with the done border.
     let orchestrator = |state| {
         pi(
             "t1",
@@ -627,7 +598,6 @@ fn an_orchestrator_has_its_sections_border_and_its_workers_none() {
     assert_eq!(lines(&list)[..2], ["# Done 1", "orchestrate [done] 1"]);
     assert_eq!(edges(&list), ["t1:done", "t2:-", "t4:-", "t5:-"]);
 
-    // An agent without workers keeps its own: working is blue, idle has none.
     let stray = pi(
         "t5",
         Working,
@@ -675,11 +645,9 @@ fn titles_prefer_names_then_live_titles_and_never_a_bare_tab_number() {
         "write docs",
         "the Pi session's name"
     );
-    // Two rows that would both read as a tab number keep the number apart.
     assert_eq!(row(&list, "t3").title, "3");
     assert_eq!(row(&list, "t4").title, "4");
 
-    // Alone, the program stands in for the number.
     let doc = doc_one();
     let mut core = Core::new(doc, vec![titled("t3", "codex", "/home/me")]);
     let m = connected(&mut core);
@@ -737,7 +705,6 @@ fn times_are_stamped_when_the_state_changes_and_survive_in_the_tracker() {
     assert!(!tracker.changed.contains_key("gone-old"));
     assert!(tracker.changed.contains_key("gone-new"));
 
-    // Done and idle count as one; working is a change.
     tracker.dirty = false;
     update(&mut m, &mut core, vec![agent_of("claude", "t4", Working)]);
     let list = build(&mut tracker, &m, &Opts::default());
@@ -873,8 +840,6 @@ fn the_pr_finder_lists_agents_watching_a_pr_in_the_lists_order() {
             })
             .collect()
     };
-    // The orchestrator's row is listed; its folded worker comes after, in layout order. Agents
-    // watching nothing are left out.
     assert_eq!(rows(&list, ""), ["orchestrate #12", "worker a #12,#13"]);
     let first = &prs::rows(&list, "")[0];
     assert_eq!(first.card.workers, 2);
@@ -884,13 +849,11 @@ fn the_pr_finder_lists_agents_watching_a_pr_in_the_lists_order() {
     );
     assert_eq!(first.card.space_name, "main");
     assert!(first.card.space_color.is_some());
-    // Without `refs`, `#N` is in the space's repo.
     assert_eq!(first.matched[0].repo, "main");
     assert_eq!(rows(&list, "13"), ["worker a #13"]);
     assert_eq!(rows(&list, "main 12"), ["orchestrate #12", "worker a #12"]);
     assert!(rows(&list, "nope").is_empty());
 
-    // `refs` name the repo in full: "fmr" finds ffs-mono-repo.
     let watching = pi(
         "t5",
         Idle,
@@ -907,7 +870,6 @@ fn the_pr_finder_lists_agents_watching_a_pr_in_the_lists_order() {
         "listed in the list's order: t5's row comes right after the orchestrator"
     );
 
-    // Hidden machines leave the finder as they leave the list.
     let hidden = Opts {
         hidden: [String::new()].into(),
         ..Opts::default()

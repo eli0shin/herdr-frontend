@@ -1,20 +1,11 @@
-//! The app's integration tests in one test binary: one compile and one link of the app for them
-//! all, instead of one for each file, and the files' tests run in parallel (`docs/ci.md`). No test
-//! changes what the whole process shares: what one needs (a home, an isolated core, an
-//! environment) goes into the code under test or the child process it starts.
-
-// Shared by `switching` and `no_animations`, which `cfg(no_drawn_frames)` leaves out.
 #[cfg(not(no_drawn_frames))]
 #[path = "../frames/mod.rs"]
 mod frames;
 
-// The model crate's fake core, for `control`.
 #[path = "../../../model/tests/support/mod.rs"]
 mod fake_core;
-// Isolated herdr-cores and child processes (herdr-client's test support).
 #[path = "../../../herdr-client/tests/support/mod.rs"]
 mod support;
-// The whole app as the window runs it, on an isolated core.
 #[path = "../window/mod.rs"]
 mod window;
 

@@ -1,31 +1,4 @@
 #!/usr/bin/env bash
-# The renderer's pixel diff against Ghostty (docs/research/renderer-gates.md): for each screen,
-# capture Ghostty drawing it (scripts/ghostty-capture), draw the same bytes at the same grid with
-# herdr-frontend's renderer (`--snap --scene screen-file`), and compare them cell by cell
-# (`pixel-diff`). Results go to target/ghostty/<screen>/: ghostty.png, ours.png, diff.png and
-# report.md.
-#
-#   scripts/ghostty-diff [--reuse] [SCREEN...]   screens: colors boxes nvim nvim-checklist styles
-#                                                long long-20.4 images (default: all)
-#
-# `--reuse` keeps each screen's last Ghostty capture and only draws and compares ours again, so a
-# renderer fix can be checked without opening Ghostty.
-#
-# On Linux, Ghostty draws on a headless Hyprland output at scale 2, or GHOSTTY_DIFF_SCALE=1
-# (scripts/ghostty-capture), with the session unlocked, and ours draws at the capture's scale over
-# the same pixels. The cells are Ghostty's at 96 DPI times that scale, so the sizes below are
-# macOS's: JetBrains Mono 14 pt is 22 x 49 px at 2x there.
-#
-# Opens a Ghostty window for a few seconds per screen. macOS on a 2x display, JetBrains Mono 14 pt
-# (a 17 x 37 px cell), except `styles`: regular, bold, italic and bold italic in Operator Mono
-# Book at 18.7 pt (a 21 x 45 px cell), each style the face its style name picks, from
-# fixtures/styles.ghostty for Ghostty and fixtures/styles.json for ours. It needs Operator Mono
-# installed. `long` is lines as wide as Ghostty's window (fixtures/make.py `long`) in the same font:
-# text in each style, Nerd Font icons and a statusline, each glyph on its cell to the line's end.
-# `long-20.4` is the same at 20.4 pt (a 22 x 49 px cell), Eli's zoom 1.2, where Ghostty's centering
-# shift is negative (fixtures/styles-20.4.ghostty, fixtures/styles-20.4.json).
-# `images` is `kitten icat`'s kitty graphics recording (crates/terminal/tests/suite/images.rs),
-# reported by image as well.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -41,7 +14,6 @@ cargo build --quiet -p herdr-frontend --bins
 bin=${CARGO_TARGET_DIR:-target}/debug
 fixtures=$PWD/crates/app/fixtures
 streams=$PWD/crates/terminal/tests/streams
-# Where the programs Neovim's screens run are, and Ghostty's own terminfo.
 if [ "$(uname -s)" = Linux ]; then
     tools_path=$(dirname "$(command -v nvim)"):/usr/bin:/bin
     terminfo=()
@@ -50,7 +22,6 @@ else
     terminfo=(TERMINFO=/Applications/Ghostty.app/Contents/Resources/terminfo)
 fi
 
-# A PNG's size, `WIDTH HEIGHT`, from its header.
 png_size() {
     od -An -tu1 -j16 -N8 "$1" | awk '{ print $1 * 16777216 + $2 * 65536 + $3 * 256 + $4, $5 * 16777216 + $6 * 65536 + $7 * 256 + $8 }'
 }
@@ -58,7 +29,6 @@ png_size() {
 for screen in "${screens[@]}"; do
     out=target/ghostty/$screen
     mkdir -p "$out"
-    # The cell in device pixels, and the settings ours draws with (none: Ghostty's defaults).
     cell_w=17 cell_h=37 settings=""
     if [ "$screen" = styles ] || [ "$screen" = long ]; then
         cell_w=21 cell_h=45 settings=$fixtures/styles.json
@@ -89,8 +59,6 @@ for screen in "${screens[@]}"; do
                     python3 -I "$fixtures/make.py" long
                 ;;
             nvim)
-                # Neovim with no user config, in a scratch home, splits and a visual selection as in
-                # fixtures/nvim-splits.bin, but at Ghostty's grid.
                 scratch=$(mktemp -d)
                 cp "$streams/meters.py" "$streams/sample.txt" "$streams/pager.txt" "$scratch/"
                 printf ':set number cursorline\r:vsplit sample.txt\r:split pager.txt\r:set number\r\027l9Gvjj$' >"$scratch/keys"
@@ -99,8 +67,6 @@ for screen in "${screens[@]}"; do
                     /bin/sh -c "cd '$scratch' && exec nvim --clean --cmd 'set termguicolors' -s keys meters.py"
                 ;;
             nvim-checklist)
-                # fixtures/nvim-checklist.lua with Ghostty's own terminfo, so Neovim sends undercurls,
-                # with the cmdline typed as in fixtures/nvim-checklist.bin.
                 scratch=$(mktemp -d)
                 printf ':%%s/nam/name' >"$scratch/keys"
                 scripts/ghostty-capture "$out" --keep 3 -- /usr/bin/env -i HOME="$scratch" \
@@ -115,41 +81,31 @@ for screen in "${screens[@]}"; do
         esac
     fi
     read -r rows cols <"$out/grid"
-    # The checklist's items, each reported on its own: the vsplit's separator (Neovim gives the
-    # left window `cols / 2`), the float with its border, the statusline and the cmdline.
     regions=()
     if [ "$screen" = nvim-checklist ]; then
         regions=(--region "split=$((cols / 2)),0,1,$((rows - 2))" --region float=12,9,30,5
             --region statusline=0,-2,$cols,1 --region cmdline=0,-1,$cols,1)
     fi
-    # Each image's cells (streams/kitty-images.py `show`): in every layer, scaled by icat, as
-    # unicode placeholders, and the row by hand.
     if [ "$screen" = images ]; then
         regions=(--region photo=0,1,8,2 --region scaled=10,1,16,4 --region below-text=28,1,20,3
             --region below-background=52,1,20,3 --region above-text=12,6,4,1 --region dots=46,6,2,1
             --region placeholders=0,10,36,4 --region by-hand=0,21,12,1)
     fi
-    # Each style's four lines of text (fixtures/make.py `styles`), after their labels.
     if [ "$screen" = styles ]; then
         regions=(--region regular=13,2,52,4 --region bold=13,7,52,4 --region italic=13,12,52,4
             --region bold-italic=13,17,52,4)
     fi
-    # Each line of the long screen, and the last 40 columns of all of them, where a drift along the
-    # line would show most.
     if [ "$screen" = long ] || [ "$screen" = long-20.4 ]; then
         regions=(--region regular=0,0,$cols,1 --region bold=0,1,$cols,1 --region italic=0,2,$cols,1
             --region bold-italic=0,3,$cols,1 --region o=0,4,$cols,1 --region icons=0,5,$cols,2
             --region statusline=0,7,$cols,1 --region tail=$((cols - 40)),0,40,8)
     fi
-    # The capture's device scale: 2 on a Mac (a capture from before the scale was kept is one).
     scale=2
     [ -s "$out/scale" ] && scale=$(cat "$out/scale")
     if [ "$(uname -s)" = Darwin ]; then
-        # The snap's size in points: the grid at half a cell's pixels a cell, rounded up.
         width=$(( (cols * cell_w + 1) / 2 ))
         height=$(( (rows * cell_h + 1) / 2 ))
     else
-        # Ghostty's window in points, rounded up: it holds the grid, whatever the cell.
         read -r png_w png_h < <(png_size "$out/ghostty.png")
         read -r width height < <(awk -v w="$png_w" -v h="$png_h" -v s="$scale" \
             'function up(x) { return x == int(x) ? x : int(x) + 1 } BEGIN { print up(w / s), up(h / s) }')

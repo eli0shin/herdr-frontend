@@ -1,6 +1,3 @@
-//! Box Drawing, U+2500 to U+257F: a port of `ghostty:src/font/sprite/draw/box.zig` at `v1.4.0`.
-//! `linesChar` draws the 109 line characters, the rest are dashes, arcs and diagonals.
-
 use terminal::Metrics;
 
 use super::PxRect;
@@ -15,7 +12,6 @@ enum Line {
     Double,
 }
 
-/// The four arms of a box-drawing character.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Lines {
     up: Line,
@@ -33,7 +29,6 @@ const fn arm(weight: u8) -> Line {
     }
 }
 
-/// Arms up, right, down, left: 0 none, 1 light, 2 heavy, 3 double.
 const fn l(up: u8, right: u8, down: u8, left: u8) -> Lines {
     Lines {
         up: arm(up),
@@ -43,7 +38,6 @@ const fn l(up: u8, right: u8, down: u8, left: u8) -> Lines {
     }
 }
 
-/// `box.zig`'s `linesChar` entries, in code point order.
 const LINES: &[(u32, Lines)] = &[
     (0x2500, l(0, 1, 0, 1)),
     (0x2501, l(0, 2, 0, 2)),
@@ -156,7 +150,6 @@ const LINES: &[(u32, Lines)] = &[
     (0x257F, l(2, 0, 1, 0)),
 ];
 
-/// The boxes Ghostty fills for `c`, if it's a box-drawing line character.
 pub(super) fn lines(c: char, metrics: &Metrics) -> Option<Vec<PxRect>> {
     let at = LINES
         .binary_search_by_key(&(c as u32), |&(cp, _)| cp)
@@ -164,7 +157,6 @@ pub(super) fn lines(c: char, metrics: &Metrics) -> Option<Vec<PxRect>> {
     Some(lines_char(metrics, LINES[at].1))
 }
 
-/// Draws box-drawing character `cp` (U+2500 to U+257F) on `canvas`.
 pub(super) fn draw(cp: u32, canvas: &mut Canvas, m: &Metrics) {
     let light = m.box_thickness;
     let heavy = m.box_thickness * 2;
@@ -202,7 +194,6 @@ pub(super) fn draw(cp: u32, canvas: &mut Canvas, m: &Metrics) {
     }
 }
 
-/// The corner an arc bends toward: `╭` goes from the bottom to the right.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Corner {
     TopLeft,
@@ -211,8 +202,6 @@ enum Corner {
     BottomRight,
 }
 
-/// `arc`: a light line from the cell's edge to the middle, turning with a cubic of radius half the
-/// cell's smaller side, stroked with butt caps.
 fn arc(m: &Metrics, canvas: &mut Canvas, corner: Corner) {
     let thick = m.box_thickness;
     let (w, h, t) = (
@@ -247,8 +236,6 @@ fn arc(m: &Metrics, canvas: &mut Canvas, corner: Corner) {
     canvas.stroke(&path, t, Cap::Butt);
 }
 
-/// `╱`: a light line from the top right to the bottom left, overshooting the corners a little
-/// along its slope.
 fn diagonal_up(m: &Metrics, canvas: &mut Canvas) {
     let (w, h) = (f64::from(m.cell_width), f64::from(m.cell_height));
     let (sx, sy) = ((w / h).min(1.0), (h / w).min(1.0));
@@ -259,7 +246,6 @@ fn diagonal_up(m: &Metrics, canvas: &mut Canvas) {
     );
 }
 
-/// `╲`: a light line from the top left to the bottom right.
 fn diagonal_down(m: &Metrics, canvas: &mut Canvas) {
     let (w, h) = (f64::from(m.cell_width), f64::from(m.cell_height));
     let (sx, sy) = ((w / h).min(1.0), (h / w).min(1.0));
@@ -270,8 +256,6 @@ fn diagonal_down(m: &Metrics, canvas: &mut Canvas) {
     );
 }
 
-/// `dashHorizontal`: `count` dashes that tile seamlessly, with half a gap at each end and any
-/// spare pixels added to the dashes.
 fn dash_horizontal(m: &Metrics, canvas: &mut Canvas, count: u32, thick: u32, desired_gap: u32) {
     if m.cell_width < 2 * count {
         let t = m.box_thickness;
@@ -301,7 +285,6 @@ fn dash_horizontal(m: &Metrics, canvas: &mut Canvas, count: u32, thick: u32, des
     }
 }
 
-/// `dashVertical`: `count` dashes from the top, with a whole gap at the bottom.
 fn dash_vertical(m: &Metrics, canvas: &mut Canvas, count: u32, thick: u32, desired_gap: u32) {
     if m.cell_height < 2 * count {
         let t = m.box_thickness;
@@ -326,8 +309,6 @@ fn dash_vertical(m: &Metrics, canvas: &mut Canvas, count: u32, thick: u32, desir
     }
 }
 
-/// `linesChar`: each arm as a box from the cell's edge to where the arms meet, with Ghostty's
-/// whole-pixel thicknesses and joins.
 fn lines_char(metrics: &Metrics, lines: Lines) -> Vec<PxRect> {
     use Line::*;
 
@@ -409,7 +390,6 @@ fn lines_char(metrics: &Metrics, lines: Lines) -> Vec<PxRect> {
 
     let mut boxes = Vec::new();
     let mut rect = |x0, y0, x1, y1| {
-        // `Canvas.box` fills nothing for an empty box.
         if x1 > x0 && y1 > y0 {
             boxes.push(PxRect { x0, y0, x1, y1 });
         }
@@ -502,7 +482,6 @@ fn lines_char(metrics: &Metrics, lines: Lines) -> Vec<PxRect> {
 mod tests {
     use super::*;
 
-    /// JetBrains Mono at 14 pt on a 2x display: a 17 × 37 cell with 2 px box lines.
     fn cell(width: u32, height: u32, box_thickness: u32) -> Metrics {
         let mut m = Metrics::calc(&terminal::FaceMetrics {
             px_per_em: 28.0,
@@ -526,7 +505,6 @@ mod tests {
     #[test]
     fn a_light_horizontal_runs_edge_to_edge_through_the_middle() {
         let m = cell(17, 37, 2);
-        // Ghostty: top = (37 - 2) / 2 = 17; the left arm meets the right one at the light line.
         assert_eq!(
             lines('─', &m).unwrap(),
             [
@@ -574,7 +552,6 @@ mod tests {
         let cross = lines('╋', &m).unwrap();
         assert_eq!(cross.len(), 4);
         assert!(cross.iter().all(|r| r.x1 - r.x0 == 4 || r.y1 - r.y0 == 4));
-        // ╔: the outer stroke of each arm turns the corner, the inner ones stop short of it.
         assert_eq!(
             lines('╔', &m).unwrap(),
             [

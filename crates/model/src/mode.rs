@@ -1,54 +1,28 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Who has the keyboard, as one explicit state machine (`docs/research/rune.md` §2 "Modes are
-//! explicit state machines"): normal keys, a prefix sequence part-way through (`ctrl-g …`), an
-//! open popup or dialog, or copy mode. Each variant carries only what is valid in it.
-//!
-//! This module holds the states and the keys each popup and copy mode read
-//! (`feature-inventory.md` §22 "Keys inside Eli's popups"); [`crate::Model::step`] runs the
-//! transitions and the actions the keys map to.
-
 use crate::action::{Action, CopyAction, Popup, PopupAction};
 use crate::keys::{Chord, Key, Mods, Press};
 
-/// Who has the keyboard.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Mode {
-    /// Keys go through the keymap, and unbound ones to the focused terminal.
     #[default]
     Normal,
-    /// Part of a sequence: `keys` so far. It waits for the next key however long it takes;
-    /// Esc cancels it. `terminal`: a terminal pane had the keyboard, so its section's keys can
-    /// follow (the which-key popup lists them, [`crate::which_key`]).
     Prefix {
         keys: Vec<Press>,
         terminal: bool,
     },
     Popup(PopupState),
-    /// Copy mode in one terminal.
     Copy(CopyState),
 }
 
-/// An open popup or dialog.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PopupState {
-    /// A filtered list: the pickers, palette, help, the machine filter and the sort menu.
     List(ListPopup),
-    /// The agent-jump bar.
     Jump(JumpPopup),
-    /// A rename prompt.
     Prompt(Prompt),
-    /// A confirm dialog.
     Confirm(Confirm),
-    /// A context menu: the tab menu, the terminal menu.
     Menu(Menu),
 }
 
 impl PopupState {
-    /// The popup this is, when it is one of [`Popup`]'s.
     pub fn popup(&self) -> Option<Popup> {
         match self {
             PopupState::List(list) => Some(list.popup),
@@ -57,9 +31,6 @@ impl PopupState {
         }
     }
 
-    /// Whether it types into a text field (a filter or a name): every list but the settings,
-    /// the sort menu and the machine popups without one, and the prompt. One without a field
-    /// reads H/J/K/L as the arrows ([`popup_key`]); the jump bar reads letters as labels.
     pub fn has_field(&self) -> bool {
         match self {
             PopupState::List(list) => !matches!(
@@ -76,21 +47,15 @@ impl PopupState {
     }
 }
 
-/// A list popup's query and cursor. The popup's feature filters the rows and reports how many
-/// there are ([`crate::Event::PopupRows`]) and, when it opens or the query changes, where the
-/// cursor starts ([`crate::Event::PopupCursor`]); the cursor moves over them, wrapping (the
-/// palette stops at its ends instead).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListPopup {
     pub popup: Popup,
     pub query: String,
     pub cursor: usize,
     pub rows: usize,
-    /// Up from the first row goes to the last, and down from the last to the first.
     pub wrap: bool,
 }
 
-/// How far Page Up and Page Down move a list's cursor: the palette's ten shown rows.
 pub const PAGE: isize = 10;
 
 impl ListPopup {
@@ -100,7 +65,6 @@ impl ListPopup {
             query: String::new(),
             cursor: 0,
             rows: 0,
-            // "Stops at the ends: wrapping jumps out of sight" (`cfg/frame/palette/main.js`).
             wrap: popup != Popup::Palette,
         }
     }
@@ -125,36 +89,28 @@ impl ListPopup {
     }
 }
 
-/// The agent-jump bar: the label typed so far (the first of two letters waits).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JumpPopup {
     pub typed: String,
 }
 
-/// What a prompt renames.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rename {
     Tab(String),
     Space(String),
-    /// The terminal menu's "Rename": a pane's name, its block's `title`.
     Pane(String),
-    /// A machine this core added (`machine.rename`).
     Machine(String),
 }
 
-/// A rename prompt: "Name", the current value selected, and a hint ("empty: its number").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prompt {
     pub rename: Rename,
     pub value: String,
 }
 
-/// What a confirm dialog does once confirmed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Confirmed {
-    /// Close a space and end its terminals (also closing a space's last tab).
     CloseSpace(String),
-    /// Forget a machine (`machine.rm`); its terminals keep running there.
     RemoveMachine(String),
 }
 
@@ -165,52 +121,33 @@ pub struct Confirm {
     pub then: Confirmed,
 }
 
-/// What a context menu is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuTarget {
-    /// A tab pill, right-clicked.
     Tab(String),
-    /// A pane's terminal, right-clicked.
     Pane(String),
-    /// The peek's terminal, right-clicked: its address.
     Terminal(String),
-    /// A machine in the Machines dialog.
     Machine(String),
 }
 
-/// The icon a menu item shows (`cfg/mods/menu/main.js` `menuIcon`): Lucide glyphs, drawn by the
-/// window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MenuIcon {
-    /// `x`: closing.
     Close,
-    /// `square-pen`: renaming.
     Rename,
-    /// `plus`: something new.
     New,
-    /// `panel-right`.
     SplitRight,
-    /// `panel-bottom`.
     SplitDown,
-    /// `square`: zoom.
     Zoom,
-    /// `terminal`: anything else.
     Terminal,
-    /// `server`: a machine.
     Machine,
-    /// `copy`: a command to the clipboard.
     Copy,
 }
 
-/// One row of a context menu: what it says, its icon, what it runs (in order), and the named
-/// action whose key it shows on its right (its prefix key when it has one, [`crate::help::hint`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
     pub label: String,
     pub icon: MenuIcon,
     pub actions: Vec<Action>,
     pub hint: Option<Action>,
-    /// A divider above it (before closing items, as the menu mod draws).
     pub divided: bool,
 }
 
@@ -225,22 +162,17 @@ impl MenuItem {
         }
     }
 
-    /// Shows `action`'s key on the right.
     pub fn hint(mut self, action: Action) -> MenuItem {
         self.hint = Some(action);
         self
     }
 }
 
-/// A context menu: its items and the one under the cursor. ↑/↓ move (wrapping), Enter runs the
-/// item, Esc closes (`cfg/mods/menu/main.js`). Built by [`crate::popups`]; any feature can open
-/// one with its own items, and the window draws them all alike.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Menu {
     pub target: MenuTarget,
     pub items: Vec<MenuItem>,
     pub cursor: usize,
-    /// How wide it draws, in points: the opener's choice, as `openOverlay({width})` is.
     pub width: f32,
 }
 
@@ -254,8 +186,6 @@ impl Menu {
         }
     }
 
-    /// The tab menu: Rename, New tab (in the tab's space), Close, 200 wide as eli-tabs opens it
-    /// (`menu/main.js` `items`, case `"tab"`).
     pub fn tab(tab: &str, space: &str) -> Menu {
         Menu::new(
             MenuTarget::Tab(tab.to_owned()),
@@ -293,10 +223,6 @@ impl Menu {
 
 pub use copy_mode::Visual;
 
-/// Copy mode: the terminal it runs in and the Vim grammar reading its keys
-/// ([`copy_mode::Vim`]: counts, pending keys, the visual mode, the `/` prompt). The cursor,
-/// selection, marks and search live with the terminal's own buffer, on its worker
-/// (`terminal::Vt::copy_run`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CopyState {
     pub address: String,
@@ -311,7 +237,6 @@ impl CopyState {
         }
     }
 
-    /// What's selected, if anything.
     pub fn visual(&self) -> Option<Visual> {
         self.vim.visual()
     }
@@ -325,7 +250,6 @@ impl Mode {
         }
     }
 
-    /// The keys of a sequence part-way through.
     pub fn pending_keys(&self) -> Option<&[Press]> {
         match self {
             Mode::Prefix { keys, .. } => Some(keys),
@@ -333,7 +257,6 @@ impl Mode {
         }
     }
 
-    /// Whether an overlay holds the keyboard (a popup, a dialog or copy mode).
     pub fn holds_keyboard(&self) -> bool {
         matches!(self, Mode::Popup(_) | Mode::Copy(_))
     }
@@ -352,9 +275,6 @@ const SHIFT: Mods = mods(false, false, false, true);
 const CTRL: Mods = mods(false, true, false, false);
 const CMD: Mods = mods(true, false, false, false);
 
-/// What a key does in an open popup. `None`: the popup's text field (if it has one) takes it.
-/// A popup without a field reads plain H, J, K and L as ←, ↓, ↑ and →, doing whatever its
-/// arrows do (`docs/keys.md` "Modes").
 pub fn popup_key(state: &PopupState, chord: Chord) -> Option<Action> {
     use PopupAction as P;
     if let PopupState::Jump(_) = state {
@@ -400,7 +320,6 @@ pub fn popup_key(state: &PopupState, chord: Chord) -> Option<Action> {
     }
 }
 
-/// Plain H, J, K or L as the arrow it stands for in Vim; any other chord as it is.
 fn vim_arrow(chord: Chord) -> Chord {
     let key = match (chord.key, chord.mods) {
         (Key::Char('h'), Mods::NONE) => Key::Left,
@@ -415,9 +334,6 @@ fn vim_arrow(chord: Chord) -> Chord {
     }
 }
 
-/// The agent-jump bar: a label character, or leaving (Esc, Ctrl+;). Keys with Cmd, Ctrl or Alt
-/// are ignored, as the mod ignores them. The mod reads the typed character, so Shift+1 is `!`
-/// (its other spelling), never row 1; a shifted letter is the letter.
 fn jump_key(chord: Chord) -> Option<Action> {
     match (chord.key, chord.mods) {
         (Key::Escape, _) => Some(Action::Popup(PopupAction::Close)),
@@ -429,8 +345,6 @@ fn jump_key(chord: Chord) -> Option<Action> {
     }
 }
 
-/// What a key does in copy mode before the Vim grammar reads it: Cmd+C copies and leaves, as
-/// `y` does (`feature-inventory.md` §22).
 pub fn copy_key(chord: Chord) -> Option<Action> {
     match (chord.key, chord.mods) {
         (Key::Char('c'), CMD) => Some(Action::Copy(CopyAction::Yank)),
@@ -438,9 +352,6 @@ pub fn copy_key(chord: Chord) -> Option<Action> {
     }
 }
 
-/// A press as copy mode's grammar reads it: the character it typed (`G` for Shift+G, `$` for
-/// Shift+4), Ctrl with a letter, or a named key. `None` for a chord with Cmd or Alt, and other
-/// keys copy mode doesn't read; those go to the window's own bindings.
 pub fn vim_key(press: Press) -> Option<copy_mode::Key> {
     use copy_mode::Key as V;
     if let Some(Chord {
@@ -480,8 +391,6 @@ pub fn vim_key(press: Press) -> Option<copy_mode::Key> {
     })
 }
 
-/// The character Shift makes of a key on a US layout, for a press that came without its typed
-/// spelling (a letter's capital always does).
 fn shifted(c: char) -> char {
     const PLAIN: &str = "`1234567890-=[]\\;',./";
     const SHIFTED: &str = "~!@#$%^&*()_+{}|:\"<>?";
@@ -491,7 +400,6 @@ fn shifted(c: char) -> char {
     }
 }
 
-/// The keys a named copy-mode command (the key file's `copy_mode.<name>`) stands for.
 pub fn copy_keys(action: CopyAction) -> &'static [copy_mode::Key] {
     use CopyAction as C;
     use copy_mode::Key as V;
@@ -500,7 +408,6 @@ pub fn copy_keys(action: CopyAction) -> &'static [copy_mode::Key] {
         C::Down => &[V::Char('j')],
         C::Up => &[V::Char('k')],
         C::Right => &[V::Char('l')],
-        // Home rather than `0`, which a count would take as a digit.
         C::LineStart => &[V::Home],
         C::FirstText => &[V::Char('^')],
         C::LineEnd => &[V::Char('$')],
@@ -521,9 +428,6 @@ pub fn copy_keys(action: CopyAction) -> &'static [copy_mode::Key] {
     }
 }
 
-/// Agent-jump labels for `count` rows: 1-9 and 0, then home-row letters; with more rows than
-/// single keys, every row past the tenth gets two letters, so no label begins another
-/// (`cfg/mods/eli-agents/jump.js` `jumpLabels`).
 pub fn jump_labels(count: usize) -> Vec<String> {
     const DIGITS: &str = "1234567890";
     const LETTERS: &str = "asdfghjklqwertyuiopzxcvbnm";
@@ -539,9 +443,6 @@ pub fn jump_labels(count: usize) -> Vec<String> {
     digits.chain(rest).take(count).collect()
 }
 
-/// What the agent-jump bar says after "JUMP" for `count` rows: the labels it takes, then Esc.
-/// Letters go a, s, d, f…, so a range like a–d would mislead: up to six are named, else it
-/// says "letters" or "two letters" (`cfg/mods/agent-jump/main.js` `render`).
 pub fn jump_hint(count: usize) -> String {
     if count == 0 {
         return "No agents to jump to · Esc".into();
@@ -639,12 +540,10 @@ mod tests {
                 popup_key(s, chord("k")),
                 Some(Action::Popup(PopupAction::Up))
             );
-            // Only the plain letters.
             for k in ["shift-j", "ctrl-k", "cmd-j", "alt-l"] {
                 assert_eq!(popup_key(s, chord(k)), None, "{k} in {s:?}");
             }
         }
-        // A confirm dialog's arrows do nothing, and so do its letters.
         let confirm = PopupState::Confirm(Confirm {
             title: String::new(),
             detail: String::new(),
@@ -654,7 +553,6 @@ mod tests {
         for k in ["h", "j", "k", "l"] {
             assert_eq!(popup_key(&confirm, chord(k)), None, "{k}");
         }
-        // The jump bar reads them as labels.
         let jump = PopupState::Jump(JumpPopup::default());
         assert_eq!(
             popup_key(&jump, chord("j")),
@@ -884,7 +782,6 @@ mod tests {
             Some(Action::Copy(CopyAction::Yank))
         );
         assert_eq!(copy_key(chord("y")), None, "the grammar reads y");
-        // Every named command stands for keys.
         for action in CopyAction::ALL {
             assert!(!copy_keys(action).is_empty(), "{action:?}");
         }

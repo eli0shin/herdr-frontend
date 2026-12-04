@@ -1,17 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The app's state and its one transition: [`Model::step`] takes an [`Event`] (core news, a
-//! key, a reply, the clock) or an [`Action`] and returns the [`Effects`] to carry out.
-//!
-//! After every step the model settles: it re-reads the machines' shown layouts, reconciles the
-//! view with them ([`View::reconcile`]), applies Eli's focus-after-close rule, feeds the jump
-//! list, marks what the person is looking at as seen (and shares it as `herdr.seen`), asks for
-//! the next document rounds, starts adoption and closed-pane lookups, and says when focus moved
-//! or the view needs saving.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -42,28 +28,16 @@ use crate::view::{Before, SeenRecord, View};
 use crate::which_key::{self, WhichKey};
 use crate::world::{SpaceExt, World, tab_name};
 
-/// Eli's label on the review terminal (`feature-inventory.md` §13, [`crate::review`]): its tab
-/// stays out of the tab bar and tab keys.
 pub const REVIEW_LABEL: &str = "dotfiles.review";
-/// Eli's Neovim bridge label (§5): Ctrl+H/J/K/L go through Neovim first where it is set. Its
-/// value is the Neovim's RPC server (`v:servername`).
 pub const EDITOR_LABEL: &str = "dotfiles.navigator.editor";
-/// Neovim's request to move to the next pane, written at a window edge: `<n>:<n>:<direction>`,
-/// unique on every press (`dot/home/.config/nvim/lua/herdr-app-navigator.lua`).
 pub const NAVIGATOR_LABEL: &str = "dotfiles.navigator";
-/// How long `nvim --remote-send` may take before the move counts as failed, in seconds
-/// (`cfg/mods/navigator-status/navigation.js`).
 pub const NAVIGATE_TIMEOUT: f64 = 2.0;
-/// How long a machine whose layout call failed waits before reading again, in seconds.
 pub const RETRY: f64 = 2.0;
 
-/// One input to [`Model::step`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
     Event(Event),
     Action(Action),
-    /// A `do` command from the control socket (`docs/cli.md`), answered with
-    /// [`Effect::Answer`].
     Control(Call),
 }
 
@@ -85,25 +59,16 @@ impl From<Call> for Input {
     }
 }
 
-/// What changed among the core's terminals, built from a supervisor batch
-/// ([`TerminalUpdate::from_changes`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerminalUpdate {
-    /// A fresh snapshot replaced everything: `terminals` is every terminal, and every layout is
-    /// read again.
     pub resynced: bool,
-    /// Terminals added or changed (all of them when `resynced`).
     pub terminals: Vec<Terminal>,
     pub removed: Vec<String>,
-    /// `herdr-app` document versions announced, per machine.
     pub docs: Vec<(Option<String>, u64)>,
-    /// The highest `herdr.seen` that went by per terminal ([`Changes::seen`]), so this screen
-    /// knows which of its seen writes landed.
     pub seen: BTreeMap<String, u64>,
 }
 
 impl TerminalUpdate {
-    /// The update for one batch of [`Changes`] applied to `set`.
     pub fn from_changes(changes: &Changes, set: &TerminalSet) -> TerminalUpdate {
         let terminals = if changes.resynced {
             set.iter().cloned().collect()
@@ -130,31 +95,21 @@ impl TerminalUpdate {
     }
 }
 
-/// News for the model.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// An [`Effect::WakeAt`] came due (timers are events). The time is [`Model::step`]'s.
     Tick,
-    /// A key press. `terminal`: a terminal pane's grid has the keyboard.
     Key {
         press: Press,
         terminal: bool,
     },
-    /// The modifier keys held now changed (Rune's `on_modifiers`; none once the window loses
-    /// focus). Held alone for [`which_key::HOLD_DELAY`], they show the which-key popup.
-    /// `terminal`: as for [`Event::Key`].
     Modifiers {
         mods: Mods,
         terminal: bool,
     },
-    /// A new connection is up (its snapshot follows as a resynced [`Event::Terminals`]).
     Connected,
-    /// The connection dropped.
     Lost,
     Terminals(TerminalUpdate),
-    /// `machine.list`.
     Machines(Vec<MachineView>),
-    /// Who the connected core is (`hello.core`): a record's `parent` may name this machine by it.
     Core(CoreInfo),
     DocRead {
         machine: Option<String>,
@@ -164,49 +119,34 @@ pub enum Event {
         machine: Option<String>,
         result: Result<DocSetResult, RpcError>,
     },
-    /// The reply to an [`Effect::Call`]. Run, get, kill and keep all answer with a terminal
-    /// record (for `terminal.run`, the `RunResult`'s).
     Reply {
         token: Token,
         result: Result<Box<Terminal>, RpcError>,
     },
-    /// The reply to an [`Effect::Call`] of [`Request::Exec`].
     Executed {
         token: Token,
         result: Result<ExecResult, RpcError>,
     },
-    /// The reply to an [`Effect::Call`] of [`Request::Read`].
     Read {
         token: Token,
         result: Result<ReadResult, RpcError>,
     },
-    /// A pane's attach stream ended.
     StreamClosed {
         address: String,
         reason: CloseReason,
     },
-    /// The window became the foreground window, or stopped being it.
     WindowActive(bool),
-    /// The tab area and the split gap, for pane directions.
     Geometry(Geometry),
-    /// The Agents list's shown rows (for numbers and jump labels) and its navigation order (rows
-    /// plus every worker).
     AgentOrder {
         rows: Vec<String>,
         order: Vec<String>,
     },
-    /// Copy mode's yank in this terminal copied text: copy mode ends. A yank that copies
-    /// nothing sends no event, and copy mode goes on.
     CopyYanked(String),
-    /// How many rows the open list popup shows now.
     PopupRows(usize),
-    /// Where the open list popup's cursor goes: where it starts when it opens or its query
-    /// changes, or the row a click picked.
     PopupCursor(usize),
 }
 
 impl Event {
-    /// A key press with one spelling.
     pub fn key(press: impl Into<Press>, terminal: bool) -> Event {
         Event::Key {
             press: press.into(),
@@ -215,8 +155,6 @@ impl Event {
     }
 }
 
-/// A launch waiting for `terminal.run`: the ids are made before the call, the pane goes in the
-/// layout after it (never an address before `terminal.run` returned it).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Launch {
     Space {
@@ -226,13 +164,11 @@ pub(crate) enum Launch {
         tab: String,
         tab_name: String,
         pane: String,
-        /// Show it once placed (`space.new {focus: false}` leaves the shown space shown).
         focus: bool,
     },
     Tab {
         space: String,
         tab: String,
-        /// Its name; empty: called by its number.
         name: String,
         pane: String,
         after: Option<String>,
@@ -245,74 +181,55 @@ pub(crate) enum Launch {
     },
 }
 
-/// A call whose reply the model waits for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Pending {
     Launch {
         machine: Option<String>,
         launch: Launch,
-        /// The control call waiting for it.
         answer: Option<CallId>,
     },
     Adopt(Orphan),
-    /// A `terminal.kill` of a terminal this screen is ending ([`Model::closing`]).
     Kill(String),
     CheckClosed {
         pane: String,
         address: String,
     },
-    /// The peek's "↗ keep" giving `address` a pane: its labels, then `keep`, then the tab
-    /// `tab` with pane `pane` in `space` (`app:src/window.rs` `keep_terminal`).
     Keep(crate::peek::Keep),
-    /// Ctrl+H/J/K/L handed to the Neovim in `address`, focused in `pane` of `tab` then.
     Navigate {
         address: String,
         pane: String,
         tab: Option<String>,
         direction: Direction,
     },
-    /// One of the new-space picker's lookups, for its `opening`th opening.
     Folders {
         opening: u64,
         lookup: folders::Lookup,
     },
-    /// "Send back to <parent>": its labels are cleared (`labelled` once that answered), then
-    /// keep is turned off, then its pane goes (`cfg/AGENTS.md`: `terminal.park`).
     Park {
         pane: String,
         terminal: String,
         labelled: bool,
     },
-    /// A `herdr.seen` write; one that fails is tried again after the core's next news.
     Seen(SeenWrite),
-    /// The `herdr.owner` write naming this window when it took the terminal's size
-    /// ([`Model::claim`]).
     Owner(String),
-    /// A Cmd-clicked path being looked up on its pane's machine ([`crate::links`]).
     Link {
         pane: String,
         local: bool,
         lookup: crate::links::Lookup,
     },
-    /// The last lines of a terminal this screen started that exited with `code` right away,
-    /// for the "Terminal failed to start" notice.
     LaunchFailed {
         code: i32,
     },
-    /// A folder's checkout being looked up for the terminals there ([`crate::checkouts`]).
     Checkout {
         cwd: String,
         terminals: Vec<String>,
     },
-    /// A dead-space sweep checking `paths`, the folders of the spaces `before` that qualified
-    /// when it started ([`crate::dead_spaces`]).
     DeadSpaces {
         before: BTreeMap<String, Candidate>,
         paths: Vec<String>,
     },
 }
 
-/// herdr-frontend's state.
 #[derive(Clone, Debug)]
 pub struct Model {
     pub(crate) world: World,
@@ -320,81 +237,45 @@ pub struct Model {
     pub(crate) mode: Mode,
     pub(crate) keymap: Keymap,
     pub(crate) attention: Attention,
-    /// What this screen shares as `herdr.seen`.
     pub(crate) seen: SeenTracker,
-    /// Terminals whose seen write failed: tried again after the core's next news, not in the
-    /// failure's own step, so a write that keeps failing can't loop.
     pub(crate) seen_failed: BTreeSet<String>,
-    /// Saved attention not yet matched to a listed agent.
     pub(crate) seen_restore: BTreeMap<String, SeenRecord>,
     pub(crate) home: String,
     pub(crate) now: f64,
     pub(crate) connected: bool,
-    /// A full listing arrived on this connection.
     pub(crate) listed: bool,
     pub(crate) window_active: bool,
     pub(crate) geometry: Geometry,
     pub(crate) published_rows: Option<Vec<String>>,
     pub(crate) published_order: Option<Vec<String>>,
-    /// Focused panes, most recent last, for `pane.go`.
     pub(crate) pane_history: Vec<String>,
-    /// The shown tab's terminals that carry [`labels::CLOSE_TO`], in pane order, with the
-    /// terminal each names, qualified. A terminal that left the core keeps its entry while its
-    /// pane stays, so closing goes there however the batch orders the tab and its terminals.
     pub(crate) close_to: Vec<(String, String)>,
-    /// The terminal the peek overlay shows (`feature-inventory.md` §15). It has the keyboard
-    /// while no popup does; the focused pane stays focused behind it.
     pub(crate) peek: Option<String>,
-    /// The terminal `cmd-r` came to the review from, to go back to (§13).
     pub(crate) review_back: Option<String>,
-    /// A `machine.list` arrived: a machine the world doesn't have is gone, not unknown yet.
     pub(crate) machines_listed: bool,
-    /// This computer's login shell (`$SHELL`), which a tab's program runs in ([`crate::shell`]).
     pub(crate) shell: String,
-    /// What the core's own machine is called where machines are listed: the machine's name in
-    /// the iOS app, where nothing runs on the device; `None` is "This computer".
     pub(crate) local_name: Option<String>,
-    /// Each live terminal's last [`NAVIGATOR_LABEL`], so a request is acted on once.
     pub(crate) navigator: BTreeMap<String, Option<String>>,
-    /// This window's id, its `herdr.owner` writes and the link requests it has seen
-    /// ([`crate::owner`]).
     pub(crate) owner: Owner,
     next_token: u64,
     pub(crate) pending: BTreeMap<Token, Pending>,
-    /// Terminals with an adoption or closed-pane lookup under way.
     pub(crate) busy: BTreeSet<String>,
-    /// Terminals a lookup said are still there, until they show up live again.
     pub(crate) not_closed: BTreeSet<String>,
-    /// Terminals this screen is ending, and whether the core answered their kill. Until they
-    /// leave the live list they are never adopted: a closed space's terminals keep its
-    /// `herdr.space` label, and would bring it back (`app:src/window.rs` `closing_terminals`).
     pub(crate) closing: BTreeMap<String, bool>,
-    /// Terminals this screen started, and when.
     pub(crate) births: BTreeMap<String, f64>,
-    /// Machines that may wait before their next layout round, until when.
     pub(crate) retry_at: BTreeMap<Option<String>, f64>,
-    /// Something that may need adoption or closed-pane lookups changed.
     pub(crate) scan: bool,
-    /// The new-space folder picker's folders, from its latest opening.
     pub(crate) new_space: Option<NewSpace>,
-    /// How many times the new-space picker has opened.
     pub(crate) openings: u64,
-    /// Each live terminal's last checkout lookup ([`crate::checkouts`]).
     pub(crate) checks: BTreeMap<String, Check>,
-    /// Whether the shell or an agent is in front of a terminal, from the app's program table.
     pub(crate) front: Front,
-    /// The fallback lookup the model last asked to be woken for.
     checks_due: Option<f64>,
-    /// The dead-space sweep's suspects and schedule.
     pub(crate) dead_spaces: DeadSpaces,
     last_focus: Option<Focus>,
     last_saved: View,
-    /// Modifiers held alone, for the which-key popup ([`Model::which_key`]).
     held: Option<Held>,
 }
 
-/// Modifiers held with no key since `since` (the app clock): at `since` +
-/// [`which_key::HOLD_DELAY`] the which-key popup shows their keys.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Held {
     mods: Mods,
@@ -409,13 +290,10 @@ impl Held {
 }
 
 impl Model {
-    /// A model with no saved view. `home` is the home folder: a new space's folder when there's
-    /// no other, and `~` in names.
     pub fn new(home: impl Into<String>) -> Model {
         Model::with_view(home, View::default())
     }
 
-    /// A model restoring a saved view (read with [`View::from_json`]).
     pub fn with_view(home: impl Into<String>, mut view: View) -> Model {
         let seen_restore = std::mem::take(&mut view.seen);
         let mut last_saved = view.clone();
@@ -466,35 +344,24 @@ impl Model {
         }
     }
 
-    /// What the core's own machine is called where machines are listed, in place of "This
-    /// computer" (the iOS app's connected machine).
     pub fn set_local_name(&mut self, name: Option<String>) {
         self.local_name = name;
     }
 
-    /// Whether terminal `address` runs on this device: on the core's own machine, and the core
-    /// on this device. In the iOS app ([`Model::set_local_name`]) nothing does: its core is
-    /// always another machine's.
     pub fn runs_here(&self, address: &str) -> bool {
         machine_of(address).is_none() && self.local_name.is_none()
     }
 
-    /// The core's own machine's name where machines are listed: "This computer" unless
-    /// [`Model::set_local_name`] named it.
     pub fn local_name(&self) -> &str {
         self.local_name
             .as_deref()
             .unwrap_or(crate::machines::THIS_COMPUTER)
     }
 
-    /// This computer's login shell (`$SHELL`; `/bin/sh` until set).
     pub fn set_shell(&mut self, shell: impl Into<String>) {
         self.shell = shell.into();
     }
 
-    /// Seconds between dead-space sweeps, in place of [`dead_spaces::SWEEP_EVERY`]: the
-    /// end-to-end harness's, so a scenario sees a deleted folder's space close in seconds. A
-    /// space still closes only when found dead on two sweeps in a row.
     pub fn set_dead_space_sweep(&mut self, every: f64) {
         self.dead_spaces.every = every;
     }
@@ -503,8 +370,6 @@ impl Model {
         self.keymap = keymap;
     }
 
-    /// How to tell the shell or an agent in front of a terminal from another program, whose end
-    /// (a checkout, a commit) has its folder's checkout looked up again ([`crate::checkouts`]).
     pub fn set_front(&mut self, front: Front) {
         self.front = front;
     }
@@ -525,9 +390,6 @@ impl Model {
         &self.keymap
     }
 
-    /// The which-key popup, when it shows: a prefix's next keys at once, else the keys of the
-    /// modifiers held alone for [`which_key::HOLD_DELAY`] (the open popup's or copy mode's own
-    /// section while one is open). `None` when it doesn't show or would list nothing.
     pub fn which_key(&self) -> Option<WhichKey> {
         let popup = match &self.mode {
             Mode::Prefix { keys, terminal, .. } => Some(which_key::prefix(
@@ -544,12 +406,6 @@ impl Model {
             .filter(|w| !w.rows.is_empty())
     }
 
-    /// The which-key popup for modifiers armed on iOS's key bar, which apply to the next key
-    /// (`docs/ios.md` "Key bar"): at once, with no delay. A prefix part-way through, or the bar's
-    /// ⌃G armed (it sends ctrl-g before the next key, outside popups and copy mode), lists the
-    /// keys that can follow it held with exactly the armed modifiers
-    /// ([`which_key::prefix_armed`]). Else held hardware modifiers ([`Model::which_key`]) come
-    /// first, then Cmd, Ctrl or Alt armed show their keys as holding them does.
     pub fn which_key_armed(&self, mods: Mods, prefix: bool, terminal: bool) -> Option<WhichKey> {
         let ctrl_g = Press::new(Chord::ctrl('g'));
         let popup = match &self.mode {
@@ -573,8 +429,6 @@ impl Model {
         Some(self.review_which_key(popup)).filter(|w| !w.rows.is_empty())
     }
 
-    /// Where held modifiers' keys come from: the open popup's or copy mode's own section, else
-    /// the keys outside them.
     fn held_contexts(&self, terminal: bool) -> &'static [Context] {
         match self.mode {
             Mode::Popup(_) => &[Context::Popup],
@@ -583,8 +437,6 @@ impl Model {
         }
     }
 
-    /// The modifiers held alone long enough to show their keys, and whether a terminal had the
-    /// keyboard: what [`Model::which_key`] lists them from outside a prefix.
     pub fn held_shown(&self) -> Option<(Mods, bool)> {
         self.held
             .filter(|h| self.now >= h.due())
@@ -599,7 +451,6 @@ impl Model {
         self.now
     }
 
-    /// Connected, with the core's full listing in: what's missing from the terminals is gone.
     pub fn listed(&self) -> bool {
         self.connected && self.listed
     }
@@ -612,8 +463,6 @@ impl Model {
         &self.geometry
     }
 
-    /// The new-space folder picker's machine and folders, from its latest opening (a pick is
-    /// resolved after the picker closed).
     pub fn folder_picker(&self) -> Option<&NewSpace> {
         self.new_space.as_ref()
     }
@@ -626,46 +475,31 @@ impl Model {
         self.view.shown_tab(&self.world)
     }
 
-    /// The focused pane of the tab on screen.
     pub fn focused_pane(&self) -> Option<String> {
         self.view.focused(&self.world)
     }
 
-    /// The terminal in the focused pane.
     pub fn focused_terminal(&self) -> Option<&str> {
         let pane = self.focused_pane()?;
         self.world.address_of(&pane)
     }
 
-    /// The panes on screen and where they sit (only the zoomed one when zoomed).
     pub fn pane_rects(&self) -> Vec<(String, Rect)> {
         self.pane_rects_in(&self.geometry)
     }
 
-    /// [`Model::pane_rects`] in `geometry` rather than the model's own: where the panes will sit
-    /// once the model has it, as a view that knows the tab area's new size first draws them.
     pub fn pane_rects_in(&self, geometry: &Geometry) -> Vec<(String, Rect)> {
         self.shown_tab()
             .map(|tab| geometry::blocks(self.view.shown_root(tab), geometry))
             .unwrap_or_default()
     }
 
-    /// The split gaps down the column of the shown tab's panes that has the most of them, as
-    /// laid out (only the zoomed pane's when zoomed): its panes but the top one are whole rows,
-    /// and the top one takes what the gaps and their rows leave ([`geometry::gaps_along`]).
     pub fn column_gaps(&self) -> usize {
         self.shown_tab().map_or(0, |tab| {
             geometry::gaps_along(self.view.shown_root(tab), herdr_shared::Axis::Column)
         })
     }
 
-    /// Where the pane the launch made by call `token` places will sit in the tab area, so its
-    /// terminal can start at that pane's grid: a new space's or tab's one pane fills the area,
-    /// and a split's new pane takes the place the split gives it, laid out as
-    /// [`Model::pane_rects`] will lay it out (the split shows its tab unzoomed). `area` is the
-    /// tab area a tab with that many split gaps down its column ([`Model::column_gaps`]) has:
-    /// the window lends the tab's panes a row by it. `None` for any other call, or a split
-    /// whose target has gone.
     pub fn launch_rect(&self, token: Token, area: impl Fn(usize) -> Rect) -> Option<Rect> {
         let Some(Pending::Launch { launch, .. }) = self.pending.get(&token) else {
             return None;
@@ -695,13 +529,10 @@ impl Model {
         }
     }
 
-    /// The terminal the keyboard types into: the peeked one while the peek is open, else the
-    /// focused pane's. Terminal commands (copy, paste, `send:`) and copy mode go to it.
     pub fn keyboard_terminal(&self) -> Option<&str> {
         self.peek.as_deref().or_else(|| self.focused_terminal())
     }
 
-    /// Terminals drawn on screen now: the shown tab's, and the peeked one.
     pub fn visible_terminals(&self) -> Vec<String> {
         let mut shown = self
             .shown_tab()
@@ -715,15 +546,12 @@ impl Model {
         shown
     }
 
-    /// A tab the tab bar and tab keys leave out: one with an agent's terminal, or the review's
-    /// (`cfg/mods/eli-tabs/main.js:55-60`, `navigator-status/tab-order.js`).
     pub fn is_hidden_tab(&self, tab: &Tab) -> bool {
         tab.root.addresses().iter().any(|a| {
             self.world.is_agent(a) || self.world.terminal(a).is_some_and(crate::review::is_review)
         })
     }
 
-    /// The tabs the bar shows in a space, in order (`visibleTabs`).
     pub fn shown_tabs<'a>(&'a self, space: &'a Space) -> Vec<&'a Tab> {
         space
             .tabs
@@ -732,8 +560,6 @@ impl Model {
             .collect()
     }
 
-    /// The agents in navigation order: the Agents list's published order, then agents it leaves
-    /// out in layout order. Before the list publishes one, layout order.
     pub fn agent_order(&self) -> Vec<String> {
         let placed: Vec<String> = self
             .world
@@ -757,11 +583,8 @@ impl Model {
         out
     }
 
-    /// The top of `address`'s chain of live parents: the agent a sub-agent belongs to, where
-    /// `agent.next` and `agent.prev` step from when it has focus (Herdr app's `root_agent`).
     pub(crate) fn root_agent(&self, address: &str) -> String {
         let mut at = address;
-        // A cycle of parents ends.
         for _ in 0..32 {
             let parent = self
                 .world
@@ -776,8 +599,6 @@ impl Model {
         at.to_owned()
     }
 
-    /// The Agents list's rows, for row numbers and jump labels: as published, minus agents gone
-    /// since; before the list publishes, [`Model::agent_order`].
     pub fn agent_rows(&self) -> Vec<String> {
         match &self.published_rows {
             Some(rows) => rows
@@ -789,7 +610,6 @@ impl Model {
         }
     }
 
-    /// The view to save: this screen's choices plus every agent's attention.
     pub fn saved_view(&self) -> View {
         let mut view = self.view.clone();
         view.jumps = Default::default();
@@ -810,9 +630,6 @@ impl Model {
         view
     }
 
-    /// The one transition. `now` is the app clock in seconds (Rune's `Tx::clock`), read when
-    /// the input arrived: every deadline (the jump list's dwell, retries)
-    /// is measured against it, so it comes with every input. It never runs backwards.
     pub fn step(&mut self, now: f64, input: impl Into<Input>) -> Effects {
         self.now = self.now.max(now);
         let before = self.before();
@@ -857,7 +674,6 @@ impl Model {
         before
     }
 
-    /// Takes an edit to a machine's layout; it shows at once. False when it didn't apply.
     pub(crate) fn edit(&mut self, intent: Intent, fx: &mut Effects) -> bool {
         let machine = intent_machine(&intent).map(str::to_owned);
         let Some(m) = self.world.machine_mut(machine.as_deref()) else {
@@ -876,9 +692,6 @@ impl Model {
         }
     }
 
-    /// Whether a machine's layout can take an edit now; when not, says so. A terminal started
-    /// for a layout that can't take its pane would be left kept and pane-less, so a launch asks
-    /// first (`app:src/window.rs` `require_document`).
     pub(crate) fn layout_ready(&self, machine: Option<&str>, fx: &mut Effects) -> bool {
         if self.world.machine(machine).is_none() {
             return false;
@@ -892,17 +705,12 @@ impl Model {
         }
     }
 
-    /// The toast for a machine's layout that can't take an edit now; `None` when it can, or
-    /// when there is no such machine.
     fn refused_on(&self, machine: Option<&str>) -> Option<Toast> {
         let m = self.world.machine(machine)?;
         (*m.mirror.layout() != Layout::Ready)
             .then(|| self.login_or(machine, unavailable(m.mirror.layout())))
     }
 
-    /// `toast` about something that failed on `machine`, unless that machine needs a login: then
-    /// the login card that says what to run, with Copy (Herdr app's failed New space toast, as
-    /// `eli-toast` draws it).
     pub(crate) fn login_or(&self, machine: Option<&str>, toast: Toast) -> Toast {
         let needs_login = self
             .world
@@ -915,16 +723,10 @@ impl Model {
         }
     }
 
-    /// Why the layout holding `id` (a node, tab or space) can't take an edit now, as the toast
-    /// that says so; `None` when it can, or when no machine holds it. A gesture that edits as it
-    /// goes (a divider drag) asks once, on press, as Herdr app's `require_document` does, instead
-    /// of a toast for every move.
     pub fn edit_refused(&self, id: &str) -> Option<Toast> {
         self.refused_on(machine_of(id))
     }
 
-    /// Ends terminals (`close_targets`: on cores 0.1.13 and later, which this client requires,
-    /// only these; the core ends their `die_with_parent` children).
     pub(crate) fn kill(&mut self, addresses: Vec<String>, fx: &mut Effects) {
         let world = &self.world;
         let targets = closed::close_targets(
@@ -946,9 +748,6 @@ impl Model {
         }
     }
 
-    /// Starts a terminal for a pane on `machine`, in `folder`, labeled for its space and tab,
-    /// running `argv` (empty: the core's default shell). `answer`: the control call to answer
-    /// once the pane is placed (or the launch failed).
     pub(crate) fn launch(
         &mut self,
         machine: Option<String>,
@@ -1006,10 +805,7 @@ impl Model {
         );
     }
 
-    /// The connection dropped or came back: launches under way may never be answered, so their
-    /// control calls get an error now.
     fn drop_answers(&mut self, fx: &mut Effects) {
-        // The folder picker stops waiting for lookups that may never answer.
         if let Some(ns) = &mut self.new_space {
             ns.waiting.clear();
         }
@@ -1024,9 +820,6 @@ impl Model {
 
     fn event(&mut self, event: Event, fx: &mut Effects) {
         match event {
-            // The clock already moved. The app keeps only the earliest wake-up and forgets it
-            // once it fires, so the next deadline still ahead is asked for again: a repo's
-            // fallback lookup (when the model settles), the sweep, a layout retry.
             Event::Tick => {
                 self.checks_due = None;
                 let next = self
@@ -1042,8 +835,6 @@ impl Model {
                 }
             }
             Event::Key { press, terminal } => {
-                // A key while modifiers are held hides their popup, and holding on shows it
-                // again after the delay: a quick Ctrl+C never shows it.
                 if let Some(held) = &mut self.held {
                     held.since = self.now;
                     fx.push(Effect::WakeAt(held.due()));
@@ -1058,13 +849,9 @@ impl Model {
                 self.drop_answers(fx);
                 self.pending.clear();
                 self.busy.clear();
-                // Kills under way may never be answered; the new listing says what still runs.
                 self.closing.clear();
-                // Seen writes under way may never be answered: the new listing decides, and
-                // what is on screen is looked at again.
                 self.seen = SeenTracker::default();
                 self.seen_failed.clear();
-                // Lookups under way may never be answered: every folder is looked up again.
                 self.checks.clear();
                 self.checks_due = None;
                 for (_, m) in self.world.machines_mut() {
@@ -1124,8 +911,6 @@ impl Model {
             }
             Event::WindowActive(active) => {
                 self.window_active = active;
-                // Keys held as the window goes to the background are let go there: an iPad's
-                // host sends no release for a Cmd held through Cmd-Tab.
                 if !active {
                     self.held = None;
                 }
@@ -1157,9 +942,6 @@ impl Model {
         }
     }
 
-    /// A finished layout round: pace a machine whose calls fail. It says nothing: edits another
-    /// screen's write overtook just give way to its layout, and a layout that can't take an edit
-    /// says so when one is made (`edit`, `layout_ready`).
     fn reported(&mut self, machine: Option<String>, fx: &mut Effects) {
         self.scan = true;
         let failing = self
@@ -1210,7 +992,6 @@ impl Model {
         self.navigator_requests(update.resynced);
         self.open_requests(update.resynced, fx);
 
-        // Attention: statuses and turns, what is on screen, and the alerts they raise.
         let visible: BTreeSet<String> = if self.window_active {
             self.visible_terminals().into_iter().collect()
         } else {
@@ -1224,7 +1005,6 @@ impl Model {
             seen_turn: tracker.seen_turn(t),
         });
         let raises = self.attention.update(seen);
-        // Saved attention applies once its agent is listed with the same word.
         let restore = std::mem::take(&mut self.seen_restore);
         for (address, record) in restore {
             if let Some(agent) = self.attention.get_mut(&address) {
@@ -1236,7 +1016,6 @@ impl Model {
             }
         }
         for raise in raises {
-            // An alert brings a settled tab back, toast or not.
             if let Some(tab) = self
                 .world
                 .pane_of(&raise.terminal)
@@ -1249,10 +1028,6 @@ impl Model {
         }
     }
 
-    /// The toast an alert shows (`app:src/window.rs` `alert`), or `None` when the person is
-    /// looking at that agent. Titled "<name> needs you" (an error) or "<name> finished", with
-    /// "<space> / <tab>" below, and a click goes to the agent. The name is the terminal's own,
-    /// else `program_name` of its status's `app`, else "An agent".
     pub fn alert_toast(
         &self,
         raise: &Raise,
@@ -1273,7 +1048,6 @@ impl Model {
                     .map(program_name)
             })
             .unwrap_or_else(|| "An agent".to_owned());
-        // Only an agent in a pane alerts (never a sub-agent), so its pane says where it is.
         let world = &self.world;
         let place = world.pane_of(&raise.terminal).and_then(|pane| {
             let (space, tab) = (world.space_of(&pane)?, world.tab_of(&pane)?);
@@ -1293,7 +1067,6 @@ impl Model {
         )
     }
 
-    /// Whether the machine an id belongs to is reachable now.
     fn reachable_for(&self, id: &str) -> bool {
         self.world
             .machine(machine_of(id))
@@ -1322,8 +1095,6 @@ impl Model {
                     fx.push(Effect::Toast(toast));
                 }
             },
-            // Answered, it stays out of adoption until it leaves the live list; a kill that
-            // failed leaves the terminal running, free to be placed again.
             Pending::Kill(address) => match result {
                 Ok(_) if self.world.is_live(&address) => {
                     self.closing.insert(address, true);
@@ -1353,8 +1124,6 @@ impl Model {
                 }
                 let folder = adoption::folder(Some(&record), None, &self.home);
                 let after = self.view.spaces.get(&orphan.space).cloned();
-                // A program that opens a tab in the shown space (review's Diff and Review tabs)
-                // opens it from the tab shown: closing it goes back there.
                 let opener = after.clone().filter(|_| {
                     self.active_space().map(|s| s.id.as_str()) == Some(orphan.space.as_str())
                 });
@@ -1433,7 +1202,6 @@ impl Model {
             }
             Pending::Keep(keep) => self.kept(keep, result, fx),
             Pending::Owner(address) => self.claimed(token, &address, result.is_ok()),
-            // Exec calls answer with `Event::Executed`.
             Pending::Navigate { .. }
             | Pending::Folders { .. }
             | Pending::Link { .. }
@@ -1443,8 +1211,6 @@ impl Model {
         }
     }
 
-    /// A `machine.exec` came back: the Neovim navigation, the new-space folder lookup, the link
-    /// lookup or the checkout lookup it was for.
     fn executed(&mut self, token: Token, result: Result<ExecResult, RpcError>, fx: &mut Effects) {
         let Some(pending) = self.pending.remove(&token) else {
             return;
@@ -1457,7 +1223,6 @@ impl Model {
                 direction,
             } => self.navigated(address, pane, tab, direction, result, fx),
             Pending::Folders { opening, lookup } => {
-                // What it printed when it exited 0, else nothing (`new-space/main.js` `output`).
                 let output = match &result {
                     Ok(r) if r.succeeded() => r.stdout_text(),
                     _ => String::new(),
@@ -1488,9 +1253,6 @@ impl Model {
         }
     }
 
-    /// A terminal ended (`reason`, started at `created`): when this screen started it and it
-    /// exited failing within two seconds, its last lines are read for a "Terminal failed to
-    /// start" notice (`app:src/window.rs` `notify_launch_failure`). Told once per terminal.
     fn launch_failed(
         &mut self,
         address: &str,
@@ -1501,7 +1263,6 @@ impl Model {
         let Some(born) = self.births.remove(address) else {
             return;
         };
-        // From the core's times, else (no record left) from when this screen started it.
         let ran = closed::ran_for(reason, created)
             .or_else(|| Duration::try_from_secs_f64(self.now - born).ok());
         let Some(code) = closed::launch_failure(reason, ran) else {
@@ -1519,10 +1280,6 @@ impl Model {
         );
     }
 
-    /// Every [`dead_spaces::SWEEP_EVERY`] seconds ([`Model::set_dead_space_sweep`]) once listed,
-    /// checks the folders of the spaces that qualify, one sweep at a time
-    /// (`cfg/mods/navigator-status/dead-spaces.js` `sweep`). The first sweep is one interval after
-    /// the first listing.
     fn sweep_dead_spaces(&mut self, fx: &mut Effects) {
         let sweep = match self.dead_spaces.due {
             Some(due) if self.now < due => return,
@@ -1536,7 +1293,6 @@ impl Model {
             .pending
             .values()
             .any(|p| matches!(p, Pending::DeadSpaces { .. }));
-        // A layout that can't take the close would only say so on every sweep.
         if !sweep || sweeping || self.refused_on(None).is_some() {
             return;
         }
@@ -1554,8 +1310,6 @@ impl Model {
         );
     }
 
-    /// A sweep's folder check came back: the spaces dead on this sweep and the last one close,
-    /// each with an info toast. A failed check closes nothing and suspects no one new.
     fn swept(
         &mut self,
         before: BTreeMap<String, Candidate>,
@@ -1586,10 +1340,6 @@ impl Model {
         }
     }
 
-    /// Shares what the person is looking at as `herdr.seen` (`app:src/window.rs` `share_seen`):
-    /// the agents on screen while the window is in the foreground, once per turn while they stay
-    /// there, and only to raise the label. Each shows as seen at once, not after the core's echo.
-    /// One whose write just failed waits for the core's next news.
     fn share_seen(&mut self, fx: &mut Effects) {
         let looking: Vec<String> = if self.window_active {
             self.visible_terminals()
@@ -1619,10 +1369,6 @@ impl Model {
         }
     }
 
-    /// Looks up the checkout of each live terminal's folder whose answer could have changed, once
-    /// per machine and folder (`app:src/window.rs` `track_folders`). A terminal on a machine that
-    /// can't be reached now waits for it. The home folder on this machine is no checkout, without
-    /// asking.
     fn track_checkouts(&mut self, fx: &mut Effects) {
         let (world, checks) = (&self.world, &mut self.checks);
         checks.retain(|a, _| world.is_live(a));
@@ -1643,7 +1389,6 @@ impl Model {
                 }
                 continue;
             }
-            // A repo until git says otherwise.
             let repo = last.is_none_or(|l| l.cwd != cwd || l.repo);
             let check = Check {
                 at: self.now,
@@ -1673,8 +1418,6 @@ impl Model {
                 Some(Pending::Checkout { cwd, terminals }),
             );
         }
-        // Woken when the next repo's fallback comes due, while the window is in front. One already
-        // due waits for its machine.
         let now = self.now;
         let due = self
             .window_active
@@ -1694,8 +1437,6 @@ impl Model {
         }
     }
 
-    /// What git said about `cwd`, for the terminals still there (one that moved on meanwhile has
-    /// its own answer coming).
     fn checked(
         &mut self,
         cwd: &str,
@@ -1712,9 +1453,6 @@ impl Model {
         }
     }
 
-    /// `nvim --remote-send` came back (`cfg/mods/navigator-status/navigation.js` `navigate`):
-    /// Neovim took the key, or it couldn't run (an error toast), or the labeled Neovim is gone,
-    /// so its label is cleared and the pane moves, if focus hasn't moved meanwhile.
     fn navigated(
         &mut self,
         address: String,
@@ -1740,7 +1478,6 @@ impl Model {
             )));
             return;
         }
-        // Its Neovim died without releasing the terminal: forget it and move.
         self.call(
             fx,
             Request::Label(TerminalLabel {
@@ -1758,10 +1495,6 @@ impl Model {
         }
     }
 
-    /// Neovim asks for a pane move by writing a fresh [`NAVIGATOR_LABEL`] at a window edge. A
-    /// request is acted on once, only while its terminal is focused; every one is noted as seen
-    /// on arrival, so coming back to a terminal (or connecting again) never replays an old one
-    /// (`cfg/mods/navigator-status/navigation.js` `onTerminalsChanged`).
     fn navigator_requests(&mut self, resynced: bool) {
         let focused = self.focused_terminal().map(str::to_owned);
         let world = &self.world;
@@ -1823,10 +1556,7 @@ impl Model {
                 };
                 let placed = self.edit(intent, fx);
                 if placed {
-                    // Open again, it is no longer a recently closed space (`app:src/model.rs`
-                    // `insert_space`).
                     self.view.recent.retain(|r| r.name != name);
-                    // Unfocused, it waits behind the shown space (or shows, with none shown).
                     if focus {
                         self.view.select_tab(&self.world, &tab);
                     }
@@ -1901,7 +1631,6 @@ impl Model {
                 Lookup::Pending => self.wait_for_more(vec![press], terminal),
                 Lookup::Program | Lookup::None => fx.handled = false,
             },
-            // Esc cancels a sequence part-way through, and goes no further.
             Mode::Prefix { .. } if press.matches(&Chord::new(Key::Escape, Mods::default())) => {}
             Mode::Prefix { mut keys, .. } => {
                 keys.push(press);
@@ -1911,8 +1640,6 @@ impl Model {
                         self.run_key(action, fx);
                     }
                     Lookup::Pending => self.wait_for_more(keys, terminal),
-                    // An unbound Backspace goes back a level, as in which-key: to the keys
-                    // before the last one, or out of the prefix from its first.
                     Lookup::Program | Lookup::None
                         if press.matches(&Chord::plain(Key::Backspace)) =>
                     {
@@ -1921,20 +1648,15 @@ impl Model {
                             self.wait_for_more(keys, terminal);
                         }
                     }
-                    // An unbound sequence is dropped whole; none of it reaches the terminal (a
-                    // key file can't send a sequence to it).
                     Lookup::Program | Lookup::None => {}
                 }
             }
             Mode::Popup(state) => {
                 let jump = matches!(state, mode::PopupState::Jump(_));
-                // A list or a prompt passes other keys to its text field; the jump bar and
-                // confirm dialogs hold every key.
                 let typing = matches!(
                     state,
                     mode::PopupState::List(_) | mode::PopupState::Prompt(_)
                 );
-                // The key file's popup keys first, then the popup's own, then the window's.
                 let action = self
                     .bound(Context::Popup, press)
                     .or_else(|| press.first(|chord| mode::popup_key(&state, chord)));
@@ -1946,9 +1668,6 @@ impl Model {
             }
             Mode::Copy(state) => {
                 self.mode = Mode::Copy(state);
-                // The key file's copy keys, then Cmd+C, then the Vim grammar, then the
-                // window's one-key bindings. Copy mode holds the keyboard: no key reaches the
-                // terminal.
                 if let Some(action) = self
                     .bound(Context::Copy, press)
                     .or_else(|| press.first(mode::copy_key))
@@ -1968,9 +1687,6 @@ impl Model {
         }
     }
 
-    /// Runs a key's action. With the peek open, closing a tab or pane closes the peek instead,
-    /// not the terminal behind it (`app:src/window.rs` `run_key`). On the review, the machine
-    /// filter's key opens "Review on" ([`Model::review_key`]).
     fn run_key(&mut self, action: Action, fx: &mut Effects) {
         let action = match action {
             Action::TabClose | Action::PaneClose if self.peek.is_some() => Action::ClosePeek,
@@ -1979,7 +1695,6 @@ impl Model {
         self.run(action, fx);
     }
 
-    /// The action a single key runs in one context of the key file.
     fn bound(&self, context: Context, press: Press) -> Option<Action> {
         match self.keymap.lookup_in(&[context], &[press]) {
             Lookup::Action(action) => Some(action.clone()),
@@ -1987,9 +1702,6 @@ impl Model {
         }
     }
 
-    /// A one-key global binding, for a key an open overlay doesn't use: Herdr app runs the
-    /// window's keys over a dialog too. Closing a tab or pane closes the overlay (or leaves copy
-    /// mode) instead, not the terminal behind it (`app:src/window.rs` `run_key`).
     fn global_key(&self, press: Press) -> Option<Action> {
         match self.keymap.lookup_in(Context::normal(false), &[press]) {
             Lookup::Action(Action::TabClose | Action::PaneClose) => Some(match self.mode {
@@ -2001,14 +1713,10 @@ impl Model {
         }
     }
 
-    /// A sequence part-way through waits for its next key however long it takes.
     fn wait_for_more(&mut self, keys: Vec<Press>, terminal: bool) {
         self.mode = Mode::Prefix { keys, terminal };
     }
 
-    /// The held modifiers changed. Cmd, Ctrl or Alt held alone start the which-key delay; a
-    /// change while its popup shows switches it to the new combination at once; letting go of
-    /// them (or Shift alone) ends it.
     fn modifiers(&mut self, mods: Mods, terminal: bool, fx: &mut Effects) {
         if !which_key::shows_held(mods) {
             self.held = None;
@@ -2029,7 +1737,6 @@ impl Model {
         self.held = Some(held);
     }
 
-    /// Leaves whatever mode holds the keyboard.
     pub(crate) fn close_mode(&mut self, fx: &mut Effects) {
         if let Mode::Copy(copy) = std::mem::take(&mut self.mode) {
             fx.push(Effect::Terminal {
@@ -2046,11 +1753,9 @@ impl Model {
         }
         self.landed(before, fx);
         self.focus_requests(before);
-        // The peek closes when its terminal ends.
         if self.peek.as_ref().is_some_and(|a| !self.world.is_live(a)) {
             self.peek = None;
         }
-        // Copy mode ends when its terminal goes or loses the keyboard.
         if let Mode::Copy(copy) = &self.mode
             && (!self.world.is_live(&copy.address)
                 || self.keyboard_terminal() != Some(copy.address.as_str()))
@@ -2102,8 +1807,6 @@ impl Model {
         }
     }
 
-    /// Writes down the shown space, its selected tab and that tab's focused pane, so a layout
-    /// change elsewhere (a swap, a tab moved first) can't move what is shown through a fallback.
     fn pin(&mut self) {
         let Some(space) = self.view.active_space(&self.world) else {
             return;
@@ -2114,9 +1817,6 @@ impl Model {
         };
         let tab_id = tab.id.clone();
         let pane = self.view.focused_in(tab);
-        // A saved space on a machine not read yet stays chosen: it shows once its layout
-        // arrives (`app:src/mirror.rs` `View::apply_machine`). Meanwhile the fallback shows
-        // without being written down.
         let waiting = self
             .view
             .active
@@ -2136,13 +1836,6 @@ impl Model {
         }
     }
 
-    /// Closing the shown tab shows the nearest shown, unsettled tab to its left, else to its
-    /// right; closing an agent's tab focuses the next agent in the Agents order (wrapping, across
-    /// spaces), else a shown tab. Only for the shown space; a background close keeps the slot rule
-    /// (`cfg/mods/navigator-status/tab-close-focus.js`). Ahead of both, a tab a program opened
-    /// goes back to the tab it was opened from, hidden or not, while that is open and unsettled
-    /// ([`crate::view::TabView::opener`]): review's tabs return to the Review Queue however they
-    /// close.
     fn close_focus(&mut self, before: &Before) {
         let Some(space_id) = before.active.as_deref() else {
             return;
@@ -2203,10 +1896,6 @@ impl Model {
         }
     }
 
-    /// The tab shown in `before` went (closed, or its space removed) and one of its terminals
-    /// carried [`labels::CLOSE_TO`]: focuses the first named terminal still in a pane, showing
-    /// its tab and space, ahead of the opener and slot rules ([`Self::close_focus`]). True when
-    /// it did.
     fn close_to(&mut self, before: &Before) -> bool {
         let Some(closed) = before
             .active
@@ -2226,7 +1915,6 @@ impl Model {
             .is_some_and(|pane| self.view.focus_pane(world, &pane))
     }
 
-    /// Writes down where closing the shown tab goes ([`Self::close_to`]).
     fn record_close_to(&mut self) {
         let kept = std::mem::take(&mut self.close_to);
         let world = &self.world;
@@ -2252,10 +1940,6 @@ impl Model {
         self.close_to = record;
     }
 
-    /// A terminal known in `before` whose [`labels::FOCUS_FROM`] changed to name a terminal the
-    /// tab shown then holds: focuses the labelled terminal's pane, showing its tab and space.
-    /// `<terminal id>#<nonce>` lets a repeated request change the label. Shown anywhere else,
-    /// focus stays.
     fn focus_requests(&mut self, before: &Before) {
         let Some(shown) = before
             .active
@@ -2287,11 +1971,6 @@ impl Model {
         }
     }
 
-    /// Terminals that landed in a new tab since `before`, whichever client placed them: a tab a
-    /// read layout didn't have, the first tab of a new space included. [`labels::TAB_NAME`] names
-    /// a tab that landed unnamed, once, as a rename would. [`labels::FOCUS_FROM`] focuses the new
-    /// tab when the tab shown before holds the terminal it names, and the new tab goes back there
-    /// when it closes ([`crate::view::TabView::opener`]); shown anywhere else, focus stays.
     fn landed(&mut self, before: &Before, fx: &mut Effects) {
         let world = &self.world;
         let known: BTreeSet<&str> = before
@@ -2345,7 +2024,6 @@ impl Model {
         }
     }
 
-    /// Asks for each reachable machine's next layout round.
     fn pump(&mut self, fx: &mut Effects) {
         let now = self.now;
         for (key, m) in self.world.machines_mut() {
@@ -2361,8 +2039,6 @@ impl Model {
         }
     }
 
-    /// Looks up labeled terminals no pane shows (to adopt them), and panes whose terminal isn't
-    /// live (to learn whether it is gone).
     fn adopt_and_check(&mut self, fx: &mut Effects) {
         let world = &self.world;
         let ready = |machine: Option<&str>| {
@@ -2370,8 +2046,6 @@ impl Model {
                 m.reachable() && *m.mirror.layout() == Layout::Ready && m.shown().is_some()
             })
         };
-        // A terminal this screen is starting is placed by its launch, not adopted: its tab is
-        // the launch's (the reply with its address may come after the core's `created`).
         let launching: BTreeSet<String> = self
             .pending
             .values()
@@ -2384,7 +2058,6 @@ impl Model {
                     launch: Launch::Split { target, .. },
                     ..
                 } => world.tab_of(target).map(|t| t.id.clone()),
-                // Nor is one the peek is keeping: its tab comes with the keep.
                 Pending::Keep(keep) => Some(keep.tab.clone()),
                 _ => None,
             })
@@ -2444,7 +2117,6 @@ impl Model {
     }
 }
 
-/// The direction of a [`NAVIGATOR_LABEL`] request: `<digits>:<digits>:<direction>`.
 fn navigator_direction(token: &str) -> Option<Direction> {
     let mut parts = token.split(':');
     let digits =
@@ -2456,7 +2128,6 @@ fn navigator_direction(token: &str) -> Option<Direction> {
     parts.next().is_none().then_some(direction)
 }
 
-/// The toast for an edit or launch the layout can't take.
 fn unavailable(layout: &Layout) -> Toast {
     let why = match layout {
         Layout::Unavailable(why) | Layout::Blocked(why) | Layout::Undecodable(why) => why.clone(),
@@ -2466,7 +2137,6 @@ fn unavailable(layout: &Layout) -> Toast {
     Toast::new(Level::Warning, "Layout unavailable", why)
 }
 
-/// The machine an intent edits.
 fn intent_machine(intent: &Intent) -> Option<&str> {
     let id = match intent {
         Intent::NewSpace { space, .. } | Intent::NewTab { space, .. } => space,

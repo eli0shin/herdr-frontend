@@ -1,31 +1,3 @@
-//! A terminal pane: one terminal snapshot drawn at its real grid on `rune::grid`, with the cursor
-//! over it (`docs/research/terminal-rendering.md` §2, stage 4 of §8; `docs/research/rune.md` §3).
-//!
-//! The grid is the terminal's own (the core's), not the pane's: a pane bigger than the grid shows
-//! the terminal's background around it, and a smaller one clips it. The grid sits at the pane's
-//! top left after its padding, as Ghostty does with `window-padding-balance = false`, with no
-//! balancing (`docs/research/feature-inventory.md` §1 "Terminal grid centering"). The app sets
-//! the top padding to what the pane's height leaves under whole rows, so a grid at the pane's
-//! size has its bottom row on the pane's bottom edge (`State::place_grids`).
-//!
-//! While the pane has the keyboard, the cursor's cell is the input method's caret
-//! (`El::ime_cursor`), even when the program hides the cursor, so the candidate window opens
-//! there. What the input method composes draws over that cell, underlined, until it commits:
-//! libghostty-vt keeps no preedit (`docs/research/terminal-rendering.md` §3, "IME").
-//!
-//! Kitty images draw in Ghostty's order ([`images`]): those under the backgrounds before the
-//! grid, those over the text after it and the cursor. Images between the backgrounds and the
-//! text split the grid in two, its backgrounds and then its text, with the images between them;
-//! a pane without such images draws one grid.
-//!
-//! Scrolling smoothly, the screen sits [`TerminalPane::nudge`] rows lower than its place (higher
-//! when negative), and the scrollback rows the snapshot carries around it
-//! ([`Snapshot::above`], [`Snapshot::below`]) show in the space it leaves; the rows slide under
-//! the grid's top edge (the top padding stays bare) and the pane's bottom edge. The nudge is the
-//! snapshot's own part row plus the scrolling the window has sent the worker that the snapshot
-//! doesn't show yet ([`TerminalPane::ahead`]), so a trackpad moves the screen the frame its event
-//! lands, whole rows included.
-
 pub mod centered;
 pub mod cursor;
 pub mod font;
@@ -47,27 +19,16 @@ use self::images::ImageCache;
 use self::look::{Look, color};
 use self::rows::RowCache;
 
-/// One terminal as a pane shows it: the last snapshot taken, whether the pane has focus, and the
-/// rows built from it.
 pub struct TerminalPane {
-    /// The pane's key, `pane-<id>`; its grid is `pane-<id>/screen`.
     pub key: String,
     pub snapshot: Snapshot,
     pub focused: bool,
-    /// Space between the pane's edges and the grid, in device pixels.
     pub padding: Padding,
-    /// What the input method is composing, drawn at the cursor until it commits.
     pub preedit: Option<String>,
-    /// Which Option keys act as Alt while the pane has the keyboard.
     pub option_as_alt: OptionAsAlt,
-    /// Rows the window has scrolled the scrollback, up for positive, that the snapshot doesn't
-    /// show yet: the smooth scrolls sent to the worker that it hasn't answered.
     pub ahead: f32,
-    /// The terminal it draws ([`terminal::Terminal::id`]), for the latency trace; 0 for none.
     pub terminal: u64,
     rows: RefCell<RowCache>,
-    /// The rows drawn above and below the screen, built apart so the screen's cache counts only
-    /// its own.
     above: RefCell<RowCache>,
     below: RefCell<RowCache>,
     images: RefCell<ImageCache>,
@@ -91,59 +52,36 @@ impl TerminalPane {
         }
     }
 
-    /// Shows a newer snapshot. Rows it shares with the last one keep their built `GridRow`s.
     pub fn show(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
     }
 
-    /// How many rows the last view built rather than reused.
     pub fn rows_built(&self) -> usize {
         self.rows.borrow().built
     }
 
-    /// Rows the screen draws below its place, scrolling smoothly; negative is above it. It's
-    /// where the window has scrolled to (the snapshot's viewport and part row, less what it's
-    /// [`TerminalPane::ahead`] by), as far as the scrollback reaches, and no further than the rows
-    /// the snapshot carries around the screen.
     pub fn nudge(&self) -> f32 {
         let s = &self.snapshot;
         let bar = s.scrollbar;
         let offset = bar.offset as f64;
         let bottom = bar.total.saturating_sub(bar.len).max(bar.offset) as f64;
-        // The screen's top, in rows from the top of the scrollback.
         let top = (offset - f64::from(s.nudge) - f64::from(self.ahead)).clamp(0.0, bottom);
         ((offset - top) as f32).clamp(-(s.below.len() as f32), s.above.len() as f32)
     }
 
-    /// [`TerminalPane::nudge`] in whole device pixels of `face`'s cell.
     pub fn nudge_px(&self, face: &Face) -> f32 {
         (self.nudge() * face.metrics.cell_height as f32).round()
     }
 
-    /// The part of [`TerminalPane::nudge_px`] the worker's own viewport sits low by: by the time
-    /// anything sent now reaches the worker, it has moved by every scroll sent before it, whole
-    /// rows included, and only its part row is left. The whole rows come off as the worker snaps
-    /// them ([`terminal::ON_ROW`]), before rounding to pixels, so a part row just under one is
-    /// still the part row it draws.
     pub fn worker_nudge_px(&self, face: &Face) -> f32 {
         let rows = (self.nudge() + terminal::ON_ROW).floor();
         self.nudge_px(face) - rows * face.metrics.cell_height as f32
     }
 
-    /// How many kitty images the pane holds pixels for: the ones its last view drew.
     pub fn images_held(&self) -> usize {
         self.images.borrow().len()
     }
 
-    /// The pane: the terminal's background, the grid at its top left after the padding, and the
-    /// cursor. `under` is the color the pane is drawn over: the pane fills its background only
-    /// where that differs (a program set its own, OSC 11), since a fill the same color as what's
-    /// under it costs the GPU the whole pane's pixels every frame and shows nothing.
-    ///
-    /// It shows whole the frame it comes into view and is gone the frame it leaves, grid and
-    /// cursor included: Rune's default entrance would fade it in over 0.3 s on the click or key
-    /// that shows it, and the split gap's border color behind it would flash through. Its own
-    /// frame still follows its pane's, so a resize moves both edges together.
     pub fn view(&self, face: &Face, look: &Look, under: Color) -> El {
         self.draw(
             &self.key,
@@ -157,9 +95,6 @@ impl TerminalPane {
         .transition(Transition::none())
     }
 
-    /// [`TerminalPane::view`] in a pane `pane_h` points tall, its grid under the top padding
-    /// that height leaves ([`top_padding`]): the frame the pane changes size, before the app
-    /// places the grid for it (`State::place_grids`), the grid is already where that puts it.
     pub fn view_in(&self, pane_h: f32, face: &Face, look: &Look, under: Color) -> El {
         let padding = Padding {
             top: top_padding(pane_h, face),
@@ -169,15 +104,10 @@ impl TerminalPane {
             .transition(Transition::none())
     }
 
-    /// [`TerminalPane::view`] under another key, showing focus or not: the same terminal drawn
-    /// a second time, as the peek draws one whose pane is on screen too.
     pub fn view_as(&self, key: &str, focused: bool, face: &Face, look: &Look, under: Color) -> El {
         self.draw(key, focused, self.padding, face, look, under, false)
     }
 
-    /// The terminal under `key`, its grid after `padding`. `whole`: the grid mounts at once.
-    /// What's drawn over it, and its moves as it scrolls, always land at once: it moves with the
-    /// fingers, never easing after them.
     #[allow(clippy::too_many_arguments)]
     fn draw(
         &self,
@@ -190,7 +120,6 @@ impl TerminalPane {
         whole: bool,
     ) -> El {
         let snapshot = &self.snapshot;
-        // Copy mode's cursor draws solid while its bar has the keyboard.
         let cursor_focused = focused || snapshot.copy.is_some();
         let (cell_w, cell_h) = face.cell_pt();
         let (grid_w, grid_h) = (
@@ -198,7 +127,6 @@ impl TerminalPane {
             f32::from(snapshot.rows) * cell_h,
         );
         let nudge = self.nudge();
-        // The rows the screen leaves room for above or below it.
         let above = &snapshot.above[snapshot.above.len() - nudge.max(0.0).ceil() as usize..];
         let below = &snapshot.below[..(-nudge).max(0.0).ceil() as usize];
         let layers = self.images.borrow_mut().layers(
@@ -226,7 +154,6 @@ impl TerminalPane {
             )
         };
         terminal::latency::mark(terminal::latency::Stage::Built, self.terminal);
-        // The backgrounds alone, under the images between them and the text.
         let fills = fills.map(|rows| {
             grid(snapshot.cols, cell_w, cell_h, rows)
                 .key("screen-backgrounds")
@@ -282,8 +209,6 @@ impl TerminalPane {
             .children(top_margin(snapshot, padding.top, face))
     }
 
-    /// The input method's caret at the cursor's cell while the pane has the keyboard, with what
-    /// it's composing drawn over the cell.
     fn ime(&self, focused: bool, face: &Face) -> Option<El> {
         if !focused {
             return None;
@@ -299,7 +224,6 @@ impl TerminalPane {
             .a11y_hidden()
             .ime_cursor()
             .ime_option_as_alt_mode(self.option_as_alt);
-        // It comes and goes with the composition at once, as the cursor does.
         let mut at = el()
             .key("ime-at")
             .absolute(x, y)
@@ -308,8 +232,6 @@ impl TerminalPane {
             .transition(Transition::none())
             .child(caret);
         if let Some(composing) = self.preedit.as_deref().filter(|t| !t.is_empty()) {
-            // On the terminal's background, so the cells under it don't show through, and as
-            // wide as its text (a CJK character takes two cells).
             let colors = &snapshot.colors;
             let line = 1.0 / face.scale;
             at = at.child(
@@ -335,12 +257,7 @@ impl TerminalPane {
     }
 }
 
-/// The top padding, in device pixels, of a pane `pane_h` points tall over a grid of `face`'s
-/// cells: what its height leaves under whole rows, so a grid at the pane's size has its bottom
-/// row on the pane's bottom edge. A pane shorter than a row has none.
 pub fn top_padding(pane_h: f32, face: &Face) -> u32 {
-    // Whole device pixels: a pane the layout made a whole number of rows tall is that many rows
-    // of pixels, though the float product may fall a hair short of it.
     let height = (pane_h * face.scale + 1e-3).floor().max(0.0) as u32;
     let cell = face.metrics.cell_height;
     if height >= cell {
@@ -350,9 +267,6 @@ pub fn top_padding(pane_h: f32, face: &Face) -> u32 {
     }
 }
 
-/// The `top` pixels above the grid, in the terminal's background over whatever a smooth scroll
-/// slides into it: rows scroll under the grid's top edge, and it stays as bare as it is on a
-/// screen sitting on its rows.
 fn top_margin(snapshot: &Snapshot, top: u32, face: &Face) -> Option<El> {
     (top > 0).then(|| {
         el().key("top-margin")
@@ -366,8 +280,6 @@ fn top_margin(snapshot: &Snapshot, top: u32, face: &Face) -> Option<El> {
     })
 }
 
-/// Scrollback rows drawn beside the screen while it sits off its place: `rows` of `snapshot`
-/// from `cache`, ending just above the grid when `below` is false, else from just under it.
 fn edge_rows(
     cache: &RefCell<RowCache>,
     snapshot: &Snapshot,
@@ -377,7 +289,6 @@ fn edge_rows(
     look: &Look,
 ) -> Option<El> {
     let mut cache = cache.borrow_mut();
-    // Built even when there are none, so the cache keeps no rows that left.
     let built = cache.rows(rows, &snapshot.colors, face, look);
     if rows.is_empty() {
         return None;
@@ -408,8 +319,6 @@ fn edge_rows(
     )
 }
 
-/// The sprite parts that reach below their rows ([`rows::BuiltRow::spill`]), over the grid: there
-/// they draw over the next row's background, as in Ghostty, rather than under its fill.
 fn spill_view(spill: &[(u16, rows::Spill)], face: &Face, grid_w: f32, grid_h: f32) -> Option<El> {
     if spill.is_empty() {
         return None;
@@ -443,7 +352,6 @@ mod tests {
     use crate::view::terminal::look::arctic;
     use terminal::{Config, OVERSCAN, Vt};
 
-    /// A 20 × 10 terminal that printed a hundred lines, and its snapshot after `then`.
     fn scrolled(then: impl FnOnce(&mut Vt)) -> Snapshot {
         let mut vt = Vt::new(&Config {
             cols: 20,
@@ -457,29 +365,23 @@ mod tests {
         vt.snapshot()
     }
 
-    /// The worker's part row, as what goes to it takes it off the pointer: the drawn nudge less
-    /// the whole rows the worker has moved by, snapped as it snaps them.
     #[test]
     fn the_workers_part_row_is_the_drawn_nudge_less_whole_rows() {
         let face = font::Font::jetbrains_mono(14.0).at(2.0).unwrap();
         let cell = face.metrics.cell_height as f32;
-        // Just under a row, at rest: it draws a whole cell low, and so does the worker.
         let mut pane = TerminalPane::new("pane-1", scrolled(|vt| vt.scroll_rows(20.995, 1)));
         assert!((pane.nudge() - 0.995).abs() < 1e-4);
         assert_eq!(pane.nudge_px(&face), cell);
         assert_eq!(pane.worker_nudge_px(&face), pane.nudge_px(&face));
-        // Two rows more in flight: those come off.
         pane.ahead = 2.0;
         assert_eq!(
             pane.worker_nudge_px(&face),
             pane.nudge_px(&face) - 2.0 * cell
         );
         assert_eq!(pane.worker_nudge_px(&face), cell);
-        // A sum a hair under two rows is two rows, as the worker lands it.
         let mut pane = TerminalPane::new("pane-1", scrolled(|vt| vt.scroll_rows(20.0, 1)));
         pane.ahead = 1.999_999_9;
         assert_eq!(pane.worker_nudge_px(&face), 0.0);
-        // Ahead downward past a part row: the worker's quarter row is left.
         let mut pane = TerminalPane::new("pane-1", scrolled(|vt| vt.scroll_rows(20.25, 1)));
         pane.ahead = -3.0;
         assert_eq!(pane.nudge(), -2.75);
@@ -490,17 +392,13 @@ mod tests {
     fn the_nudge_runs_ahead_of_the_snapshot_as_far_as_its_rows_reach() {
         let mut pane = TerminalPane::new("pane-1", scrolled(|_| {}));
         assert_eq!(pane.nudge(), 0.0, "on its rows at the bottom");
-        // Scrolled up two and a half rows the worker hasn't moved yet.
         pane.ahead = 2.5;
         assert_eq!(pane.nudge(), 2.5);
-        // Down from the bottom: nowhere to go.
         pane.ahead = -1.0;
         assert_eq!(pane.nudge(), 0.0);
-        // Further than the rows the snapshot carries: as far as they reach.
         pane.ahead = 40.0;
         assert_eq!(pane.nudge(), f32::from(OVERSCAN));
 
-        // Its own part row, and down toward the bottom from there.
         pane.show(scrolled(|vt| vt.scroll_rows(20.25, 1)));
         pane.ahead = 0.0;
         assert_eq!(pane.nudge(), 0.25);
@@ -509,7 +407,6 @@ mod tests {
         pane.ahead = -40.0;
         assert_eq!(pane.nudge(), -f32::from(OVERSCAN));
 
-        // Near the top it stops at the first row.
         pane.show(scrolled(|vt| vt.scroll(terminal::Scroll::Row(1))));
         pane.ahead = 5.0;
         assert_eq!(pane.nudge(), 1.0);

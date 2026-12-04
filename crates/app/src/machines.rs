@@ -1,32 +1,20 @@
-//! What the machine dialogs keep between frames (`docs/machines.md`): the machine calls under
-//! way, what each failed add said, and the ssh config's hosts, read off the UI thread each time
-//! the add dialog opens. The rules (rows, guidance, matching) are [`model::machines`].
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use model::machines::{self, AddFailure, Host, MachineCall};
 
-/// The machine dialogs' state.
 #[derive(Default)]
 pub struct Machines {
-    /// Calls under way, by the machine (or, for an add, the target) they are about.
     pub busy: BTreeMap<String, MachineCall>,
-    /// What the last add of each target said when it failed.
     pub failed: BTreeMap<String, AddFailure>,
-    /// The ssh config's hosts, once read.
     pub hosts: Option<Vec<Host>>,
     reading: Option<mpsc::Receiver<Vec<Host>>>,
-    /// The ssh config to read instead of `~/.ssh/config` (tests and scenes).
     pub ssh_config: Option<PathBuf>,
-    /// The machine whose menu the Machines dialog last opened: the dialog opens on it again,
-    /// as it comes back after connecting or copying.
     pub picked: Option<String>,
 }
 
 impl Machines {
-    /// Reads the ssh config again on its own thread; `wake` once it's read.
     pub fn read_hosts(&mut self, home: &Path, wake: Option<rune::Waker>) {
         let home = home.to_owned();
         let file = self
@@ -46,7 +34,6 @@ impl Machines {
             .expect("spawning the ssh config reader");
     }
 
-    /// The hosts, when the reader has them. True when they arrived.
     pub fn take_hosts(&mut self) -> bool {
         let Some(hosts) = self.reading.as_ref().and_then(|rx| rx.try_recv().ok()) else {
             return false;
@@ -56,7 +43,6 @@ impl Machines {
         true
     }
 
-    /// Waits for the reader (scenes and tests, which draw what is there at once).
     pub fn wait_hosts(&mut self) {
         if let Some(hosts) = self.reading.take().and_then(|rx| rx.recv().ok()) {
             self.hosts = Some(hosts);
@@ -64,7 +50,6 @@ impl Machines {
     }
 }
 
-/// The hosts `file` and the files it includes name. No file, no hosts.
 pub fn read_hosts(file: &Path, home: &Path) -> Vec<Host> {
     let text = std::fs::read_to_string(file).unwrap_or_default();
     machines::ssh_hosts(&text, &mut |value| {
@@ -75,8 +60,6 @@ pub fn read_hosts(file: &Path, home: &Path) -> Vec<Host> {
     })
 }
 
-/// The files an `Include` names, as ssh finds them: `~` is home, a relative path is under
-/// `~/.ssh`, and `*` and `?` in the file name match the files there, in order.
 fn include_files(value: &str, home: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for word in words(value) {
@@ -107,7 +90,6 @@ fn include_files(value: &str, home: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// An `Include` line's words: quoted ones keep their spaces.
 fn words(value: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = value.trim();
@@ -125,7 +107,6 @@ fn words(value: &str) -> Vec<String> {
     out
 }
 
-/// Whether `name` matches a pattern of `*` (any run) and `?` (any one character).
 fn wildcard(pattern: &str, name: &str) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let n: Vec<char> = name.chars().collect();

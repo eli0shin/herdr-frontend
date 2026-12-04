@@ -1,16 +1,3 @@
-//! Copy mode's bar (`ctrl-g [`, `feature-inventory.md` §16): Eli's `copy-mode` mod, a popup at
-//! the top (420 × 32, `offset` 6, never closer than 8 window points) in the shared frame
-//! ([`crate::view::overlay`]), as the agent-jump bar hangs.
-//!
-//! ```text
-//! COPY   hints, or the / prompt, or what the last command said   keys so far   row/total
-//! ```
-//!
-//! The mode is COPY in the accent color, or VISUAL, VISUAL LINE or VISUAL BLOCK in the working
-//! color. The row is the cursor's, counted from the top of the scrollback. The cursor and the
-//! selection draw in the terminal itself (`terminal::Vt::copy_run`). The model holds the
-//! keyboard ([`model::Mode::Copy`]); a press beside the bar leaves without copying.
-
 use model::copy_mode::Visual;
 use model::mode::CopyState;
 use model::{Action, CopyAction};
@@ -20,14 +7,11 @@ use crate::State;
 use crate::view::jump;
 use crate::view::overlay::{self, Place};
 
-/// The bar's width (the mod's `overlay.width`) and height.
 pub const WIDTH: f32 = 420.0;
 pub const HEIGHT: f32 = 32.0;
 
-/// The box's key: the keyboard goes there while copy mode runs.
 pub const KEY: &str = "copy-mode";
 
-/// The mode's name, as the bar shows it.
 pub fn mode_name(visual: Option<Visual>) -> &'static str {
     match visual {
         None => "COPY",
@@ -37,7 +21,6 @@ pub fn mode_name(visual: Option<Visual>) -> &'static str {
     }
 }
 
-/// The keys the bar reminds of.
 pub fn hint(visual: Option<Visual>) -> &'static str {
     match visual {
         None => "v select · / search · y copy · q leave",
@@ -45,7 +28,6 @@ pub fn hint(visual: Option<Visual>) -> &'static str {
     }
 }
 
-/// The bar while copy mode runs in `copy.address`.
 pub fn view(s: &State) -> Option<El> {
     let model::Mode::Copy(copy) = s.model.mode() else {
         return None;

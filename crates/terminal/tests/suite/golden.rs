@@ -1,27 +1,14 @@
-//! Golden cell metrics: Ghostty's numbers for the fonts, sizes and scales herdr-frontend cares
-//! about. Eli's parity font first (`docs/research/terminal-rendering.md` §2 and §8 stage 3).
-//!
-//! The cell sizes for Operator Mono and JetBrains Mono are worked by hand in the research doc. The
-//! rest of each row (baseline, lines, box and cursor) follows from the font tables the same way;
-//! `tests/suite/coretext.rs` checks the inputs against CoreText, which is where Ghostty gets them.
-//!
-//! The numbers are Ghostty's on macOS, so every size here is built at its 72 DPI
-//! ([`macos_size`]) and read as its CoreText face reads them, and they hold on any platform. Its
-//! Linux face, FreeType's, has goldens of its own ([`freetype_cells_are_ghosttys_on_linux`]).
-
 use crate::common;
 
 use common::FontFile;
 use terminal::{CellSize, DesiredSize, Engine, FaceMetrics, Metrics, Modifier, Modifiers};
 
-/// The whole-pixel metrics, in the order of [`Metrics`].
 #[derive(Debug, PartialEq, Eq)]
 struct Cell {
     size: (u32, u32),
     baseline: u32,
     underline: (u32, u32),
     strikethrough: (u32, u32),
-    /// Box and overline thickness, both the underline thickness before modifiers.
     box_thickness: u32,
     cursor_height: u32,
 }
@@ -39,8 +26,6 @@ fn cell(m: &Metrics) -> Cell {
     }
 }
 
-/// The size Ghostty loads a face at on macOS, whose default DPI is 72: `round(scale × 72)`.
-/// [`DesiredSize::new`] uses the platform's, 96 off macOS.
 fn macos_size(points: f32, scale: f32) -> DesiredSize {
     let dpi = (scale * 72.0).round() as u16;
     DesiredSize {
@@ -66,7 +51,6 @@ fn check(font: &FontFile, data: &[u8], points: f32, scale: f32, expected: Cell) 
     );
 }
 
-/// Eli's settings: `font_size` 17 × `zoom` 1.1, multiplied in f32 as herdr-app does.
 const ELI_POINTS: f32 = 17.0 * 1.1;
 
 #[test]
@@ -74,7 +58,6 @@ fn operator_mono_book() {
     let font = common::operator_mono("Book");
     let Some(data) = font.load() else { return };
 
-    // The parity cell, the same in Herdr app (0.1.18 and later) and in Ghostty.
     check(
         &font,
         &data,
@@ -103,7 +86,6 @@ fn operator_mono_book() {
             cursor_height: 45,
         },
     );
-    // Zoom reset (17 pt) and one step in (× 1.2), on Retina.
     check(
         &font,
         &data,
@@ -134,14 +116,12 @@ fn operator_mono_book() {
     );
 
     let m = metrics(&data, ELI_POINTS, 1.0);
-    // 550 units at 18.7 px per em, and hhea's 960 + 240 (USE_TYPO_METRICS is off).
     assert!((m.face_width - 10.285).abs() < 1e-5, "{}", m.face_width);
     assert!((m.face_height - 22.44).abs() < 1e-5, "{}", m.face_height);
 }
 
 #[test]
 fn operator_mono_styles_have_the_regular_cell() {
-    // Ghostty sizes the grid from the primary (regular) face only, but the styles agree anyway.
     for style in ["Bold", "BookItalic", "BoldItalic"] {
         let font = common::operator_mono(style);
         let Some(data) = font.load() else { continue };
@@ -169,7 +149,6 @@ fn jetbrains_mono() {
     let font = common::jetbrains_mono();
     let data = font.load().expect("checked in");
 
-    // herdr-app's default font at 14 pt: 8.4 × 18.48 at 1x, 16.8 × 36.96 at 2x.
     check(
         &font,
         &data,
@@ -212,7 +191,6 @@ fn jetbrains_mono() {
             cursor_height: 34,
         },
     );
-    // A fractional scale: 21 px per em.
     check(
         &font,
         &data,
@@ -280,7 +258,6 @@ fn geist_mono() {
 
 #[test]
 fn menlo() {
-    // macOS's terminal font: hhea metrics with a typo line gap that USE_TYPO_METRICS doesn't pick.
     let font = FontFile {
         name: "Menlo",
         path: "/System/Library/Fonts/Menlo.ttc".into(),
@@ -325,8 +302,6 @@ fn modifiers_on_the_parity_font() {
     let face =
         FaceMetrics::from_data_in(&data, 0, macos_size(ELI_POINTS, 2.0), Engine::CoreText).unwrap();
 
-    // adjust-cell-height = 20%: 45 → 54, 9 px more, split around the face. face_y is 0.024 and
-    // centered would be (45 − 44.88) / 2 = 0.06, so the face sits low and the odd pixel goes below.
     let taller = Metrics::with_modifiers(
         &face,
         &Modifiers {
@@ -347,7 +322,6 @@ fn modifiers_on_the_parity_font() {
     assert_eq!(taller.overline_position, 4);
     assert_eq!(taller.cursor_height, 45);
 
-    // adjust-cell-width = -1 and adjust-underline-thickness = -10: clamped to 1 px.
     let narrower = Metrics::with_modifiers(
         &face,
         &Modifiers {
@@ -366,10 +340,6 @@ fn modifiers_on_the_parity_font() {
     assert_eq!(narrower.underline_thickness, 1);
 }
 
-/// Ghostty's FreeType cells, at Linux's 96 DPI a 1x screen, as Ghostty 1.3.1 drew them on Eli's
-/// Omarchy machine (`docs/research/linux.md` "Ghostty diff on Linux"): the tables scaled by
-/// FreeType's whole-pixel ppem. Operator Mono 20.4 pt at 1x is the cell CoreText's exact size makes
-/// a pixel taller.
 #[test]
 fn freetype_cells_are_ghosttys_on_linux() {
     let cell = |data: &[u8], points: f32, scale: f32, engine: Engine| {

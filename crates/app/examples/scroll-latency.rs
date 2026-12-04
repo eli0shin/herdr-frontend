@@ -1,22 +1,3 @@
-//! How soon a trackpad scroll over the scrollback shows, and how closely the screen follows the
-//! fingers (ticket 051): the real app on a fake core through Rune's runtime with no window, its
-//! terminal on its real worker thread, frames paced at 120 Hz in real time.
-//!
-//!     just scroll-latency
-//!
-//! Two runs:
-//!
-//! - **Latency.** One wheel event of a whole row at a random moment in a frame, then frames until
-//!   the screen shows it: the frames counted from the event (the next frame is 1) and the time
-//!   from the event to the end of that frame.
-//! - **A flick.** A trackpad flick and its momentum, one event per frame at a random moment in
-//!   it, as macOS delivers them: each frame, how far the screen is from where the fingers put it
-//!   (rows), and the frames the fingers moved and the screen didn't.
-//!
-//! The screen's place is read the way it's drawn: the snapshot's viewport, less the rows the grid
-//! sits below the pane's top. Only public app and Rune APIs are used, so the same file measures
-//! an older build.
-
 use std::time::{Duration, Instant};
 
 use herdr_frontend::config::settings::Settings;
@@ -26,11 +7,9 @@ use rune::{Env, Runtime, WheelEvent};
 
 const FRAME: Duration = Duration::from_nanos(8_333_333);
 
-/// A tiny deterministic random number generator, so runs compare.
 struct Rng(u64);
 
 impl Rng {
-    /// 0..1.
     fn next(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -41,7 +20,6 @@ impl Rng {
 
 struct Bench {
     rt: Runtime<State>,
-    /// When the next frame is due.
     tick: Instant,
     line: f32,
     at: (f32, f32),
@@ -59,7 +37,6 @@ impl Bench {
         Instant::now()
     }
 
-    /// The screen's top as drawn, in rows from the top of the scrollback.
     fn top(&self) -> f64 {
         let pane = self.rt.state.viewers["t1"]
             .pane
@@ -83,7 +60,6 @@ impl Bench {
             .wheel_event(WheelEvent::new(0.0, dy).at(x, y).precise(true));
     }
 
-    /// Waits a moment into the frame: `k` of it.
     fn wait_into_frame(&self, k: f64) {
         let start = self.tick - FRAME;
         let at = start + FRAME.mul_f64(k);
@@ -102,7 +78,6 @@ fn main() {
     let fake = demo_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     rt.state.with_settings(Settings::fixture());
-    // No `settle`: the terminals run on their worker threads, as in the window.
     rt.state.connect(Box::new(fake.clone()));
     let line = rt.state.face(2.0).cell_pt().1;
     let mut bench = Bench {
@@ -132,7 +107,6 @@ fn main() {
     bench.at = (pane.rect[0] + 40.0, pane.rect[1] + 80.0);
     let mut rng = Rng(0x5eed_0051);
 
-    // Latency: a row up at a random moment, then frames until it shows.
     let (mut frames, mut ms) = (Vec::new(), Vec::new());
     for _ in 0..200 {
         let from = bench.top();
@@ -169,7 +143,6 @@ fn main() {
         percentile(&ms, 1.0)
     );
 
-    // A flick: speeding up over 10 frames, then momentum easing off.
     for _ in 0..10 {
         bench.frame();
     }

@@ -1,21 +1,7 @@
-//! A face rewritten as a standalone font file in a private family, tagged with the style it
-//! draws: what Rune's text system is given for the terminal font ([`super::Family`]).
-//!
-//! Rune can't name a face for a span: a span asks its family for a weight and a slant, and
-//! fontique picks the face whose `OS/2` weight class and `fsSelection` come closest. Operator Mono
-//! tags its faces in a way that picks wrong: Bold has weight class 400 and the REGULAR bit, Book
-//! has 325, so a 400 request draws Bold. So each face Ghostty's discovery chose is copied into a
-//! family of its own name with exactly the tags of its style: 400 or 700, upright or italic. Only
-//! the `name` table, the `OS/2` weight class and `fsSelection` style bits, and `head.macStyle`
-//! change; every other table, outlines and metrics included, is the face's own. Nothing is
-//! written to disk.
-
 use skrifa::raw::FontRef;
 use skrifa::string::StringId;
 use skrifa::{MetadataProvider, Tag};
 
-/// Face `index` of `data` as a font of its own in `family`, tagged `bold` and `italic`. `None`
-/// when `data` isn't a font or the face is out of range.
 pub fn private_face(
     data: &[u8],
     index: u32,
@@ -44,8 +30,6 @@ pub fn private_face(
             b"OS/2" if bytes.len() >= 64 => {
                 let weight: u16 = if bold { 700 } else { 400 };
                 bytes[4..6].copy_from_slice(&weight.to_be_bytes());
-                // fsSelection: ITALIC (bit 0), BOLD (5) and REGULAR (6) say the style; OBLIQUE
-                // (9) is cleared so italic reads as italic. The rest (USE_TYPO_METRICS) stays.
                 let mut selection = u16::from_be_bytes([bytes[62], bytes[63]]);
                 selection &= !(1 | 1 << 5 | 1 << 6 | 1 << 9);
                 selection |= match (bold, italic) {
@@ -55,7 +39,6 @@ pub fn private_face(
                 bytes[62..64].copy_from_slice(&selection.to_be_bytes());
             }
             b"head" if bytes.len() >= 54 => {
-                // checkSumAdjustment is set once the file is whole.
                 bytes[8..12].fill(0);
                 let mut style = u16::from_be_bytes([bytes[44], bytes[45]]) & !3;
                 style |= u16::from(bold) | u16::from(italic) << 1;
@@ -80,7 +63,6 @@ pub fn private_face(
     Some(write(font.table_directory().sfnt_version(), tables))
 }
 
-/// A format 0 `name` table with `names` as Windows Unicode English strings.
 fn name_table(names: &[(StringId, &str)]) -> Vec<u8> {
     let count = names.len() as u16;
     let storage = 6 + 12 * count;
@@ -88,7 +70,6 @@ fn name_table(names: &[(StringId, &str)]) -> Vec<u8> {
     let mut strings: Vec<u8> = Vec::new();
     for (id, text) in names {
         let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
-        // platform 3 (Windows), encoding 1 (Unicode BMP), language 0x409 (English, US).
         for v in [
             3,
             1,
@@ -110,7 +91,6 @@ fn name_table(names: &[(StringId, &str)]) -> Vec<u8> {
     out
 }
 
-/// The sum of `data` as big-endian 32-bit words, zero-padded to a whole word.
 fn checksum(data: &[u8]) -> u32 {
     data.chunks(4).fold(0u32, |sum, word| {
         let mut w = [0u8; 4];
@@ -119,8 +99,6 @@ fn checksum(data: &[u8]) -> u32 {
     })
 }
 
-/// An sfnt file of `tables`: the table directory sorted by tag, each table on a 4-byte boundary,
-/// with its checksum, and `head`'s checkSumAdjustment for the whole file.
 fn write(sfnt_version: u32, mut tables: Vec<(Tag, Vec<u8>)>) -> Vec<u8> {
     tables.sort_by_key(|(tag, _)| *tag);
     let n = tables.len() as u16;
@@ -193,7 +171,6 @@ mod tests {
         let attributes = font.attributes();
         assert_eq!(attributes.weight, Weight::BOLD);
         assert_eq!(attributes.style, Style::Italic);
-        // The outlines, metrics and the rest are the face's own bytes.
         for tag in [b"glyf", b"hmtx", b"hhea", b"cmap", b"fvar"] {
             let tag = Tag::new(tag);
             assert_eq!(
@@ -202,7 +179,6 @@ mod tests {
                 "{tag}"
             );
         }
-        // A whole file sums to the magic number.
         assert_eq!(checksum(&out), 0xB1B0_AFBA);
     }
 

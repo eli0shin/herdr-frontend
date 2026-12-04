@@ -1,8 +1,3 @@
-//! Text decorations as Ghostty's sprite face draws them, one cell at a time: a port of the
-//! `underline*`, `strikethrough` and `overline` functions in
-//! `ghostty:src/font/sprite/draw/special.zig` at `v1.4.0`. The canvas reaches a quarter cell past
-//! the cell, so an underline can sit below it.
-
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 use terminal::{Metrics, Underline};
@@ -10,7 +5,6 @@ use terminal::{Metrics, Underline};
 use super::canvas::Canvas;
 use super::raster::{Cap, Path};
 
-/// Draws `underline` in a `width` × `height` canvas.
 pub(super) fn underline(
     style: Underline,
     canvas: &mut Canvas,
@@ -46,8 +40,6 @@ pub(super) fn underline(
     }
 }
 
-/// `underline_dotted`: round dots √2 times the underline's thickness across, spaced about a
-/// diameter apart.
 fn dotted(canvas: &mut Canvas, width: u32, height: u32, m: &Metrics) {
     let (w, h) = (f64::from(width), f64::from(height));
     let thick = f64::from(m.underline_thickness);
@@ -68,8 +60,6 @@ fn dotted(canvas: &mut Canvas, width: u32, height: u32, m: &Metrics) {
     canvas.fill(&path);
 }
 
-/// `underline_curly`: one wave a cell, peaking at its middle, stroked the underline's thickness
-/// wide with round caps.
 fn curly(canvas: &mut Canvas, width: u32, height: u32, m: &Metrics) {
     let (w, h) = (f64::from(width), f64::from(height));
     let line = f64::from(m.underline_thickness);
@@ -86,7 +76,6 @@ fn curly(canvas: &mut Canvas, width: u32, height: u32, m: &Metrics) {
     canvas.stroke(&path, line, Cap::Round);
 }
 
-/// `strikethrough`.
 pub(super) fn strikethrough(canvas: &mut Canvas, width: u32, m: &Metrics) {
     canvas.rect(
         0,
@@ -97,8 +86,6 @@ pub(super) fn strikethrough(canvas: &mut Canvas, width: u32, m: &Metrics) {
     );
 }
 
-/// `overline`: at the font's position, which may be above the cell, but no higher than the
-/// canvas.
 pub(super) fn overline(canvas: &mut Canvas, width: u32, m: &Metrics) {
     let y = m.overline_position.max(-canvas.pad_y);
     canvas.rect(0, y, width as i32, m.overline_thickness as i32, 255);
@@ -134,7 +121,6 @@ mod tests {
         let s = drawn(Underline::Curly);
         assert!(s.boxes.iter().any(|b| b.alpha < 255), "antialiased");
         assert!(s.boxes.iter().any(|b| b.x0 <= 0) && s.boxes.iter().any(|b| b.x1 >= 17));
-        // A 17 px cell's curl is 17 / π ≈ 5.4 px deep.
         let (top, bottom) = (
             s.boxes.iter().map(|b| b.y0).min().unwrap(),
             s.boxes.iter().map(|b| b.y1).max().unwrap(),
@@ -147,7 +133,6 @@ mod tests {
         let m = metrics(17, 37, 2);
         let y = m.underline_position as i32;
         let dashed = drawn(Underline::Dashed);
-        // 17 / 3 + 1 = 6 px dashes: on 0..6, off 6..12, on 12..17.
         assert!(dashed.covers(0, y) && !dashed.covers(8, y) && dashed.covers(13, y));
         let dotted = drawn(Underline::Dotted);
         assert!(dotted.boxes.iter().any(|b| b.alpha < 255));

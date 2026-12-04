@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Which parts of ci.yml a change can affect, by .github/ci-paths (docs/ci.md "Work avoidance").
-
-    scripts/ci-affected files [PATH...]   the parts these paths run (no paths: read them from stdin)
-    scripts/ci-affected diff BASE [HEAD]  the parts a change from BASE to HEAD (default HEAD) runs
-    scripts/ci-affected check             fails if a pattern in the map matches no tracked file
-    scripts/ci-affected github            ci.yml's `changes` job: sets an output per part
-
-`github` compares a pull request's merge commit with the base it merged onto. On a push to main it
-compares each part on its own, against the last main run where that part passed: a run that was
-cancelled, failed or skipped the part leaves its changes for the next run to test. When it can't
-tell, a part runs: a path the map doesn't name, no passing run to compare with, an API error.
-"""
 
 import json
 import os
@@ -24,8 +12,6 @@ MAP = ROOT / ".github" / "ci-paths"
 
 PARTS = ["linux", "linux-e2e", "macos", "macos-e2e", "ios", "tagged-build"]
 
-# Where a ci.yml run shows each part's result: its job, and for the macos job's parts their step.
-# A job or step that passed has the conclusion `success`; one skipped by work avoidance, `skipped`.
 RESULTS = {
     "linux": ("check", None),
     "linux-e2e": ("e2e (linux)", None),
@@ -35,12 +21,10 @@ RESULTS = {
     "ios": ("macos", "ios (just ios-check)"),
 }
 
-# How many of main's latest finished runs to look through for a part's last pass.
 RUNS_TO_SEARCH = 50
 
 
 def glob_regex(pattern):
-    """`**/` is any number of folders, a trailing `**` anything below, `*` and `?` stay in a name."""
     out, i = "", 0
     while i < len(pattern):
         if pattern.startswith("**/", i):
@@ -57,7 +41,6 @@ def glob_regex(pattern):
 
 
 def load_map():
-    """The map's rules in order, as (pattern, regex, parts)."""
     groups = {"all": set(PARTS), "none": set()}
     rules = []
     for number, line in enumerate(MAP.read_text().splitlines(), 1):
@@ -86,7 +69,6 @@ def load_map():
 
 
 def parts_of(rules, path):
-    """The parts a change to this path runs, and the pattern that decided it (None: every part)."""
     for pattern, regex, parts in rules:
         if regex.match(path):
             return parts, pattern
@@ -94,7 +76,6 @@ def parts_of(rules, path):
 
 
 def affected(rules, paths):
-    """The parts these paths run, and for each part the paths that run it."""
     by_part = {part: [] for part in PARTS}
     for path in paths:
         for part in parts_of(rules, path)[0]:
@@ -109,7 +90,6 @@ def git(*args):
 
 
 def changed(base, head="HEAD"):
-    """The paths that differ between two commits; a rename is both its old and its new path."""
     return [p for p in git("diff", "--no-renames", "--name-only", base, head).splitlines() if p]
 
 
@@ -123,7 +103,6 @@ def report(rules, paths):
 
 
 def check(rules):
-    """Every pattern matches a file git tracks or would, so a renamed or deleted path doesn't linger."""
     tracked = git("ls-files", "--cached", "--others", "--exclude-standard").splitlines()
     stale = [pattern for pattern, regex, _ in rules if not any(regex.match(f) for f in tracked)]
     for pattern in stale:
@@ -140,7 +119,6 @@ def gh_api(path):
 
 
 def last_passes(repo, workflow):
-    """Per part, the commit of the latest finished push run on main where that part passed."""
     found = {}
     runs = gh_api(
         f"repos/{repo}/actions/workflows/{workflow}/runs"
@@ -182,12 +160,10 @@ def warn(message):
 def github(rules):
     event = os.environ.get("GITHUB_EVENT_NAME", "")
     runs = set(PARTS)
-    # Per part: what it was compared with and the paths that ran it.
     against = {part: "nothing to compare with" for part in PARTS}
     why = {part: [] for part in PARTS}
 
     if event == "pull_request":
-        # actions/checkout checks out the merge commit: its first parent is the base it merged onto.
         parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
         if len(parents) == 2:
             base = parents[0]
@@ -252,7 +228,6 @@ def main():
         try:
             github(load_map())
         except BaseException:
-            # Whatever went wrong, every part runs, and this job fails so it's seen.
             write_outputs(set(PARTS))
             raise
         return 0

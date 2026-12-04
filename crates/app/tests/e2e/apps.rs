@@ -1,9 +1,3 @@
-//! The two apps the harness runs, each in a real window on an isolated core with an isolated
-//! home: herdr-frontend (the debug build, `HORDE_E2E=1`) and Herdr app (`herdr-app`, its
-//! home a copy of Eli's config). Both are driven through their own CLI (`ls`, `status`, `do`);
-//! herdr-frontend also takes keys, and reports its tree and window number, over its control
-//! socket (`herdr_frontend::e2e`). Nothing here sends OS-level input.
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -14,15 +8,9 @@ use serde_json::{Value, json};
 
 use crate::isolated::Core;
 
-/// How long an app has to open its window and list the seeded spaces.
 const READY: Duration = Duration::from_secs(45);
-/// How long a CLI call may take.
 const CLI: Duration = Duration::from_secs(20);
-/// How long the app must keep running once the `hc exec` that opened it ended
-/// ([`App::launch_from_exec`]): herdr-core's sweep hangs up, terminates, then kills, in 3 s at most.
 const SWEEP: Duration = Duration::from_secs(5);
-/// Seconds between herdr-frontend's dead-space sweeps (`herdr_frontend::e2e::SWEEP_VAR`): a
-/// deleted folder's space closes 2 to 4 s after, where a person's window takes 30 to 60 s.
 const DEAD_SPACE_SWEEP_EVERY: &str = "2";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +20,6 @@ pub enum Which {
 }
 
 impl Which {
-    /// The name in file names and the report.
     pub fn slug(self) -> &'static str {
         match self {
             Which::Frontend => "frontend",
@@ -48,26 +35,21 @@ impl Which {
     }
 }
 
-/// Where each app comes from.
 #[derive(Clone)]
 pub struct Programs {
     pub frontend: PathBuf,
-    /// `herdr-app` and the config folder its home copies, when both are there.
     pub herdr_app: Option<(PathBuf, PathBuf)>,
 }
 
-/// One app's window, running on a core.
 pub struct App {
     pub which: Which,
     program: PathBuf,
     home: PathBuf,
     log: PathBuf,
-    /// The window's process, while it runs.
     child: Option<Child>,
 }
 
 impl App {
-    /// Makes the app's home under the core's scratch folder and opens its window.
     pub fn launch(
         which: Which,
         programs: &Programs,
@@ -105,7 +87,6 @@ impl App {
         self.spawn_with(core, &[])
     }
 
-    /// [`App::spawn`] with these variables set too.
     fn spawn_with(&self, core: &Core, vars: &[(String, String)]) -> Result<Child, String> {
         let log = std::fs::OpenOptions::new()
             .create(true)
@@ -121,7 +102,6 @@ impl App {
             .map_err(|e| format!("starting {}: {e}", self.program.display()))
     }
 
-    /// The app's program with its home and the core's environment.
     fn command(&self, core: &Core) -> Command {
         let mut cmd = Command::new(&self.program);
         core.apply(&mut cmd);
@@ -135,7 +115,6 @@ impl App {
                 }
             }
             Which::HerdrApp => {
-                // No update checks or telemetry from the copy: both go to a closed port.
                 cmd.env("HERDR_APP_HOME", &self.home)
                     .env("HERDR_RELEASES_URL", "http://127.0.0.1:9")
                     .env("HERDR_TELEMETRY_URL", "http://127.0.0.1:9")
@@ -145,13 +124,11 @@ impl App {
         cmd
     }
 
-    /// The window's process id, while it runs (for `just latency --idle`; no scenario reads it).
     #[allow(dead_code)]
     pub fn pid(&self) -> Option<u32> {
         self.child.as_ref().map(Child::id)
     }
 
-    /// Runs `<app> <args>` against this window: its exit code and the JSON it printed.
     pub fn cli(&self, core: &Core, args: &[&str]) -> Result<(i32, Value), String> {
         let mut child = self
             .command(core)
@@ -178,9 +155,6 @@ impl App {
         Ok((code, json))
     }
 
-    /// Waits for the window to list exactly the seeded `spaces`. Anything else means it isn't on
-    /// the isolated core, and the app is stopped before it does anything. With no `spaces` (a
-    /// restart mid-scenario, after steps made or closed some), any listing will do.
     pub fn wait_ready(&mut self, core: &Core, spaces: Option<&[String]>) -> Result<(), String> {
         let deadline = Instant::now() + READY;
         let title = self.which.title();
@@ -229,9 +203,6 @@ impl App {
         }
     }
 
-    /// herdr-frontend: `status` answers on its socket, its window has drawn a frame and, on
-    /// macOS, has a window number for `screencapture`; under sway it is mapped with
-    /// herdr-frontend's app id. Herdr app answering `ls` is enough. Else what it still waits for.
     fn window_ready(&self, core: &Core) -> Result<(), String> {
         if self.which == Which::HerdrApp {
             return Ok(());
@@ -261,7 +232,6 @@ impl App {
         self.tree().map(drop).map_err(|e| format!("tree: {e}"))
     }
 
-    /// One harness request on herdr-frontend's control socket (`herdr_frontend::e2e`).
     pub fn probe(&self, request: &Value) -> Result<Value, String> {
         let socket = self.home.join(herdr_frontend::control::SOCKET);
         let mut stream =
@@ -283,24 +253,15 @@ impl App {
         }
     }
 
-    /// herdr-frontend's tree of its last drawn frame.
     pub fn tree(&self) -> Result<Value, String> {
         self.probe(&json!({"tree": true}))
     }
 
-    /// Waits for the window to come to rest, as `just latency` does before it measures: the
-    /// tree of herdr-frontend's drawn frames the same for half a second (up to `max`), leaving
-    /// out the working spinners' frames ([`at_rest`]); Herdr app gets `max`. True when it came
-    /// to rest.
     #[allow(dead_code)]
     pub fn settle(&self, max: Duration) -> bool {
         self.settle_until(max, Rest::QUIET, |_| true)
     }
 
-    /// Waits for herdr-frontend's window to come to rest as `rest` says, and for its drawn tree
-    /// to meet `wanted` (a step's `expect`), up to `max`; Herdr app gets `max`. While the tree
-    /// doesn't meet `wanted` it keeps waiting, so a step whose effect lands late (output from
-    /// the core, a redraw) is captured once it has. True when the window was at rest at the end.
     pub fn settle_until(&self, max: Duration, rest: Rest, wanted: impl Fn(&Value) -> bool) -> bool {
         if self.which == Which::HerdrApp {
             std::thread::sleep(max);
@@ -328,9 +289,6 @@ impl App {
         last.is_some() && since.elapsed() >= rest.quiet
     }
 
-    /// Saves the whole window as a PNG: `screencapture -l <window>` for herdr-frontend on macOS
-    /// and `grim` of its window on Wayland (`screenshot_wayland`), the app's own `herdr-app shot`
-    /// for Herdr app.
     pub fn capture(&self, core: &Core, png: &Path) -> Result<(), String> {
         match self.which {
             Which::Frontend if cfg!(target_os = "macos") => {
@@ -364,8 +322,6 @@ impl App {
         Ok(())
     }
 
-    /// Quits the window. herdr-frontend is sent SIGTERM (it saves as it goes); Herdr app is
-    /// asked to quit. Either is killed if it hasn't gone in 5 s.
     pub fn quit(&mut self, core: &Core) {
         match self.which {
             Which::Frontend => {
@@ -386,19 +342,12 @@ impl App {
         self.kill();
     }
 
-    /// Quits and opens the window again on the same home and core.
     pub fn restart(&mut self, core: &Core) -> Result<(), String> {
         self.quit(core);
         self.child = Some(self.spawn(core)?);
         Ok(())
     }
 
-    /// Quits the window and opens it again as `open Horde.app` does from inside an `hc exec` or
-    /// a pane: a process outside the exec's process tree, with the exec's environment, its
-    /// `HC_*` variables included (LaunchServices hands the caller's environment to the app).
-    /// Once the window is ready the exec ends, and herdr-core ends every process that still
-    /// carries the exec's `HC_SCOPE` (`core:crates/herdr-core/src/sweep.rs`). The window must
-    /// keep running after that. Returns what was done.
     pub fn launch_from_exec(&mut self, core: &Core) -> Result<String, String> {
         self.quit(core);
         let dir = core.scratch.join("exec");
@@ -406,7 +355,6 @@ impl App {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let (vars, go) = (dir.join("vars"), dir.join("go"));
         let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
-        // Writes its `HC_*` variables, then runs until the harness makes `go`.
         let script = format!(
             "env | grep '^HC_' > {vars}.tmp && mv {vars}.tmp {vars}; \
              while [ ! -e {go} ]; do sleep 0.1; done",
@@ -421,7 +369,6 @@ impl App {
             .spawn()
             .map_err(|e| format!("hc exec: {e}"))?;
         let launched = self.launch_in_exec(core, &mut exec, &vars);
-        // Whatever happened, the exec ends here, and the window must outlive that.
         let _ = std::fs::write(&go, "");
         let deadline = Instant::now() + Duration::from_secs(30);
         while matches!(exec.try_wait(), Ok(None)) && Instant::now() < deadline {
@@ -454,8 +401,6 @@ impl App {
         ))
     }
 
-    /// Opens the window with the `HC_*` variables `exec` wrote to `vars`, and waits for it to be
-    /// ready. Returns the variables' names.
     fn launch_in_exec(
         &mut self,
         core: &Core,
@@ -494,7 +439,6 @@ impl App {
         Ok(names.join(", "))
     }
 
-    /// Whether the window is still open: an error saying how it ended, once it has.
     pub fn running(&mut self) -> Result<(), String> {
         match self.exited()? {
             None => Ok(()),
@@ -506,7 +450,6 @@ impl App {
         }
     }
 
-    /// How the window's process ended, once it has; `None` while it runs.
     fn exited(&mut self) -> Result<Option<std::process::ExitStatus>, String> {
         match &mut self.child {
             Some(child) => child.try_wait().map_err(|e| e.to_string()),
@@ -528,26 +471,19 @@ impl Drop for App {
     }
 }
 
-/// When a window counts as at rest ([`App::settle_until`]).
 #[derive(Clone, Copy)]
 pub struct Rest {
-    /// Before the first look at the tree.
     pub first: Duration,
-    /// How long the tree must stay the same.
     pub quiet: Duration,
-    /// Between looks.
     pub poll: Duration,
 }
 
 impl Rest {
-    /// A scenario step's capture: the tree the same for 200 ms, looked at every 50 ms, from the
-    /// start. A step's `expect` covers what lands later ([`App::settle_until`]).
     pub const STEP: Rest = Rest {
         first: Duration::ZERO,
         quiet: Duration::from_millis(200),
         poll: Duration::from_millis(50),
     };
-    /// Half a second without a change, for `just latency` to measure from.
     pub const QUIET: Rest = Rest {
         first: Duration::from_millis(250),
         quiet: Duration::from_millis(500),
@@ -555,12 +491,6 @@ impl Rest {
     };
 }
 
-/// The elements of a drawn `tree` that settle compares: all but the working spinners' frames.
-/// A ring Rune draws (the sidebar's, the pickers', the tab bar's) is arc elements keyed `arc-N`:
-/// always off macOS, and on macOS while a popup, copy mode or the peek is open
-/// (`State::spinners_native`; otherwise it is a native layer, not in the tree). The peek bar's
-/// braille glyph is frames keyed `frame-N` (`view::spinner`). Their opacity changes every frame
-/// while an agent works, and the spinner is the one motion allowed, so they never come to rest.
 fn at_rest(tree: &Value) -> Vec<Value> {
     tree["elements"]
         .as_array()
@@ -571,7 +501,6 @@ fn at_rest(tree: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// Whether `path` is a spinner's frame: its last part is `arc-<n>` or `frame-<n>`.
 fn spinner_frame(path: &str) -> bool {
     let last = path.rsplit('/').next().unwrap_or(path);
     ["arc-", "frame-"].iter().any(|prefix| {
@@ -580,9 +509,6 @@ fn spinner_frame(path: &str) -> bool {
     })
 }
 
-/// The compositor's socket as an absolute path, when `WAYLAND_DISPLAY` names one relative to
-/// `XDG_RUNTIME_DIR`: the isolated core gives the app a scratch `XDG_RUNTIME_DIR`
-/// (`Core::apply`), where the compositor's socket isn't.
 fn wayland_display() -> Option<PathBuf> {
     let display = PathBuf::from(std::env::var_os("WAYLAND_DISPLAY")?);
     if display.is_absolute() {
@@ -591,10 +517,6 @@ fn wayland_display() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join(display))
 }
 
-/// Saves the window of process `pid` as a PNG with `grim`, on a compositor with
-/// wlr-screencopy. Its place comes from the compositor: `swaymsg -t get_tree` under sway (the
-/// CI's headless one, `scripts/headless-wayland`) or `hyprctl clients -j` under Hyprland;
-/// anywhere else `grim` saves the whole screen.
 fn screenshot_wayland(pid: u32, png: &Path) -> Result<(), String> {
     let place = if std::env::var_os("SWAYSOCK").is_some() {
         sway_tree()
@@ -638,7 +560,6 @@ fn screenshot_wayland(pid: u32, png: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// What `program args` printed, as JSON, when it succeeded.
 fn json_of(program: &str, args: &[&str]) -> Option<Value> {
     let out = Command::new(program).args(args).output().ok()?;
     out.status
@@ -647,12 +568,10 @@ fn json_of(program: &str, args: &[&str]) -> Option<Value> {
         .flatten()
 }
 
-/// sway's tree of outputs, workspaces and windows (`swaymsg -t get_tree`).
 fn sway_tree() -> Option<Value> {
     json_of("swaymsg", &["-t", "get_tree"])
 }
 
-/// The node of the sway window whose process is `pid`: its `app_id`, its `rect`.
 fn sway_window(node: &Value, pid: u32) -> Option<Value> {
     if node["pid"].as_u64() == Some(u64::from(pid)) {
         return Some(node.clone());
@@ -664,12 +583,6 @@ fn sway_window(node: &Value, pid: u32) -> Option<Value> {
         .find_map(|n| sway_window(n, pid))
 }
 
-/// Copies Eli's Herdr app config into `home`, minus what belongs to his running window (its
-/// socket, its view, its window place and its seen marks) and what his use of it left behind:
-/// the mods' stores (`data/`: the Agents list's times, the palette's recent commands) and the
-/// shared state, which starts from his tracked `shared.defaults.json` (so his hidden machines
-/// and space colors stay out). Both apps then start from their defaults. The window opens at
-/// 1200 × 800, as herdr-frontend's does. The source is only read.
 fn copy_config(config: &Path, home: &Path) -> Result<(), String> {
     const SKIP: [&str; 7] = [
         "herdr-app.sock",
@@ -704,11 +617,10 @@ fn copy_dir(from: &Path, to: &Path, skip: &[&str]) -> Result<(), String> {
         let (src, dst) = (entry.path(), to.join(&name));
         if kind.is_dir() {
             copy_dir(&src, &dst, &[])?;
-        } else if kind.is_file() || kind.is_symlink() {
-            // Follows links, so the copy never points back into the source.
-            if std::fs::metadata(&src).is_ok_and(|m| m.is_file()) {
-                std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
-            }
+        } else if (kind.is_file() || kind.is_symlink())
+            && std::fs::metadata(&src).is_ok_and(|m| m.is_file())
+        {
+            std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
         }
     }
     Ok(())

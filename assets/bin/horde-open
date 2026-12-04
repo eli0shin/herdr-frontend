@@ -1,13 +1,4 @@
 #!/bin/sh
-# horde-open <url>: opens a link on the device you're using, from a program in a herdr-core
-# terminal (docs/cli.md "Opening a link where you are"). Inside one ($HC_TERMINAL_ID set), it
-# labels the terminal herdr.open_url="<nonce> <url>"; the Horde window that holds the terminal's
-# size (its herdr.owner label) opens the URL on its device and answers herdr.opened=<nonce>.
-# When no window answers within $HORDE_OPEN_WAIT seconds (2), it says so and exits 1. Outside a
-# herdr-core terminal, for a terminal no Horde window has used, and for paths and file: URIs
-# (they name files on this machine), it runs this machine's opener: open, or xdg-open.
-#
-# Eli's dotfiles install it; Neovim's vim.ui.open and $BROWSER point at it.
 
 set -u
 
@@ -26,7 +17,6 @@ opener() {
     exec xdg-open "$url"
 }
 
-# A URL has a scheme: a letter, then letters, digits, + - or ., then a colon.
 case $url in
     [Ff][Ii][Ll][Ee]:*) opener ;;
     [A-Za-z]*:*)

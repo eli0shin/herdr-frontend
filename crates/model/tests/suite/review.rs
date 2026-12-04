@@ -1,7 +1,3 @@
-//! Review on another machine (`docs/review-and-peek.md` "Review on another machine"): the
-//! "Review on" dropdown `ctrl-g /` opens on the review, where a review starts on a machine with
-//! none running, and `cmd-r` opening the review of the machine last reviewed, across a restart.
-
 use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
@@ -27,8 +23,6 @@ fn review(address: &str) -> herdr_proto::Terminal {
     t
 }
 
-/// This computer: sp1 (tb1: p1 t1, tb3: p3 the review t3). devbox: sp8 (tb8: p8 t8) and sp9
-/// (tb9: p9 t9). omarchy is connected and has no space; nothing runs a review on either.
 fn world() -> Core {
     let mut core = Core::new(
         doc(vec![space(
@@ -76,7 +70,6 @@ fn open_popup(m: &Model) -> Option<Popup> {
     m.mode().popup().and_then(PopupState::popup)
 }
 
-/// Picks `machine`'s row in the open "Review on" with J/K and Enter, as a person would.
 fn pick(m: &mut Model, core: &mut Core, machine: Option<&str>) {
     let rows = machine_rows(m);
     let to = rows
@@ -108,7 +101,6 @@ fn ctrl_g_slash_on_the_review_opens_review_on_and_elsewhere_the_machine_filter()
     assert!(m.on_review());
     key(&mut m, &mut core, "ctrl-g /", true);
     assert_eq!(open_popup(&m), Some(Popup::ReviewOn));
-    // This computer, then each machine, with its line; the cursor on the review shown.
     let row = |machine: Option<&str>, label: &str, current: bool| MachineRow {
         machine: machine.map(str::to_owned),
         label: label.into(),
@@ -127,7 +119,6 @@ fn ctrl_g_slash_on_the_review_opens_review_on_and_elsewhere_the_machine_filter()
         panic!("a list");
     };
     assert_eq!((list.cursor, list.rows), (0, 3));
-    // J and K wrap, Q closes.
     key(&mut m, &mut core, "k", false);
     let Some(PopupState::List(list)) = m.mode().popup() else {
         panic!("a list");
@@ -135,7 +126,6 @@ fn ctrl_g_slash_on_the_review_opens_review_on_and_elsewhere_the_machine_filter()
     assert_eq!(list.cursor, 2);
     key(&mut m, &mut core, "q", false);
     assert_eq!(open_popup(&m), None);
-    // A machine that isn't up says so.
     drive(
         &mut m,
         &mut core,
@@ -206,13 +196,10 @@ fn picking_a_machine_shows_its_review_and_cmd_r_then_opens_that_machines() {
     assert_eq!(m.focused_terminal(), Some("devbox/t4"), "devbox's review");
     assert!(core.runs().is_empty(), "found, not started");
     assert_eq!(m.view().reviewed.as_deref(), Some("devbox"));
-    // On the review, cmd-r still goes back where the first review was opened from.
     key(&mut m, &mut core, "cmd-r", true);
     assert_eq!(m.focused_terminal(), Some("t1"));
-    // From this computer's space, cmd-r opens the machine last reviewed.
     key(&mut m, &mut core, "cmd-r", true);
     assert_eq!(m.focused_terminal(), Some("devbox/t4"));
-    // The dropdown opens on it; switching back to this computer moves cmd-r with it.
     key(&mut m, &mut core, "ctrl-g /", true);
     let current: Vec<bool> = machine_rows(&m).iter().map(|r| r.current).collect();
     assert_eq!(current, [false, true, false]);
@@ -279,7 +266,6 @@ fn a_review_starts_in_the_space_last_shown_on_its_machine() {
     );
     assert_eq!(m.active_space().unwrap().id, "devbox/sp9");
     assert_eq!(m.shown_tab().unwrap().name, REVIEW_NAME);
-    // Once it labels itself, cmd-r goes back to this computer's review's opener.
     let address = m.focused_terminal().unwrap().to_owned();
     let labelled = core.label_elsewhere(&address, REVIEW_LABEL, "1");
     drive(&mut m, &mut core, labelled);
@@ -395,7 +381,6 @@ fn a_restart_keeps_the_machine_last_reviewed() {
     assert_eq!(m.focused_terminal(), Some("t1"));
     key(&mut m, &mut core, "cmd-r", true);
     assert_eq!(m.focused_terminal(), Some("devbox/t4"));
-    // A machine the core no longer has falls back to the shown space's.
     drive(&mut m, &mut core, Action::FocusPane("p1".into()));
     drive(
         &mut m,
@@ -433,7 +418,6 @@ fn cmd_r_before_the_machine_list_arrives_keeps_the_machine_last_reviewed() {
     drive(&mut m, &mut core, Event::Connected);
     let snapshot = core.snapshot();
     drive(&mut m, &mut core, snapshot);
-    // devbox isn't known yet: this press falls back to the shown space's machine.
     key(&mut m, &mut core, "cmd-r", true);
     assert_eq!(m.focused_terminal(), Some("t3"));
     assert_eq!(
@@ -443,7 +427,6 @@ fn cmd_r_before_the_machine_list_arrives_keeps_the_machine_last_reviewed() {
     );
     key(&mut m, &mut core, "cmd-r", true);
     assert_eq!(m.focused_terminal(), Some("t1"));
-    // Once the list has it, cmd-r goes there.
     drive(&mut m, &mut core, machines());
     key(&mut m, &mut core, "cmd-r", true);
     let run = core.runs().pop().expect("a review started on devbox");

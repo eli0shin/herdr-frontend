@@ -1,11 +1,3 @@
-//! CFF outlines moved sideways: each charstring evaluated and written again.
-//!
-//! The table is written anew: the same name, Top DICT (but for the offsets it holds, `FontBBox`
-//! moved, and the `UniqueID`, `XUID` and `Encoding` an OpenType font doesn't use), strings and
-//! charset; no global subroutines; a CharStrings INDEX of the evaluated charstrings; and the
-//! Private DICT without its local subroutines and with both widths 0, each charstring carrying
-//! its own advance.
-
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cs::CommandSink;
 use skrifa::raw::tables::cff::Cff;
@@ -18,7 +10,6 @@ fn bad(what: &str) -> Error {
     Error::Read(format!("CFF: {what}"))
 }
 
-// DICT operators (two-byte ones as 1200 + the second byte).
 const FONT_BBOX: u16 = 5;
 const UNIQUE_ID: u16 = 13;
 const XUID: u16 = 14;
@@ -31,7 +22,6 @@ const DEFAULT_WIDTH: u16 = 20;
 const NOMINAL_WIDTH: u16 = 21;
 const ROS: u16 = 1230;
 
-// Charstring operators.
 const HSTEM: u8 = 1;
 const VSTEM: u8 = 3;
 const RLINETO: u8 = 5;
@@ -43,7 +33,6 @@ const CNTRMASK: u8 = 20;
 const RMOVETO: u8 = 21;
 const VSTEMHM: u8 = 23;
 
-/// The `CFF ` table `data` of a font of `upem` units an em, every outline `dx` units right.
 pub(crate) fn shift(data: &[u8], upem: i32, dx: i32) -> Result<Vec<u8>, Error> {
     let cff = Cff::read(FontData::new(data))?;
     if cff.top_dicts().count() != 1 {
@@ -72,7 +61,6 @@ pub(crate) fn shift(data: &[u8], upem: i32, dx: i32) -> Result<Vec<u8>, Error> {
         charstrings.push(recorded.encode(width.unwrap_or(Fixed::ZERO), shift));
     }
 
-    // The charset: a predefined one (0 to 2) by its number, else every glyph's string id.
     let charset = match charset_at {
         Some(at) if at > 2.0 => {
             let set = font.charset().ok_or_else(|| bad("no charset"))?;
@@ -101,7 +89,6 @@ pub(crate) fn shift(data: &[u8], upem: i32, dx: i32) -> Result<Vec<u8>, Error> {
     let strings = index(&items(&cff.strings())?);
     let global_subrs = index(&[]);
     let charstrings = index(&charstrings);
-    // The Top DICT with its offsets as 5-byte integers, so its size is known before them.
     let top_dict = |charset_off: i32, charstrings_off: i32, private_off: i32| {
         let mut out = Vec::new();
         for (op, operands) in &top {
@@ -151,7 +138,6 @@ pub(crate) fn shift(data: &[u8], upem: i32, dx: i32) -> Result<Vec<u8>, Error> {
     )]);
     debug_assert_eq!(top_index.len(), top_len);
 
-    // Header: version 1.0, a 4-byte header, 4-byte offsets.
     let mut out = vec![1, 0, 4, 4];
     out.extend_from_slice(&names);
     out.extend_from_slice(&top_index);
@@ -169,7 +155,6 @@ fn items(index: &skrifa::raw::ps::cff::index::Index1) -> Result<Vec<Vec<u8>>, Er
         .collect()
 }
 
-/// A CFF INDEX of `items`.
 fn index(items: &[Vec<u8>]) -> Vec<u8> {
     let mut out = (items.len() as u16).to_be_bytes().to_vec();
     if items.is_empty() {
@@ -196,7 +181,6 @@ fn index(items: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// A DICT's entries: each operator and the raw bytes of its operands.
 fn dict(data: &[u8]) -> Result<Vec<(u16, &[u8])>, Error> {
     let mut out = Vec::new();
     let (mut i, mut start) = (0, 0);
@@ -236,7 +220,6 @@ fn dict(data: &[u8]) -> Result<Vec<(u16, &[u8])>, Error> {
     Ok(out)
 }
 
-/// The numbers in a DICT entry's operand bytes.
 fn numbers(data: &[u8]) -> Result<Vec<f64>, Error> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -307,7 +290,6 @@ fn push_op(out: &mut Vec<u8>, op: u16) {
     }
 }
 
-/// What a charstring drew, in order, in font units.
 #[derive(Default)]
 pub(crate) struct Recorder {
     ops: Vec<Op>,
@@ -333,7 +315,6 @@ impl CommandSink for Recorder {
     fn curve_to(&mut self, cx0: Fixed, cy0: Fixed, cx1: Fixed, cy1: Fixed, x: Fixed, y: Fixed) {
         self.ops.push(Op::Curve([cx0, cy0, cx1, cy1, x, y]));
     }
-    // A charstring's subpaths close by themselves.
     fn close(&mut self) {}
     fn hstem(&mut self, y: Fixed, end: Fixed) {
         self.ops.push(Op::HStem(y, end));
@@ -351,7 +332,6 @@ impl CommandSink for Recorder {
 
 #[cfg(test)]
 impl Recorder {
-    /// The hints recorded, in order, the vertical stems `dx` to the right.
     pub(crate) fn hints(&self, dx: Fixed) -> Vec<String> {
         self.ops
             .iter()
@@ -366,12 +346,9 @@ impl Recorder {
     }
 }
 
-/// Stem hints a stem operator holds at most: 48 operands, less the width.
 const STEMS_AN_OP: usize = 23;
 
 impl Recorder {
-    /// The charstring of what was recorded, its advance `width` (the Private DICT's nominal
-    /// width is 0), every point and vertical stem `dx` to the right.
     fn encode(&self, width: Fixed, dx: Fixed) -> Vec<u8> {
         let mut out = Vec::new();
         let mut width = (width != Fixed::ZERO).then_some(width);
@@ -380,8 +357,6 @@ impl Recorder {
                 push_number(out, w);
             }
         };
-        // The stems lead, all of them before any mask or path. A glyph whose evaluation gives
-        // them anywhere else keeps its outline and drops its hints.
         let lead = self
             .ops
             .iter()
@@ -408,7 +383,6 @@ impl Recorder {
                 (true, if masks { HSTEMHM } else { HSTEM }),
                 (false, if masks { VSTEMHM } else { VSTEM }),
             ] {
-                // Each operator's first edge counts from 0, the rest from the edge before.
                 for chunk in stems(horizontal).chunks(STEMS_AN_OP - 1) {
                     first(&mut out);
                     let mut at = Fixed::ZERO;
@@ -461,7 +435,6 @@ impl Recorder {
     }
 }
 
-/// A charstring operand: the shortest integer form, or 16.16 fixed for a fraction.
 fn push_number(out: &mut Vec<u8>, v: Fixed) {
     let bits = v.to_bits();
     if bits & 0xffff != 0 {

@@ -1,31 +1,9 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Adoption: placing live terminals labeled `herdr.space` that no pane shows
-//! (`herdr-core-protocol.md` §3 "How herdr-app reconciles the layout"; `app:src/window.rs`
-//! `reconcile`, `start_adoption`, `adopt`, `adoptable`; `feature-inventory.md` §0).
-//!
-//! Agents and scripts (`spawn-worker`, `agent-status`) start terminals with
-//! `--label herdr.space=… --label herdr.tab=…` and fresh ids. A space or tab the layout doesn't
-//! know becomes a new unnamed one, shown without taking focus.
-//!
-//! The steps, on every listing:
-//! 1. [`orphans`] lists the candidates, once their machine's layout is read.
-//! 2. For each, `terminal.get` it and check [`adoptable`]: a listing taken just before it ended
-//!    still shows it live, and labels outlive the program.
-//! 3. If [`needs_keep`], `terminal.keep {keep: true}`.
-//! 4. If it still has no pane, edit the machine's `Mirror` with [`Intent::Adopt`]
-//!    ([`Adopt`] carries the ids; [`folder`] gives a new space's folder).
-
 use herdr_proto::Terminal;
 
 use crate::document::{fresh_id_on, local, machine_of, qualify};
 use crate::intent::{Adopt, Intent};
 use crate::labels;
 
-/// A live terminal its labels place in a space and tab, with ids qualified for its machine.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Orphan {
     pub terminal: String,
@@ -34,8 +12,6 @@ pub struct Orphan {
 }
 
 impl Orphan {
-    /// The edit that places it. `after` is this screen's selected tab in that space (a new tab
-    /// goes after it); `folder` is a new space's folder.
     pub fn intent(&self, folder: String, after: Option<String>) -> Intent {
         let machine = machine_of(&self.terminal);
         Intent::Adopt(Adopt {
@@ -51,9 +27,6 @@ impl Orphan {
     }
 }
 
-/// The live terminals to place, sorted by address. `placed`: a pane shows it. `available`: its
-/// machine's layout has been read (`None`: this machine). `busy`: a placement, park or close of
-/// it is already under way.
 pub fn orphans<'a>(
     live: impl IntoIterator<Item = &'a Terminal>,
     placed: impl Fn(&str) -> bool,
@@ -80,8 +53,6 @@ pub fn orphans<'a>(
     found
 }
 
-/// Whether a fresh `terminal.get` record still puts the terminal where the orphan says, and it
-/// still runs.
 pub fn adoptable(record: &Terminal, orphan: &Orphan) -> bool {
     let machine = machine_of(&orphan.terminal);
     record.is_live()
@@ -90,13 +61,10 @@ pub fn adoptable(record: &Terminal, orphan: &Orphan) -> bool {
         && labels::tab(&record.labels) == orphan.tab.as_deref().map(|t| local(t, machine))
 }
 
-/// An adopted terminal must be kept, so a lost program is replaced in its pane.
 pub fn needs_keep(record: &Terminal) -> bool {
     !record.keep
 }
 
-/// A new space's folder: the terminal's live folder (when the app has read it), else the
-/// record's foreground folder, else its launch folder, else the home folder.
 pub fn folder(record: Option<&Terminal>, live_cwd: Option<&str>, home: &str) -> String {
     live_cwd
         .map(str::to_owned)
@@ -221,7 +189,6 @@ mod tests {
 
     #[test]
     fn spawn_worker_spaces_and_tabs_appear_unnamed() {
-        // spawn-worker: fresh sp…/tb… ids the layout has never seen.
         let t = labeled("devbox/t9", Some("sp9"), Some("tb9"));
         let found = orphans([&t], |_| false, |_| true, |_| false);
         let intent = found[0].intent("/w".into(), None);
@@ -240,7 +207,6 @@ mod tests {
             ),
             ("", "devbox/tb9", "")
         );
-        // agent-status resume: a tab the space doesn't have, in a space it does.
         let t = labeled("devbox/t10", Some("sp9"), Some("tb10"));
         let found = orphans([&t], |_| false, |_| true, |_| false);
         assert!(doc.apply(&found[0].intent("/w".into(), None)));
@@ -256,9 +222,7 @@ mod tests {
                 .len(),
             2
         );
-        // Already placed by the other app: replaying does nothing.
         assert!(!doc.apply(&found[0].intent("/w".into(), None)));
-        // A pane can still be split next to it.
         assert!(doc.apply(&Intent::Split {
             target: doc.pane_of("devbox/t10").unwrap(),
             axis: Axis::Row,

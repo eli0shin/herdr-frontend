@@ -1,7 +1,3 @@
-//! Fixture screens: recorded or generated program output (`fixtures/`), replayed through a real
-//! terminal into the snapshot a pane draws. The scenes, the headless tests and the Ghostty pixel
-//! diff all draw these.
-
 use std::sync::Arc;
 
 use terminal::{Config, Row, Snapshot, Theme, Vt};
@@ -9,47 +5,34 @@ use terminal::{Config, Row, Snapshot, Theme, Vt};
 use crate::config::settings::Settings;
 use crate::view::terminal::font::{Face, Font};
 
-/// A fixture: its name and the bytes a program wrote to a `COLS` × `ROWS` terminal.
 pub struct Fixture {
     pub name: &'static str,
     pub bytes: &'static [u8],
 }
 
-/// Every fixture is 80 × 30, the size it was recorded or generated at.
 pub const COLS: u16 = 80;
 pub const ROWS: u16 = 30;
 
-/// 16, 256 and 24-bit colors, SGR styles, wide characters and combining marks (`make.py`).
 pub const COLORS: Fixture = Fixture {
     name: "colors",
     bytes: include_bytes!("../fixtures/colors.bin"),
 };
 
-/// Box drawing: lines, corners, tees and crosses in light, heavy and double; arcs, dashes,
-/// blocks, braille and Powerline (`make.py`).
 pub const BOXES: Fixture = Fixture {
     name: "boxes",
     bytes: include_bytes!("../fixtures/boxes.bin"),
 };
 
-/// Neovim 0.12 with three splits, line numbers, a cursorline and a visual selection
-/// (`fixtures/README.md` has the command line).
 pub const NVIM_SPLITS: Fixture = Fixture {
     name: "nvim-splits",
     bytes: include_bytes!("../fixtures/nvim-splits.bin"),
 };
 
-/// The Neovim checklist (`nvim-checklist.lua`): splits, a rounded float, undercurls in their
-/// colors, a statusline with Nerd Font icons and Powerline separators, CJK, emoji, and the
-/// cmdline with the cursor in it (`fixtures/README.md` has the command line).
 pub const NVIM_CHECKLIST: Fixture = Fixture {
     name: "nvim-checklist",
     bytes: include_bytes!("../fixtures/nvim-checklist.bin"),
 };
 
-/// `kitten icat` drawing test images in each layer, scaled by icat and as unicode placeholders,
-/// then a crop with an offset and zlib RGBA by hand, laid out for 17 × 37 px cells
-/// (`crates/terminal/tests/suite/images.rs` has the command line).
 pub const IMAGES: Fixture = Fixture {
     name: "images",
     bytes: include_bytes!("../../terminal/tests/streams/kitty-icat.bin"),
@@ -58,24 +41,19 @@ pub const IMAGES: Fixture = Fixture {
 pub const ALL: [&Fixture; 5] = [&COLORS, &BOXES, &NVIM_SPLITS, &NVIM_CHECKLIST, &IMAGES];
 
 impl Fixture {
-    /// The fixture's screen, replayed into a fresh terminal with `theme`'s colors.
     pub fn snapshot(&self, theme: &Theme) -> Snapshot {
         replay(self.bytes, COLS, ROWS, theme)
     }
 
-    /// [`Fixture::snapshot`] in a terminal sized with `face`'s cell, as a pane's terminal is:
-    /// kitty images need one to be placed.
     pub fn snapshot_in(&self, theme: &Theme, face: &Face) -> Snapshot {
         replay_in(self.bytes, COLS, ROWS, theme, face)
     }
 }
 
-/// `bytes` written to a fresh `cols` × `rows` terminal with `theme`'s colors, with no cell size.
 pub fn replay(bytes: &[u8], cols: u16, rows: u16, theme: &Theme) -> Snapshot {
     replay_at(bytes, cols, rows, theme, (0, 0))
 }
 
-/// [`replay`] in a terminal sized with `face`'s cell.
 pub fn replay_in(bytes: &[u8], cols: u16, rows: u16, theme: &Theme, face: &Face) -> Snapshot {
     let cell = (face.metrics.cell_width, face.metrics.cell_height);
     replay_at(bytes, cols, rows, theme, cell)
@@ -94,9 +72,6 @@ fn replay_at(bytes: &[u8], cols: u16, rows: u16, theme: &Theme, cell: (u32, u32)
     vt.snapshot()
 }
 
-/// Two hundred numbered lines in seven colors, in a `cols` × `rows` terminal with `face`'s
-/// cell, scrolled smoothly `up` rows up from the bottom (part of a row included): what a
-/// trackpad leaves on screen.
 pub fn scrolled_in(cols: u16, rows: u16, theme: &Theme, face: &Face, up: f32) -> Snapshot {
     let mut vt = Vt::new(&Config {
         cols,
@@ -114,9 +89,6 @@ pub fn scrolled_in(cols: u16, rows: u16, theme: &Theme, face: &Face, up: f32) ->
     vt.snapshot()
 }
 
-/// The screen file and grid the `screen-file` scene shows, from `HORDE_SCREEN` (a file
-/// of program output) and `HORDE_GRID` (`COLSxROWS`, 80x30 if unset): how the Ghostty
-/// pixel diff draws what Ghostty drew.
 pub fn screen_file() -> Option<(Vec<u8>, u16, u16)> {
     let path = std::env::var_os("HORDE_SCREEN")?;
     let bytes = std::fs::read(path).ok()?;
@@ -128,9 +100,6 @@ pub fn screen_file() -> Option<(Vec<u8>, u16, u16)> {
     Some((bytes, cols, rows))
 }
 
-/// The settings the `screen-file` scene draws with, from `HORDE_SETTINGS` (a
-/// `settings.json`), `None` when it's unset or empty: how the Ghostty pixel diff draws a screen in another
-/// font than Ghostty's default (`scripts/ghostty-diff styles`).
 pub fn screen_settings() -> Result<Option<Settings>, String> {
     let Some(path) = std::env::var_os("HORDE_SETTINGS").filter(|p| !p.is_empty()) else {
         return Ok(None);
@@ -144,8 +113,6 @@ pub fn screen_settings() -> Result<Option<Settings>, String> {
     }
 }
 
-/// The terminal font the `screen-file` scene draws with: [`screen_settings`]' installed family,
-/// else Ghostty's default, JetBrains Mono at 14 pt.
 pub fn screen_font() -> Result<Font, String> {
     let Some(settings) = screen_settings()? else {
         return Ok(Font::jetbrains_mono(crate::TERMINAL_POINTS));
@@ -160,8 +127,6 @@ pub fn screen_font() -> Result<Font, String> {
     Ok(font.adjusted(s.terminal_line_height, s.terminal_cell_width))
 }
 
-/// `snapshot` with columns `start..=end` of rows `rows` selected, as the terminal reports a
-/// selection it holds.
 pub fn select(
     snapshot: &mut Snapshot,
     rows: std::ops::RangeInclusive<usize>,
@@ -178,22 +143,18 @@ pub fn select(
     }
 }
 
-/// A pane showing `terminal`, as a `herdr-app` document writes one.
 pub fn pane(id: &str, terminal: &str) -> serde_json::Value {
     serde_json::json!({"id": id, "type": "block", "content": {"terminal": terminal}})
 }
 
-/// A split of `children` along `axis` (`"row"` or `"column"`).
 pub fn split(id: &str, axis: &str, children: Vec<serde_json::Value>) -> serde_json::Value {
     serde_json::json!({"id": id, "type": axis, "children": children})
 }
 
-/// A tab named `name` whose root is `root`.
 pub fn tab(id: &str, name: &str, root: serde_json::Value) -> serde_json::Value {
     serde_json::json!({"id": id, "name": name, "root": root})
 }
 
-/// A live shell terminal at `cols` × `rows`.
 pub fn terminal(address: &str, cols: u16, rows: u16) -> herdr_proto::Terminal {
     herdr_proto::Terminal {
         address: address.into(),
@@ -205,9 +166,6 @@ pub fn terminal(address: &str, cols: u16, rows: u16) -> herdr_proto::Terminal {
     }
 }
 
-/// The demo core the shell scenes and tests run on: one space with two tabs. The first splits
-/// Neovim beside the colors and box-drawing screens (`t1 | t2 / t3`), the second holds one
-/// more shell. Each terminal shows its fixture screen, at the fixtures' 80 × 30.
 pub fn demo_core() -> crate::link::Fake {
     let work = tab(
         "tb-work",
@@ -236,7 +194,6 @@ pub fn demo_core() -> crate::link::Fake {
         "folder": "/tmp",
         "tabs": [work, logs],
     }]});
-    // What runs in each, for the tabs' program icons: Neovim, then shells.
     let terminals = [("t1", "nvim"), ("t2", "zsh"), ("t3", "zsh"), ("t4", "zsh")]
         .into_iter()
         .map(|(a, program)| herdr_proto::Terminal {
@@ -255,10 +212,6 @@ pub fn demo_core() -> crate::link::Fake {
     fake
 }
 
-/// The tab strip's core: one space whose tabs show each kind of pill. `work` splits Neovim
-/// beside a shell; an unnamed Pi tab goes by its session; an agent's tab (Claude, working) is
-/// left out of the strip; an unnamed shell is numbered among the shown tabs (3, not its own 4);
-/// a long name is cut short at 170 pt.
 pub fn tab_strip_core() -> crate::link::Fake {
     let work = tab(
         "tb-work",
@@ -318,8 +271,6 @@ pub fn tab_strip_core() -> crate::link::Fake {
     fake
 }
 
-/// A space with more tabs than the tab strip fits: `tb-01` to `tb-20`, each one shell named
-/// "tab 01" to "tab 20", the first shown.
 pub fn many_tabs_core() -> crate::link::Fake {
     let ids: Vec<String> = (1..=20).map(|i| format!("{i:02}")).collect();
     let tabs: Vec<serde_json::Value> = ids
@@ -353,7 +304,6 @@ pub fn many_tabs_core() -> crate::link::Fake {
     fake
 }
 
-/// An agent: a terminal whose program `app` reports `state` (OSC 7501), titled `title`.
 pub fn agent(
     address: &str,
     app: &str,
@@ -371,7 +321,6 @@ pub fn agent(
     }
 }
 
-/// A Pi session with Eli's PR-watch label (`dotfiles.pi_pr_watch`).
 pub fn pi(
     address: &str,
     state: herdr_proto::StatusState,
@@ -384,14 +333,6 @@ pub fn pi(
     t
 }
 
-/// The agents core the sidebar scenes and tests run on: the demo core's `work` tab, then agents
-/// in three spaces.
-///
-/// - `herdr-frontend`: Claude working on the sidebar (`t10`) with two sub-agents (`t20`
-///   exploring, `t21` idle under it with `t22`), and Codex needing you (`t11`, tab "review").
-/// - `dotfiles`: a Pi orchestrator (`t12`, ticket HF-23, watching #21) and its two workers,
-///   `t13` working (#22, #23) and `t14` done.
-/// - `notes`: a pinned Claude, idle (`t15`).
 pub fn agents_core() -> crate::link::Fake {
     use herdr_proto::StatusState::*;
     let one = |tab_id: &str, name: &str, pane_id: &str, address: &str| {
@@ -433,7 +374,6 @@ pub fn agents_core() -> crate::link::Fake {
         "π - font weights - dotfiles",
         serde_json::json!({"role": "worker", "orchestration": "o1"}),
     );
-    // Finished, and no client has looked since: done.
     done.turn = 2;
     done.labels.insert("herdr.seen".into(), "1".into());
     let mut pinned = agent("t15", "claude", Idle, "✳ Meeting notes");
@@ -470,12 +410,10 @@ pub fn agents_core() -> crate::link::Fake {
         for t in ["t10", "t11", "t12", "t13", "t14"] {
             core.screens.insert(t.into(), b"$ ".to_vec());
         }
-        // The pinned notes agent's own screen, so showing it changes what the pane draws.
         core.screens.insert(
             "t15".into(),
             b"# Meeting notes\r\n\r\n- ship the agents sidebar\r\n\r\n> ".to_vec(),
         );
-        // What a peek at the explore sub-agent shows.
         core.screens.insert(
             "t20".into(),
             b"Exploring crates/app/src/view\r\n  read 12 files, found the sidebar in sidebar.rs\r\n"
@@ -485,7 +423,6 @@ pub fn agents_core() -> crate::link::Fake {
     fake
 }
 
-/// A Pi reporting `state`, run as `pi`.
 fn pi_agent(address: &str, state: herdr_proto::StatusState) -> herdr_proto::Terminal {
     herdr_proto::Terminal {
         argv: vec!["pi".into()],
@@ -493,9 +430,6 @@ fn pi_agent(address: &str, state: herdr_proto::StatusState) -> herdr_proto::Term
     }
 }
 
-/// The demo core with work in other spaces, for the pickers: `dotfiles` holds a Pi that needs
-/// you, `repos` a working Pi with a sub-agent and a finished one, and `scratch` is quiet.
-/// The demo's `herdr-frontend` space stays shown.
 pub fn busy_core() -> crate::link::Fake {
     use herdr_proto::StatusState;
     let demo = demo_core();
@@ -555,9 +489,6 @@ pub fn busy_core() -> crate::link::Fake {
     fake
 }
 
-/// The demo core whose machine answers the new-space picker's lookups: Neovim runs in
-/// `/code/herdr-frontend`, zoxide knows four folders, and the repos config lists two (one
-/// zoxide hasn't seen).
 pub fn folders_core() -> crate::link::Fake {
     use crate::link::printed;
     use model::folders::Lookup;
@@ -579,7 +510,6 @@ pub fn folders_core() -> crate::link::Fake {
     fake
 }
 
-/// A machine `machine.list` reports: `name`, reached as `target`, in `state`.
 pub fn machine(
     name: &str,
     target: &str,
@@ -600,13 +530,6 @@ pub fn machine(
     }
 }
 
-/// The agents core with two other machines (the machine scenes and tests):
-///
-/// - `devbox`, connected, with its own `herdr-app` document: the space `api` with Claude working
-///   (`devbox/t1`) and a shell (`devbox/t2`), and a Codex sub-agent of that Claude whose
-///   `parent` names devbox by its host (`host-devbox/t1`).
-/// - `omarchy`, needing a login, whose agents stop when it's disconnected (no lingering).
-/// - `work-mac`, a temporary sandbox: left out everywhere.
 pub fn machines_core() -> crate::link::Fake {
     use herdr_proto::StatusState::*;
     use herdr_proto::types::MachineState;
@@ -645,9 +568,6 @@ pub fn machines_core() -> crate::link::Fake {
     fake
 }
 
-/// [`machines_core`] with this computer's review running: `t-review`, labelled
-/// `dotfiles.review`, in a hidden tab of the `herdr-frontend` space (the review scenes and
-/// tests).
 pub fn review_core() -> crate::link::Fake {
     let fake = machines_core();
     {

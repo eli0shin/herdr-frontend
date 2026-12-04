@@ -1,16 +1,5 @@
-//! Everything a person can ask the app to do: one [`Action`] per row of the keybinding table
-//! (`docs/research/feature-inventory.md` §22), including the keys inside popups, copy mode and
-//! the mouse gestures, whether or not it is implemented yet. [`crate::Model::step`] runs them;
-//! one that isn't built yet returns [`crate::Effect::NotYet`].
-//!
-//! Actions a key or the palette can name have a command name ([`Action::name`],
-//! [`Action::parse`]). The canonical names are herdr-frontend's; [`Action::parse`] also takes the
-//! names Eli's `keys.json` uses (`navigator-status.tab-next`, `mod.open:picker`, …), so his key
-//! file reads as is.
-
 use std::fmt;
 
-/// A direction to move focus, swap or resize in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Direction {
     Left,
@@ -41,12 +30,9 @@ impl Direction {
     }
 }
 
-/// Where a split puts the new pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Split {
-    /// Beside the pane: a row.
     Right,
-    /// Below the pane: a column.
     Down,
 }
 
@@ -59,35 +45,20 @@ impl Split {
     }
 }
 
-/// A popup or dialog the keys or mouse open. Each holds the keyboard while open (§10-§12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Popup {
-    /// `cmd-shift-p`.
     Palette,
-    /// `cmd-,`, `ctrl-g c`.
     Settings,
-    /// `cmd-/`: keys help.
     Help,
-    /// `cmd-p`: tabs and agents.
     Picker,
-    /// `ctrl-g s`.
     SpacePicker,
-    /// `cmd-n`, `ctrl-g ctrl-s`: a new space in a picked folder.
     NewSpace,
-    /// `ctrl-g /`: which machines' agents show.
     AgentMachines,
-    /// `ctrl-g f`: which agent owns a PR.
     PrFinder,
-    /// `ctrl-;`: jump to an Agents row by its label.
     AgentJump,
-    /// The Agents header's sort button.
     SortMenu,
-    /// The machines this core added, each with its line and what it needs (Herdr app's
-    /// Settings → Machines).
     Machines,
-    /// Add a machine ssh reaches (the shipped `machine-add` mod).
     MachineAdd,
-    /// `ctrl-g /` on the review: which machine's review shows (`docs/review-and-peek.md`).
     ReviewOn,
 }
 
@@ -108,7 +79,6 @@ impl Popup {
         Popup::ReviewOn,
     ];
 
-    /// The popup's name in command names (`popup.<name>`).
     pub fn as_str(self) -> &'static str {
         match self {
             Popup::Palette => "palette",
@@ -132,26 +102,19 @@ impl Popup {
     }
 }
 
-/// App and window commands, carried out by the app (`Effect::App`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AppCommand {
     Quit,
     Hide,
     HideOthers,
-    /// `ctrl-alt-shift-escape`: set the keys and layout aside (built in, can't be rebound).
     Reset,
     ZoomIn,
     ZoomOut,
     ZoomReset,
     ToggleSidebar,
-    /// `cmd-shift-l`: the next layout.
     LayoutSwitch,
-    /// `ctrl-g d`: close the window; core terminals keep running.
     CloseWindow,
-    /// Double-click on a drag row.
     Maximize,
-    /// Install the newer release and restart into it (`docs/release.md` "Installing and
-    /// updating").
     Update,
 }
 
@@ -189,87 +152,51 @@ impl AppCommand {
     }
 }
 
-/// Commands for the focused terminal (the `terminal` key context), carried out by its view.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TerminalAction {
-    /// `cmd-f`: the find bar.
     Search,
-    /// `cmd-c`: copy the selection. With nothing selected the key goes to the program.
     Copy,
-    /// `cmd-v`, `ctrl-v`.
     Paste,
-    /// `ctrl-shift-v`.
     PasteImage,
-    /// Select the screen and history (palette only).
     SelectAll,
-    /// `send:<text>`: bytes to the program, as typed (`alt-left` sends `ESC b`).
     Send(String),
 }
 
-/// Keys inside a list popup (space picker, picker, new space, PR finder, machine filter, menus,
-/// palette, help) and the prompt and confirm dialogs (§22 "Keys inside Eli's popups").
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PopupAction {
-    /// ↑, Ctrl+P; K in a popup without a text field.
     Up,
-    /// ↓, Ctrl+N; J in a popup without a text field.
     Down,
-    /// Enter: go, save, confirm, or "only this machine".
     Choose,
-    /// Esc (Q in the machine filter): close without choosing.
     Close,
-    /// Space in the machine filter: show or hide the machine under the cursor.
     Toggle,
-    /// Ctrl+D in the picker: close the selected tab.
     CloseItem,
-    /// Page Up: ten rows up, stopping at the first.
     PageUp,
-    /// Page Down: ten rows down, stopping at the last.
     PageDown,
-    /// The text field changed.
     Query(String),
 }
 
-/// Copy mode's keys (§16 and §22 `copy-mode`). The motions run on the terminal's own buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CopyAction {
-    /// h, ←.
     Left,
-    /// j, ↓.
     Down,
-    /// k, ↑.
     Up,
-    /// l, →.
     Right,
-    /// `0`, Home: the first column.
     LineStart,
-    /// `^`: the first text on the row.
     FirstText,
-    /// `$`, End: the last text on the row.
     LineEnd,
-    /// g: the top of history.
     Top,
-    /// G: the bottom of history.
     Bottom,
-    /// H, M, L: the top, middle and bottom of the view.
     ViewTop,
     ViewMiddle,
     ViewBottom,
-    /// Ctrl+U, Ctrl+D.
     HalfPageUp,
     HalfPageDown,
-    /// Ctrl+B / PageUp, Ctrl+F / PageDown.
     PageUp,
     PageDown,
-    /// v, Space: select characters (again: drop the selection).
     SelectChars,
-    /// V: select lines (again: drop the selection).
     SelectLines,
-    /// y, Enter, Cmd+C: copy the selection and leave (no selection: just leave).
     Yank,
-    /// q, Ctrl+C, a click outside: leave without copying.
     Quit,
-    /// Esc: drop the selection, else leave.
     Escape,
 }
 
@@ -325,7 +252,6 @@ impl CopyAction {
     }
 }
 
-/// Where a dragged pane lands on another (§5 "Drag to rearrange"): the center swaps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Edge {
     Center,
@@ -336,7 +262,6 @@ pub enum Edge {
 }
 
 impl Edge {
-    /// The side a drop places the pane on; `None` for the center, which swaps.
     pub fn side(self) -> Option<herdr_shared::Side> {
         use herdr_shared::Side;
         match self {
@@ -349,151 +274,91 @@ impl Edge {
     }
 }
 
-/// One thing a person asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     App(AppCommand),
     Open(Popup),
-    /// `ctrl-g [`.
     CopyMode,
-    /// `cmd-r`: the review view, or back from it.
     Review,
 
-    // Tabs (§4). Next, previous and numbers count only the shown tabs.
     TabNew,
     TabClose,
     TabNext,
     TabPrev,
-    /// 1-9, among the shown tabs.
     TabSelect(u8),
     TabRename,
-    /// `ctrl-g o`: back in the tab jump list.
     JumpBack,
-    /// `ctrl-g i`.
     JumpForward,
 
-    // Spaces (§3).
-    /// `space.new`: a space on this computer (or on `Some(machine)`, from the picker's "new space
-    /// on <machine>" rows), in the focused terminal's folder on that machine, else home.
     SpaceNew(Option<String>),
     SpaceNext,
     SpacePrev,
-    /// 1-9, in space order.
     SpaceSelect(u8),
     SpaceRename,
     SpaceClose,
 
-    // Agents (§7).
     AgentNext,
     AgentPrev,
-    /// 1-10: the Nth Agents row.
     AgentSelect(u8),
 
-    // Panes (§5).
     PaneSplit(Split),
     PaneClose,
     PaneZoom,
-    /// `cmd-alt-arrows`.
     PaneGo(Direction),
-    /// `ctrl-h/j/k/l`: through Neovim's splits first, then `PaneGo`.
     PaneNavigate(Direction),
     PaneSwap(Direction),
-    /// `alt-shift-h/j/k/l`: the nearest divider, 40px.
     PaneResize(Direction),
 
-    /// The focused terminal's own commands.
     Terminal(TerminalAction),
-    /// A key inside the open popup.
     Popup(PopupAction),
-    /// A key in the agent-jump bar (a label character).
     AgentJumpKey(char),
-    /// A key in copy mode.
     Copy(CopyAction),
 
-    // The mouse (§22 "Mouse"), on what it points at. Ids are qualified.
-    /// Click (or on iOS tap) a tab pill.
     ShowTab(String),
-    /// Double-click a tab pill.
     RenameTabOf(String),
-    /// A pill's ×.
     CloseTabOf(String),
-    /// Press on one pill, release on another: move it to that 0-based place.
     MoveTab {
         tab: String,
         to: usize,
     },
-    /// Right-click a tab pill: the tab menu.
     TabMenu(String),
-    /// The tab menu's "New tab": a new tab in that space.
     NewTabIn(String),
-    /// Click a pane.
     FocusPane(String),
-    /// Click an Agents row: focus that terminal's pane.
     FocusAgent(String),
-    /// Click a sub-agent row, or Cmd-click a terminal address: peek it.
     Peek(String),
-    /// The peek's ✕, or a click outside it.
     ClosePeek,
-    /// The peek's "↗ go to" (it has a pane: focus it) or "↗ keep" (give it a pane).
     KeepPeek,
-    /// Click an agent's icon or fold chevron. (§22's "fold section" row has no action:
-    /// sidebar sections don't collapse, `docs/plan.md`.)
     FoldSubagents(String),
-    /// Right-click a pane's terminal (Shift+right-click when the program takes the mouse): the
-    /// pane's id.
     TerminalMenu(String),
-    /// Right-click the peek's terminal: the terminal menu without the pane items.
     PeekMenu,
 
-    // What the popups run on what they list (§10). Ids are qualified.
-    /// The space picker's Enter: show a space, on a terminal tab when its selected tab is an
-    /// agent's or the review's (`cfg/mods/space-picker/match.js` `terminalTab`).
     ShowSpace(String),
-    /// A palette entry: remembered among its recent commands, then run.
     FromPalette(Box<Action>),
-    /// The terminal menu's "Rename" for a pane.
     RenamePaneOf(String),
-    /// The terminal menu's "Send right-clicks to pane" (`to_program`) and "Use Herdr right-click
-    /// menu": the terminal's `herdr.right-click` label.
     RightClicks {
         terminal: String,
         to_program: bool,
     },
-    /// The terminal menu's "Send back to <parent>" (`terminal.park`): the pane goes, the terminal
-    /// keeps running under its parent.
     Park(String),
-    /// The new-space folder picker's Enter (`space.new {machine, folder}`): a space on `machine`
-    /// (`None`: this computer) started in `folder`, or with none (nothing matched), where plain
-    /// [`Action::SpaceNew`] starts it.
     NewSpaceIn {
         machine: Option<String>,
         folder: Option<String>,
     },
-    /// The settings dialog: a file of herdr-frontend's home opened in a new tab running
-    /// `$EDITOR` (else `nvim`).
     EditFile(String),
-    /// Cmd-click a path or URL in a pane.
     OpenLink {
         pane: String,
         link: String,
     },
-    /// The Machines dialog's machine menu and the add dialog: connect, rename, remove or add a
-    /// machine.
     Machine(crate::machines::MachineAction),
-    /// Put this text on the clipboard (a command a machine needs run).
     CopyText(String),
-    /// Drag a pane's top-edge grip onto another pane.
     RearrangePane {
         pane: String,
         target: String,
         edge: Edge,
     },
-    /// A divider drag: new sizes for the nodes beside it.
     ResizeSplit {
         sizes: Vec<(String, herdr_shared::Size)>,
     },
-    /// A divider drag of the shown tab: the divider after the `index`th shown child of
-    /// `container` follows the pointer to `at`, along the split's axis in the tab area.
     DragDivider {
         container: String,
         index: usize,
@@ -501,7 +366,6 @@ pub enum Action {
     },
 }
 
-/// Eli's `keys.json` names that mean a canonical one here.
 const ALIASES: &[(&str, &str)] = &[
     ("navigator-status.tab-next", "tab.next"),
     ("navigator-status.tab-prev", "tab.prev"),
@@ -521,8 +385,6 @@ const ALIASES: &[(&str, &str)] = &[
 ];
 
 impl Action {
-    /// The command name a key file or the palette uses, for actions that need no target.
-    /// `None` for mouse actions and popup text.
     pub fn name(&self) -> Option<String> {
         Some(match self {
             Action::App(command) => command.as_str().to_owned(),
@@ -601,8 +463,6 @@ impl Action {
         })
     }
 
-    /// Reads a command name: a canonical one ([`Action::name`]) or one of Eli's `keys.json`
-    /// names. `send:` takes the text as written (JSON escapes are the key file's business).
     pub fn parse(name: &str) -> Option<Action> {
         if let Some(text) = name.strip_prefix("send:") {
             return Some(Action::Terminal(TerminalAction::Send(text.to_owned())));
@@ -620,7 +480,6 @@ impl Action {
                 .find(|c| c.as_str() == rest)
                 .map(Action::Copy);
         }
-        // Eli's numbered navigator commands: `navigator-status.tab-3`, `navigator-status.agent-10`.
         if let Some(n) = name.strip_prefix("navigator-status.tab-") {
             return number(n, 9).map(Action::TabSelect);
         }
@@ -684,7 +543,6 @@ impl Action {
     }
 }
 
-/// 1..=`max`.
 fn number(text: &str, max: u8) -> Option<u8> {
     text.parse().ok().filter(|n| (1..=max).contains(n))
 }
@@ -702,7 +560,6 @@ impl fmt::Display for Action {
 mod tests {
     use super::*;
 
-    /// Every action a key can name, once.
     fn named() -> Vec<Action> {
         let mut all: Vec<Action> = AppCommand::ALL.into_iter().map(Action::App).collect();
         all.extend(Popup::ALL.into_iter().map(Action::Open));

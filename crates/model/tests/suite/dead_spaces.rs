@@ -1,7 +1,3 @@
-//! The dead-space sweep through `Model::step` (`feature-inventory.md` §3): Eli's
-//! `cfg/mods/navigator-status/dead-spaces.js`, case by case as its regression check
-//! `tests/herdr-app-dead-spaces.mjs` runs it.
-
 use crate::support;
 
 use std::collections::BTreeSet;
@@ -13,7 +9,6 @@ use model::{Effect, Event, Level, Model, Request, TerminalUpdate, Toast};
 use serde_json::{Value, json};
 use support::*;
 
-/// A space with one tab holding a pane for each terminal.
 fn space(id: &str, folder: &str, terminals: &[&str]) -> Value {
     let panes = terminals
         .iter()
@@ -22,7 +17,6 @@ fn space(id: &str, folder: &str, terminals: &[&str]) -> Value {
     json!({"id": id, "name": id, "folder": folder, "tabs": [tab(&format!("tb-{id}"), panes)]})
 }
 
-/// An idle shell labeled for `space`, its live folder `cwd`.
 fn term(address: &str, space: &str, cwd: &str) -> Terminal {
     Terminal {
         labels: [("herdr.space".to_owned(), space.to_owned())].into(),
@@ -44,20 +38,15 @@ fn with_status(mut t: Terminal, state: StatusState) -> Terminal {
     t
 }
 
-/// The shown space, which the sweep never closes: first, so it shows.
 const SHOWN: &str = "shown";
 
-/// A model on a core with the shown space and `spaces`, `terminals` in them, and the folders
-/// that still exist.
 struct Rig {
     m: Model,
     core: Core,
     present: BTreeSet<String>,
-    /// The spaces on this computer at the start.
     ids: Vec<String>,
     execs: usize,
     toasts: Vec<Toast>,
-    /// Seconds between sweeps.
     every: f64,
 }
 
@@ -66,8 +55,6 @@ impl Rig {
         Rig::every(SWEEP_EVERY, spaces, terminals, present)
     }
 
-    /// [`Rig::new`] on a model set to sweep every `every` seconds before it connects, as the
-    /// end-to-end harness's window is.
     fn every(every: f64, spaces: Vec<Value>, terminals: Vec<Terminal>, present: &[&str]) -> Rig {
         let mut all = vec![space(SHOWN, "/w/shown", &["t0"])];
         all.extend(spaces);
@@ -92,12 +79,10 @@ impl Rig {
         }
     }
 
-    /// The next sweep, its folder check answered from `present`.
     fn sweep(&mut self) {
         self.sweep_with(|_| {});
     }
 
-    /// The next sweep, with `during` run while its folder check is under way.
     fn sweep_with(&mut self, during: impl FnOnce(&mut Rig)) {
         self.core.now += self.every;
         let fx = self.m.step(self.core.now, Event::Tick).list;
@@ -162,7 +147,6 @@ impl Rig {
             }));
     }
 
-    /// The spaces the sweep closed, from the core's document.
     fn closed(&self) -> Vec<String> {
         let doc = self.core.doc(None);
         self.ids
@@ -172,7 +156,6 @@ impl Rig {
             .collect()
     }
 
-    /// Another client changes a terminal; the event the core posts.
     fn change(&mut self, address: &str, f: impl FnOnce(&mut Terminal)) {
         let t = self.core.terminals.get_mut(address).expect("a terminal");
         f(t);
@@ -213,11 +196,9 @@ fn the_first_sweep_is_one_interval_after_the_listing_and_they_keep_coming() {
         vec![term("t1", "gone", "/w/gone")],
         &[],
     );
-    // Just before it's due: nothing.
     r.core.now = SWEEP_EVERY - 1.0;
     let fx = r.m.step(r.core.now, Event::Tick).list;
     assert!(!fx.iter().any(|e| matches!(e, Effect::Call { .. })));
-    // The tick that came for something else asks for the sweep's wake-up again.
     assert!(fx.contains(&Effect::WakeAt(SWEEP_EVERY)), "{fx:?}");
     r.core.now = 0.0;
     r.sweep();
@@ -374,7 +355,6 @@ fn the_shown_space_another_machines_space_and_a_space_without_live_terminals_sta
         vec![finished, remote],
         &[],
     );
-    // The shown space's folder is gone too.
     r.present.clear();
     r.core.docs.insert(
         Some("vps".into()),
@@ -596,7 +576,6 @@ fn no_sweep_runs_while_the_layout_cant_take_the_close() {
         "{:?}",
         r.toasts
     );
-    // The layout is read again on the next wake-up, after that sweep was skipped.
     r.core.down.clear();
     r.sweep();
     assert_eq!(r.execs, 0);
@@ -612,13 +591,11 @@ fn a_tick_asks_again_for_the_next_deadline_whichever_it_is() {
         vec![term("t1", "gone", "/w/gone")],
         &["/w/gone"],
     );
-    // A layout read fails just before the sweep is due: its retry comes after the sweep.
     r.core.now = SWEEP_EVERY - 1.0;
     r.core.down.push(None);
     let event = r.core.write_elsewhere(None, r.core.docs[&None].0.clone());
     drive(&mut r.m, &mut r.core, event);
     let retry = r.core.now + model::RETRY;
-    // The sweep's wake-up fires first and the app forgets the retry's: the tick asks again.
     r.core.now = SWEEP_EVERY;
     let fx = r.m.step(r.core.now, Event::Tick).list;
     assert!(fx.contains(&Effect::WakeAt(retry)), "{fx:?}");

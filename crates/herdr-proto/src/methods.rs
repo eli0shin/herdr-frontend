@@ -1,11 +1,3 @@
-//! Typed params and results for the methods a desktop client uses (`herdr-core-protocol.md` §2).
-//!
-//! Each params struct is named after its method and implements [`Call`]. Optional params left at
-//! their default are not sent. `extra` sends params this crate doesn't know yet; results keep
-//! fields it doesn't know in `extra`.
-//!
-//! Left out on purpose: `server.stop` and `server.restart` (never sent to a person's core).
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -27,9 +19,6 @@ macro_rules! call {
     };
 }
 
-// Session.
-
-/// `server.status`: version, `installed_by` and holders.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServerStatus {
@@ -49,7 +38,6 @@ pub struct ServerStatusResult {
     pub finished: u64,
     pub holders: Vec<HolderInfo>,
     pub holder: Option<HolderInfo>,
-    /// Which updater owns hc.
     pub installed_by: Option<String>,
     pub keeps_running_after_logout: Option<bool>,
     pub logout_linger_user: Option<String>,
@@ -68,7 +56,6 @@ pub struct HolderInfo {
     pub extra: Extra,
 }
 
-/// `rpc.discover`: the OpenRPC schema, for diagnostics.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RpcDiscover {
@@ -77,24 +64,17 @@ pub struct RpcDiscover {
 }
 call!(RpcDiscover, "rpc.discover", Value);
 
-// Terminals.
-
-/// A terminal's initial grid.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InitialSize {
     pub cols: u16,
     pub rows: u16,
 }
 
-/// `terminal.run`: start a program. herdr-app sends `env`, `keep: true`, the `herdr.*` labels,
-/// `size` and `display`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalRun {
-    /// Program and arguments, or a template name and its task.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub argv: Vec<String>,
-    /// A shell line instead of `argv`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,7 +85,6 @@ pub struct TerminalRun {
     pub labels: Labels,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Another machine; the address is then `machine/tN`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
     #[serde(skip_serializing_if = "is_false")]
@@ -128,7 +107,6 @@ pub struct TerminalRun {
     pub wait: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout: Option<f64>,
-    /// Don't pass from a UI.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caller: Option<String>,
     #[serde(flatten)]
@@ -136,7 +114,6 @@ pub struct TerminalRun {
 }
 call!(TerminalRun, "terminal.run", RunResult);
 
-/// The Terminal record, plus `output` and `wait` with `wait: true`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RunResult {
@@ -148,7 +125,6 @@ pub struct RunResult {
     pub terminal: Terminal,
 }
 
-/// `templates.list`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TemplatesList {
@@ -171,18 +147,15 @@ pub struct TemplateInfo {
     pub name: String,
     pub description: String,
     pub command: String,
-    /// Set when the template file can't be used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// `terminal.list`: a one-shot list. Not needed once subscribed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalList {
-    /// Include finished terminals.
     #[serde(skip_serializing_if = "is_false")]
     pub all: bool,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -202,16 +175,13 @@ pub struct ListResult {
     pub extra: Extra,
 }
 
-/// Defines a `{terminal, caller?}` params struct.
 macro_rules! terminal_ref {
     ($(#[$meta:meta])* $name:ident, $method:literal, $result:ty) => {
         $(#[$meta])*
         #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
         #[serde(default)]
         pub struct $name {
-            /// `t7`, a name, or `machine/t7`.
             pub terminal: String,
-            /// Don't pass from a UI: it marks a child's news as seen by that parent.
             #[serde(skip_serializing_if = "Option::is_none")]
             pub caller: Option<String>,
             #[serde(flatten)]
@@ -221,18 +191,9 @@ macro_rules! terminal_ref {
     };
 }
 
-terminal_ref!(
-    /// `terminal.get`: one record, live or finished.
-    TerminalGet, "terminal.get", Terminal
-);
-terminal_ref!(
-    /// `terminal.kill`: close a pane's program.
-    TerminalKill, "terminal.kill", Terminal
-);
-terminal_ref!(
-    /// `terminal.rm`: clear a finished record.
-    TerminalRm, "terminal.rm", RemoveResult
-);
+terminal_ref!(TerminalGet, "terminal.get", Terminal);
+terminal_ref!(TerminalKill, "terminal.kill", Terminal);
+terminal_ref!(TerminalRm, "terminal.rm", RemoveResult);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -242,7 +203,6 @@ pub struct RemoveResult {
     pub extra: Extra,
 }
 
-/// `terminal.keep`: replace a lost program with a shell in place.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalKeep {
@@ -253,7 +213,6 @@ pub struct TerminalKeep {
 }
 call!(TerminalKeep, "terminal.keep", Terminal);
 
-/// `terminal.label`: set `k=v`; `k=""` removes `k`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalLabel {
@@ -264,12 +223,10 @@ pub struct TerminalLabel {
 }
 call!(TerminalLabel, "terminal.label", Terminal);
 
-/// `terminal.read`: the screen plus history as text, without attaching.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalRead {
     pub terminal: String,
-    /// Lines of history above the screen.
     #[serde(skip_serializing_if = "is_zero")]
     pub lines: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -291,25 +248,20 @@ pub struct ReadResult {
     pub extra: Extra,
 }
 
-/// `terminal.attach` (framed mode only). See §4 for when to pass `resumed` or `observe`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalAttach {
     pub terminal: String,
     pub cols: u16,
     pub rows: u16,
-    /// Scrollback lines in the first paint; herdr-app asks for 2000.
     #[serde(skip_serializing_if = "is_zero")]
     pub history: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display: Option<Display>,
-    /// Watch only: never type or resize.
     #[serde(skip_serializing_if = "is_false")]
     pub observe: bool,
-    /// An observer that understands core-to-viewer RESIZE.
     #[serde(skip_serializing_if = "is_false")]
     pub resize_notifications: bool,
-    /// Take the size only once active.
     #[serde(skip_serializing_if = "is_false")]
     pub resumed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -322,23 +274,19 @@ call!(TerminalAttach, "terminal.attach", AttachResult);
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AttachResult {
-    /// The stream's channel. Register its route before reading further frames.
     pub channel: u32,
     pub terminal: Terminal,
-    /// Confirmed by every hop: see [`crate::Capabilities::stream`].
     pub resize_notifications: bool,
     pub automatic_input: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// `terminal.put`: a file lands beside the terminal on its machine; it types nothing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalPut {
     pub terminal: String,
     pub name: String,
-    /// The bytes, base64; at most 8 MB raw.
     pub data: String,
     #[serde(flatten)]
     pub extra: Extra,
@@ -354,19 +302,12 @@ pub struct PutResult {
     pub extra: Extra,
 }
 
-/// `terminal.put_begin`: a put that comes in pieces, framed mode only. The schema calls it
-/// "between cores", but a client's framed connection may use it too, for a terminal on the core
-/// it's connected to (`t7`, never `machine/t7`): each piece is its own call, so a big file never
-/// holds up the line, and each answer says how far it got.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalPutBegin {
-    /// `t7` or a name, on this core.
     pub terminal: String,
     pub name: String,
-    /// Its whole size in raw bytes; at most 8 MB.
     pub bytes: u64,
-    /// 16 to 64 hex digits the sender picks.
     pub transfer: String,
     #[serde(flatten)]
     pub extra: Extra,
@@ -381,13 +322,11 @@ pub struct PutBeginResult {
     pub extra: Extra,
 }
 
-/// `terminal.put_chunk`: the next piece, at exactly the bytes received so far.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalPutChunk {
     pub transfer: String,
     pub offset: u64,
-    /// The bytes, base64; at most 1 MB raw.
     pub data: String,
     #[serde(flatten)]
     pub extra: Extra,
@@ -397,13 +336,11 @@ call!(TerminalPutChunk, "terminal.put_chunk", PutPieceResult);
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PutPieceResult {
-    /// Bytes received so far.
     pub bytes: u64,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// `terminal.put_finish`: the put is whole, and lands as `terminal.put` lands it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalPutFinish {
@@ -413,7 +350,6 @@ pub struct TerminalPutFinish {
 }
 call!(TerminalPutFinish, "terminal.put_finish", PutResult);
 
-/// `terminal.put_abort`: gives a put up; what came is removed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalPutAbort {
@@ -423,9 +359,6 @@ pub struct TerminalPutAbort {
 }
 call!(TerminalPutAbort, "terminal.put_abort", Value);
 
-// Agents.
-
-/// `terminal.send {if}`: type only when the status is exactly this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum IdleOrWorking {
@@ -433,7 +366,6 @@ pub enum IdleOrWorking {
     Working,
 }
 
-/// `terminal.send`: agent-to-agent messaging. Not for human typing, which is DATA.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalSend {
@@ -466,7 +398,6 @@ pub struct SendResult {
     pub extra: Extra,
 }
 
-/// `terminal.keys`: named keys (`enter`, `ctrl+c`, …).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalKeys {
@@ -488,12 +419,10 @@ pub struct KeysResult {
     pub extra: Extra,
 }
 
-/// `terminal.interrupt`: the stop key. A "stop agent" button.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalInterrupt {
     pub terminal: String,
-    /// Seconds to watch for an effect (default 10).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout: Option<f64>,
     #[serde(flatten)]
@@ -510,7 +439,6 @@ pub struct InterruptResult {
     pub extra: Extra,
 }
 
-/// `terminal.wait {children}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Children {
@@ -518,7 +446,6 @@ pub enum Children {
     All,
 }
 
-/// `terminal.wait`: for agents and scripts. A UI watches events instead.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalWait {
@@ -554,9 +481,6 @@ pub struct WaitResult {
     pub extra: Extra,
 }
 
-// Machines.
-
-/// `machine.list`: line state, by polling.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineList {
@@ -573,18 +497,15 @@ pub struct MachineListResult {
     pub extra: Extra,
 }
 
-/// `machine.add`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineAdd {
-    /// How ssh reaches it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// A command to reach it instead of ssh.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
     #[serde(skip_serializing_if = "is_false")]
@@ -594,7 +515,6 @@ pub struct MachineAdd {
 }
 call!(MachineAdd, "machine.add", Machine);
 
-/// `machine.connect`: dial a machine now.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineConnect {
@@ -604,7 +524,6 @@ pub struct MachineConnect {
 }
 call!(MachineConnect, "machine.connect", MachineView);
 
-/// `machine.rename`: addresses with the old name stop working.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineRename {
@@ -615,7 +534,6 @@ pub struct MachineRename {
 }
 call!(MachineRename, "machine.rename", Machine);
 
-/// `machine.rm`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineRm {
@@ -625,7 +543,6 @@ pub struct MachineRm {
 }
 call!(MachineRm, "machine.rm", RemoveResult);
 
-/// `machine.exec`: a command without a terminal, on any machine.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineExec {
@@ -637,7 +554,6 @@ pub struct MachineExec {
     pub cwd: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
-    /// Its stdin, base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -654,9 +570,7 @@ call!(MachineExec, "machine.exec", ExecResult);
 pub struct ExecResult {
     pub code: Option<i32>,
     pub signal: Option<i32>,
-    /// base64.
     pub stdout: String,
-    /// base64.
     pub stderr: String,
     pub ms: u64,
     pub timed_out: bool,
@@ -666,23 +580,19 @@ pub struct ExecResult {
 }
 
 impl ExecResult {
-    /// What it wrote to stdout, as text (invalid UTF-8 replaced); empty when it isn't base64.
     pub fn stdout_text(&self) -> String {
         text(&self.stdout)
     }
 
-    /// What it wrote to stderr, as [`ExecResult::stdout_text`] reads stdout.
     pub fn stderr_text(&self) -> String {
         text(&self.stderr)
     }
 
-    /// It ran to the end and exited 0.
     pub fn succeeded(&self) -> bool {
         self.code == Some(0) && !self.timed_out
     }
 }
 
-/// Base64 output as text (invalid UTF-8 replaced); empty when it isn't base64.
 fn text(encoded: &str) -> String {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD
@@ -691,16 +601,12 @@ fn text(encoded: &str) -> String {
         .unwrap_or_default()
 }
 
-// Files.
-
-/// `file.read`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FileRead {
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
-    /// The first line, from 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -723,12 +629,10 @@ pub struct FileReadResult {
     pub extra: Extra,
 }
 
-/// `file.write`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FileWrite {
     pub path: String,
-    /// The new content, base64.
     pub data: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -739,7 +643,6 @@ pub struct FileWrite {
 }
 call!(FileWrite, "file.write", FileResult);
 
-/// One `file.edit` replacement.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Edit {
@@ -749,7 +652,6 @@ pub struct Edit {
     pub extra: Extra,
 }
 
-/// `file.edit`: replacements, all made or none.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FileEdit {
@@ -773,9 +675,6 @@ pub struct FileResult {
     pub extra: Extra,
 }
 
-// Documents.
-
-/// `doc.get`. An unwritten name reads as `{value: null, version: 0}`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DocGet {
@@ -796,8 +695,6 @@ pub struct DocGetResult {
     pub extra: Extra,
 }
 
-/// `doc.set`: succeeds only at the current version, else `conflict`. `value: null` deletes the
-/// value and keeps the version.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DocSet {
@@ -819,10 +716,6 @@ pub struct DocSetResult {
     pub extra: Extra,
 }
 
-// Events.
-
-/// `events.subscribe`. A full client sends no filter: then one subscription carries every
-/// terminal, local and remote, and every document.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EventsSubscribe {
@@ -832,7 +725,6 @@ pub struct EventsSubscribe {
     pub children_of: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub labels: Labels,
-    /// Documents by name; a trailing `*` is a prefix. Naming documents alone hears only them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub docs: Vec<String>,
     #[serde(flatten)]
@@ -840,7 +732,6 @@ pub struct EventsSubscribe {
 }
 call!(EventsSubscribe, "events.subscribe", SubscribeResult);
 
-/// The snapshot, and in framed mode the events channel.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SubscribeResult {

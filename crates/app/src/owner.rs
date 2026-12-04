@@ -1,12 +1,5 @@
-//! This window's id: what it writes as `herdr.owner` on the terminals whose size it holds
-//! (`model::Model::claim`, `docs/cli.md` "Opening a link where you are"). It's the device's name,
-//! for reading in `hc get`, and a random part that makes it unique across devices and windows.
-
 use std::hash::{BuildHasher, Hasher};
 
-/// A fresh window id: `<device>-<16 hex digits>`, the device being this computer's host name
-/// (`mac`, say, from `mac.local`), or `device` where it's given (the iOS app's `iphone` or
-/// `ipad`). Only letters, digits and `-` (for spaces), lowercased.
 pub fn window_id(device: Option<&str>) -> String {
     let name = device.map(str::to_owned).or_else(host_name);
     let name: String = name
@@ -24,8 +17,6 @@ pub fn window_id(device: Option<&str>) -> String {
     format!("{name}-{:016x}", random())
 }
 
-/// 64 random bits: the standard library's per-process random hash keys, over the time and the
-/// process id.
 fn random() -> u64 {
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     let now = std::time::SystemTime::now()
@@ -39,7 +30,6 @@ fn random() -> u64 {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn host_name() -> Option<String> {
     let mut buf = [0u8; 256];
-    // SAFETY: `buf` is writable for its whole length, which is what's passed.
     let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
     let end = buf.iter().position(|&b| b == 0)?;
     ok.then(|| String::from_utf8_lossy(&buf[..end]).into_owned())

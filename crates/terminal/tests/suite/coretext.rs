@@ -1,11 +1,3 @@
-//! Cross-check: the face metrics read with skrifa against the numbers Ghostty's macOS face gets
-//! from CoreText (`ghostty:src/font/face/coretext.zig` `getMetrics`, at `vt-1.0.2`).
-//!
-//! Ghostty reads the `head`, `hhea`, `OS/2` and `post` tables from the font itself, so those agree
-//! by construction. What CoreText computes is checked here: the pixel size, the ASCII advances,
-//! the ASCII bounding box, the "水" advance, and the cap and ex heights when `OS/2` lacks them.
-//! Then the cell metrics from both must be identical.
-
 #![cfg(target_os = "macos")]
 
 use crate::common;
@@ -18,7 +10,6 @@ use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 use terminal::{DesiredSize, FaceMetrics, Metrics};
 
-/// What Ghostty asks CoreText for, at one size.
 #[derive(Debug)]
 struct CoreText {
     px_per_em: f64,
@@ -29,11 +20,8 @@ struct CoreText {
     x_height: f64,
 }
 
-/// Ghostty's steps: a descriptor from the data, a font at 12, a copy at `size.pixels()`.
 fn coretext(data: &[u8], size: DesiredSize) -> CoreText {
     let data = CFData::from_bytes(data);
-    // SAFETY: plain CoreText calls on live objects; the buffers outlive the calls and their
-    // lengths match the counts passed.
     unsafe {
         let descriptor =
             CTFontManagerCreateFontDescriptorFromData(&data).expect("a font descriptor");
@@ -110,7 +98,6 @@ fn close(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= tolerance
 }
 
-/// Every whole-pixel metric equal, and the unrounded ones within a hair.
 fn assert_same_cells(ours: &Metrics, ghostty: &Metrics, at: &str) {
     let whole = |m: &Metrics| {
         [
@@ -161,8 +148,6 @@ fn skrifa_matches_coretext() {
                 let at = format!("{} at {points} pt × {scale}", font.name);
 
                 assert_eq!(ours.px_per_em, ct.px_per_em, "px_per_em, {at}");
-                // CoreText scales some variable fonts' advances by 1 − 2⁻¹⁶ (Geist Mono: 599.99 of 600
-                // units), far from moving a rounded cell.
                 assert!(
                     close(ours.cell_width, ct.max_advance, 1e-4 * ct.max_advance),
                     "advance {} vs {}, {at}",
@@ -198,7 +183,6 @@ fn skrifa_matches_coretext() {
                     );
                 }
 
-                // Ghostty's FaceMetrics: ours with CoreText's measurements swapped in.
                 let ghostty = FaceMetrics {
                     px_per_em: ct.px_per_em,
                     cell_width: ct.max_advance,
@@ -221,6 +205,5 @@ fn skrifa_matches_coretext() {
             }
         }
     }
-    // The checked-in fonts are always there.
     assert!(checked >= 2 * common::POINTS.len() * common::SCALES.len());
 }

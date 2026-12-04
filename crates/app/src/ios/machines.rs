@@ -1,33 +1,18 @@
-//! The machines the iOS app connects to (`docs/ios.md` "Machines"): each one's name, how SSH
-//! reaches it, and its host key once the first connect pinned it. The list starts empty, and
-//! lives in the app's state folder (`machines.json`), never in source.
-//!
-//! The app connects to one machine's core at a time. The machines that core has added show
-//! through it, "relayed by" it, as on the desktop; a machine saved here is reached directly, so
-//! it stays reachable while the machine relaying it sleeps.
-
 use serde::{Deserialize, Serialize};
 
-/// The state file.
 pub const FILE: &str = "machines.json";
 
-/// SSH's port, when the destination names none.
 pub const SSH_PORT: u16 = 22;
 
-/// One machine the app reaches directly.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
-    /// What the app calls it everywhere: "MacBook", "devbox".
     pub name: String,
     pub host: String,
     #[serde(default = "ssh_port")]
     pub port: u16,
     pub user: String,
-    /// The machine's SSH host key (an OpenSSH public key line), pinned by the first connect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<String>,
-    /// What to run there in place of `hc connect` found the usual ways, set by hand in
-    /// `machines.json`: an `hc` somewhere else, or an isolated core for testing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
 }
@@ -37,7 +22,6 @@ fn ssh_port() -> u16 {
 }
 
 impl Machine {
-    /// `user@host`, with `:port` when it isn't 22: how the list shows where it is.
     pub fn destination(&self) -> String {
         if self.port == SSH_PORT {
             format!("{}@{}", self.user, self.host)
@@ -47,7 +31,6 @@ impl Machine {
     }
 }
 
-/// The saved machines, and the one the app connected to last.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machines {
     #[serde(default)]
@@ -57,7 +40,6 @@ pub struct Machines {
 }
 
 impl Machines {
-    /// The saved file, or none when it's missing or unreadable.
     pub fn from_json(text: &str) -> Machines {
         serde_json::from_str(text).unwrap_or_default()
     }
@@ -70,8 +52,6 @@ impl Machines {
         self.list.iter().find(|m| m.name == name)
     }
 
-    /// Adds a machine named `name` (or, left empty, after its host's first label) reached at
-    /// `destination` (`user@host`, `user@host:port`). The list stays sorted by name.
     pub fn add(&mut self, name: &str, destination: &str) -> Result<&Machine, String> {
         let (user, host, port) = parse_destination(destination)?;
         let name = match name.trim() {
@@ -93,9 +73,6 @@ impl Machines {
         Ok(self.get(&name).expect("just added"))
     }
 
-    /// Changes machine `old`: its name (empty keeps it) and where it is (`user@host[:port]`). A
-    /// machine moved to another host or port forgets its pinned host key, which belongs to the
-    /// old one; the last-connected mark follows a rename.
     pub fn edit(&mut self, old: &str, name: &str, destination: &str) -> Result<&Machine, String> {
         let (user, host, port) = parse_destination(destination)?;
         let name = match name.trim() {
@@ -122,7 +99,6 @@ impl Machines {
         Ok(self.get(&name).expect("just edited"))
     }
 
-    /// Forgets `name`, and that it was the last one.
     pub fn remove(&mut self, name: &str) {
         self.list.retain(|m| m.name != name);
         if self.last.as_deref() == Some(name) {
@@ -130,7 +106,6 @@ impl Machines {
         }
     }
 
-    /// Pins `name`'s host key, as its first connect saw it. True when that changed the list.
     pub fn pin(&mut self, name: &str, host_key: &str) -> bool {
         match self.list.iter_mut().find(|m| m.name == name) {
             Some(m) if m.host_key.as_deref() != Some(host_key) => {
@@ -142,7 +117,6 @@ impl Machines {
     }
 }
 
-/// `user@host[:port]` as its parts. IPv6 addresses go in brackets: `eli@[fd7a::1]:22`.
 pub fn parse_destination(text: &str) -> Result<(String, String, u16), String> {
     let text = text.trim();
     let Some((user, rest)) = text.rsplit_once('@') else {
@@ -230,7 +204,6 @@ mod tests {
             "MacBook"
         );
         assert!(machines.add("devbox", "eli@other").is_err());
-        // Sorted by name, whatever the case.
         let names: Vec<_> = machines.list.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["devbox", "MacBook"]);
     }
@@ -242,7 +215,6 @@ mod tests {
         machines.add("devbox", "eli@devbox").unwrap();
         machines.pin("MacBook", "ssh-ed25519 AAAA");
         machines.last = Some("MacBook".into());
-        // A typo in the host: fixed, and the old host's key goes.
         let m = machines
             .edit("MacBook", "", "eli@macbook.local:2222")
             .unwrap();
@@ -250,7 +222,6 @@ mod tests {
             (m.host.as_str(), m.port, m.host_key.clone()),
             ("macbook.local", 2222, None)
         );
-        // A rename keeps the address and the key, and the last mark follows.
         machines.pin("MacBook", "ssh-ed25519 BBBB");
         let m = machines
             .edit("MacBook", "Laptop", "eli@macbook.local:2222")

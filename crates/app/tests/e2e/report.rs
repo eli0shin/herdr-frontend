@@ -1,22 +1,13 @@
-//! The run's report: `run.json` with every step's record, and `index.html`, each scenario's
-//! steps with herdr-frontend's screenshot beside Herdr app's. Both are rewritten after every
-//! scenario, so a run stopped halfway still has a report of what it did.
-
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
 
-/// One app's capture at one step.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Shot {
-    /// What the step did to this app, and how the app answered.
     pub action: String,
-    /// Whether the app did what the step asked (a `do` exited 0).
     pub ok: bool,
-    /// Whether the window came to rest before the capture.
     pub settled: bool,
-    /// Files in the scenario's folder.
     pub png: Option<String>,
     pub state: Option<String>,
     pub tree: Option<String>,
@@ -38,7 +29,6 @@ pub struct ScenarioRecord {
     pub inventory: String,
     pub notes: String,
     pub steps: Vec<StepRecord>,
-    /// Why an app's run of it failed or was left out, by app.
     pub problems: Vec<String>,
 }
 
@@ -52,7 +42,6 @@ pub struct Report {
 }
 
 impl Report {
-    /// Writes `run.json` and `index.html` into `dir`.
     pub fn write(&self, dir: &Path) -> Result<(), String> {
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("run.json"), json).map_err(|e| e.to_string())?;
@@ -120,7 +109,6 @@ impl Report {
     }
 }
 
-/// One app's cell: its screenshot, what the step did, and links to the dumps.
 fn cell(scenario: &str, shot: Option<&Shot>) -> String {
     let Some(shot) = shot else {
         return "<td class=none>not run</td>".into();

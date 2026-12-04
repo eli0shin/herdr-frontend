@@ -12,8 +12,6 @@ runs:
   using: composite
   steps:
     - name: key
-      # The runner image's version names the package versions an install picks; a new image's key
-      # misses, restores the last image's .debs and downloads only what changed.
       id: key
       shell: bash
       env:
@@ -28,8 +26,6 @@ runs:
         key: ${{ steps.key.outputs.key }}
         restore-keys: ${{ steps.key.outputs.restore }}
     - name: install
-      # apt-get reuses a cached .deb whose version still matches and downloads the rest; autoclean
-      # drops the ones the archive no longer has, so the cache doesn't grow.
       shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}

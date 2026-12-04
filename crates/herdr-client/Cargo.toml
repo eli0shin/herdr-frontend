@@ -7,7 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# It has no doc tests, so `cargo test` skips rustdoc's pass (docs/ci.md).
 [lib]
 doctest = false
 
@@ -17,16 +16,9 @@ libc = "0.2.191"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
-# The SSH transport (`src/ssh.rs`, feature `ssh`): a pure-Rust SSH client, as iOS has no `ssh` to
-# run, on ring's crypto (no C toolchain beyond what ring needs). Tokio, already in Rune's tree, runs
-# its connections.
-# The app's key is made from the system's random source. The version russh's tree uses.
 getrandom = { version = "0.4.3", optional = true }
-# `flate2`: zlib compression for the session (`docs/research/durable-transport.md` §1), on
-# flate2's pure-Rust backend.
 russh = { version = "0.65.4", default-features = false, features = ["flate2", "ring"], optional = true }
 tokio = { version = "1.54.1", default-features = false, features = ["net", "rt-multi-thread", "io-util", "macros", "sync", "time"], optional = true }
 
 [features]
-# `Transport::Ssh`: `hc connect` on a machine through SSH (the iOS app's way to its cores).
 ssh = ["dep:getrandom", "dep:russh", "dep:tokio"]

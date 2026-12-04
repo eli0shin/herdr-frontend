@@ -1,8 +1,3 @@
-//! `install.sh` (`docs/release.md` "Installing and updating") against a release on disk: a
-//! small signed `Horde.app` in a `.dmg` beside its `.sha256`, read through `file://`
-//! URLs, installed into scratch folders. The install, a second run, the checksum and signature
-//! checks, the skip on another platform (a fake `uname`), and the update's `stage` and `swap`
-//! modes. macOS only: the release needs `hdiutil` and `codesign`.
 #![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
@@ -34,11 +29,6 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// A `Horde.app` at `dir` whose binary is a script reporting `version`; signed ad hoc
-/// when `sign`. Run with `status`, or `restart` from 0.2.2 on, it notes its arguments in
-/// `$HOME/calls` and succeeds when `$HOME/window` is there, as when a window is open. Anything
-/// else is what an old binary does with a command it doesn't know: it opens a second window,
-/// noted as `window: <arguments>`.
 fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
     let app = dir.join("Horde.app");
     let macos = app.join("Contents/MacOS");
@@ -79,7 +69,6 @@ fn fake_app(dir: &Path, version: &str, sign: bool) -> PathBuf {
     app
 }
 
-/// Whether `version` has `restart`: 0.2.2 and later.
 fn has_restart(version: &str) -> bool {
     let parts: Vec<u64> = version
         .split(['.', '-'])
@@ -89,20 +78,16 @@ fn has_restart(version: &str) -> bool {
     parts.as_slice() > [0, 2, 1].as_slice()
 }
 
-/// The release, made once: `api/latest.json` (the tag) and `download/v9.9.9/` (the .dmg and
-/// its .sha256), as GitHub serves them.
 fn release() -> &'static Path {
     static RELEASE: OnceLock<PathBuf> = OnceLock::new();
     RELEASE.get_or_init(|| make_release(VERSION))
 }
 
-/// [`release`] at 0.2.1, the latest release before `restart`.
 fn release_0_2_1() -> &'static Path {
     static RELEASE: OnceLock<PathBuf> = OnceLock::new();
     RELEASE.get_or_init(|| make_release("0.2.1"))
 }
 
-/// A release of `version`, as [`release`] describes.
 fn make_release(version: &str) -> PathBuf {
     let dir = scratch(&format!("release-{version}"));
     let stage = dir.join("stage");
@@ -131,7 +116,6 @@ fn make_release(version: &str) -> PathBuf {
     dir
 }
 
-/// A copy of [`release`] whose `.sha256` names another hash.
 fn damaged_release() -> PathBuf {
     let dir = scratch("damaged");
     ok(Command::new("ditto").arg(release()).arg(&dir));
@@ -143,10 +127,6 @@ fn damaged_release() -> PathBuf {
     dir
 }
 
-/// `install.sh` from `release` into the scratch home's `Applications` ([`home_apps`]) and
-/// `root`'s `bin`, with `root`'s `Applications` standing in for `/Applications`, where older
-/// installs put the app ([`old_apps`]), a `PATH` of the system's folders only (no herdr-core
-/// there), and `env` on top.
 fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -178,17 +158,14 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
     child::output(&mut command)
 }
 
-/// `~/Applications` in [`install`]'s scratch home: where the app goes.
 fn home_apps(root: &Path) -> PathBuf {
     root.join("home/Applications")
 }
 
-/// What stands in for `/Applications` in [`install`].
 fn old_apps(root: &Path) -> PathBuf {
     root.join("Applications")
 }
 
-/// Where `bin/horde` points, and `bin/herdr-frontend` with it.
 fn linked(root: &Path) -> PathBuf {
     let horde = std::fs::read_link(root.join("bin/horde")).unwrap();
     let old_name = std::fs::read_link(root.join("bin/herdr-frontend")).unwrap();
@@ -196,7 +173,6 @@ fn linked(root: &Path) -> PathBuf {
     horde
 }
 
-/// The version the installed app's binary reports.
 fn reports(app: &Path) -> String {
     let out = child::output(Command::new(app.join("Contents/MacOS/horde")).arg("--version"));
     text(&out.stdout).trim().to_owned()
@@ -222,8 +198,6 @@ fn it_installs_the_latest_release_over_an_older_app_and_links_the_command() {
     assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
     assert!(!old_apps(&root).exists(), "nothing goes in /Applications");
     assert!(stdout.contains("is not on PATH"), "{stdout}");
-    // No herdr-core on PATH or in the scratch home's usual places: it says how to get one, and
-    // installs nothing else. (Skipped where Homebrew's folders hold one.)
     let shared = ["/opt/homebrew/bin", "/usr/local/bin"]
         .iter()
         .any(|d| Path::new(d).join("hc").exists() || Path::new(d).join("herdr-core").exists());
@@ -234,7 +208,6 @@ fn it_installs_the_latest_release_over_an_older_app_and_links_the_command() {
         );
     }
 
-    // Again: the same version stays as it is.
     let out = install(&root, release(), &[]);
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{}", text(&out.stderr));
@@ -266,7 +239,6 @@ fn a_download_that_fails_its_checksum_installs_nothing() {
     );
     assert!(!root.join("bin").exists(), "nothing linked");
 
-    // The update's download checks it the same way, and stages nothing.
     let stage = root.join("stage");
     let out = install(
         &root,
@@ -337,7 +309,6 @@ fn an_older_herdr_frontend_is_left_where_it_is_with_a_word_about_horde_migrate()
 fn an_older_copy_in_applications_moves_to_home_applications() {
     let root = scratch("move");
     let old = fake_app(&old_apps(&root), "1.0.0", true);
-    // An older install linked the command to its copy.
     std::fs::create_dir_all(root.join("bin")).unwrap();
     std::os::unix::fs::symlink(
         old.join("Contents/MacOS/horde"),
@@ -345,7 +316,6 @@ fn an_older_copy_in_applications_moves_to_home_applications() {
     )
     .unwrap();
 
-    // A window from that copy is open.
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::write(root.join("home/window"), "").unwrap();
 
@@ -355,7 +325,6 @@ fn an_older_copy_in_applications_moves_to_home_applications() {
     let app = home_apps(&root).join("Horde.app");
     assert_eq!(reports(&app), format!("horde {VERSION}"));
     assert!(!old.exists(), "the /Applications copy is gone");
-    // It can't start itself again from there: the new app restarts it.
     assert_eq!(
         std::fs::read_to_string(root.join("home/calls")).unwrap(),
         "status\nrestart\n"
@@ -386,7 +355,6 @@ fn a_release_without_restart_says_to_reopen_the_window_instead() {
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
     assert!(!old.exists(), "the /Applications copy is gone");
-    // 0.2.1 would take `restart` for a window's arguments.
     assert_eq!(
         std::fs::read_to_string(root.join("home/calls")).unwrap(),
         "status\n"
@@ -405,8 +373,6 @@ fn a_release_without_restart_says_to_reopen_the_window_instead() {
 fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fails() {
     let root = scratch("unwritable");
     let old = fake_app(&old_apps(&root), "1.0.0", true);
-    // /Applications without admin rights: no sudo, so it can't change. Writable again at the
-    // end, failed or not, so the scratch folder can go.
     struct Writable(PathBuf);
     impl Drop for Writable {
         fn drop(&mut self) {
@@ -422,7 +388,6 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
         old.display()
     );
 
-    // A window is open; it can start itself again from the copy left in place.
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::write(root.join("home/window"), "").unwrap();
     let out = install(&root, release(), &[]);
@@ -446,8 +411,6 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
     assert_eq!(reports(&old), "horde 1.0.0", "left as it was");
     assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
 
-    // The update run from that copy installs into ~/Applications the same way, and links the
-    // command there again.
     std::fs::remove_dir_all(&app).unwrap();
     std::fs::remove_file(root.join("bin/horde")).unwrap();
     std::fs::remove_file(root.join("bin/herdr-frontend")).unwrap();
@@ -475,7 +438,6 @@ fn an_older_copy_in_an_unwritable_applications_is_left_in_place_and_nothing_fail
 #[test]
 fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     let root = scratch("update");
-    // The running copy is an older install's, in /Applications: the update moves it.
     let old = fake_app(&old_apps(&root), "1.0.0", true);
     let app = home_apps(&root).join("Horde.app");
     let stage = root.join("state/update");
@@ -518,7 +480,6 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
     assert!(!old.exists(), "the /Applications copy is gone");
     assert_eq!(linked(&root), app.join("Contents/MacOS/horde"));
 
-    // A download changed after its checks isn't swapped in.
     fake_app(&stage.join(VERSION), VERSION, true);
     std::fs::write(
         staged.join("Contents/MacOS/horde"),
@@ -550,8 +511,6 @@ fn an_unknown_mode_or_a_missing_version_is_refused() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A `PATH` whose `uname` reports `os` and `arch`, and whose `sysctl` reports `arm64` for
-/// `hw.optional.arm64`, ahead of the system's folders.
 fn machine(root: &Path, os: &str, arch: &str, arm64: &str) -> String {
     let fake = root.join("fake-bin");
     std::fs::create_dir_all(&fake).unwrap();
@@ -571,7 +530,6 @@ fn machine(root: &Path, os: &str, arch: &str, arm64: &str) -> String {
 
 #[test]
 fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
-    // Linux on x86_64 installs (`install_script_linux.rs`).
     for (os, arch, arm64) in [
         ("Linux", "aarch64", ""),
         ("Darwin", "x86_64", "0"),
@@ -591,7 +549,6 @@ fn an_install_on_another_platform_says_so_and_succeeds_installing_nothing() {
         assert!(!home_apps(&root).exists(), "nothing installed");
         assert!(!root.join("bin").exists(), "nothing linked");
 
-        // The app's update stays strict.
         let stage = root.join("stage");
         for mode in ["stage", "swap"] {
             let out = install(

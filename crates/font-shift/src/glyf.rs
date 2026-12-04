@@ -1,12 +1,9 @@
-//! TrueType outlines (`glyf`, `loca`) moved sideways by whole font units.
-
 use skrifa::Tag;
 use skrifa::raw::{FontRef, TableProvider};
 
 use crate::Error;
 use crate::sfnt::add_i16;
 
-// Simple glyph point flags.
 const ON_CURVE: u8 = 0x01;
 const X_SHORT: u8 = 0x02;
 const Y_SHORT: u8 = 0x04;
@@ -15,7 +12,6 @@ const X_SAME: u8 = 0x10;
 const Y_SAME: u8 = 0x20;
 const OVERLAP: u8 = 0x40;
 
-// Composite glyph component flags.
 const ARG_WORDS: u16 = 0x0001;
 const ARGS_ARE_XY: u16 = 0x0002;
 const SCALE: u16 = 0x0008;
@@ -28,7 +24,6 @@ fn bad(what: &str) -> Error {
     Error::Read(format!("glyf: {what}"))
 }
 
-/// `glyf` with every glyph `dx` units to the right, and its `loca` with 32-bit offsets.
 pub(crate) fn shift(font: &FontRef, dx: i32) -> Result<(Vec<u8>, Vec<u8>), Error> {
     let glyf = font
         .table_data(Tag::new(b"glyf"))
@@ -71,7 +66,6 @@ pub(crate) fn shift(font: &FontRef, dx: i32) -> Result<(Vec<u8>, Vec<u8>), Error
     Ok((out, offsets))
 }
 
-/// One glyph's data, `dx` to the right.
 pub(crate) fn shift_glyph(data: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
     if data.len() < 10 {
         return Err(bad("glyph header too short"));
@@ -116,8 +110,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// A simple glyph decoded and written again, its first point (the rest are relative to it)
-/// `dx` to the right.
 fn simple(data: &[u8], contours: usize, dx: i32) -> Result<Vec<u8>, Error> {
     let mut r = Reader { data, at: 10 };
     let ends = r.bytes(2 * contours)?;
@@ -175,7 +167,6 @@ fn simple(data: &[u8], contours: usize, dx: i32) -> Result<Vec<u8>, Error> {
         (px, py) = (x, y);
         new_flags.push(flag);
     }
-    // Runs of the same flag, as REPEAT and a count.
     let mut i = 0;
     while i < new_flags.len() {
         let f = new_flags[i];
@@ -196,7 +187,6 @@ fn simple(data: &[u8], contours: usize, dx: i32) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// One coordinate delta in its shortest form: its flag bits, its bytes pushed to `out`.
 fn delta(d: i32, short: u8, same: u8, out: &mut Vec<u8>) -> Result<u8, Error> {
     Ok(if d == 0 {
         same
@@ -210,12 +200,9 @@ fn delta(d: i32, short: u8, same: u8, out: &mut Vec<u8>) -> Result<u8, Error> {
     })
 }
 
-/// A composite glyph: each component moves with its own glyph, so only one whose transform
-/// scales or skews x needs its offset corrected, to move by `dx` too.
 fn composite(data: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
     let mut r = Reader { data, at: 10 };
     let mut out = data[..10].to_vec();
-    // Any component may say instructions follow the last one.
     let mut instructions = false;
     loop {
         let flags = r.u16()?;
@@ -240,8 +227,6 @@ fn composite(data: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
         let f2dot14 = |i: usize| {
             f64::from(i16::from_be_bytes([transform[2 * i], transform[2 * i + 1]])) / 16384.0
         };
-        // The component's points p land at M·p + offset; moved by dx, at M·p + dx·(xx, yx) +
-        // offset. The offset makes up the difference from (dx, 0).
         let (xx, yx) = match transform.len() {
             2 | 4 => (f2dot14(0), 0.0),
             8 => (f2dot14(0), f2dot14(1)),

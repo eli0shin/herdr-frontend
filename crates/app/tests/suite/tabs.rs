@@ -1,8 +1,3 @@
-//! The tab strip through Rune's real runtime with no window, on a fake core
-//! (`fixtures::tab_strip_core`): its pills, and what clicks, double-clicks, drags, right-clicks,
-//! the × and the wheel do to the shared document and the shown tab, and how the strip scrolls
-//! tabs that don't fit (`fixtures::many_tabs_core`).
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::tab_strip_core;
 use herdr_frontend::link::Fake;
@@ -32,7 +27,6 @@ fn element(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
         .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-/// An element inside another, by the end of its path.
 fn inside(rt: &Runtime<State>, path_end: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -43,7 +37,6 @@ fn shown(rt: &Runtime<State>) -> String {
     rt.state.model.shown_tab().expect("a shown tab").id.clone()
 }
 
-/// The space's tabs in the core's document.
 fn order(fake: &Fake) -> Vec<String> {
     let doc = fake.core().docs[&None].0.clone();
     doc["spaces"][0]["tabs"]
@@ -76,7 +69,6 @@ fn the_strip_shows_the_shown_tabs_as_eli_tabs_draws_them() {
     let (rt, _) = runtime();
     for key in ["tab-tb-work", "tab-tb-pi", "tab-tb-shell", "tab-tb-long"] {
         let pill = element(&rt, key).unwrap_or_else(|| panic!("no {key}"));
-        // 10 pt in, 6 pt below the top: 29 pt pills in the 38 pt strip.
         assert_eq!(pill.rect[1], 6.0, "{key}");
         assert_eq!(pill.rect[3], 29.0, "{key}");
     }
@@ -95,7 +87,6 @@ fn the_strip_shows_the_shown_tabs_as_eli_tabs_draws_them() {
     assert_eq!(name("tb-shell"), "3", "numbered among the shown tabs");
     let long = inside(&rt, "tab-tb-long/tab-name").unwrap();
     assert!(long.rect[2] <= 170.0, "cut short: {:?}", long.rect);
-    // Only the selected tab has a ×, and it is raised with a border.
     assert!(inside(&rt, "tab-tb-work/tab-close").is_some());
     for tab in ["tb-pi", "tb-shell", "tb-long"] {
         assert!(inside(&rt, &format!("tab-{tab}/tab-close")).is_none());
@@ -107,7 +98,6 @@ fn the_strip_shows_the_shown_tabs_as_eli_tabs_draws_them() {
     assert_eq!(on.fill, rt.state.chrome.raised);
     assert_eq!(on.border_color, Some(rt.state.chrome.border));
     assert_eq!(off.fill, rt.state.chrome.chrome);
-    // Where the space runs, at the strip's end.
     let machine = element(&rt, "tab-machine-name").unwrap();
     assert_eq!(machine.text.as_deref(), Some("This computer"));
     let strip = element(&rt, "tabs").unwrap();
@@ -134,8 +124,6 @@ fn a_lone_tab_is_a_pill_as_wide_as_its_contents() {
     frames(&mut rt, 3);
     let pill = element(&rt, "tab-tb-1").expect("the pill");
     let close = inside(&rt, "tab-tb-1/tab-close").expect("its ×");
-    // The pill ends 11 pt past its ×, as eli-tabs' pill does (10 pt of padding and its 1 pt
-    // border, which GPUI lays out inside the pill), not at the strip's end.
     assert_eq!(
         pill.rect[0] + pill.rect[2],
         close.rect[0] + close.rect[2] + 11.0,
@@ -172,7 +160,6 @@ fn a_click_shows_the_tab_and_its_panes_take_the_keyboard() {
         Some("pane-pn-5"),
         "the pill doesn't keep it"
     );
-    // Clicking the selected tab again changes nothing.
     click(&mut rt, "tab-tb-shell");
     assert_eq!(shown(&rt), "tb-shell");
 }
@@ -192,13 +179,11 @@ fn a_press_released_on_another_pill_moves_the_tab_there() {
     rt.pointer_up(x1, y1);
     frames(&mut rt, 3);
     rt.state.settle();
-    // tb-long's place among all the tabs, the agent's included.
     assert_eq!(
         order(&fake),
         ["tb-pi", "tb-agent", "tb-shell", "tb-long", "tb-work"]
     );
     assert_eq!(shown(&rt), "tb-work", "moving shows nothing new");
-    // Released on nothing, a press does nothing.
     let (x, y) = rt.find("tab-tb-pi").unwrap();
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
@@ -225,7 +210,6 @@ fn a_double_click_renames_and_a_right_click_opens_the_tab_menu() {
     }
     frames(&mut rt, 1);
     assert_eq!(shown(&rt), "tb-pi");
-    // The rename prompt opens for that tab.
     assert!(matches!(
         rt.state.model.mode(),
         model::Mode::Popup(model::PopupState::Prompt(p))
@@ -240,7 +224,6 @@ fn a_double_click_renames_and_a_right_click_opens_the_tab_menu() {
     rt.frame(1.0 / 60.0);
     rt.secondary_up(x, y);
     frames(&mut rt, 2);
-    // The tab menu opens where the right-click was.
     assert!(matches!(
         rt.state.model.mode(),
         model::Mode::Popup(model::PopupState::Menu(m))
@@ -278,11 +261,9 @@ fn the_close_button_closes_its_tab_and_eli_shows_the_one_to_its_left() {
         })
         .collect();
     assert_eq!(killed, ["t5"]);
-    // Left of it is the agent's tab, hidden: the Pi tab before it.
     assert_eq!(shown(&rt), "tb-pi");
 }
 
-/// The app on `fixtures::many_tabs_core`, its 20 tabs more than a `size` window's strip fits.
 fn many_at(size: (f32, f32)) -> Runtime<State> {
     let mut rt = app().headless_runtime(size, Env::new(true, 2.0));
     rt.state.with_settings(Settings::fixture());
@@ -297,24 +278,20 @@ fn many() -> Runtime<State> {
     many_at(SIZE)
 }
 
-/// How far the strip has scrolled its pills to the left.
 fn scrolled(rt: &Runtime<State>) -> f32 {
     element(rt, "tab-pills").expect("the pills").scrolled[0]
 }
 
-/// The strip's viewport: where pills show.
 fn strip(rt: &Runtime<State>) -> [f32; 4] {
     element(rt, "tab-scroll").expect("the strip").rect
 }
 
-/// Whether the pill of tab `id` shows whole in the strip.
 fn whole(rt: &Runtime<State>, id: &str) -> bool {
     let [x, _, w, _] = element(rt, &format!("tab-{id}")).expect("the pill").rect;
     let [sx, _, sw, _] = strip(rt);
     x >= sx - 0.5 && x + w <= sx + sw + 0.5
 }
 
-/// The width of each pill.
 fn widths(rt: &Runtime<State>) -> Vec<f32> {
     (1..=20)
         .map(|i| element(rt, &format!("tab-tb-{i:02}")).unwrap().rect[2])
@@ -327,11 +304,9 @@ fn tabs_that_dont_fit_keep_their_width_and_the_strip_scrolls_them() {
     let pills = element(&rt, "tab-pills").unwrap().rect;
     let [sx, _, sw, _] = strip(&rt);
     assert!(pills[2] > sw, "the pills overflow: {pills:?}, strip {sw}");
-    // As wide as where they all fit.
     let wide = many_at((4000.0, 800.0));
     assert!(element(&wide, "tab-pills").unwrap().rect[2] <= strip(&wide)[2]);
     assert_eq!(widths(&rt), widths(&wide), "no pill is squeezed");
-    // The machine stays at the strip's end, and the strip starts where it did.
     let end = element(&rt, "tab-machine").unwrap();
     let tabs = element(&rt, "tabs").unwrap();
     assert_eq!(
@@ -361,7 +336,6 @@ fn a_sideways_swipe_scrolls_the_strip_as_the_fingers_go() {
     assert_eq!(shown(&rt), "tb-01", "scrolling switches no tab");
 }
 
-/// A notch of the wheel: `dy` down or up, `dx` sideways (macOS turns Shift + the wheel into one).
 fn notch(rt: &mut Runtime<State>, dx: f32, dy: f32, shift: bool) {
     let [x, y, w, h] = strip(rt);
     let (x, y) = (x + w / 2.0, y + h / 2.0);
@@ -416,7 +390,6 @@ fn shift_and_the_wheel_or_a_sideways_notch_scroll_the_strip_in_its_frame() {
     }
 }
 
-/// Runs `action` as a key, a click or the picker would, then draws one frame.
 fn act(rt: &mut Runtime<State>, action: model::Action) {
     rt.update(move |s: &mut State, tx| s.act(action.clone(), tx));
     rt.frame(1.0 / 60.0);
@@ -425,20 +398,16 @@ fn act(rt: &mut Runtime<State>, action: model::Action) {
 #[test]
 fn switching_to_a_tab_out_of_view_scrolls_it_into_view_in_that_frame() {
     let mut rt = many();
-    // The picker, a jump or a click on a tab's agent: the last tab.
     act(&mut rt, model::Action::ShowTab("tb-20".into()));
     assert_eq!(shown(&rt), "tb-20");
     assert!(whole(&rt, "tb-20"), "in the frame it's shown");
     assert!(inside(&rt, "tab-tb-20/tab-close").is_some());
-    // The next tab, by key, wraps to the first.
     act(&mut rt, model::Action::TabNext);
     assert_eq!(shown(&rt), "tb-01");
     assert!(whole(&rt, "tb-01"));
     assert_eq!(scrolled(&rt), 0.0);
-    // And back: the previous wraps to the last.
     act(&mut rt, model::Action::TabPrev);
     assert!(whole(&rt, "tb-20"));
-    // A tab already in view stays where it is, as does the strip.
     let at = scrolled(&rt);
     act(&mut rt, model::Action::TabPrev);
     assert_eq!(shown(&rt), "tb-19");
@@ -454,7 +423,6 @@ fn a_tab_scrolled_out_of_view_stays_there_until_another_is_shown() {
         !whole(&rt, "tb-01"),
         "scrolled away from the shown tab, it stays away"
     );
-    // A click on a pill cut off at the strip's start shows it whole.
     let cut = (1..=20)
         .map(|i| format!("tb-{i:02}"))
         .find(|id| {
@@ -475,8 +443,6 @@ fn a_tab_scrolled_out_of_view_stays_there_until_another_is_shown() {
 #[test]
 fn a_new_tab_scrolls_into_view_when_it_shows() {
     let mut rt = many();
-    // The last tab shown, and the strip scrolled back to its start: the new tab, after the last,
-    // lands out of view.
     act(&mut rt, model::Action::ShowTab("tb-20".into()));
     notch(&mut rt, 0.0, 4000.0, false);
     assert_eq!(scrolled(&rt), 0.0);

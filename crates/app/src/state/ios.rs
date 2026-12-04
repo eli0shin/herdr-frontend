@@ -1,5 +1,3 @@
-//! What the iOS app's host does to the state (`crate::ios`, `docs/ios.md`).
-
 use rune::{Key, KeyEvent};
 
 use super::{Attach, State};
@@ -11,25 +9,19 @@ use terminal::{MouseAction, MouseButton, MouseEvent, SelectAction, SelectEvent};
 use super::TerminalCommand;
 use crate::link::{Offline, Out};
 
-/// What the core's own machine is called on iOS before any machine is connected: there's no core
-/// then, but a list that names it never says "This computer".
 pub const NO_MACHINE: &str = "No machine";
 
 impl State {
-    /// The iOS app's state, if this is it.
     pub fn ios(&self) -> Option<&Ios> {
         self.ios.as_deref()
     }
 
-    /// Makes this the iOS app on `device`, with its machines and key; the core's machine is
-    /// called by the name of the one connected to, never "This computer".
     pub fn set_ios(&mut self, ios: Ios) {
         let name = ios
             .connected
             .clone()
             .unwrap_or_else(|| NO_MACHINE.to_owned());
         self.model.set_local_name(Some(name));
-        // Named for the device, before anything connects (`crate::owner`).
         let device = match ios.device {
             Device::Pad => "ipad",
             Device::Phone => "iphone",
@@ -39,8 +31,6 @@ impl State {
         self.ios = Some(Box::new(ios));
     }
 
-    /// Adds a machine named `name` (empty: after its host) at `destination` (`user@host[:port]`)
-    /// and saves the list; why not, when it can't be added.
     pub fn ios_add_machine(&mut self, name: &str, destination: &str) -> Result<Machine, String> {
         let Some(ios) = self.ios.as_mut() else {
             return Err("not the iOS app".into());
@@ -50,7 +40,6 @@ impl State {
         Ok(added)
     }
 
-    /// Changes machine `old` (its name, where it is) and saves the list; why not, when it can't.
     pub fn ios_edit_machine(
         &mut self,
         old: &str,
@@ -69,7 +58,6 @@ impl State {
         Ok(edited)
     }
 
-    /// What the native settings show: the font, the machines, the app's key.
     pub fn ios_settings(&self) -> Option<crate::ios::Settings> {
         let ios = self.ios.as_ref()?;
         use crate::ios::Line;
@@ -124,7 +112,6 @@ impl State {
         self.ios_save_machines();
     }
 
-    /// The first connect to `name` pinned its host key: saved, so only that key works after.
     pub fn ios_pinned(&mut self, name: &str, host_key: &str) {
         let changed = self
             .ios
@@ -135,14 +122,12 @@ impl State {
         }
     }
 
-    /// Writes the machines to the state folder.
     pub fn ios_save_machines(&self) {
         if let (Some(ios), Some(home)) = (self.ios.as_ref(), self.home.as_ref()) {
             home.save(machines::FILE, ios.machines.to_json());
         }
     }
 
-    /// The terminal font size, kept in its range, written to `settings.json` and applied.
     pub fn ios_font_size(&mut self, size: f32) {
         let size = (size * 2.0).round() / 2.0;
         let size = size.clamp(crate::ios::FONT_MIN, crate::ios::FONT_MAX);
@@ -151,14 +136,12 @@ impl State {
         }
     }
 
-    /// A pinch on a terminal: the font size times `scale`.
     pub fn ios_pinch(&mut self, scale: f32) {
         if scale.is_finite() && scale > 0.0 {
             self.ios_font_size(self.config.settings.font_size * scale);
         }
     }
 
-    /// The terminal font: a family picked from Files, or SF Mono with `None`.
     pub fn ios_font(&mut self, family: Option<String>) {
         let family = family.unwrap_or_else(|| SF_MONO_NAME.to_owned());
         let none = serde_json::Value::Null;
@@ -171,8 +154,6 @@ impl State {
         ]);
     }
 
-    /// Sets `keys` in `settings.json` (a null removes the key) and applies the file at once.
-    /// On iOS the config folder is the app's own, and only these screens write it.
     fn write_settings(&mut self, keys: &[(&str, serde_json::Value)]) {
         let Some(home) = self.home.as_ref() else {
             return;
@@ -202,21 +183,18 @@ impl State {
         self.configure(config);
     }
 
-    /// The key bar's Escape, Tab, End or an arrow.
     pub fn ios_key_bar_key(&mut self, key: Key) {
         if let Some(ios) = self.ios.as_mut() {
             ios.key_bar_key(key);
         }
     }
 
-    /// A modifier on the key bar was tapped at `now`.
     pub fn ios_tap_modifier(&mut self, m: Modifier, now: f64) {
         if let Some(ios) = self.ios.as_mut() {
             ios.keybar.tap(m, now);
         }
     }
 
-    /// What typing `event` on the on-screen keyboard sends, with the key bar's modifiers.
     pub fn ios_typed(&mut self, event: KeyEvent) -> Vec<Press> {
         match self.ios.as_mut() {
             Some(ios) => ios.typed(event),
@@ -224,23 +202,18 @@ impl State {
         }
     }
 
-    /// The person wants the on-screen keyboard for the terminal, or doesn't.
     pub fn ios_keyboard(&mut self, on: bool) {
         if let Some(ios) = self.ios.as_mut() {
             ios.keyboard = on;
         }
     }
 
-    /// A hardware keyboard is connected (`true`), or the last one went away: the key bar hides
-    /// while one is there, and comes back as it was, the on-screen keyboard wanted or not.
     pub fn ios_hardware_keyboard(&mut self, connected: bool) {
         if let Some(ios) = self.ios.as_mut() {
             ios.hardware_keyboard = connected;
         }
     }
 
-    /// The host saw a finger (`true`) or the pointer (`false`) touch the screen. Either catches
-    /// the tab strip's coast, wherever it lands, as a touch on a UIScrollView does.
     pub fn ios_finger(&mut self, finger: bool) {
         if let Some(ios) = self.ios.as_mut() {
             ios.finger = finger;
@@ -248,8 +221,6 @@ impl State {
         }
     }
 
-    /// A swipe on a tab pill let go: the strip coasts on with `coast`, if it was still moving
-    /// (`ios::StripCoast`).
     pub(crate) fn ios_strip_fling(&mut self, coast: Option<crate::ios::StripCoast>) {
         let Some(ios) = self.ios.as_mut() else {
             return;
@@ -260,7 +231,6 @@ impl State {
         }
     }
 
-    /// A frame of the tab strip's coast: it moves on, until it stops or reaches an end.
     pub(crate) fn ios_strip_coast(&mut self, tx: &mut rune::Tx) {
         use crate::view::{tabs::SCROLL, wheel::Axis};
         let now = tx.clock();
@@ -275,36 +245,24 @@ impl State {
         };
         self.wheel.scroll_to(SCROLL, Axis::X, at + d, tx);
         if self.wheel.offset(SCROLL, Axis::X) != Some(at + d) {
-            // It reached an end.
             ios.strip_coast = None;
             return;
         }
         self.wake_at(now + 1.0 / 120.0);
     }
 
-    /// A finger or the pointer tapped (it lifted where it landed): what it focuses gets the
-    /// keyboard again if it wants one, after the dismiss key put it away. A drag, a scroll of the
-    /// list behind a field, leaves it away.
     pub fn ios_tapped(&mut self) {
         if let Some(ios) = self.ios.as_mut() {
             ios.dismissed = None;
         }
     }
 
-    /// A finger dragging on a terminal: it scrolls the terminal as the desktop's trackpad does
-    /// (into history, or to a program that takes the wheel), and a flick coasts on with iOS's
-    /// momentum, faster with each flick that catches it ([`crate::ios::Coast`]). A tap that didn't
-    /// move brings up the keyboard and, for a program that takes the mouse, is a click at that
-    /// cell ([`State::tap_click`]). False when the drag is the pointer's, for the desktop's
-    /// selection.
     pub(crate) fn finger_drag(&mut self, pane: &str, d: &rune::Drag, tx: &mut rune::Tx) -> bool {
-        /// A finger moving less than this is a tap.
         const SLOP: f32 = 8.0;
         let now = tx.clock();
         if d.phase == rune::Phase::Down
             && let Some(ios) = self.ios.as_mut()
         {
-            // A new touch: a tap on a link that never got its answer is forgotten.
             ios.tapped_link = None;
         }
         let Some(ios) = self.ios.as_mut().filter(|ios| ios.finger) else {
@@ -320,7 +278,6 @@ impl State {
                 ios.moved = false;
                 ios.velocity = 0.0;
                 ios.moved_at = now;
-                // A finger on a coasting terminal stops it; a flick now goes faster.
                 ios.caught = ios.coast.take().map(|c| c.velocity);
                 return true;
             }
@@ -335,8 +292,6 @@ impl State {
                 wheel.phase = rune::GesturePhase::Moved;
             }
             _ if d.cancelled() => {
-                // The system took the touch (a pinch), or the hold became a long press: neither a
-                // tap nor a flick.
                 ios.moved = false;
                 ios.caught = None;
                 return true;
@@ -345,11 +300,8 @@ impl State {
                 if !ios.moved {
                     ios.caught = None;
                     if ios.selection.is_some() {
-                        // A tap puts a touch selection away, as on iOS.
                         self.ios_clear_selection();
                     } else if !self.tap_link(pane, d) {
-                        // A tap: the pane is focused (the press did that), the keyboard comes
-                        // up, and a program that takes the mouse hears a click there.
                         if let Some(ios) = self.ios.as_mut() {
                             ios.keyboard = true;
                         }
@@ -369,9 +321,6 @@ impl State {
         true
     }
 
-    /// A finger's tap on `pane` at the drag's point, as a click for a program tracking the mouse:
-    /// the left button pressed and let go at that cell (`pane_drag` reports the pointer's the same
-    /// way). A program that leaves the mouse hears nothing.
     fn tap_click(&mut self, pane: &str, d: &rune::Drag) {
         let Some(address) = self.surface_address(pane) else {
             return;
@@ -380,22 +329,13 @@ impl State {
         let Some(viewer) = self.viewers.get(&address).filter(|v| v.tracks_mouse()) else {
             return;
         };
-        // The program took the click: an old selection can't be copied again, as for the
-        // pointer's.
         viewer.terminal.clear_selection();
         for event in left_click(x, y) {
             viewer.terminal.mouse(event);
         }
-        // Its bytes go out in this frame, as a pointer's click's do.
         viewer.terminal.handled(super::ENCODE_WAIT);
     }
 
-    /// A finger's tap on a link in `pane`, which opens it on this device, never the program on
-    /// its machine (`docs/ios.md` "Touch"): an OSC 8 link whatever the program does with the
-    /// mouse, and a URL in the text when the program leaves the mouse. True when the tap is on
-    /// one, and its terminal's worker decides: the keyboard stays as it was if the link opens.
-    /// An OSC 8 link that isn't a URL (a `file:` URI) opens nothing here: the tap is a tap, as
-    /// anywhere ([`State::ios_tap_answered`]). The second tap of a double tap opens nothing.
     fn tap_link(&mut self, pane: &str, d: &rune::Drag) -> bool {
         let Some(address) = self.surface_address(pane) else {
             return false;
@@ -428,9 +368,6 @@ impl State {
         true
     }
 
-    /// Terminal `address`'s worker answered a click on a link: it `took` the link (it opens
-    /// here), or the program heard the click. For a finger's tap on a link that didn't open,
-    /// the keyboard comes up, as for any tap on a terminal.
     pub(crate) fn ios_tap_answered(&mut self, address: &str, took: bool) {
         let Some(ios) = self
             .ios
@@ -445,7 +382,6 @@ impl State {
         }
     }
 
-    /// One frame of a coasting flick: the terminal scrolls on as the momentum dies down.
     pub(crate) fn ios_coast(&mut self, tx: &mut rune::Tx) {
         let now = tx.clock();
         let Some(ios) = self.ios.as_mut() else {
@@ -463,11 +399,7 @@ impl State {
         self.wake_at(now + 1.0 / 120.0);
     }
 
-    /// A finger held on a terminal: selects the word under it and opens the edit menu, as text
-    /// anywhere on iOS does, in place of the desktop's right-click menu (the menu's More… opens
-    /// that). False for the pointer's right-click, which is the desktop's.
     pub(crate) fn ios_long_press(&mut self, pane: &str, p: rune::PointerEvent) -> bool {
-        // The peek keeps the desktop's menu: it draws no touch selection.
         if pane == super::PEEK || !self.ios.as_ref().is_some_and(|ios| ios.finger) {
             return false;
         }
@@ -484,14 +416,11 @@ impl State {
             }
         }
         if let Some(ios) = self.ios.as_mut() {
-            // The keyboard stays as it is: putting it away would move the terminal, and the
-            // selection with it. Only its hide button puts it away.
             ios.selection = Some(pane.to_owned());
         }
         true
     }
 
-    /// Where the touch selection in `pane` begins and ends, from the snapshot the pane shows.
     pub fn ios_selection_ends(&self, pane: &str) -> Option<Ends> {
         let address = self.surface_address(pane)?;
         let viewer = self.viewers.get(&address)?;
@@ -523,8 +452,6 @@ impl State {
         })
     }
 
-    /// A selection handle dragged by the finger: the other end stays, this one follows the
-    /// finger.
     pub fn ios_handle_drag(
         &mut self,
         pane: &str,
@@ -594,7 +521,6 @@ impl State {
         self.after_input(tx);
     }
 
-    /// An item of the edit menu over the touch selection.
     pub fn ios_edit(&mut self, edit: Edit, tx: &mut rune::Tx) {
         let Some(pane) = self.ios.as_ref().and_then(|ios| ios.selection.clone()) else {
             return;
@@ -628,7 +554,6 @@ impl State {
         self.after_input(tx);
     }
 
-    /// The touch selection goes, and its edit menu with it.
     pub(crate) fn ios_clear_selection(&mut self) {
         let pane = self.ios.as_ref().and_then(|ios| ios.selection.clone());
         if let Some(viewer) = pane
@@ -647,11 +572,6 @@ impl State {
         }
     }
 
-    /// The person put the on-screen keyboard away (its dismiss key): it stays away until the
-    /// terminal is tapped again. A hardware keyboard taking its place isn't this: the host
-    /// doesn't call it then, so the keyboard comes back as it was when that one goes away.
-    /// `focused` is the element that had the focus then: a text field keeps the keyboard away too,
-    /// until the next tap or until the focus moves.
     pub fn ios_keyboard_dismissed(&mut self, focused: Option<&str>) {
         if let Some(ios) = self.ios.as_mut() {
             ios.keyboard = false;
@@ -659,8 +579,6 @@ impl State {
         }
     }
 
-    /// Whether the on-screen keyboard should be up, with `focused` the focused element: for a
-    /// text field, and for a terminal the person tapped.
     pub fn wants_soft_keyboard(&self, focused: Option<&str>) -> bool {
         let Some(ios) = self.ios.as_ref() else {
             return false;
@@ -673,24 +591,18 @@ impl State {
         field || terminal
     }
 
-    /// Whether the Agents sidebar is a drawer over the terminal ([`crate::ios::drawer`]).
     pub fn ios_drawer(&self) -> bool {
         self.ios
             .as_ref()
             .is_some_and(|ios| crate::ios::drawer(ios.device, self.window_points))
     }
 
-    /// Shows or hides the Agents sidebar, as ctrl-b does (the sidebar button, the edge swipe,
-    /// a tap beside the drawer).
     pub fn ios_sidebar(&mut self, shown: bool, tx: &mut rune::Tx) {
         if self.sidebar.shown().is_some() != shown {
             self.act(model::Action::App(model::AppCommand::ToggleSidebar), tx);
         }
     }
 
-    /// The host saw a finger swipe to the left, starting `x` window points right of the safe
-    /// area's left edge: across the open sidebar, a drawer or pushing the terminal aside, it
-    /// closes it.
     pub fn ios_swiped_left(&mut self, x: f32, tx: &mut rune::Tx) {
         let Some(w) = self.sidebar.shown() else {
             return;
@@ -705,15 +617,12 @@ impl State {
         }
     }
 
-    /// An agent was opened (a row, a jump key): the drawer gets out of its way.
     pub(crate) fn ios_opened(&mut self) {
         if self.ios_drawer() && self.sidebar.shown().is_some() {
             self.app_command(model::AppCommand::ToggleSidebar);
         }
     }
 
-    /// On iOS the desktop's settings and machines popups (the palette, cmd-,) are the native
-    /// settings: a popup the model opened closes, and the host opens those instead.
     pub(crate) fn ios_native_popups(&mut self) {
         if self.ios.is_none() {
             return;
@@ -732,14 +641,12 @@ impl State {
         self.ios_request(page);
     }
 
-    /// Asks the host for `request` after this frame.
     pub fn ios_request(&mut self, request: Request) {
         if let Some(ios) = self.ios.as_mut() {
             ios.requests.push(request);
         }
     }
 
-    /// The key bar's paste, and the edit menu's: the clipboard into the focused terminal.
     pub fn ios_paste(&mut self) {
         let Some(address) = self
             .keyboard_surface()
@@ -752,8 +659,6 @@ impl State {
         }
     }
 
-    /// The key bar's share: photos or files picked for the focused terminal, sent to its
-    /// machine.
     pub fn ios_share(&mut self) {
         let Some(address) = self
             .keyboard_surface()
@@ -764,14 +669,11 @@ impl State {
         self.ios_request(Request::Share(address));
     }
 
-    /// The clipboard's text, read by the host for a paste into `address`'s terminal.
     pub fn ios_pasted(&mut self, address: &str, text: &str, tx: &mut rune::Tx) {
         self.paste_text(address, text);
         self.after_input(tx);
     }
 
-    /// Files the host read from the clipboard (or a picker) for `address`'s terminal: sent to
-    /// its machine, and their paths there pasted (`docs/send-files.md`).
     pub fn ios_send(
         &mut self,
         address: &str,
@@ -782,12 +684,10 @@ impl State {
         self.after_input(tx);
     }
 
-    /// An error toast for something the host couldn't do (a paste iOS refused).
     pub fn ios_error(&mut self, title: &str, body: &str) {
         self.toast(model::Toast::new(model::Level::Error, title, body));
     }
 
-    /// What the app asked the host to do since the last call.
     pub fn take_ios_requests(&mut self) -> Vec<Request> {
         self.ios
             .as_mut()
@@ -795,20 +695,12 @@ impl State {
             .unwrap_or_default()
     }
 
-    /// Takes the state's core away, closing it off the UI thread, before the state itself goes
-    /// (the host replaces the state to connect to another machine).
     pub fn release_link(&mut self) {
         std::mem::replace(&mut self.link, Box::new(Offline)).close_in_background();
     }
 
-    /// The app went to the background, keeping its core for a quick return (`docs/ios.md` "In
-    /// the background"): every pane detaches, telling the core first it lost focus, so the size
-    /// goes back to the other viewers at once. That only queues frames; nothing waits on the
-    /// network. The connection, the subscription and uploads under way carry on, and the panes
-    /// stay detached until [`State::resume`].
     pub fn pause(&mut self) {
         self.paused = true;
-        // Nothing opens on a device whose app is away (`model::Model::set_away`).
         self.model.set_away(true);
         self.in_use = None;
         for (address, viewer) in &mut self.viewers {
@@ -827,23 +719,16 @@ impl State {
         }
     }
 
-    /// Back in front: the panes attach again, over the core kept since [`State::pause`] or the
-    /// one [`State::connect`] put back.
     pub fn resume(&mut self) {
         self.paused = false;
         self.model.set_away(false);
         self.redraw = true;
     }
 
-    /// The device's network changed in a way that matters to the connection (another
-    /// interface, or back after none): the core's connection is tested, or replaced at once
-    /// if it can't carry on ([`crate::link::Link::network_changed`]).
     pub fn network_changed(&mut self) {
         self.link.network_changed();
     }
 
-    /// Lets the core go: the app went to the background. Every pane reattaches when
-    /// [`State::connect`] puts a core back, as after a dropped connection.
     pub fn disconnect(&mut self, why: &str) {
         std::mem::replace(&mut self.link, Box::new(Offline)).close_in_background();
         self.end_sends("the app went to the background before it was sent");
@@ -852,8 +737,6 @@ impl State {
     }
 }
 
-/// The left button pressed and let go at `(x, y)`, device pixels from the grid's corner: a tap,
-/// as a program tracking the mouse hears it.
 fn left_click(x: f32, y: f32) -> [MouseEvent; 2] {
     [MouseAction::Press, MouseAction::Release].map(|action| MouseEvent {
         action,
@@ -897,8 +780,6 @@ mod tests {
         let mut s = state();
         let field = Some(crate::view::overlay::FIELD);
         assert!(s.wants_soft_keyboard(field));
-        // Put away by the system while the field had the focus: it stays away for that field,
-        // through touches that drag (a scroll of the list behind it), until a tap.
         s.ios_keyboard_dismissed(field);
         assert!(!s.wants_soft_keyboard(field));
         assert!(s.wants_soft_keyboard(Some("find-pane-1")));
@@ -908,7 +789,6 @@ mod tests {
         assert!(s.wants_soft_keyboard(field));
         assert!(!s.wants_soft_keyboard(Some("pane-1")));
         s.ios_keyboard(true);
-        // No pane has the keyboard without a core.
         assert!(!s.wants_soft_keyboard(Some("pane-1")));
         assert!(!State::default().wants_soft_keyboard(field));
     }

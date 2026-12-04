@@ -1,11 +1,6 @@
-//! What the native settings show, page by page (`docs/ios.md` "Settings"), as plain data the
-//! UIKit host draws (`host::settings`): every page's sections and rows, and what each row does.
-//! Plain on purpose, so it's tested on every platform.
-
 use herdr_frontend::ios::machines::{Machine, SSH_PORT};
 use herdr_frontend::ios::{Line, Settings};
 
-/// What a row does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     OpenFont,
@@ -20,16 +15,11 @@ pub enum Act {
     Add,
 }
 
-/// A row's look besides its title.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    /// A title alone.
     Plain,
-    /// A value at the right.
     Value(String),
-    /// A line under the title.
     Subtitle(String),
-    /// A text field, for a form: its placeholder and text.
     Field { placeholder: String, text: String },
 }
 
@@ -38,12 +28,8 @@ pub enum Accessory {
     None,
     Disclosure,
     Check,
-    /// An info button: edits (a machine).
     Info,
-    /// A stepper for the font size.
-    Stepper {
-        value: f64,
-    },
+    Stepper { value: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,10 +37,8 @@ pub struct Row {
     pub title: String,
     pub kind: Kind,
     pub accessory: Accessory,
-    /// Drawn as an action (system blue) or a destructive one (red).
     pub action: bool,
     pub destructive: bool,
-    /// An SF Symbol at the left and its color: a machine's status dot.
     pub dot: Option<Dot>,
     pub select: Option<Act>,
     pub info: Option<Act>,
@@ -99,22 +83,18 @@ pub struct Section {
     pub rows: Vec<Row>,
 }
 
-/// The pages.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Page {
     Settings,
     Font,
     Machines,
-    /// Adding a machine (`None`) or editing one.
     Form(Option<Machine>),
 }
 
-/// The smallest and largest terminal font sizes the stepper sets, and its step.
 pub const SIZE_MIN: f64 = herdr_frontend::ios::FONT_MIN as f64;
 pub const SIZE_MAX: f64 = herdr_frontend::ios::FONT_MAX as f64;
 pub const SIZE_STEP: f64 = 0.5;
 
-/// A page's sections, from the settings.
 pub fn sections(page: &Page, s: &Settings) -> Vec<Section> {
     match page {
         Page::Settings => vec![
@@ -297,7 +277,6 @@ pub fn sections(page: &Page, s: &Settings) -> Vec<Section> {
     }
 }
 
-/// A size as the settings say it: 13, 12.5.
 fn short(size: f32) -> String {
     if size.fract() == 0.0 {
         format!("{size:.0}")
@@ -306,7 +285,6 @@ fn short(size: f32) -> String {
     }
 }
 
-/// The form's fields as a machine's name and destination (`user@host[:port]`).
 pub fn destination(fields: &[String]) -> (String, String) {
     let get = |i: usize| {
         fields
@@ -454,7 +432,6 @@ mod tests {
             )
         );
         assert!(page[1].rows[0].destructive);
-        // Adding: empty fields, nothing to delete.
         assert_eq!(sections(&Page::Form(None), &settings()).len(), 1);
     }
 

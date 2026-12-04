@@ -1,23 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! When a pane's terminal is gone, and what closing or parking a pane does to its terminals
-//! (`herdr-core-protocol.md` §3 "How herdr-app reconciles the layout"; `app:src/window.rs`
-//! `terminal_ended`, `check_closed`, `checked_closed`, `just_born`, `close_terminals`,
-//! `kill_targets`).
-//!
-//! Closed panes: a pane goes ([`Intent::RemovePane`](crate::Intent::RemovePane)) when its attach
-//! stream ends with [`stream_closed`], or when its terminal is missing from the live list
-//! ([`missing`]) and `terminal.get` then says so ([`closed_by_lookup`]). Both apps may remove the
-//! same pane; under CAS that converges. Never put an address in the document before
-//! `terminal.run` has returned it.
-//!
-//! Close vs park: closing a pane or tab kills its terminals ([`close_targets`]); parking takes the
-//! pane out but keeps the program running ([`crate::labels::for_park`] and `keep: false`, then
-//! remove the pane once both calls succeed).
-
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -26,16 +6,10 @@ use herdr_proto::{CloseReason, Reason, RpcError, Terminal, Version, rpc::ErrorKi
 use crate::document::Document;
 use crate::labels;
 
-/// A terminal this screen started is spared [`missing`] for this long: it may not be listed yet.
-/// Terminals other clients start get no grace.
 pub const BIRTH_GRACE: Duration = Duration::from_secs(5);
-/// How long a birth is remembered (for a launch-failure notice).
 pub const BIRTH_MEMORY: Duration = Duration::from_secs(30);
-/// The first core that ends `die_with_parent` children itself.
 pub const CHILD_LIFETIME_CORE: Version = Version::new(0, 1, 13);
 
-/// An attach stream's CLOSE: the program ended on its own or was killed, so its pane goes now. A
-/// stream that just broke (the core went away) says neither; the next listing decides.
 pub fn stream_closed(reason: &CloseReason) -> bool {
     matches!(
         reason.reason,
@@ -43,8 +17,6 @@ pub fn stream_closed(reason: &CloseReason) -> bool {
     )
 }
 
-/// `terminal.get` for a terminal missing from the live list: closed when it exited or was
-/// killed, or the core no longer knows it. A failed lookup otherwise is not evidence.
 pub fn closed_by_lookup(result: Result<&Terminal, &RpcError>) -> bool {
     match result {
         Ok(record) => matches!(record.reason, Some(Reason::Exited | Reason::Killed)),
@@ -52,8 +24,6 @@ pub fn closed_by_lookup(result: Result<&Terminal, &RpcError>) -> bool {
     }
 }
 
-/// The panes whose terminal isn't live, as `(pane, address)`: look each up with `terminal.get`.
-/// `just_born` spares the ones this screen just started ([`Births::just_born`]).
 pub fn missing(
     doc: &Document,
     live: impl Fn(&str) -> bool,
@@ -68,19 +38,16 @@ pub fn missing(
         .collect()
 }
 
-/// The terminals this screen started, and when.
 #[derive(Clone, Debug, Default)]
 pub struct Births {
     born: BTreeMap<String, Instant>,
 }
 
 impl Births {
-    /// `terminal.run` returned this address.
     pub fn born(&mut self, address: &str, now: Instant) {
         self.born.insert(address.to_owned(), now);
     }
 
-    /// Started by this screen less than [`BIRTH_GRACE`] ago.
     pub fn just_born(&mut self, address: &str, now: Instant) -> bool {
         self.born
             .retain(|_, at| now.saturating_duration_since(*at) < BIRTH_MEMORY);
@@ -89,35 +56,24 @@ impl Births {
             .is_some_and(|at| now.saturating_duration_since(*at) < BIRTH_GRACE)
     }
 
-    /// Forgets a birth, returning whether it was remembered: a pane closing right after its
-    /// launch is a launch failure worth telling.
     pub fn take(&mut self, address: &str) -> bool {
         self.born.remove(address).is_some()
     }
 }
 
-/// A program this screen started that ended within this long of starting, with a failing exit
-/// code, failed to start (`app:src/window.rs` `launch_failure`).
 pub const LAUNCH_FAILURE: Duration = Duration::from_secs(2);
 
-/// The exit code of a terminal that failed to start: it exited on its own with a non-zero code
-/// no later than [`LAUNCH_FAILURE`] after it started (`elapsed`). `None` for anything else, or
-/// when how long it ran isn't known.
 pub fn launch_failure(reason: &CloseReason, elapsed: Option<Duration>) -> Option<i32> {
     let code = reason.exit_code.filter(|c| *c != 0)?;
     let quick = elapsed? <= LAUNCH_FAILURE;
     (reason.reason == Some(Reason::Exited) && quick).then_some(code)
 }
 
-/// How long a program ran, from the core's times: its record's `created_ms` to its end's
-/// `finished_ms`.
 pub fn ran_for(reason: &CloseReason, created_ms: Option<u64>) -> Option<Duration> {
     let ms = reason.finished_ms?.checked_sub(created_ms?)?;
     Some(Duration::from_millis(ms))
 }
 
-/// What the "Terminal failed to start" notice says: the exit code, then the last five lines the
-/// program wrote that aren't blank, on one line.
 pub fn launch_failure_body(code: i32, output: &str) -> String {
     let lines: Vec<&str> = output
         .lines()
@@ -131,14 +87,10 @@ pub fn launch_failure_body(code: i32, output: &str) -> String {
         .join(" · ")
 }
 
-/// Cores before 0.1.13 don't end `die_with_parent` children, so closing walks them itself.
 pub fn legacy_child_lifetime(version: Option<Version>) -> bool {
     version.is_some_and(|v| v < CHILD_LIFETIME_CORE)
 }
 
-/// What to kill for `doomed`: those, plus (where `walk` says so) their live children, and theirs,
-/// except children shown in a pane or labeled `herdr.space`. `parent` must be normalized to this
-/// core's addresses.
 pub fn kill_targets<'a>(
     mut doomed: Vec<String>,
     live: impl IntoIterator<Item = &'a Terminal> + Clone,
@@ -166,10 +118,6 @@ pub fn kill_targets<'a>(
     doomed
 }
 
-/// What closing panes or tabs kills. On a core 0.1.13 or later, only their terminals: the core
-/// ends every live `die_with_parent` child itself, even one in a pane or labeled `herdr.space`,
-/// and only `outlive_parent` children survive. On older cores (`legacy` per address's machine),
-/// their unplaced children too.
 pub fn close_targets<'a>(
     addresses: Vec<String>,
     live: impl IntoIterator<Item = &'a Terminal> + Clone,
@@ -179,8 +127,6 @@ pub fn close_targets<'a>(
     kill_targets(addresses, live, placed, legacy)
 }
 
-/// What an explicit kill (the kill command, not a close) kills: the terminal and its unplaced
-/// sub-agents, on any core.
 pub fn kill_tree_targets<'a>(
     address: &str,
     live: impl IntoIterator<Item = &'a Terminal> + Clone,
@@ -268,7 +214,6 @@ mod tests {
             [("x2".to_owned(), "t2".to_owned())]
         );
         assert_eq!(missing(&d, |a| a == "t1", |a| a == "t2"), []);
-        // Then the lookup removes it; the other screen may too.
         let mut d = d;
         assert!(d.apply(&Intent::RemovePane { pane: "x2".into() }));
         assert!(
@@ -375,7 +320,6 @@ mod tests {
         let placed = |a: &str| a == "t5";
         let targets = close_targets(vec!["t1".into()], &live, placed, |_| true);
         assert_eq!(targets, ["t1", "t2", "t7", "t3"]);
-        // Only cores that need it are walked: a remote legacy machine, not this one.
         let remote = [
             child("devbox/t2", "devbox/t1", None),
             child("t2", "t1", None),

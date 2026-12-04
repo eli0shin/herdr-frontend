@@ -1,6 +1,3 @@
-//! The review view (`cmd-r`, `feature-inventory.md` §13) and the peek (§15) through
-//! `Model::step`, against a fake core.
-
 use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
@@ -24,8 +21,6 @@ fn devbox() -> MachineView {
     view
 }
 
-/// This machine: sp1 (tb1: p1 t1, tb2: p2 the agent a2). devbox: sp8 (tb8: p8 t8) and sp9
-/// (tb9: p9 the agent a9). s5 is a2's sub-agent and s6 is s5's, s7 a9's; none has a pane.
 fn world() -> Core {
     let mut a2 = agent("a2", StatusState::Idle);
     a2.name = Some("pi".into());
@@ -89,8 +84,6 @@ fn ended(core: &mut Core, address: &str) -> Event {
     })
 }
 
-// ---- Review ----------------------------------------------------------------------------------
-
 #[test]
 fn cmd_r_goes_to_this_machines_review_and_back() {
     let mut core = world();
@@ -118,12 +111,10 @@ fn cmd_r_goes_to_this_machines_review_and_back() {
     assert!(core.runs().is_empty(), "nothing started");
     key(&mut m, &mut core, "cmd-r", true);
     assert_eq!(m.focused_terminal(), Some("t1"), "back where it came from");
-    // From an agent's tab, back goes there.
     drive(&mut m, &mut core, Action::FocusAgent("a2".into()));
     key(&mut m, &mut core, "cmd-r", true);
     key(&mut m, &mut core, "cmd-r", true);
     assert_eq!(m.focused_terminal(), Some("a2"));
-    // Back to a terminal that ended stays on the review.
     key(&mut m, &mut core, "cmd-r", true);
     let gone = ended(&mut core, "a2");
     drive(&mut m, &mut core, gone);
@@ -162,7 +153,6 @@ fn a_space_on_another_machine_uses_that_machines_review() {
 #[test]
 fn without_one_cmd_r_starts_a_labelled_review_tab_in_the_shown_space() {
     let mut core = world();
-    // An ended review, and a running one on another machine, don't count.
     let mut old = review("t3");
     old.state = TerminalState::Finished;
     core.terminals.insert("t3".into(), old);
@@ -174,8 +164,6 @@ fn without_one_cmd_r_starts_a_labelled_review_tab_in_the_shown_space() {
     let runs = core.runs();
     assert_eq!(runs.len(), 1);
     let run = &runs[0];
-    // In the login shell, as Herdr app's `tab.new` runs a program, so `hc` and `review` are
-    // on PATH; the script ends the terminal itself, so the shell after it never stays.
     let review = REVIEW_ARGV.map(str::to_owned).to_vec();
     assert_eq!(
         run.argv,
@@ -195,7 +183,6 @@ fn without_one_cmd_r_starts_a_labelled_review_tab_in_the_shown_space() {
         ["tb1".to_owned(), tab.id.clone(), "tb2".to_owned()],
         "after the selected tab"
     );
-    // The terminal labels itself; its tab leaves the bar, and the next press goes back.
     let labelled = core.label_elsewhere(&address, REVIEW_LABEL, "1");
     drive(&mut m, &mut core, labelled);
     let space = m.active_space().unwrap();
@@ -230,8 +217,6 @@ fn a_review_started_on_another_machines_space_runs_there() {
     assert_eq!(m.shown_tab().unwrap().name, REVIEW_NAME);
 }
 
-// ---- Peek ------------------------------------------------------------------------------------
-
 #[test]
 fn a_peek_shows_a_sub_agent_over_the_window_and_leaves_focus_where_it_was() {
     let mut core = world();
@@ -259,7 +244,6 @@ fn a_peek_shows_a_sub_agent_over_the_window_and_leaves_focus_where_it_was() {
         })
     );
     assert_eq!(m.status()["overlays"], json!(["terminal-peek"]));
-    // Its own sub-agent is from it, by name; an agent with a pane goes to it.
     drive(&mut m, &mut core, Action::Peek("s6".into()));
     let bar = m.peek_bar().unwrap();
     assert_eq!(
@@ -268,7 +252,6 @@ fn a_peek_shows_a_sub_agent_over_the_window_and_leaves_focus_where_it_was() {
     );
     drive(&mut m, &mut core, Action::Peek("a2".into()));
     assert_eq!(m.peek_bar().unwrap().go, Some(Go::Pane("p2".into())));
-    // A terminal that isn't running isn't peeked.
     drive(&mut m, &mut core, Action::ClosePeek);
     drive(&mut m, &mut core, Action::Peek("t99".into()));
     assert_eq!(m.peeked(), None);
@@ -279,20 +262,17 @@ fn keys_go_to_the_peeked_terminal_and_closing_a_tab_closes_the_peek() {
     let mut core = world();
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::Peek("s5".into()));
-    // Esc is the terminal's: agents use it.
     let fx = m.step(
         m.now(),
         Event::key(model::Chord::parse("escape").unwrap(), true),
     );
     assert!(!fx.handled);
     assert_eq!(m.peeked(), Some("s5"));
-    // Terminal commands go to it.
     let fx = key(&mut m, &mut core, "cmd-c", true);
     assert!(fx.contains(&Effect::Terminal {
         address: "s5".into(),
         command: TerminalCommand::Action(TerminalAction::Copy),
     }));
-    // Closing a tab or pane by key closes the peek, not what is behind it.
     let tabs = tab_ids(&core.doc(None), "sp1");
     key(&mut m, &mut core, "cmd-w", true);
     assert_eq!(m.peeked(), None);
@@ -302,7 +282,6 @@ fn keys_go_to_the_peeked_terminal_and_closing_a_tab_closes_the_peek() {
     assert_eq!(m.peeked(), None);
     assert_eq!(tab_ids(&core.doc(None), "sp1"), tabs);
     assert!(core.kills().is_empty());
-    // Focus goes back to the pane.
     assert_eq!(m.focused_terminal(), Some("t1"));
 }
 
@@ -317,7 +296,6 @@ fn a_popup_opens_over_the_peek_and_gives_the_keyboard_back() {
     let fx = key(&mut m, &mut core, "escape", true);
     assert!(fx.contains(&Effect::Focus(Focus::Peek)));
     assert_eq!(m.peeked(), Some("s5"));
-    // A peek opened from a popup closes it.
     drive(&mut m, &mut core, Action::Open(Popup::Help));
     drive(&mut m, &mut core, Action::Peek("s6".into()));
     assert_eq!(*m.mode(), model::Mode::Normal);
@@ -355,7 +333,6 @@ fn keep_labels_the_terminal_keeps_it_and_gives_it_a_tab_in_the_shown_space() {
     drive(&mut m, &mut core, Action::KeepPeek);
     assert_eq!(m.peeked(), None);
     let calls = &core.calls[before..];
-    // (Other label calls go by too: the seen turns the window shares.)
     let label = calls
         .iter()
         .find_map(|c| match c {
@@ -372,7 +349,6 @@ fn keep_labels_the_terminal_keeps_it_and_gives_it_a_tab_in_the_shown_space() {
             .any(|c| matches!(c, model::Request::Keep(k) if k.terminal == "s5" && k.keep)),
         "kept"
     );
-    // Its own tab, named after it, after the selected one, and focused; adopted once.
     let doc = core.doc(None);
     assert_eq!(
         tab_ids(&doc, "sp1"),
@@ -395,7 +371,6 @@ fn keep_labels_the_terminal_keeps_it_and_gives_it_a_tab_in_the_shown_space() {
 fn keep_uses_the_terminals_machine_its_nearest_ancestors_space_there_else_the_first() {
     let mut core = world();
     let mut m = connected_with_devbox(&mut core);
-    // The shown space is on this machine; s7 runs on devbox, where a9 (its parent) is in sp9.
     drive(&mut m, &mut core, Action::Peek("devbox/s7".into()));
     assert_eq!(
         m.peek_bar().unwrap().go,
@@ -417,7 +392,6 @@ fn keep_uses_the_terminals_machine_its_nearest_ancestors_space_there_else_the_fi
         })
         .unwrap();
     assert_eq!(label.labels["herdr.space"], "sp9", "bare on its machine");
-    // With no ancestor in a pane there, the first space there.
     let mut lone = agent("devbox/s10", StatusState::Idle);
     lone.parent = Some("devbox/nobody".into());
     core.terminals.insert("devbox/s10".into(), lone.clone());
@@ -453,7 +427,6 @@ fn a_keep_whose_space_closed_meanwhile_takes_its_labels_back() {
     let mut core = world();
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::Peek("s5".into()));
-    // Step the keep alone, then close the space elsewhere before its calls come back.
     let fx = m.step(m.now(), Action::KeepPeek).list;
     let closed = core.write_elsewhere(None, doc(vec![]));
     drive(&mut m, &mut core, closed);

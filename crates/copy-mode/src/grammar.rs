@@ -1,20 +1,8 @@
-//! [`Vim`]: copy mode's keys as Vim's normal and visual modes read them. A count, then a
-//! motion; `y` and a motion or text object; `g`, `f`/`F`/`t`/`T`, `m`, `'` and `` ` `` waiting
-//! for their second key; `/` and `?` typing a query. It needs no text, so it runs where the keys
-//! arrive and says at once whether copy mode goes on.
-//!
-//! Esc cancels a pending command, then drops the selection, then leaves; `q` and Ctrl-C leave;
-//! `y` and Enter yank the selection (Enter with nothing selected just leaves), and so do `yy`,
-//! `Y`, `y{motion}` and `y{object}` (`feature-inventory.md` §16 and §22). A yank ends copy mode
-//! once the terminal has copied something ([`Step::yanks`]).
-
 use crate::command::{Command, FindKind, Motion, Object, Visual};
 
-/// A key as copy mode reads it: the character it typed (`G`, `$`, `{`), or Ctrl with a letter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
     Char(char),
-    /// Ctrl and a lowercase letter.
     Ctrl(char),
     Escape,
     Enter,
@@ -29,41 +17,27 @@ pub enum Key {
     PageDown,
 }
 
-/// The `/` or `?` prompt and what's typed in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prompt {
     pub backward: bool,
     pub query: String,
-    /// The count typed before the `/`: which match to go to.
     count: Option<usize>,
-    /// A `y` before the `/`: the search is its motion, with the counts it takes.
     yank: Option<Option<usize>>,
 }
 
-/// A key waiting for the one after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pending {
     G,
     Find(FindKind),
     Mark,
-    /// `` ` `` (exact) or `'`.
-    Jump {
-        exact: bool,
-    },
-    /// `i` or `a`, waiting for the object.
-    Object {
-        inner: bool,
-    },
+    Jump { exact: bool },
+    Object { inner: bool },
 }
 
-/// What one key did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Step {
-    /// For the engine, in order.
     pub commands: Vec<Command>,
-    /// Copy mode ends, after the commands. A yank doesn't end it here: see [`Step::yanks`].
     pub leave: bool,
-    /// Copy mode used the key. A key it doesn't know goes to the window's own bindings.
     pub taken: bool,
 }
 
@@ -91,35 +65,26 @@ impl Step {
         }
     }
 
-    /// A yank. Copy mode ends once the terminal says it copied something; a yank that finds
-    /// nothing (`y/nowhere`, `yiw` past a line's text) stays in copy mode and says why, as Vim
-    /// does.
     fn yank(commands: Vec<Command>) -> Step {
         Step::run(commands)
     }
 
-    /// Whether the step yanks: copy mode then waits for the terminal's answer to end.
     pub fn yanks(&self) -> bool {
         self.commands.iter().any(Command::yanks)
     }
 }
 
-/// The grammar's state between keys.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Vim {
     visual: Option<Visual>,
     count: Option<usize>,
     pending: Option<Pending>,
-    /// `y` is waiting for its motion, with the count typed before it.
     yank: Option<Option<usize>>,
     prompt: Option<Prompt>,
-    /// The last `f`, `F`, `t` or `T`, for `;` and `,`.
     last_find: Option<(FindKind, char)>,
-    /// The keys of the command so far, for the bar.
     typed: String,
 }
 
-/// The most a count goes up to.
 const MAX_COUNT: usize = 99_999;
 
 impl Vim {
@@ -127,17 +92,14 @@ impl Vim {
         self.visual
     }
 
-    /// The `/` or `?` prompt, while one is open.
     pub fn prompt(&self) -> Option<&Prompt> {
         self.prompt.as_ref()
     }
 
-    /// The keys of a command part-way through (`3`, `y`, `2f`, `"`), for the bar.
     pub fn typed(&self) -> &str {
         &self.typed
     }
 
-    /// Reads one key.
     pub fn key(&mut self, key: Key) -> Step {
         if self.prompt.is_some() {
             return self.prompt_key(key);
@@ -158,12 +120,13 @@ impl Vim {
             return Step::taken();
         }
         let step = self.normal_key(key);
-        if !step.taken || step.leave || !step.commands.is_empty() {
-            // Any finished command, or a key copy mode doesn't use, ends what was typed.
-            if self.pending.is_none() && self.prompt.is_none() && self.yank.is_none() {
-                self.count = None;
-                self.typed.clear();
-            }
+        if (!step.taken || step.leave || !step.commands.is_empty())
+            && self.pending.is_none()
+            && self.prompt.is_none()
+            && self.yank.is_none()
+        {
+            self.count = None;
+            self.typed.clear();
         }
         if !step.taken {
             self.cancel();
@@ -171,7 +134,6 @@ impl Vim {
         step
     }
 
-    /// Drops a command part-way through.
     fn cancel(&mut self) {
         self.count = None;
         self.pending = None;
@@ -210,7 +172,6 @@ impl Vim {
             'o' | 'O' if self.visual.is_some() => Step::run(vec![Command::SwapEnds]),
             'y' if self.visual.is_some() => Step::yank(vec![Command::Yank]),
             'Y' if self.visual.is_some() => {
-                // Y in a character selection takes its whole rows, as in Vim.
                 let mut commands = Vec::new();
                 if self.visual == Some(Visual::Chars) {
                     self.visual = Some(Visual::Lines);
@@ -268,8 +229,6 @@ impl Vim {
         }
     }
 
-    /// `v`, `V` or Ctrl-V: start that selection, switch to it, or (the same key again) drop
-    /// it. A `y` waiting for its motion is dropped.
     fn select(&mut self, kind: Visual) -> Step {
         self.yank = None;
         self.visual = (self.visual != Some(kind)).then_some(kind);
@@ -282,7 +241,6 @@ impl Vim {
         Step::taken()
     }
 
-    /// The key after a prefix.
     fn pending_key(&mut self, pending: Pending, key: Key) -> Step {
         if key == Key::Escape {
             self.cancel();
@@ -334,7 +292,6 @@ impl Vim {
                     }]);
                 }
                 let mut commands = Vec::new();
-                // A paragraph is whole lines: the selection turns into a line selection.
                 if object.linewise() && self.visual != Some(Visual::Lines) {
                     self.visual = Some(Visual::Lines);
                     commands.push(Command::Visual(Some(Visual::Lines)));
@@ -349,7 +306,6 @@ impl Vim {
         }
     }
 
-    /// A motion: a move, or the end of `y`'s command.
     fn motion(&mut self, motion: Motion) -> Step {
         let count = self.count.take();
         self.typed.clear();
@@ -364,7 +320,6 @@ impl Vim {
         Step::run(vec![Command::Move { motion, count }])
     }
 
-    /// A key while the `/` or `?` prompt is open.
     fn prompt_key(&mut self, key: Key) -> Step {
         let prompt = self.prompt.as_mut().expect("a prompt");
         match key {
@@ -399,7 +354,6 @@ impl Vim {
     }
 }
 
-/// Two counts multiplied (`2y3w` is six words); `None` when neither was typed.
 fn times(a: Option<usize>, b: Option<usize>) -> Option<usize> {
     match (a, b) {
         (None, None) => None,
@@ -407,7 +361,6 @@ fn times(a: Option<usize>, b: Option<usize>) -> Option<usize> {
     }
 }
 
-/// The motion a key is by itself.
 fn motion_key(key: Key) -> Option<Motion> {
     use Key as K;
     use Motion as M;
@@ -449,7 +402,6 @@ fn motion_key(key: Key) -> Option<Motion> {
     })
 }
 
-/// The object a key after `i` or `a` names.
 fn object_key(c: char) -> Option<Object> {
     Some(match c {
         'w' => Object::Word { big: false },

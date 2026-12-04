@@ -1,7 +1,3 @@
-"""An htop-style curses screen for record.py: colored meter bars redrawn in place, a boxed
-table, and a status line, on the alternate screen. Deterministic: three frames, then it exits
-on `q`."""
-
 import curses
 
 

@@ -1,5 +1,3 @@
-//! What can go wrong talking to a core.
-
 use std::fmt;
 use std::io;
 use std::sync::Arc;
@@ -8,32 +6,20 @@ use std::time::Duration;
 use herdr_proto::{ErrorKind, Mismatch, RpcError};
 use serde::Deserialize;
 
-/// A failed connect, call or stream. `Clone`, because one lost connection fails every call and
-/// stream waiting on it.
 #[derive(Clone, Debug)]
 pub enum Error {
-    /// The core answered with an error. Match on `kind`, never on the message.
     Rpc(RpcError),
-    /// No reply in time. The route was dropped and `$/cancelRequest` sent.
     Timeout { method: String, after: Duration },
-    /// The connection dropped, or was already gone. The supervisor reconnects.
     Lost,
-    /// This side closed the connection.
     Closed,
-    /// `hc connect` could not reach or start the core, and said why on stderr.
     Startup(StartupError),
-    /// The core can't serve this client (rule 10): update one side.
     Incompatible(Mismatch),
-    /// The core lacks `hello.features` this client can't work without.
     MissingFeatures(Vec<String>),
-    /// Starting `hc`, the socket, or a read or write failed.
     Io(Arc<io::Error>),
-    /// The core sent something that breaks the protocol.
     Protocol(String),
 }
 
 impl Error {
-    /// The core's `data.kind`, for errors the core sent.
     pub fn kind(&self) -> Option<&ErrorKind> {
         match self {
             Error::Rpc(e) => Some(&e.kind),
@@ -42,7 +28,6 @@ impl Error {
         }
     }
 
-    /// Whether the connection is gone, so a call can't succeed until the next one.
     pub fn is_lost(&self) -> bool {
         matches!(self, Error::Lost | Error::Closed)
     }
@@ -98,8 +83,6 @@ impl From<Mismatch> for Error {
     }
 }
 
-/// The one JSON object `hc connect` prints on stderr when it can't start:
-/// `{"error":{"kind","message","hint"}}` (`app:src/hc.rs` `connect_error`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StartupError {
     pub kind: ErrorKind,
@@ -108,7 +91,6 @@ pub struct StartupError {
 }
 
 impl StartupError {
-    /// Parses what `hc connect` wrote on stderr. `None` unless it is exactly that object.
     pub fn parse(stderr: &str) -> Option<StartupError> {
         #[derive(Deserialize)]
         struct Wire {

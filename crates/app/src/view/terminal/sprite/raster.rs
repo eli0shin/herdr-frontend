@@ -1,35 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//   Copyright © 2024-2026 Chris Marchesi
-//   Copyright © 2002 University of Southern California
-//
-// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy
-// of the MPL was not distributed with this file, You can obtain one at
-// https://mozilla.org/MPL/2.0/.
-//
-// This file is a Rust port, modified for herdr-frontend, of z2d
-// (https://github.com/vancluever/z2d at 40af3e84a4e15a9f31d126b3f281f23ce6a3dae5). Portions of
-// the z2d code it ports were derived and adapted from the Cairo project
-// (https://www.cairographics.org/): `Spline.zig` from cairo-spline.c, `arc.zig` from cairo-arc.c and
-// cairo-matrix.c, `Pen.zig` from cairo-pen.c. It stays under the MPL 2.0, not the MIT License of the rest of
-// herdr-frontend. See THIRD-PARTY-NOTICES.md and licenses/z2d-LICENSE.txt.
-
-//! The path rasterizer Ghostty's sprite canvas draws with: a port of z2d 0.13's default fill
-//! (`z2d:src/painter.zig` `fill`, `internal/tess/fill_plotter.zig`, `internal/tess/Spline.zig`,
-//! `internal/tess/Polygon.zig` and `internal/raster/multisample.zig` at `40af3e84`, the revision
-//! Ghostty 1.4.0 pins).
-//!
-//! A fill is plotted into edges at 4× scale, curves flattened by de Casteljau subdivision to
-//! 0.1 px, then rasterized with 4 × 4 samples a pixel: each of a pixel's four sub-scanlines is
-//! sampled at its middle, edge crossings are rounded to the nearest quarter pixel, and the
-//! covered quarters are summed. A pixel's alpha is `16 × coverage − 1`, or 255 at full coverage,
-//! composited source-over in z2d's integer arithmetic.
-//!
-//! Strokes are turned into fills here rather than through z2d's stroke plotter: each segment is
-//! a quad, each round join or cap a disc of z2d's pen, each miter join its wedge, all wound the
-//! same way and filled non-zero. That's the same region z2d's single outline encloses, so the
-//! two differ only where a sample lands within float error of an edge.
-
-/// A point in the canvas's pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
     pub x: f64,
@@ -40,9 +8,7 @@ pub const fn pt(x: f64, y: f64) -> Point {
     Point { x, y }
 }
 
-/// z2d's default curve tolerance, in pixels.
 const TOLERANCE: f64 = 0.1;
-/// Samples a pixel along each axis.
 const SCALE: f64 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +37,6 @@ enum Node {
     Close,
 }
 
-/// A path in the canvas's pixels: z2d's `Path` nodes.
 #[derive(Clone, Debug, Default)]
 pub struct Path {
     nodes: Vec<Node>,
@@ -103,7 +68,6 @@ impl Path {
         self
     }
 
-    /// The path moved by (`dx`, `dy`), as the canvas's padding transform moves its paths.
     pub fn translated(&self, dx: f64, dy: f64) -> Path {
         let m = |p: Point| pt(p.x + dx, p.y + dy);
         Path {
@@ -120,7 +84,6 @@ impl Path {
         }
     }
 
-    /// The point the next node starts from: the last one, or a closed subpath's first.
     fn current(&self) -> Option<Point> {
         let mut start = None;
         let mut current = None;
@@ -134,9 +97,6 @@ impl Path {
         current
     }
 
-    /// z2d's `arc(xc, yc, r, a1, a2)`, clockwise (y down) from `a1` to `a2`: a line to its start
-    /// (or a move, on an empty path), then cubics no wider than the curve tolerance allows,
-    /// halving any turn over π first (`internal/arc.zig` `arc_in_direction`).
     pub fn arc(mut self, xc: f64, yc: f64, r: f64, a1: f64, a2: f64) -> Path {
         let mut a2 = a2;
         while a2 < a1 {
@@ -183,8 +143,6 @@ impl Path {
         ));
     }
 
-    /// The path's subpaths as polylines, curves flattened to z2d's tolerance, each with whether
-    /// it was closed.
     fn polylines(&self) -> Vec<(Vec<Point>, bool)> {
         let mut out: Vec<(Vec<Point>, bool)> = Vec::new();
         let mut current: Vec<Point> = Vec::new();
@@ -215,7 +173,6 @@ impl Path {
                 Node::Close => {
                     let start = current.first().copied();
                     flush(&mut current, &mut out, true);
-                    // z2d starts a closed subpath's successor at its first point.
                     if let Some(p) = start {
                         current.push(p);
                     }
@@ -223,13 +180,11 @@ impl Path {
             }
         }
         flush(&mut current, &mut out, false);
-        // A lone point left by a close isn't a subpath.
         out.retain(|(points, closed)| *closed || points.len() > 1);
         out
     }
 }
 
-/// `Spline.decompose`: the cubic `a b c d` as line segments, every point but `a`.
 fn flatten(a: Point, b: Point, c: Point, d: Point, line_to: &mut impl FnMut(Point)) {
     if a == b && c == d {
         line_to(d);
@@ -308,9 +263,6 @@ impl Knots {
     }
 }
 
-/// `arc_max_angle_for_tolerance_normalized`: the widest arc one cubic draws within `tolerance`
-/// (in radii).
-// z2d's table, digit for digit.
 #[allow(clippy::excessive_precision)]
 fn max_arc_angle(tolerance: f64) -> f64 {
     use std::f64::consts::PI;
@@ -341,19 +293,15 @@ fn max_arc_angle(tolerance: f64) -> f64 {
     angle
 }
 
-/// A polygon edge at 4× scale: `Polygon.Edge`.
 #[derive(Clone, Copy, Debug)]
 struct Edge {
     top: f64,
     bottom: f64,
-    /// x at `top`.
     x_start: f64,
     x_inc: f64,
-    /// −1 for an edge running down, 1 up.
     dir: i32,
 }
 
-/// Edges at 4× scale, with their extents.
 #[derive(Default)]
 pub struct Polygon {
     edges: Vec<Edge>,
@@ -400,7 +348,6 @@ impl Polygon {
         self.edges.push(edge);
     }
 
-    /// A closed contour's edges, last point back to the first.
     pub fn add_contour(&mut self, points: &[Point]) {
         for w in points.windows(2) {
             self.add_edge(w[0], w[1]);
@@ -412,8 +359,6 @@ impl Polygon {
         }
     }
 
-    /// `fill_plotter.plot`: every subpath's edges, an unclosed one included as z2d closes none
-    /// itself (Ghostty's fills all close).
     pub fn from_fill(path: &Path) -> Polygon {
         let mut polygon = Polygon::default();
         for (points, closed) in path.polylines() {
@@ -427,7 +372,6 @@ impl Polygon {
         polygon
     }
 
-    /// The outline of `path` stroked `width` wide, as contours wound the same way.
     pub fn from_stroke(path: &Path, width: f64, cap: Cap, join: Join) -> Polygon {
         let mut polygon = Polygon::default();
         let half = width / 2.0;
@@ -474,8 +418,6 @@ impl Polygon {
         polygon
     }
 
-    /// A contour, reversed if needed so every contour winds the same way and non-zero fills
-    /// their union.
     fn add_wound(&mut self, points: &[Point]) {
         let area: f64 = points
             .iter()
@@ -490,7 +432,6 @@ impl Polygon {
         }
     }
 
-    /// The outer wedge of a miter join at `p1`, or a bevel past z2d's miter limit of 10.
     fn miter(&mut self, p0: Point, p1: Point, p2: Point, half: f64) {
         let (ax, ay) = (p1.x - p0.x, p1.y - p0.y);
         let (bx, by) = (p2.x - p1.x, p2.y - p1.y);
@@ -498,7 +439,6 @@ impl Polygon {
         if cross.abs() < 1e-12 {
             return;
         }
-        // The outer side is left of the turn's direction for a clockwise (y-down) turn.
         let side = if cross > 0.0 { -1.0 } else { 1.0 };
         let (n0x, n0y) = normal(p0, p1, half);
         let (n1x, n1y) = normal(p1, p2, half);
@@ -506,11 +446,8 @@ impl Polygon {
         let o1 = pt(p1.x + side * n1x, p1.y + side * n1y);
         let (la, lb) = ((ax * ax + ay * ay).sqrt(), (bx * bx + by * by).sqrt());
         let cos = (ax * bx + ay * by) / (la * lb);
-        // z2d's limit: the miter's length over the line's width, 1 / sin(φ/2) for the angle φ
-        // between the two lines, which is 1 / cos(α/2) for the turn α.
         let cos_half_turn = ((1.0 + cos) / 2.0).sqrt();
         if cos_half_turn * 10.0 >= 1.0 {
-            // The tip: o0 moved along the incoming line until it meets the outgoing offset line.
             let (dx, dy) = (ax / la, ay / la);
             let (ex, ey) = (bx / lb, by / lb);
             let denom = dx * ey - dy * ex;
@@ -522,7 +459,6 @@ impl Polygon {
         }
     }
 
-    /// `multisample.run` into an alpha8 canvas `width` × `height`, compositing source-over.
     pub fn rasterize(&self, rule: FillRule, buf: &mut [u8], width: i32, height: i32) {
         if self.edges.is_empty() || !self.in_box(width, height) {
             return;
@@ -600,7 +536,6 @@ impl Polygon {
         }
     }
 
-    /// `Polygon.inBox`: whether any of the polygon falls on the canvas.
     fn in_box(&self, width: i32, height: i32) -> bool {
         if self.right <= 0.0 || self.bottom <= 0.0 {
             return false;
@@ -613,7 +548,6 @@ impl Polygon {
     }
 }
 
-/// Adds coverage for sub-pixels `x..x + len` (4× scale) of one sub-scanline.
 fn add_span(coverage: &mut [u32], x: u32, len: u32) {
     let scale = SCALE as u32;
     let (mut at, end) = (x, x + len);
@@ -627,7 +561,6 @@ fn add_span(coverage: &mut [u32], x: u32, len: u32) {
     }
 }
 
-/// `normal`: the offset `half` to the right of `a → b` (y down).
 fn normal(a: Point, b: Point, half: f64) -> (f64, f64) {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len = (dx * dx + dy * dy).sqrt();
@@ -637,8 +570,6 @@ fn normal(a: Point, b: Point, half: f64) -> (f64, f64) {
     (-dy / len * half, dx / len * half)
 }
 
-/// z2d's pen (`Pen.init`): a polygon around the origin for a round join or cap of radius
-/// `radius`, with as many vertices as the curve tolerance needs.
 fn pen(radius: f64) -> Vec<Point> {
     let n = if TOLERANCE >= radius * 4.0 {
         1
@@ -668,8 +599,6 @@ fn pen(radius: f64) -> Vec<Point> {
 }
 
 impl Path {
-    /// Subpaths for stroking, with which points join two pieces of a flattened curve: z2d
-    /// joins those round whatever the line join is.
     #[allow(clippy::type_complexity)]
     fn stroke_polylines(&self) -> Vec<((Vec<Point>, bool), Vec<bool>)> {
         let mut out = Vec::new();
@@ -698,8 +627,6 @@ impl Path {
                 }
                 Node::Curve(b, c, d) => {
                     let a = *points.last().expect("a curve starts at a point");
-                    // The join where the curve starts is made as its first piece is added,
-                    // so it's round too; the one where it ends takes the next line's join.
                     if let Some(last) = round.last_mut() {
                         *last = true;
                     }
@@ -758,7 +685,6 @@ mod tests {
 
     #[test]
     fn half_covered_pixels_get_z2ds_alpha() {
-        // A box from x = 0.5: the first column is half covered, 8 of 16 samples.
         let path = Path::new()
             .move_to(0.5, 0.0)
             .line_to(2.0, 0.0)
@@ -771,7 +697,6 @@ mod tests {
 
     #[test]
     fn overlapping_strokes_union_without_double_coverage() {
-        // Two strokes over the same pixels fill them once, at full coverage.
         let path = Path::new().move_to(0.0, 1.0).line_to(4.0, 1.0);
         let mut polygon = Polygon::from_stroke(&path, 2.0, Cap::Butt, Join::Miter);
         for e in Polygon::from_stroke(&path, 2.0, Cap::Butt, Join::Miter).edges {

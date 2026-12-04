@@ -1,6 +1,3 @@
-//! An in-process core for headless scenes and tests. It answers on the next [`Link::poll`], so a
-//! step's effects and their answers settle within one pump of the app, with no threads.
-
 use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
@@ -15,55 +12,31 @@ use serde_json::Value;
 
 use super::{Attachment, Link, News, Out, PutFailed, Upload};
 
-/// The fake core's state, open to the test that made it.
 #[derive(Default)]
 pub struct FakeCore {
-    /// Each machine's `herdr-app` document and its version.
     pub docs: BTreeMap<Option<String>, (Value, u64)>,
     pub terminals: BTreeMap<String, Terminal>,
-    /// What each terminal's program has drawn: its first paint on attach.
     pub screens: BTreeMap<String, Vec<u8>>,
-    /// Typed input comes back as output, as a shell's line discipline echoes it.
     pub echo: bool,
-    /// Document rounds fail, as on a machine that can't be reached.
     pub docs_down: bool,
-    /// Streams can't carry AUTOMATIC_INPUT, as through a machine whose core predates it.
     pub no_automatic_input: bool,
-    /// Every attach, in order.
     pub attaches: Vec<TerminalAttach>,
-    /// Every frame sent on a stream, in order.
     pub sent: Vec<(String, Out)>,
     pub detached: Vec<String>,
     pub calls: Vec<Request>,
-    /// Every [`Link::put`]: the terminal and the files. Each lands at `/there/<file name>`,
-    /// but those named in `put_fails`, which fail with that reason.
     pub puts: Vec<(String, Vec<Upload>)>,
     pub put_fails: BTreeMap<String, String>,
-    /// Puts stop halfway, as on a slow line, until [`FakeCore::finish_puts`].
     pub hold_puts: bool,
     held_puts: Vec<News>,
-    /// Documents written (`doc.set` that took).
     pub writes: usize,
-    /// What `machine.exec` answers, but those in `exec_by`; `None`: it exits 0 with no output.
     pub exec: Option<Result<ExecResult, RpcError>>,
-    /// What a `machine.exec` of this argv answers.
     pub exec_by: BTreeMap<Vec<String>, Result<ExecResult, RpcError>>,
-    /// Git checkouts, as (machine, top, branch): a folder at or under `top` is in one. Checkout
-    /// lookups (`git -C <folder> rev-parse …`) are answered from these, as git would, and kept
-    /// out of `calls`.
     pub repos: Vec<(Option<String>, String, Option<String>)>,
-    /// The checkout lookups asked, as their folder and machine.
     pub git: Vec<(String, Option<String>)>,
-    /// The machines `machine.list` has, posted on every connection and after each change.
     pub machines: Vec<MachineView>,
-    /// Every [`Link::machine`] call, in order.
     pub machine_calls: Vec<MachineCall>,
-    /// How many times [`Link::network_changed`] was called.
     pub network_changes: usize,
-    /// What machine calls fail with, by target or machine name; the others work.
     pub machine_fails: BTreeMap<String, RpcError>,
-    /// News waits instead of reaching the app, as on a slow link: what happens meanwhile comes
-    /// in together once it's cleared.
     pub quiet: bool,
     connected: bool,
     news: VecDeque<News>,
@@ -71,7 +44,6 @@ pub struct FakeCore {
     next: u32,
 }
 
-/// A `machine.exec` answer that exited 0 and printed `stdout`.
 pub fn printed(stdout: &str) -> Result<ExecResult, RpcError> {
     use base64::Engine;
     Ok(ExecResult {
@@ -81,7 +53,6 @@ pub fn printed(stdout: &str) -> Result<ExecResult, RpcError> {
     })
 }
 
-/// The folder a checkout lookup asks about (`git -C <folder> rev-parse --show-toplevel …`).
 fn checkout_lookup(argv: &[String]) -> Option<&str> {
     match argv {
         [git, c, cwd, rev_parse, top, ..]
@@ -97,14 +68,11 @@ fn checkout_lookup(argv: &[String]) -> Option<&str> {
 }
 
 impl FakeCore {
-    /// The puts [`FakeCore::hold_puts`] held halfway finish.
     pub fn finish_puts(&mut self) {
         let held = std::mem::take(&mut self.held_puts);
         self.news.extend(held);
     }
 
-    /// What git answers about `cwd` on `machine`: its checkout's top and branch, else "not a git
-    /// repository".
     fn git_answer(&self, cwd: &str, machine: Option<&str>) -> Result<ExecResult, RpcError> {
         use base64::Engine;
         let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
@@ -129,7 +97,6 @@ impl FakeCore {
     }
 }
 
-/// A handle on a [`FakeCore`]: the app's link, and the test's view of it.
 #[derive(Clone, Default)]
 pub struct Fake(Rc<RefCell<FakeCore>>);
 
@@ -154,8 +121,6 @@ fn not_found() -> RpcError {
 }
 
 impl Fake {
-    /// A core with this machine's `herdr-app` document and these terminals, which connects as
-    /// soon as the app starts it.
     pub fn new(doc: Value, terminals: Vec<Terminal>) -> Fake {
         let fake = Fake::default();
         {
@@ -173,7 +138,6 @@ impl Fake {
         self.0.borrow_mut()
     }
 
-    /// The frames sent to one terminal, in order.
     pub fn sent_to(&self, address: &str) -> Vec<Out> {
         self.0
             .borrow()
@@ -184,7 +148,6 @@ impl Fake {
             .collect()
     }
 
-    /// A terminal's program writes `bytes`.
     pub fn output(&self, address: &str, bytes: &[u8]) {
         let core = self.0.borrow();
         if let Some(writer) = core.writers.get(address) {
@@ -192,20 +155,16 @@ impl Fake {
         }
     }
 
-    /// A terminal changes (its status, labels, title): the core posts the new record.
     pub fn update(&self, t: Terminal) {
         let mut core = self.core();
         core.terminals.insert(t.address.clone(), t.clone());
         core.changed(t);
     }
 
-    /// Another viewer resized a terminal: the core says so with a `size` event.
     pub fn resize_elsewhere(&self, address: &str, cols: u16, rows: u16) {
         self.core().set_size(address, cols, rows);
     }
 
-    /// Another client writes this machine's document, and starts `terminals` for it: the core
-    /// announces both, as its events do.
     pub fn write_elsewhere(&self, doc: Value, terminals: Vec<Terminal>) {
         let mut core = self.core();
         let version = {
@@ -225,15 +184,12 @@ impl Fake {
             })));
     }
 
-    /// The machine list changes (a machine added elsewhere, or its line went up or down): the
-    /// watcher posts it.
     pub fn set_machines(&self, machines: Vec<MachineView>) {
         let mut core = self.core();
         core.machines = machines;
         core.post_machines();
     }
 
-    /// The connection drops; the next poll reconnects with a fresh snapshot.
     pub fn drop_connection(&self) {
         let mut core = self.core();
         core.connected = false;
@@ -270,7 +226,6 @@ impl FakeCore {
         self.news.push_back(News::Event(Event::Machines(list)));
     }
 
-    /// A machine call, as the core would take it: the list changes, and is posted.
     fn machine(&mut self, call: &MachineCall) -> Result<(), RpcError> {
         if let Some(error) = self.machine_fails.get(call.machine()) {
             return Err(error.clone());
@@ -317,7 +272,6 @@ impl FakeCore {
     }
 
     fn changed(&mut self, t: Terminal) {
-        // As a real core's batch says: the `herdr.seen` that went by.
         let seen = herdr_shared::labels::seen(&t.labels)
             .map(|turn| (t.address.clone(), turn))
             .into_iter()
@@ -340,7 +294,6 @@ impl FakeCore {
         t.cols = cols;
         t.rows = rows;
         let t = t.clone();
-        // As a real core's batch lists it, before the record it changed.
         self.news
             .push_back(News::Sizes(vec![(address.to_owned(), cols, rows)]));
         self.changed(t);
@@ -349,7 +302,6 @@ impl FakeCore {
     fn answer(&mut self, request: &Request) -> Result<Box<Terminal>, RpcError> {
         match request {
             Request::Run(run) => {
-                // A fresh address: never one a terminal already has.
                 let address = loop {
                     self.next += 1;
                     let address = match &run.on {
@@ -466,7 +418,6 @@ impl Link for Fake {
             return;
         }
         if let Request::Read(read) = &request {
-            // What the terminal drew, as text.
             let result = match core.screens.get(&read.terminal) {
                 Some(bytes) => Ok(ReadResult {
                     text: String::from_utf8_lossy(bytes).into_owned(),
@@ -570,7 +521,6 @@ impl Link for Fake {
             return;
         }
         match &out {
-            // One viewer: what it reports is the size.
             Out::Resize { cols, rows } => core.set_size(address, *cols, *rows),
             Out::Input(bytes) if core.echo => {
                 let echoed: Vec<u8> = bytes
@@ -648,7 +598,6 @@ impl Link for Fake {
         let mut core = self.core();
         core.machine_calls.push(call.clone());
         let result = core.machine(&call);
-        // The answer comes before the list it changed, as the watcher's poll follows it.
         let list = result.is_ok().then(|| core.news.pop_back()).flatten();
         core.news.push_back(News::Machine { call, result });
         core.news.extend(list);

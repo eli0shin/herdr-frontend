@@ -1,53 +1,29 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The frame every popup and dialog draws in, and the pieces they share: the filter or name
-//! field, buttons, titles, notes, key caps and icons. Herdr app's overlays
-//! (`app/src/window.rs` `render_overlays`), in the theme's colors:
-//!
-//! - A box in the popover color with a 1 pt border, radius 8 and a shadow. Its height is the
-//!   most it takes (a share of the window when at most 1); it is as tall as what's in it.
-//! - **Dialogs** (prompt, confirm, keys help, settings) are centered over the window dimmed 35%.
-//! - **Popups** (the pickers, the palette) hang centered from `offset` points below the top;
-//!   **menus** open at the pointer, kept inside the window. Neither dims the window.
-//! - A press outside closes it (a right-click too); a press inside stays inside.
-//!
-//! The model holds the keyboard while one is open ([`model::Mode::Popup`]); the window focuses
-//! the popup's text field ([`FIELD`]), or the box itself when it has none.
-
 use model::{Action, PopupAction};
 use rune::{Color, El, Icon, col, el, icon, row, text, text_input};
 
 use crate::State;
 
-/// The open popup's text field: the filter or the prompt's name. One at a time.
 pub const FIELD: &str = "popup-filter";
 
-/// The scrim behind the open popup, which closes it on a press.
 pub const SCRIM: &str = "popup-scrim";
 
-/// Where a popup's box goes. Sizes are in points at zoom 1; a height up to 1 is a share of the
-/// window's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
-    /// Centered over the dimmed window, `height` tall (or as tall as its content).
-    Dialog { width: f32, height: Option<f32> },
-    /// Centered across, `offset` from the top, at most `height` tall.
+    Dialog {
+        width: f32,
+        height: Option<f32>,
+    },
     Top {
         offset: f32,
         width: f32,
         height: f32,
     },
-    /// At a point (the pointer), at most `height` tall, kept inside the window.
     At {
         x: f32,
         y: f32,
         width: f32,
         height: f32,
     },
-    /// Filling a rectangle of the window, exactly `height` tall: a full-screen popup on iPhone.
     Fill {
         x: f32,
         y: f32,
@@ -56,13 +32,10 @@ pub enum Place {
     },
 }
 
-/// `body` in the popup frame at `place`. `key` is the box's: the focus goes there when the
-/// popup has no field.
 pub fn frame(s: &State, key: &str, place: Place, body: El) -> El {
     frame_closing(s, key, place, body, Action::Popup(PopupAction::Close))
 }
 
-/// [`frame`], with a press outside running `close` (copy mode's bar leaves copy mode).
 pub fn frame_closing(s: &State, key: &str, place: Place, body: El, close: Action) -> El {
     let c = &s.chrome;
     let (vw, vh) = s.view_size();
@@ -82,7 +55,6 @@ pub fn frame_closing(s: &State, key: &str, place: Place, body: El, close: Action
         .shadow(8.0, 28.0, Color::BLACK.alpha(0.45))
         .clip_soft(8.0)
         .focusable(true)
-        // A press inside stays inside.
         .on_press(|_: &mut State| {})
         .child(body);
     let again = close.clone();
@@ -120,9 +92,6 @@ pub fn frame_closing(s: &State, key: &str, place: Place, body: El, close: Action
     }
 }
 
-/// The popup's text field (`popup-filter`) in Herdr app's input box: 36 tall, an accent
-/// border, the terminal background, an optional icon before it and a hint after it. Its edits
-/// become the popup's query ([`PopupAction::Query`]).
 pub fn field(s: &State, placeholder: &str, glyph: Option<&'static Icon>, after: Option<El>) -> El {
     let c = &s.chrome;
     let input = text_input(&s.popup_field, s.ui_font(12.8, 400.0))
@@ -153,7 +122,6 @@ pub fn field(s: &State, placeholder: &str, glyph: Option<&'static Icon>, after: 
         .children(after)
 }
 
-/// A popup's title row: the title, and something small at its right end.
 pub fn title(s: &State, key: &str, title: &str, right: Option<El>) -> El {
     let c = &s.chrome;
     row()
@@ -171,14 +139,12 @@ pub fn title(s: &State, key: &str, title: &str, right: Option<El>) -> El {
         .children(right)
 }
 
-/// Small dim text: a hint, a "more" note, an empty list's note.
 pub fn note(s: &State, text_: impl Into<String>) -> El {
     text(text_.into())
         .font(s.ui_font(11.0, 400.0))
         .color(s.chrome.dim)
 }
 
-/// "Esc" at a title's right end: a click closes the popup.
 pub fn esc(s: &State) -> El {
     let c = &s.chrome;
     el().key("popup-esc")
@@ -191,7 +157,6 @@ pub fn esc(s: &State) -> El {
         .child(note(s, "Esc"))
 }
 
-/// A dialog button: 32 tall, the primary one in the accent color.
 pub fn button(s: &State, key: &str, label: &str, primary: bool, action: PopupAction) -> El {
     let c = &s.chrome;
     let (fill, ink, edge) = if primary {
@@ -217,8 +182,6 @@ pub fn button(s: &State, key: &str, label: &str, primary: bool, action: PopupAct
         )
 }
 
-/// A key in Eli's syntax as caps, one per part (`cmd-shift-p`: cmd, shift, p), as the palette
-/// shows keys.
 pub fn keycaps(s: &State, keys: &str) -> El {
     let c = &s.chrome;
     let mut caps = Vec::new();
@@ -239,7 +202,6 @@ pub fn keycaps(s: &State, keys: &str) -> El {
     row().gap(3.0).items_center().children(caps)
 }
 
-/// A status's color, as the theme names it.
 pub fn status_color(s: &State, status: Option<herdr_shared::Displayed>) -> Color {
     use herdr_shared::Displayed;
     let c = &s.chrome;

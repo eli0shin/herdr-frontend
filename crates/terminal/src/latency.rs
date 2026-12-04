@@ -1,38 +1,3 @@
-//! Input-to-frame latency tracing (`docs/latency.md`): when a key or click reached each stage on
-//! its way to the screen, and when each frame was drawn and shown.
-//!
-//! Off unless the app starts with [`VAR`] naming a file; then every stage costs one lock, and off
-//! it costs one atomic load. One interaction is followed at a time, from its input to the first
-//! frame that shows the program's answer:
-//!
-//! | Stage | Where | What |
-//! | --- | --- | --- |
-//! | `os` | the input handler | the event's own time (`NSEvent` timestamp), when Rune has it |
-//! | `handler` | the input handler | the app's handler ran |
-//! | `encoded` | the terminal worker | the key or mouse report was encoded |
-//! | `sent` | the UI thread | the bytes went to the connection as DATA |
-//! | `echo` | the attach-stream reader | the program's first output after them arrived |
-//! | `parsed` | the terminal worker | that output was parsed |
-//! | `published` | the terminal worker | a snapshot with it was put in the handoff |
-//! | `taken` | the UI thread | the UI took that snapshot |
-//! | `built` | the UI thread | the view built the pane's rows from it |
-//! | `drawn` | the UI thread | the frame that draws it was encoded and submitted |
-//! | `presented` | the UI thread | that frame reached the screen (Metal's `presentedTime`) |
-//!
-//! Each stage counts only after the one before it, for the same terminal, so output another
-//! terminal or a timer prints isn't taken for the answer. An interaction a new one starts before
-//! it finished is written as far as it got. Each drawn frame is written too, for the frame
-//! pacing: when it started and was drawn, the display link's target for it, when it was shown,
-//! how long its update and encode took, the display's refresh rate, how many terminal
-//! snapshots it took, and whether it skipped the display link's wait (`urgent`). A frame that
-//! was due but not drawn (the window covered, minimised or occluded) is written as skipped. So
-//! is every snapshot a worker publishes: when, for which terminal, how many bytes of output it
-//! folded in, and how long it took to build, so a flood's frames can be followed stage by stage
-//! (`docs/latency.md`, "Under a flood").
-//!
-//! The lines are JSON, written off the threads that record them. Times are milliseconds: an
-//! interaction's from its handler (so `os` is negative), a frame's from the trace's start.
-
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -40,10 +5,8 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-/// The variable that turns tracing on: the file the lines are appended to.
 pub const VAR: &str = "HORDE_LATENCY";
 
-/// A stage of one interaction, in the order they happen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Os,
@@ -90,7 +53,6 @@ impl Stage {
         }
     }
 
-    /// The stage that must have happened first, for this one to count.
     fn after(self) -> Option<Stage> {
         match self {
             Stage::Os | Stage::Handler => None,
@@ -107,15 +69,12 @@ impl Stage {
     }
 }
 
-/// One interaction on its way to the screen.
 #[derive(Clone, Debug)]
 struct Probe {
     input: &'static str,
     terminal: u64,
     times: [Option<Instant>; Stage::ALL.len()],
-    /// The display link's target for the frame that drew it.
     target: Option<Instant>,
-    /// The frame that drew it, to match its presentation.
     seq: Option<u64>,
 }
 
@@ -146,31 +105,20 @@ impl Probe {
     }
 }
 
-/// A drawn frame, as the window reported it (Rune's `FrameEncoded`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
-    /// The window's frame number, which its presentation names.
     pub seq: u64,
-    /// When the frame started, after its drawable came.
     pub started: Option<Instant>,
-    /// When its commands were submitted.
     pub drawn: Instant,
-    /// The refresh the display link aimed it at.
     pub target: Option<Instant>,
-    /// The display's refresh rate.
     pub hz: Option<f64>,
-    /// Its update (events, poll, view, layout, paint) and encode, in milliseconds.
     pub update_ms: Option<f64>,
     pub encode_ms: Option<f64>,
-    /// It skipped the display link's wait, for a terminal's echo of input (Rune's
-    /// `urgent_admitted`, `Terminal::spawn_urgent`).
     pub urgent: bool,
-    /// The terminal snapshots the UI took since the frame before: the recorder counts them.
     pub snapshots: u32,
 }
 
 impl Frame {
-    /// A frame drawn at `drawn` with nothing else known: for tests.
     pub fn at(seq: u64, drawn: Instant) -> Frame {
         Frame {
             seq,
@@ -186,17 +134,13 @@ impl Frame {
     }
 }
 
-/// How many drawn frames wait for their presentation before the oldest is written without one.
 const FRAMES_IN_FLIGHT: usize = 8;
 
-/// The tracing state, with every time given: [`begin`], [`mark`] and the frame calls drive the
-/// process's one recorder, and tests drive their own.
 #[derive(Debug)]
 pub struct Recorder {
     epoch: Instant,
     probe: Option<Probe>,
     frames: VecDeque<Frame>,
-    /// Snapshots taken since the last frame drawn.
     taken: u32,
 }
 
@@ -210,8 +154,6 @@ impl Recorder {
         }
     }
 
-    /// A worker put a snapshot of `terminal` in its handoff at `now`, with `bytes` of output
-    /// parsed since its last one, built in `build`.
     pub fn published(
         &self,
         terminal: u64,
@@ -226,13 +168,10 @@ impl Recorder {
         )]
     }
 
-    /// The UI took a terminal's snapshot: the next frame drawn shows it.
     pub fn taken(&mut self) {
         self.taken += 1;
     }
 
-    /// An input reached its handler at `now` (the OS stamped it `os`), for `terminal`. The
-    /// interaction before it is written as far as it got.
     pub fn begin(
         &mut self,
         input: &'static str,
@@ -254,8 +193,6 @@ impl Recorder {
         out
     }
 
-    /// `terminal` reached `stage` at `now`: it counts if the interaction is on that terminal,
-    /// the stage before it happened, and this stage hasn't yet.
     pub fn mark(&mut self, stage: Stage, terminal: u64, now: Instant) {
         if let Some(probe) = &mut self.probe
             && probe.terminal == terminal
@@ -268,7 +205,6 @@ impl Recorder {
         }
     }
 
-    /// A frame was drawn. The interaction whose snapshot was taken is in it.
     pub fn drawn(&mut self, mut frame: Frame) -> Vec<String> {
         let mut out = Vec::new();
         frame.snapshots = std::mem::take(&mut self.taken);
@@ -289,8 +225,6 @@ impl Recorder {
         out
     }
 
-    /// Frame `seq` reached the screen at `presented` (`None`: the system skipped it). The
-    /// interaction it drew is done.
     pub fn presented(&mut self, seq: u64, presented: Option<Instant>) -> Vec<String> {
         let mut out = Vec::new();
         while let Some(frame) = self.frames.front().copied() {
@@ -311,8 +245,6 @@ impl Recorder {
         out
     }
 
-    /// Frame `seq` was due at `at` but not drawn: the window is covered, minimised or occluded,
-    /// or no drawable came in time.
     pub fn skipped(&self, seq: u64, at: Instant) -> Vec<String> {
         vec![format!(
             "{{\"frame\":{seq},\"skipped\":{:.3}}}",
@@ -320,7 +252,6 @@ impl Recorder {
         )]
     }
 
-    /// Everything not written yet, as far as it got.
     pub fn finish(&mut self) -> Vec<String> {
         let mut out: Vec<String> = std::mem::take(&mut self.frames)
             .into_iter()
@@ -372,7 +303,6 @@ fn signed_ms(t: Instant, zero: Instant) -> f64 {
     }
 }
 
-/// The process's recorder and where its lines go.
 struct Tracer {
     recorder: Mutex<Recorder>,
     lines: Mutex<Sender<String>>,
@@ -384,8 +314,6 @@ fn tracer() -> Option<&'static Tracer> {
     TRACER
         .get_or_init(|| {
             let path = std::path::PathBuf::from(std::env::var_os(VAR).filter(|p| !p.is_empty())?);
-            // An iOS app writes only in its container, whose path changes with each install: a
-            // relative path is in it (`docs/ios.md` "Testing").
             let path = match std::env::var_os("HOME") {
                 Some(home) if cfg!(target_os = "ios") && path.is_relative() => {
                     std::path::Path::new(&home).join(path)
@@ -404,7 +332,6 @@ fn tracer() -> Option<&'static Tracer> {
                 }
             };
             let (lines, inbox) = mpsc::channel::<String>();
-            // Writing is I/O: never on the threads that record.
             std::thread::Builder::new()
                 .name("latency".into())
                 .spawn(move || {
@@ -434,17 +361,14 @@ fn with(f: impl FnOnce(&mut Recorder) -> Vec<String>) {
     }
 }
 
-/// Whether this process traces ([`VAR`] names a file it could open).
 pub fn enabled() -> bool {
     tracer().is_some()
 }
 
-/// An input for `terminal` reached its handler now; the OS stamped it `os`.
 pub fn begin(input: &'static str, terminal: u64, os: Option<Instant>) {
     with(|r| r.begin(input, terminal, os, Instant::now()));
 }
 
-/// `terminal` reached `stage` now.
 pub fn mark(stage: Stage, terminal: u64) {
     with(|r| {
         r.mark(stage, terminal, Instant::now());
@@ -452,13 +376,10 @@ pub fn mark(stage: Stage, terminal: u64) {
     });
 }
 
-/// A worker published a snapshot of `terminal`: `bytes` of output parsed since its last one,
-/// built in `build`.
 pub fn published(terminal: u64, bytes: usize, build: std::time::Duration) {
     with(|r| r.published(terminal, bytes, build, Instant::now()));
 }
 
-/// The UI took a snapshot, for the frame it draws next.
 pub fn taken() {
     with(|r| {
         r.taken();
@@ -466,22 +387,18 @@ pub fn taken() {
     });
 }
 
-/// A frame was drawn: encoded and submitted.
 pub fn drawn(frame: Frame) {
     with(|r| r.drawn(frame));
 }
 
-/// Frame `seq` was due at `at` but not drawn.
 pub fn skipped(seq: u64, at: Instant) {
     with(|r| r.skipped(seq, at));
 }
 
-/// Frame `seq` reached the screen at `at`, or the system skipped it (`None`).
 pub fn presented(seq: u64, at: Option<Instant>) {
     with(|r| r.presented(seq, at));
 }
 
-/// Writes what's left: call when the app quits.
 pub fn finish() {
     with(Recorder::finish);
 }
@@ -538,12 +455,10 @@ mod tests {
         let t0 = Instant::now();
         let mut r = Recorder::new(t0);
         r.begin("key", 1, None, t0);
-        // Output before the key went out isn't its echo, nor is another terminal's.
         r.mark(Stage::Echo, 1, t0 + ms(1));
         r.mark(Stage::Encoded, 2, t0 + ms(1));
         r.mark(Stage::Encoded, 1, t0 + ms(2));
         r.mark(Stage::Encoded, 1, t0 + ms(3));
-        // A frame before the snapshot was taken doesn't draw it.
         r.drawn(Frame::at(1, t0 + ms(4)));
         let lines = r.finish();
         assert_eq!(

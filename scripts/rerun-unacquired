@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""Re-run the jobs of a ci or version run that GitHub cancelled without ever giving them a runner
-(docs/ci.md "Jobs GitHub never started").
-
-    scripts/rerun-unacquired github RUN_ID ATTEMPT   the workflow, for a run's finished attempt
-    scripts/rerun-unacquired plan FILE               what it decides for a fixture
-
-GitHub's arm64 macOS pool sometimes never hands a queued job a runner, and cancels it after about
-15 minutes with the annotation "The job was not acquired by Runner of type hosted even after
-multiple attempts". Such a job never ran, so running it again is all it needs. Only such a job
-starts a re-run: a job that ran, or was cancelled for anything else (a newer push, a person, a
-timeout), stays as it is. A run is re-run at most twice.
-
-With nothing else failed, it re-runs the run's failed jobs, as "Re-run failed jobs" does. With
-another job failed as well, it re-runs only the jobs that never started, one by one, so the
-failure stays. It then waits for that attempt to finish and looks again, since GitHub starts no
-workflow for an attempt GITHUB_TOKEN started.
-"""
 
 import json
 import os
@@ -26,32 +9,24 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 
-# The annotation GitHub leaves on a job it cancelled for never getting a runner.
 NOT_ACQUIRED = re.compile(
     r"The job was not acquired by Runner of type \S+ even after multiple attempts"
 )
 
-# A run is re-run at most this many times: its attempt 1 and 2 may be, its attempt 3 never is.
 MAX_RERUNS = 2
 
-# Jobs that build something fixed, which a newer run of the workflow doesn't replace: the release's
-# jobs build its tag (release-artifacts.yml, which version.yml calls as `artifacts`).
 PINNED = {"version": ("artifacts / ",)}
 
-# Conclusions of a job that didn't fail.
 PASSED = {"success", "skipped", "neutral"}
 
-# How long the workflow waits for the attempt it started, and how often it looks.
 WAIT_SECONDS = 130 * 60
 POLL_SECONDS = 60
 
 
 @dataclass
 class Plan:
-    # "none", "rerun-failed" (the run's failed jobs) or "rerun-jobs" (only `jobs`).
     action: str
     reason: str
-    # The jobs that never got a runner, each with the annotation that says so.
     unacquired: list = field(default_factory=list)
 
     @property
@@ -60,7 +35,6 @@ class Plan:
 
 
 def candidate(job):
-    """Cancelled before any runner took it: no runner, no steps. Only these need annotations."""
     return (
         job.get("conclusion") == "cancelled"
         and not job.get("runner_id")
@@ -70,7 +44,6 @@ def candidate(job):
 
 
 def not_acquired(job, annotations):
-    """The annotation saying GitHub never gave this job a runner, or None."""
     if not candidate(job):
         return None
     for annotation in annotations:
@@ -85,12 +58,6 @@ def pinned(workflow, job):
 
 
 def plan(run, jobs, annotations, newest_run_id):
-    """What to do with a finished attempt of a run.
-
-    `jobs` are that attempt's jobs (the jobs API's `jobs`), `annotations` each candidate job's
-    annotations by job id, and `newest_run_id` the newest run of the workflow on the same branch
-    and event.
-    """
     if run["status"] != "completed":
         return Plan("none", "the run hasn't finished")
     unacquired = []
@@ -108,8 +75,6 @@ def plan(run, jobs, annotations, newest_run_id):
             "none", f"it was re-run {attempt - 1} times already, the most it may be", unacquired
         )
     if newest_run_id != run["id"] and not all(pinned(run["name"], job) for job, _ in unacquired):
-        # A re-run would act on an older commit than the newer run: ci's would cancel that run
-        # (cancel-in-progress), version's would open the version PR or tag from an older main.
         return Plan(
             "none",
             f"a newer {run['name']} run on {run['head_branch']} started since"
@@ -126,7 +91,6 @@ def plan(run, jobs, annotations, newest_run_id):
 
 
 class GitHub:
-    """The Actions API through `gh api`, as ci-affected reads it."""
 
     def __init__(self, repo):
         self.repo = repo
@@ -149,7 +113,6 @@ class GitHub:
         ]
 
     def annotations(self, job_id):
-        # A job's id is its check run's.
         return self.call("GET", f"check-runs/{job_id}/annotations?per_page=100")
 
     def newest_run_id(self, run):
@@ -178,10 +141,6 @@ def describe(run, attempt, p):
 
 
 def handle(gh, run_id, attempt, sleep=time.sleep, clock=time.monotonic, out=print):
-    """Re-run attempt `attempt` of the run if it needs it, then each attempt it starts, to the cap.
-
-    Returns the exit status: 1 when GitHub refused to re-run a job, else 0.
-    """
     deadline = None
     while True:
         run = gh.run(run_id)
@@ -208,8 +167,6 @@ def handle(gh, run_id, attempt, sleep=time.sleep, clock=time.monotonic, out=prin
                 try:
                     gh.rerun_job(job["id"])
                 except subprocess.CalledProcessError as e:
-                    # The first must start the attempt. GitHub may refuse a second job once the
-                    # run is running again; say so, and fail once the summary is written.
                     if i == 0:
                         raise
                     refused.append(
@@ -221,7 +178,6 @@ def handle(gh, run_id, attempt, sleep=time.sleep, clock=time.monotonic, out=prin
             return 1
         if attempt > MAX_RERUNS:
             return 0
-        # Wait for the attempt just started to finish, then look at it the same way.
         if deadline is None:
             deadline = clock() + WAIT_SECONDS
         while True:
@@ -264,7 +220,11 @@ def main():
         for job, message in p.unacquired:
             print(f"  {job['name']}: {message}")
         return 0
-    print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+    print(
+        "usage: scripts/rerun-unacquired github RUN_ID ATTEMPT\n"
+        "       scripts/rerun-unacquired plan FILE",
+        file=sys.stderr,
+    )
     return 2
 
 

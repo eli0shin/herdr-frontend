@@ -1,49 +1,27 @@
-//! The key file: `keys.json` in herdr-frontend's config folder, in Eli's `keys.json` form
-//! ([`Keymap::from_json`]), applied live.
-//!
-//! - With no file, the keys are Eli's ([`ELI_KEYS`], `feature-inventory.md` §22), and that file
-//!   is written so there is one to edit.
-//! - A [`Watcher`] thread reads the file every [`EVERY`] and, when its text changes, parses it
-//!   there, off the UI thread, and hands the result over with a wake. A file that can't be used
-//!   keeps the keys the app had, says why in a toast and in `keys.error` in the state folder (as
-//!   Herdr app's `<name>.error` files do), which goes once the file is good again.
-//! - The escape hatch (`ctrl-alt-shift-escape`) sets the file aside as `keys.json.reset-<time>`
-//!   and writes Eli's keys in its place.
-
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use model::{ELI_KEYS, KEY_FILE, Keymap};
 
-/// Where a key file's problems are written.
 pub const KEY_ERRORS: &str = "keys.error";
 
-/// How often the watcher reads the file.
 pub const EVERY: Duration = Duration::from_millis(500);
 
-/// What the watcher found.
 #[derive(Debug)]
 pub enum Loaded {
-    /// The file changed and reads: these are the keys now.
     Keys(Keymap),
-    /// The file changed and can't be used, for this reason. The keys stay as they were.
     Bad(String),
-    /// The escape hatch set the file aside under this name (or couldn't, and why).
     Reset(Result<String, String>),
 }
 
-/// The key file as the app read it at start.
 #[derive(Debug)]
 pub struct Start {
     pub keymap: Keymap,
-    /// Why the keys aren't the file's, when it can't be used.
     pub problem: Option<String>,
-    /// The text read, for the [`Watcher`] to compare with (`None`: there was no file).
     pub text: Option<String>,
 }
 
-/// Reads the key file in `dir`. A missing file is Eli's keys.
 pub fn load(dir: &Path) -> Start {
     let text = std::fs::read_to_string(dir.join(KEY_FILE)).ok();
     let (keymap, problem) = match text.as_deref().map(Keymap::from_json) {
@@ -58,17 +36,12 @@ pub fn load(dir: &Path) -> Start {
     }
 }
 
-/// The thread that reads the key file, and the way to talk to it.
 pub struct Watcher {
     news: Receiver<Loaded>,
     reset: Sender<()>,
 }
 
 impl Watcher {
-    /// Starts watching `dir`'s key file, waking the UI with `wake` when there is news, and
-    /// writing `keys.error` in `state`. `known` is the text the app has applied
-    /// ([`Start::text`]): a file still the same is not news. A missing file is written with
-    /// Eli's keys.
     pub fn start(
         dir: PathBuf,
         state: PathBuf,
@@ -85,12 +58,10 @@ impl Watcher {
         Watcher { news, reset }
     }
 
-    /// What the thread found, oldest first, if anything.
     pub fn next(&self) -> Option<Loaded> {
         self.news.try_recv().ok()
     }
 
-    /// The escape hatch: set the file aside and write Eli's keys in its place.
     pub fn reset(&self) {
         let _ = self.reset.send(());
     }
@@ -109,7 +80,6 @@ fn watch(
     let read = || std::fs::read_to_string(&path).ok();
     let mut last = known;
     if last.is_none() && read().is_none() {
-        // Eli's keys, which a missing file already meant: not news.
         write_defaults(&path);
         last = Some(ELI_KEYS.to_owned());
     }
@@ -131,8 +101,6 @@ fn watch(
         if text == last {
             continue;
         }
-        // An editor part-way through writing leaves a file that doesn't read: it is bad only
-        // if it stays the same for another look.
         while let Some(t) = &text
             && Keymap::from_json(t).is_err()
         {
@@ -144,7 +112,6 @@ fn watch(
             text = again;
         }
         last = text;
-        // A file removed while running is Eli's keys until one comes back.
         let loaded = match last.as_deref().map(Keymap::from_json) {
             None => Loaded::Keys(Keymap::eli()),
             Some(Ok(keys)) => Loaded::Keys(keys),
@@ -158,7 +125,6 @@ fn watch(
     }
 }
 
-/// Writes `keys.error` for a file that can't be used, and removes it for one that can.
 fn errors(dir: &Path, text: Option<&str>) {
     let path = dir.join(KEY_ERRORS);
     match text.map(Keymap::from_json) {
@@ -190,7 +156,6 @@ fn write_defaults(path: &Path) {
     }
 }
 
-/// Renames the file to `keys.json.reset-<seconds since 1970>`; its new name.
 fn set_aside(path: &Path) -> Result<String, String> {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -229,7 +194,6 @@ mod tests {
         }
     }
 
-    /// Writes a file whole, as editors save.
     fn save(path: &Path, text: &str) {
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, text).unwrap();
@@ -283,7 +247,6 @@ mod tests {
             2,
             "cmd-k and the escape hatch"
         );
-        // `keys.error` goes in the state folder, never beside the key file.
         let state = dir.join("state");
         let w = Watcher::start(
             dir.clone(),

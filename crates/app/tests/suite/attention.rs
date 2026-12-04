@@ -1,7 +1,3 @@
-//! Attention on the agents core (`feature-inventory.md` §8), through Rune's real runtime with no
-//! window: an agent that needs you or finishes while you look elsewhere shows an in-app toast,
-//! a click goes to it and shares `herdr.seen`, and notes about agents on hidden machines close.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::agents_core;
 use herdr_frontend::link::Fake;
@@ -34,7 +30,6 @@ fn element(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
         .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-/// The core's agent at `address` reports `state`, its labels kept.
 fn report(rt: &mut Runtime<State>, fake: &Fake, address: &str, state: StatusState, turn: u64) {
     let mut t = fake.core().terminals[address].clone();
     t.status.as_mut().expect("an agent").state = state;
@@ -65,7 +60,6 @@ fn an_agent_elsewhere_alerts_with_a_toast_that_goes_to_it() {
     let (mut rt, fake) = runtime();
     let looking_at = rt.state.model.focused_terminal().map(str::to_owned);
     assert_eq!(looking_at.as_deref(), Some("t1"));
-    // The orchestrator needs you, then the sidebar's Claude finishes.
     report(&mut rt, &fake, "t12", StatusState::Blocked, 0);
     report(&mut rt, &fake, "t10", StatusState::Idle, 1);
     assert_eq!(
@@ -83,11 +77,9 @@ fn an_agent_elsewhere_alerts_with_a_toast_that_goes_to_it() {
             ),
         ]
     );
-    // Sub-agents never alert.
     report(&mut rt, &fake, "t20", StatusState::Blocked, 0);
     assert_eq!(shown(&rt).len(), 2);
 
-    // Herdr app's stack: the oldest at the bottom, 16 pt in, newer ones above it.
     let [old, new] = [0, 1].map(|i| {
         let id = rt.state.toasts.shown[i].id;
         element(&rt, &format!("toast-{id}")).expect("a card")
@@ -95,7 +87,6 @@ fn an_agent_elsewhere_alerts_with_a_toast_that_goes_to_it() {
     assert_eq!(old.rect[1] + old.rect[3], SIZE.1 - 16.0);
     assert_eq!(new.rect[1] + new.rect[3], old.rect[1] - 8.0);
 
-    // Clicking the older one goes to the orchestrator and dismisses it.
     let id = rt.state.toasts.shown[0].id;
     let (x, y) = rt.find(&format!("toast-{id}")).expect("on screen");
     rt.pointer_down(x, y);
@@ -117,7 +108,6 @@ fn an_agent_elsewhere_alerts_with_a_toast_that_goes_to_it() {
         "looked at, for every client"
     );
 
-    // Going to the finished one makes it idle everywhere.
     assert_eq!(
         rt.state.model.attention().displayed("t10"),
         Some(herdr_shared::Displayed::Done)

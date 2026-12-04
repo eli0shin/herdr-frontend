@@ -1,10 +1,3 @@
-//! The panes follow the tab area in the frame it changes size (`AGENTS.md`: every state change
-//! lands in one frame), on the demo core through Rune's real runtime with no window. After a
-//! sidebar toggle, a zoom step or a window resize, the first frame already draws the panes, the
-//! gaps and dividers between them and each grid's place where every later frame does, reaching
-//! the area's new edges: no frame shows them at the old area's geometry. The grids' contents
-//! follow when the core answers the resize, which is the terminals' own business.
-
 use herdr_frontend::fixtures::demo_core;
 use herdr_frontend::{SIZE, State, app};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -17,7 +10,6 @@ const CMD: Mods = Mods {
     ctrl: false,
 };
 
-/// The demo core's split tab, settled.
 fn runtime() -> Runtime<State> {
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     rt.state.connect(Box::new(demo_core()));
@@ -33,8 +25,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// What a frame drew of the tab area, by key: the area, each pane's slot, gap and divider, and
-/// where each grid starts (the grid's own size is the core's, and changes when it answers).
 fn drawn(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
     let mut drawn: Vec<_> = rt
         .elements()
@@ -79,8 +69,6 @@ fn rect<'a>(drawn: &'a [(String, [f32; 4])], key: &str) -> &'a [f32; 4] {
         .1
 }
 
-/// `change` once the tab is settled: the first frame after it draws the tab area as every later
-/// one does, unlike the frame before, with the panes reaching the area's edges.
 fn lands_in_one_frame(what: &str, change: impl FnOnce(&mut Runtime<State>)) {
     let mut rt = runtime();
     let before = drawn(&rt);
@@ -101,7 +89,6 @@ fn lands_in_one_frame(what: &str, change: impl FnOnce(&mut Runtime<State>)) {
         same(&first, &settled),
         "{what}: the first frame drew the tab area as\n{first:?}\nand later frames as\n{settled:?}"
     );
-    // The panes cover the area out to its right and bottom edges.
     let slots: Vec<_> = settled
         .iter()
         .filter(|(k, _)| k.starts_with("slot-"))
@@ -117,7 +104,6 @@ fn lands_in_one_frame(what: &str, change: impl FnOnce(&mut Runtime<State>)) {
         (bottom - (area[1] + area[3])).abs() < 0.01,
         "{what}: {bottom} in {area:?}"
     );
-    // Where the model, which hears of the area a frame later, lays them out too.
     let model = rt.state.model.pane_rects();
     for (pane, r) in model {
         let slot = rect(&settled, &format!("slot-{}", pane.replace('/', ":")));

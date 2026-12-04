@@ -1,17 +1,3 @@
-//! Kitty images over a pane's grid, in Ghostty's three layers (`docs/research/terminal-rendering.md`
-//! "Kitty graphics"): under the cell backgrounds, between the backgrounds and the text, and over
-//! the text. Within a layer they draw in the snapshot's order, by z.
-//!
-//! A snapshot's sizes and positions are in the terminal's cell, the one it was last resized
-//! with. They're drawn in the face's cell: the same cell on a settled pane, and when the two
-//! differ (the frame after a zoom or a move to another display), every image scales by the face's
-//! cell over the terminal's, so it still covers the cells it was placed on. Herdr app drew
-//! direct placements at their pixel size over a fractional cell, which left them short of their
-//! cells (§5, item 3).
-//!
-//! The pixels are uploaded once per image generation and shared by every placement of it; an
-//! image gone from the snapshot leaves the cache on the next view.
-
 use std::collections::HashMap;
 
 use rune::{El, Pixels, PixelsWrap, el};
@@ -19,13 +5,11 @@ use terminal::{ImageLayer, Placement, Snapshot};
 
 use super::font::Face;
 
-/// The pixels of the images a pane showed last, by image generation.
 #[derive(Default)]
 pub struct ImageCache {
     pixels: HashMap<u64, Pixels>,
 }
 
-/// A snapshot's images, one element per layer that has any.
 #[derive(Default)]
 pub struct Layers {
     pub below_background: Option<El>,
@@ -34,7 +18,6 @@ pub struct Layers {
 }
 
 impl ImageCache {
-    /// How many images it holds pixels for.
     pub fn len(&self) -> usize {
         self.pixels.len()
     }
@@ -43,8 +26,6 @@ impl ImageCache {
         self.pixels.is_empty()
     }
 
-    /// `snapshot`'s images as layers over a grid `grid` points in size, each clipped to it and
-    /// to the `edge` rows (above, below) drawn beside it while it scrolls smoothly.
     pub fn layers(
         &mut self,
         snapshot: &Snapshot,
@@ -57,12 +38,10 @@ impl ImageCache {
         if snapshot.images.is_empty() || snapshot.cell_width == 0 || snapshot.cell_height == 0 {
             return Layers::default();
         }
-        // The face's cell over the terminal's.
         let k = (
             face.metrics.cell_width as f32 / snapshot.cell_width as f32,
             face.metrics.cell_height as f32 / snapshot.cell_height as f32,
         );
-        // The rows in view, in points from the grid's top.
         let cell_h = face.metrics.cell_height as f32 / face.scale;
         let top = f32::from(edge.0) * cell_h;
         let height = grid.1 + top + f32::from(edge.1) * cell_h;
@@ -115,8 +94,6 @@ impl ImageCache {
     }
 }
 
-/// One placement at its cell, `k` the face's cell over the terminal's, in a group whose top is
-/// `top` points above the grid's.
 fn placed(p: &Placement, pixels: &Pixels, face: &Face, k: (f32, f32), top: f32) -> El {
     let (cell_w, cell_h) = (
         face.metrics.cell_width as f32,
@@ -131,8 +108,6 @@ fn placed(p: &Placement, pixels: &Pixels, face: &Face, k: (f32, f32), top: f32) 
     if (src.x, src.y, src.width, src.height) == (0, 0, p.image.width, p.image.height) {
         return image.pixels(pixels);
     }
-    // Part of the image: the whole image scaled so that part fills the box, and the box clips
-    // the rest.
     let (fx, fy) = (w / src.width as f32, h / src.height as f32);
     image.clip_soft(0.0).pixels_wrap(
         pixels,

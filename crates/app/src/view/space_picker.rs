@@ -1,11 +1,3 @@
-//! The space picker (`ctrl-g s`, Eli's `space-picker` mod, `feature-inventory.md` §3): 520 wide,
-//! at most 0.6 of the window, 40 from the top, titled "Spaces" with a "Go to space…" field.
-//! Rows: the space's number (1-9), its status glyph, its name (semibold when shown), its machine
-//! when remote and "N tabs". Twelve show at once; the rest scroll.
-//!
-//! Rows and matching are [`model::popups::space_rows`]; Enter goes to the space
-//! ([`model::Action::ShowSpace`]).
-
 use model::mode::ListPopup;
 use model::popups::{self, SpaceRow};
 use rune::{El, col, el, row, text};
@@ -20,10 +12,8 @@ pub const PLACE: Place = Place::Top {
     height: 0.6,
 };
 
-/// The list's height: twelve 32-point rows; more scroll.
 pub const LIST_H: f32 = 12.0 * 32.0;
 
-/// The list's scroll viewport.
 pub const ROWS: &str = "space-rows";
 
 pub fn rows(s: &State, list: &ListPopup) -> Vec<SpaceRow> {
@@ -81,7 +71,6 @@ pub fn view(s: &State, list: &ListPopup) -> El {
     let fill = s
         .ios()
         .is_some_and(|ios| ios.device == crate::ios::Device::Phone);
-    // `grow` is never a no-op (it also sets the basis to 0): only the iPhone's list grows.
     let list = list::view(s, ROWS, items, (!fill).then_some(LIST_H));
     let body = col()
         .w_full()
@@ -104,6 +93,5 @@ pub fn view(s: &State, list: &ListPopup) -> El {
             list
         })
         .children(empty);
-    // On iPhone it fills the screen: the list grows into it, uncapped.
     if fill { body.grow(1.0) } else { body }
 }

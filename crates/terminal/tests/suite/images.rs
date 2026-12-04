@@ -1,17 +1,3 @@
-//! Kitty graphics through a [`Vt`]: the images a snapshot lists, where, in which layer, with
-//! which pixels, and what happens to them as the screen scrolls, the program deletes them or
-//! an animation plays (`docs/research/terminal-rendering.md` "Kitty graphics").
-//!
-//! `streams/kitty-icat.bin` is `kitten icat` 0.51.1 drawing `streams/kitty-images.py`'s test
-//! images on an 80 x 30 screen of 17 x 37 px cells, in each layer, scaled and with unicode
-//! placeholders, then a row of commands sent by hand. Recorded from `streams/`, with `kitten`
-//! from kitty's release page:
-//!
-//! ```sh
-//! echo "sleep 4" | python3 -I record.py kitty-icat.bin 80 30 -- \
-//!     python3 -I kitty-images.py show /path/to/kitten
-//! ```
-
 use std::sync::Arc;
 
 use terminal::{Config, ImageLayer, ImageRect, Placement, Snapshot, Vt};
@@ -21,7 +7,6 @@ fn stream(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-/// An 80 x 30 terminal of 17 x 37 px cells, as the recording was laid out for.
 fn vt() -> Vt {
     Vt::new(&Config {
         cols: 80,
@@ -38,7 +23,6 @@ fn icat() -> Snapshot {
     vt.snapshot()
 }
 
-/// Where a placement draws: its layer, z, top-left cell, offset, size and source rectangle.
 type Layout = (
     ImageLayer,
     i32,
@@ -59,20 +43,17 @@ fn layout(p: &Placement) -> Layout {
     )
 }
 
-/// RGBA at `(x, y)` of a placement's image.
 fn pixel(p: &Placement, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * p.image.width + x) * 4) as usize;
     p.image.rgba[i..i + 4].try_into().unwrap()
 }
 
-/// The placements of image `id`, top to bottom.
 fn of(s: &Snapshot, id: u32) -> Vec<&Placement> {
     let mut found: Vec<&Placement> = s.images.iter().filter(|p| p.image.id == id).collect();
     found.sort_by_key(|p| p.row);
     found
 }
 
-/// The placement whose top-left cell is `(col, row)`.
 fn at(s: &Snapshot, col: i32, row: i32) -> &Placement {
     s.images
         .iter()
@@ -89,7 +70,6 @@ fn rect(x: u32, y: u32, width: u32, height: u32) -> ImageRect {
     }
 }
 
-/// kitty's APC command, `keys` and a base64 payload.
 fn apc(keys: &str, payload: &[u8]) -> Vec<u8> {
     const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut data = String::new();
@@ -107,9 +87,6 @@ fn apc(keys: &str, payload: &[u8]) -> Vec<u8> {
     format!("\x1b_G{keys}{sep}{data}\x1b\\").into_bytes()
 }
 
-/// Every placement icat and the hand-written row made, in its layer, at its cell and size: the
-/// images icat scaled itself at their own size, placeholders one placement per row, the crop
-/// stretched over its cells after its offset, and nothing of the deleted image.
 #[test]
 fn the_recording_lists_each_placement_where_it_draws() {
     let s = icat();
@@ -119,7 +96,6 @@ fn the_recording_lists_each_placement_where_it_draws() {
     assert_eq!(layers, sorted, "drawing order: by layer, then z");
 
     let full = |w, h| rect(0, 0, w, h);
-    // photo.png at its own size at the cursor, and as icat scaled it into 16 x 4 cells.
     assert_eq!(
         layout(at(&s, 0, 1)),
         (
@@ -142,7 +118,6 @@ fn the_recording_lists_each_placement_where_it_draws() {
             full(272, 148)
         )
     );
-    // Centred in its 20 x 3 box by icat, under the text and over the backgrounds.
     assert_eq!(
         layout(at(&s, 32, 1)),
         (
@@ -168,7 +143,6 @@ fn the_recording_lists_each_placement_where_it_draws() {
     assert_eq!(layout(at(&s, 12, 6)).4, (68, 37));
     assert_eq!(layout(at(&s, 46, 6)).4, (34, 37));
 
-    // Placeholders: one placement per row of cells, each a row of the image, below the text.
     let small = of(&s, at(&s, 0, 10).image.id);
     assert_eq!(
         small.iter().map(|p| layout(p)).collect::<Vec<_>>(),
@@ -208,8 +182,6 @@ fn the_recording_lists_each_placement_where_it_draws() {
         );
     }
 
-    // By hand: the green quadrant over 3 x 1 cells from 5, 6 px in; the zlib RGBA image at its
-    // own size; nothing of image 42, deleted right after it was placed.
     assert_eq!(
         layout(of(&s, 40)[0]),
         (
@@ -236,8 +208,6 @@ fn the_recording_lists_each_placement_where_it_draws() {
     assert_eq!(s.images.len(), 14);
 }
 
-/// Every format arrives as straight-alpha RGBA: PNG (decoded by our decoder), zlib RGB from
-/// icat's scaling, raw RGB and zlib RGBA by hand.
 #[test]
 fn pixels_arrive_as_rgba() {
     let s = icat();
@@ -271,8 +241,6 @@ fn pixels_arrive_as_rgba() {
     assert_eq!(pixel(of(&s, 41)[0], 20, 0), [0, 255, 0, 255], "zlib RGBA");
 }
 
-/// Images that don't change keep their list and their pixels' `Arc`s from one snapshot to the
-/// next, so the view uploads nothing again.
 #[test]
 fn unchanged_images_are_shared_between_snapshots() {
     let mut vt = vt();
@@ -281,7 +249,6 @@ fn unchanged_images_are_shared_between_snapshots() {
     vt.write(b"echo hi");
     let two = vt.snapshot();
     assert!(Arc::ptr_eq(&one.images, &two.images));
-    // A new image comes in: the list is new, the pixels of the others are the same.
     vt.write(&apc("a=T,f=24,s=1,v=1,i=7,q=2", &[1, 2, 3]));
     let three = vt.snapshot();
     assert!(!Arc::ptr_eq(&two.images, &three.images));
@@ -290,10 +257,6 @@ fn unchanged_images_are_shared_between_snapshots() {
     assert_eq!(three.images.len(), 15);
 }
 
-/// Images move with their cells: three lines of output scroll the photo off the top, into the
-/// rows the snapshot carries above the viewport for a view scrolling smoothly (a view on its rows
-/// clips it away), and leave the scaled one starting two rows above the viewport, at its full
-/// size for the view to clip.
 #[test]
 fn images_scroll_with_the_text() {
     let mut vt = vt();
@@ -308,18 +271,12 @@ fn images_scroll_with_the_text() {
     let scaled = at(&s, 10, -2);
     assert_eq!((scaled.width, scaled.height), (272, 148));
     assert_eq!(scaled.source, rect(0, 0, 272, 148));
-    // Placeholders scroll as the text they are.
     assert_eq!(at(&s, 0, 7).layer, ImageLayer::BelowText);
-    // And back through the scrollback.
     vt.scroll(terminal::Scroll::Top);
     let top = vt.snapshot();
     assert_eq!(at(&top, 0, 1).image.width, 136);
 }
 
-/// Deleting images takes them off the screen, and each screen keeps its own: the alternate
-/// screen starts with none, and the primary's come back with it. As in kitty, deleting every
-/// placement (`d=A`) leaves the virtual ones that placeholders show; deleting their images by
-/// id takes those too.
 #[test]
 fn deleted_images_go_and_each_screen_has_its_own() {
     let mut vt = vt();
@@ -344,7 +301,6 @@ fn deleted_images_go_and_each_screen_has_its_own() {
     assert!(vt.snapshot().images.is_empty());
 }
 
-/// A render hold keeps the images of the frame it began with until it ends.
 #[test]
 fn a_render_hold_keeps_its_images() {
     let mut vt = vt();
@@ -361,8 +317,6 @@ fn a_render_hold_keeps_its_images() {
     );
 }
 
-/// With no cell size there is nothing to size an image by, so nothing is listed; a PNG that
-/// doesn't decode is refused.
 #[test]
 fn no_cell_or_a_bad_png_draws_nothing() {
     let mut vt = Vt::new(&Config::default());
@@ -374,9 +328,6 @@ fn no_cell_or_a_bad_png_draws_nothing() {
     assert!(String::from_utf8_lossy(&vt.take_replies()).contains("i=9;E"));
 }
 
-/// An animation plays on its own clock: the snapshot after a frame is due shows that frame's
-/// pixels, and the terminal says when the next one is due. libghostty-vt's own example: a red
-/// frame for 30 ms, then a blue one for 40 ms, looping.
 #[test]
 fn animations_play() {
     let mut vt = vt();
@@ -399,8 +350,6 @@ fn animations_play() {
     assert_eq!(vt.animation_deadline(), None, "stopped");
 }
 
-/// A `width` x `height` PNG of `color`, 8 bits a sample, from `data` (and `palette`, for an
-/// indexed one).
 fn png(width: u32, height: u32, color: png::ColorType, data: &[u8], palette: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, width, height);
@@ -415,8 +364,6 @@ fn png(width: u32, height: u32, color: png::ColorType, data: &[u8], palette: &[u
     out
 }
 
-/// Every kind of PNG our decoder hands libghostty-vt arrives as RGBA: gray, gray with alpha
-/// and a palette, besides the RGB and RGBA icat sent.
 #[test]
 fn every_kind_of_png_decodes() {
     use png::ColorType::{Grayscale, GrayscaleAlpha, Indexed};
@@ -437,11 +384,8 @@ fn every_kind_of_png_decodes() {
     assert_eq!(first(3), [40, 50, 60, 255]);
 }
 
-/// A PNG whose header asks for more pixels than libghostty-vt lets one image have is refused
-/// before it's decoded.
 #[test]
 fn a_png_too_big_for_the_storage_is_refused() {
-    // The header of a 30000 x 30000 RGBA image (3.6 GB decoded), with one row of data.
     let mut bytes = png(1, 1, png::ColorType::Rgba, &[0, 0, 0, 0], &[]);
     bytes[16..24].copy_from_slice(&[0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30]);
     let crc = crc32(&bytes[12..29]);
@@ -452,7 +396,6 @@ fn a_png_too_big_for_the_storage_is_refused() {
     assert!(String::from_utf8_lossy(&vt.take_replies()).contains("i=5;E"));
 }
 
-/// The CRC-32 a PNG chunk ends with.
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &b in bytes {

@@ -1,12 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! What each [`Action`] does to the model. Layout changes go through the machine's `Mirror` as
-//! [`Intent`]s; terminals start and end through core calls; everything else is this screen's view.
-//! Actions whose feature isn't built yet return [`Effect::NotYet`].
-
 use herdr_proto::methods::{MachineExec, TerminalLabel};
 use herdr_shared::{Axis, Intent, Node, Size, fresh_id_on, labels, machine_of};
 
@@ -250,8 +241,6 @@ impl Model {
                         }),
                     );
                 } else if self.world.terminal(&terminal).is_some() {
-                    // No pane to take away (the peek's menu): its place labels and its keep
-                    // go, as Herdr app's `terminal.park` does.
                     self.park(&terminal, fx);
                 }
             }
@@ -267,8 +256,6 @@ impl Model {
         }
     }
 
-    /// The folder a new terminal starts in: the focused terminal's, else the shown space's,
-    /// else home.
     fn new_folder(&self) -> String {
         self.focused_terminal()
             .and_then(|a| self.world.folder_of(a))
@@ -278,16 +265,10 @@ impl Model {
             .unwrap_or_else(|| self.home.clone())
     }
 
-    /// `tab.new`: a tab after the selected one of `space` (else the shown space), in the focused
-    /// terminal's folder, or the space's own when it isn't the shown one (with none, home here or
-    /// its core's default on another machine). With no space, a new space on this machine.
     fn new_tab(&mut self, space: Option<&str>, fx: &mut Effects) {
         self.new_tab_running(space, "", Vec::new(), fx);
     }
 
-    /// [`Model::new_tab`] named `name` (empty: by its number), running `argv` (empty: the login
-    /// shell) inside the login shell of the space's machine ([`crate::shell`]): herdr-app's
-    /// `tab.new {space, name, argv}`.
     pub(crate) fn new_tab_running(
         &mut self,
         space: Option<&str>,
@@ -300,8 +281,6 @@ impl Model {
             Some(id) => self.world.space(id),
             None => self.active_space(),
         };
-        // A space that isn't shown: its own folder, else its machine's default (home here, the
-        // core's default on another machine), never a folder from the shown space's machine.
         let folder = match space {
             Some(s) if Some(&s.id) != shown.as_ref() => {
                 match (s.folder.is_empty(), machine_of(&s.id)) {
@@ -342,8 +321,6 @@ impl Model {
         self.launch(machine, &folder, launch, argv, None, fx);
     }
 
-    /// `argv` to run inside the login shell of `machine` ([`crate::shell`]); empty stays empty
-    /// (the login shell itself).
     fn in_login_shell(&self, argv: Vec<String>, machine: Option<&str>) -> Vec<String> {
         match (argv.is_empty(), machine) {
             (true, _) => argv,
@@ -352,15 +329,10 @@ impl Model {
         }
     }
 
-    /// `space.new` from the window: a space on `machine` (this computer for `None`), shown at
-    /// once, in `folder`; with none, in the focused terminal's folder when that is on the same
-    /// machine, else home (on another machine, its core's default).
     fn new_space(&mut self, machine: Option<String>, folder: Option<String>, fx: &mut Effects) {
         self.new_space_running(machine, folder, "", Vec::new(), fx);
     }
 
-    /// [`Model::new_space`] with its tab named `tab_name` (empty: by its number), running `argv`
-    /// (empty: the login shell) inside the login shell of `machine`.
     pub(crate) fn new_space_running(
         &mut self,
         machine: Option<String>,
@@ -398,9 +370,6 @@ impl Model {
         self.launch(machine, &folder, launch, argv, None, fx);
     }
 
-    /// The settings dialog's files: a new tab on this computer running `$EDITOR` (else `nvim`)
-    /// on `path`, in the shown space when it is this computer's, else the first of this
-    /// computer's spaces, else a new one.
     fn edit_file(&mut self, path: &str, fx: &mut Effects) {
         let folder = std::path::Path::new(path)
             .parent()
@@ -441,7 +410,6 @@ impl Model {
         self.launch(None, &folder, launch, argv, None, fx);
     }
 
-    /// A split of the focused pane; the new terminal stays on that pane's machine.
     fn split(&mut self, split: Split, fx: &mut Effects) {
         let Some(target) = self.focused_pane() else {
             return;
@@ -462,15 +430,11 @@ impl Model {
         self.launch(machine, &folder, launch, Vec::new(), None, fx);
     }
 
-    /// A link opened in pane `pane` ([`crate::links`]): a Cmd-click, or a plain click or tap the
-    /// app takes for this device. A URL goes to this device's opener; a path or a `file:` URI is
-    /// looked up on the pane's machine, and the answer ([`Model::link_found`]) opens it.
     fn open_link(&mut self, pane: &str, link: &str, fx: &mut Effects) {
         let Some(address) = self.world.address_of(pane).map(str::to_owned) else {
             return;
         };
         let machine = machine_of(&address).map(str::to_owned);
-        // A `file:` URI (Pi's OSC 8 links) names a file on the pane's machine, as a path does.
         if links::is_url(link) {
             fx.push(Effect::Open(link.to_owned()));
             return;
@@ -500,10 +464,6 @@ impl Model {
         );
     }
 
-    /// Where a clicked path turned out to be: a file Neovim edits opens in Neovim to the right
-    /// of the pane, anything else here goes to the system's opener; a path found nowhere, or
-    /// anything but a Neovim file on another machine, opens nothing. A lookup that couldn't run
-    /// says so.
     pub(crate) fn link_found(
         &mut self,
         pane: &str,
@@ -537,8 +497,6 @@ impl Model {
         }
     }
 
-    /// A split to the right of `pane` running `argv`, on the pane's machine, in its terminal's
-    /// folder.
     fn split_running(&mut self, pane: &str, argv: Vec<String>, fx: &mut Effects) {
         if self.world.tab_of(pane).is_none() {
             return;
@@ -560,7 +518,6 @@ impl Model {
         self.launch(machine, &folder, launch, argv, None, fx);
     }
 
-    /// `pane.close`: the focused pane and its terminal. A tab's last pane closes the tab.
     fn close_pane(&mut self, fx: &mut Effects) {
         let Some(pane) = self.focused_pane() else {
             return;
@@ -579,7 +536,6 @@ impl Model {
         }
     }
 
-    /// Closes a tab and its terminals. A space's last tab asks first, since it closes the space.
     fn close_tab(&mut self, tab: &str, fx: &mut Effects) {
         let Some(space) = self.world.space_of(tab).filter(|s| s.tab(tab).is_some()) else {
             return;
@@ -624,7 +580,6 @@ impl Model {
         );
     }
 
-    /// Closes a space and ends its panes' terminals. False when it didn't apply.
     pub(crate) fn close_space(&mut self, id: &str, fx: &mut Effects) -> bool {
         let Some(space) = self.world.space(id) else {
             return false;
@@ -644,8 +599,6 @@ impl Model {
         false
     }
 
-    /// Next or previous shown, unsettled tab, wrapping; on an agent's tab, the next or previous
-    /// agent in the Agents order instead (`cfg/mods/navigator-status/tab-order.js`).
     fn step_tab(&mut self, by: isize, fx: &mut Effects) {
         let Some(space) = self.active_space() else {
             return;
@@ -690,7 +643,6 @@ impl Model {
         }
     }
 
-    /// Focuses an agent's pane. One without a pane (a sub-agent) is shown in a peek instead.
     pub(crate) fn focus_agent(&mut self, address: &str, fx: &mut Effects) {
         match self.world.pane_of(address) {
             Some(pane) => {
@@ -700,9 +652,6 @@ impl Model {
         }
     }
 
-    /// The pane next to the focused one in `direction`, among what is drawn. With `history`
-    /// (focus moves), the most recently focused along the edge wins, and a zoomed pane looks at
-    /// the whole tab; without (swaps), only what is drawn.
     fn neighbor(&self, direction: Direction, history: bool) -> Option<(String, String)> {
         let tab = self.shown_tab()?;
         let from = self.view.focused_in(tab)?;
@@ -730,11 +679,6 @@ impl Model {
         }
     }
 
-    /// Ctrl+H/J/K/L: a terminal whose Neovim labeled it gets the key over Neovim's RPC server,
-    /// on the terminal's machine, so the move goes through Neovim's own splits first; Neovim
-    /// asks for the pane move at its edge ([`crate::model::NAVIGATOR_LABEL`]). Anything else
-    /// moves the pane at once. Never `hc keys`: the core holds an agent's keys until its person
-    /// stops typing (`cfg/mods/navigator-status/navigation.js`).
     fn navigate(&mut self, direction: Direction, fx: &mut Effects) {
         let Some(pane) = self.focused_pane() else {
             return;
@@ -781,9 +725,6 @@ impl Model {
         );
     }
 
-    /// `alt-shift-h/j/k/l`: the focused pane's nearest divider along `direction`'s axis moves
-    /// [`geometry::resize_step`] (5 columns or 2 rows) that way, as dragging it would. Nothing
-    /// in a zoomed tab, or where nothing is split that way (`app:src/window.rs` `resize_pane`).
     fn resize(&mut self, direction: Direction, fx: &mut Effects) {
         let Some(tab) = self.shown_tab() else {
             return;
@@ -823,7 +764,6 @@ impl Model {
         self.drag_divider(&container, index, at, fx);
     }
 
-    /// A divider of the shown tab follows the pointer (see [`geometry::drag_sizes`]).
     fn drag_divider(&mut self, container: &str, index: usize, at: f32, fx: &mut Effects) {
         let Some(tab) = self.shown_tab() else {
             return;
@@ -843,8 +783,6 @@ impl Model {
         }
     }
 
-    /// Whether a pane of the shown tab may be dragged to rearrange it: not in a zoomed or
-    /// one-pane tab, nor under a node that sets `movable: false`.
     pub fn pane_movable(&self, pane: &str) -> bool {
         let Some(tab) = self.shown_tab() else {
             return false;
@@ -855,8 +793,6 @@ impl Model {
             && tab.root.movable_at(pane)
     }
 
-    /// A pane's grip dropped on another pane of its tab: the center swaps them, an edge places
-    /// it beside. The moved pane takes focus (`app:src/model.rs` `move_pane`).
     fn rearrange(&mut self, pane: &str, target: &str, edge: Edge, fx: &mut Effects) {
         if pane == target || !self.pane_movable(pane) {
             return;
@@ -883,31 +819,26 @@ impl Model {
         }
     }
 
-    /// The dividers of the shown tab as drawn: none while it is zoomed.
     pub fn dividers(&self) -> Vec<geometry::Divider> {
         self.dividers_in(&self.geometry)
     }
 
-    /// [`Model::dividers`] in `geometry`, as [`Model::pane_rects_in`].
     pub fn dividers_in(&self, geometry: &Geometry) -> Vec<geometry::Divider> {
         self.shown_tab()
             .map(|tab| geometry::dividers(self.view.shown_root(tab), geometry))
             .unwrap_or_default()
     }
 
-    /// The gaps between the shown tab's panes as drawn, every split's: none while it is zoomed.
     pub fn gaps(&self) -> Vec<Rect> {
         self.gaps_in(&self.geometry)
     }
 
-    /// [`Model::gaps`] in `geometry`, as [`Model::pane_rects_in`].
     pub fn gaps_in(&self, geometry: &Geometry) -> Vec<Rect> {
         self.shown_tab()
             .map(|tab| geometry::gaps(self.view.shown_root(tab), geometry))
             .unwrap_or_default()
     }
 
-    /// Swaps the focused pane with its neighbor; focus stays on the same pane, now moved.
     fn swap(&mut self, direction: Direction, fx: &mut Effects) {
         let Some((from, to)) = self.neighbor(direction, false) else {
             return;
@@ -922,8 +853,6 @@ impl Model {
         }
     }
 
-    /// Opens a popup in place of whatever holds the keyboard. Copy mode it replaces ends on the
-    /// terminal too (`TerminalCommand::CopyEnd`), so it doesn't keep its cursor and pinned view.
     fn open_popup(&mut self, state: PopupState, fx: &mut Effects) {
         self.close_mode(fx);
         self.mode = Mode::Popup(state);
@@ -933,13 +862,11 @@ impl Model {
         let already = self.mode.popup().and_then(PopupState::popup) == Some(popup);
         self.close_mode(fx);
         if already {
-            // Opening it again closes it.
             return;
         }
         let state = match popup {
             Popup::AgentJump => PopupState::Jump(JumpPopup::default()),
             Popup::SpacePicker => {
-                // It opens with the shown space selected.
                 let mut list = ListPopup::new(popup);
                 let ids: Vec<String> = self.world.spaces().map(|s| s.id.clone()).collect();
                 list.set_rows(ids.len());
@@ -955,7 +882,6 @@ impl Model {
                 PopupState::List(ListPopup::new(popup))
             }
             Popup::ReviewOn => {
-                // It opens on the machine whose review is shown.
                 let rows = crate::review::machine_rows(self);
                 let mut list = ListPopup::new(popup);
                 list.set_rows(rows.len());
@@ -967,9 +893,6 @@ impl Model {
         self.open_popup(state, fx);
     }
 
-    /// The new-space picker opens: it offers the focused terminal's folder at once and asks the
-    /// shown space's machine for zoxide's folders, the repos config and (on another machine)
-    /// `$HOME`, each within [`folders::LOOKUP_TIMEOUT`] (`cfg/mods/new-space/main.js` `init`).
     fn look_for_folders(&mut self, fx: &mut Effects) {
         self.openings += 1;
         let opening = self.openings;
@@ -1010,8 +933,6 @@ impl Model {
         });
     }
 
-    /// A rename prompt for a tab, space or pane, its current name selected (an unnamed pane's is
-    /// empty). A second rename while one is open closes it instead of stacking another.
     fn rename(&mut self, rename: Rename, fx: &mut Effects) {
         if let Mode::Popup(PopupState::Prompt(_)) = self.mode {
             self.mode = Mode::Normal;
@@ -1051,7 +972,6 @@ impl Model {
                     .get(menu.cursor)
                     .map(|item| item.actions.clone())
                     .unwrap_or_default();
-                // Closes first, so what it runs can open a prompt of its own.
                 self.mode = Mode::Normal;
                 for action in actions {
                     self.run(action, fx);
@@ -1061,7 +981,6 @@ impl Model {
                 list.query = query;
                 list.cursor = 0;
             }
-            // "Review on" shows the picked machine's review.
             (PopupState::List(list), PopupAction::Choose) if list.popup == Popup::ReviewOn => {
                 let cursor = list.cursor;
                 self.mode = Mode::Normal;
@@ -1073,8 +992,6 @@ impl Model {
                     self.review_on(machine, fx);
                 }
             }
-            // Enter while the folders are still coming with nothing matching waits, instead of
-            // falling back to the focused folder the filter left out.
             (PopupState::List(list), PopupAction::Choose)
                 if list.popup == Popup::NewSpace
                     && self
@@ -1096,8 +1013,6 @@ impl Model {
                     cursor: list.cursor,
                     query: list.query.clone(),
                 });
-                // Closes first, so the popup can't take focus back from where it leads. The add
-                // dialog stays: it shows the machine connecting, and what went wrong.
                 if how == Pick::Choose && list.popup != Popup::MachineAdd {
                     self.mode = Mode::Normal;
                 }
@@ -1111,7 +1026,6 @@ impl Model {
                     Rename::Pane(pane) => Intent::RenamePane { pane, name },
                     Rename::Machine(machine) => {
                         self.mode = Mode::Normal;
-                        // A machine keeps its name when none is given.
                         if !name.is_empty() && name != machine {
                             fx.push(Effect::Machine(MachineCall::Rename { machine, to: name }));
                         }
@@ -1137,8 +1051,6 @@ impl Model {
         }
     }
 
-    /// A machine action from the Machines dialog or the add dialog: a call, or the prompt or
-    /// confirm dialog that leads to one. The dialog it came from is closed by the pick.
     fn machine(&mut self, action: MachineAction, fx: &mut Effects) {
         match action {
             MachineAction::Menu(name) => {
@@ -1178,8 +1090,6 @@ impl Model {
         }
     }
 
-    /// A key in the agent-jump bar: a whole label focuses its row's agent; the first of two
-    /// letters waits for the second (`cfg/mods/agent-jump/main.js` `press`).
     fn jump_key(&mut self, c: char, fx: &mut Effects) {
         let Mode::Popup(PopupState::Jump(jump)) = &self.mode else {
             return;
@@ -1199,7 +1109,6 @@ impl Model {
         }
     }
 
-    /// `ctrl-g [`: copy mode in the focused terminal. With none, a warning, as the mod does.
     fn copy_mode(&mut self, fx: &mut Effects) {
         let Some(address) = self.keyboard_terminal().map(str::to_owned) else {
             fx.push(Effect::Toast(Toast::new(
@@ -1217,8 +1126,6 @@ impl Model {
         self.mode = Mode::Copy(CopyState::new(address));
     }
 
-    /// A named copy-mode command (`copy_mode.<name>`, Eli's `copy-mode.escape`): the keys it
-    /// stands for, through the grammar.
     fn copy(&mut self, action: CopyAction, fx: &mut Effects) {
         for &key in mode::copy_keys(action) {
             if !matches!(self.mode, Mode::Copy(_)) {
@@ -1228,9 +1135,6 @@ impl Model {
         }
     }
 
-    /// A key in copy mode, through its Vim grammar: the commands it makes go to the terminal,
-    /// and a yank, `q`, Ctrl-C or the last Esc ends copy mode after them. False for a key copy
-    /// mode doesn't read, which the window's own bindings may take.
     pub(crate) fn copy_key(&mut self, key: copy_mode::Key, fx: &mut Effects) -> bool {
         let Mode::Copy(copy) = &mut self.mode else {
             return false;
@@ -1249,13 +1153,10 @@ impl Model {
     }
 }
 
-/// Whether a node's size is already `size` (no size is a weight of 1).
 fn same_size(now: Option<Size>, size: Size) -> bool {
     now == Some(size) || (now.is_none() && size == Size::Weight(1.0))
 }
 
-/// What runs `path` in the person's editor: `$EDITOR` as the core's environment has it (its words
-/// split as a shell splits them), else Neovim.
 pub(crate) fn editor_argv(path: &str) -> Vec<String> {
     ["/bin/sh", "-c", "exec ${EDITOR:-nvim} \"$1\"", "sh", path]
         .into_iter()
@@ -1263,8 +1164,6 @@ pub(crate) fn editor_argv(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// `by` places from `at` in `order`, wrapping. From outside the order (`at` is `None`), next is
-/// the first and previous the last; alone in it, nowhere.
 fn step_in(order: &[String], at: Option<usize>, by: isize) -> Option<String> {
     if order.is_empty() {
         return None;

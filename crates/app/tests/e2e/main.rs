@@ -1,17 +1,3 @@
-//! The end-to-end harness (`docs/e2e.md`): the full herdr-frontend app and Herdr app, each in a
-//! real window on its own isolated herdr-core seeded the same way, driven through the scenarios in
-//! `tests/e2e/scenarios/`, with full-window screenshots and dumps at every step and an HTML index
-//! of the pairs in `target/e2e/<run>/`.
-//!
-//! It opens windows on the person's display, so plain `cargo test` only builds it: it runs when
-//! `HERDR_E2E=1` (`just e2e`). It never touches the person's core or running Herdr app, and it
-//! sends no OS-level input.
-//!
-//! ```text
-//! just e2e [--only <part of a scenario name>]... [--app frontend|herdr-app|both]
-//!          [--settle <seconds Herdr app gets per step>] [--list]
-//! ```
-
 mod apps;
 mod isolated;
 mod report;
@@ -26,7 +12,6 @@ use apps::{App, Programs, Which};
 use report::{Report, ScenarioRecord};
 use scenario::Scenario;
 
-/// Runs the harness; without it the binary only says it skipped.
 const RUN_VAR: &str = "HERDR_E2E";
 
 struct Options {
@@ -38,7 +23,6 @@ struct Options {
 
 fn main() {
     if std::env::var_os(RUN_VAR).is_none() {
-        // Still read every scenario, so a broken one fails `cargo test`.
         match scenario::load(&scenarios_dir()) {
             Ok(all) => println!(
                 "e2e: {} scenarios read; skipped running them: they open windows on your \
@@ -170,8 +154,6 @@ fn run() -> Result<i32, String> {
     Ok(if problems == 0 { 0 } else { 1 })
 }
 
-/// One app through one scenario, on a fresh core seeded the same as every other run: its shots,
-/// and why it stopped early if it did (`scenario::run`).
 fn run_one(
     settings: &scenario::Run,
     s: &Scenario,
@@ -225,9 +207,6 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
     Ok(options)
 }
 
-/// `herdr-app` (`HERDR_E2E_HERDR_APP`, else on `PATH`, else `~/.local/bin`) and the config its
-/// home copies (`HERDR_E2E_APP_CONFIG`, else `~/.dotfiles/home/.config/herdr-app`), when both
-/// are there.
 fn herdr_app() -> Option<(PathBuf, PathBuf)> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let program = std::env::var_os("HERDR_E2E_HERDR_APP")
@@ -248,7 +227,6 @@ fn scenarios_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/scenarios")
 }
 
-/// The Cargo target folder this binary was built into (`target/debug/deps/e2e-…`).
 fn target_dir() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     exe.ancestors()

@@ -1,17 +1,3 @@
-//! The look and preferences the window reads from files, and reads again when they change
-//! (`docs/settings.md`):
-//!
-//! - [`settings`]: `settings.json` in herdr-frontend's home, defaulting to Eli's values.
-//! - [`theme`]: the theme it names, arctic built in or the home's `themes/<name>.json`.
-//! - [`programs`]: program names, icons and colors: the built-in table, then the home's
-//!   `programs.json` and icon files.
-//! - [`fonts`]: the terminal and panel font families, found among the installed fonts as Ghostty
-//!   finds its `font-family`.
-//!
-//! [`Config::load`] reads them all; it does file I/O, so the window calls it at start and then
-//! only on the [`Watcher`]'s thread, which looks for changes twice a second and hands each new
-//! [`Config`] to the UI thread.
-
 pub mod fonts;
 pub mod programs;
 pub mod settings;
@@ -32,33 +18,24 @@ use self::theme::Theme;
 pub const SETTINGS: &str = "settings.json";
 pub const PROGRAMS: &str = "programs.json";
 pub const THEMES: &str = "themes";
-/// The home's icon folders, as `programs.json` names their files (`icons/pi.svg`).
 pub const ICON_DIRS: [&str; 2] = ["icons", "program-icons"];
 
-/// How often the watcher looks at the files.
 pub const WATCH_EVERY: Duration = Duration::from_millis(500);
 
-/// Where the files are: herdr-frontend's home, the only folder they're read from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sources {
     pub home: Option<PathBuf>,
 }
 
 impl Sources {
-    /// herdr-frontend's home.
     pub fn new(home: Option<PathBuf>) -> Sources {
         Sources { home }
     }
 
-    /// No files at all: the built-in defaults (scenes and tests).
     pub fn none() -> Sources {
         Sources::default()
     }
 
-    /// What the watcher compares: every file a load reads (or would read, were it there), with
-    /// its modification time and length. Every theme file counts, so the stamp doesn't depend on
-    /// which theme the settings name. Take it before a load: a file written during the load then
-    /// differs from it, and is loaded next time.
     pub fn stamp(&self) -> Stamp {
         let mut paths = Vec::new();
         if let Some(home) = &self.home {
@@ -81,10 +58,8 @@ impl Sources {
     }
 }
 
-/// [`Sources::stamp`]: each watched path with its modification time and length.
 pub type Stamp = Vec<(PathBuf, Option<(SystemTime, u64)>)>;
 
-/// A folder's files, sorted; none when it isn't there.
 fn listing(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
@@ -96,31 +71,24 @@ fn listing(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Everything the files say, resolved.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub settings: Settings,
     pub theme: Theme,
-    /// The home's theme file the theme came from (`themes/<name>.json`, home-relative), when it
-    /// came from one rather than the built-in arctic.
     pub theme_file: Option<String>,
     pub programs: Programs,
-    /// The families `font` and `ui_font` name, when they're installed.
     pub font: Option<Family>,
     pub ui_font: Option<Family>,
-    /// What's wrong with the files, for `status`'s `errors`.
     pub problems: Vec<String>,
 }
 
 impl Default for Config {
-    /// The built-in defaults: Eli's settings, arctic, the built-in programs, no font files.
     fn default() -> Config {
         Config::from_settings(Settings::default())
     }
 }
 
 impl Config {
-    /// `settings` with the built-in theme and programs and no font files.
     pub fn from_settings(settings: Settings) -> Config {
         let mut theme = Theme::arctic();
         let problems = theme.apply(&settings.colors);
@@ -135,8 +103,6 @@ impl Config {
         }
     }
 
-    /// Reads every file. `previous` is what the window has now: a settings file that can't be
-    /// read keeps its settings.
     pub fn load(sources: &Sources, previous: Option<&Settings>) -> Config {
         let mut problems = Vec::new();
         let home = sources.home.as_deref();
@@ -157,8 +123,6 @@ impl Config {
         let (theme, theme_file) = load_theme(home, &settings, &mut problems);
 
         let programs_text = read(PROGRAMS);
-        // The home's icons by home-relative path: every file in its icon folders (so one named
-        // like a bundled icon replaces it), and any other path its own table names.
         let mut icons = BTreeMap::new();
         if let Some(home) = home {
             let mut paths: Vec<String> = ICON_DIRS
@@ -198,19 +162,12 @@ impl Config {
         config
     }
 
-    /// `settings` with the built-in theme and programs, and its fonts looked up among the
-    /// installed ones as [`Config::load`] does (the Ghostty pixel diff's screens).
     pub fn with_fonts(settings: Settings) -> Config {
         let mut config = Config::from_settings(settings);
         config.find_fonts();
         config
     }
 
-    /// Looks up the families `font` and `ui_font` name, saying in [`Config::problems`] what
-    /// can't be had. The panels' Operator Mono is its Medium and Bold ([`settings::PANEL_STYLES`];
-    /// Book and Bold where Medium isn't installed), by style name since, found by traits, its
-    /// Bold would be taken for its regular face. Another panel family takes the terminal's faces
-    /// when it's the same one, and is found by traits otherwise.
     fn find_fonts(&mut self) {
         let s = &self.settings;
         let found = fonts::find(&s.font, s.font_styles());
@@ -249,8 +206,6 @@ impl Config {
     }
 }
 
-/// What `key`'s family `name` lacks: the whole family, which `fallback` replaces, or a face a
-/// style name asks for.
 fn say_missing(
     key: &str,
     name: &str,
@@ -278,17 +233,12 @@ fn say_missing(
     }
 }
 
-/// The bundled family, which needs no file.
 fn is_bundled(family: &str) -> bool {
     family
         .trim()
         .eq_ignore_ascii_case(crate::view::terminal::font::JETBRAINS_MONO_FAMILY)
 }
 
-/// The theme `settings` names: the home's file first (so a home can change arctic too), then
-/// the built-in arctic; a theme that can't be had falls back to arctic, with the problem said.
-/// The settings' `colors` go over it, each bad one skipped and said. Also the home-relative
-/// path of the home's file it came from, if it did.
 fn load_theme(
     home: Option<&Path>,
     settings: &Settings,
@@ -313,16 +263,12 @@ fn load_theme(
     (theme, from_file)
 }
 
-/// Looks for changed files on its own thread and loads them there.
 pub struct Watcher {
     configs: Receiver<Config>,
     stop: Arc<AtomicBool>,
 }
 
 impl Watcher {
-    /// Watches `sources` from `seen`, the stamp taken just before `settings` were loaded, so a
-    /// file written since is loaded on the first look. `wake` wakes the UI thread when a new
-    /// [`Config`] is ready.
     pub fn start(
         sources: Sources,
         seen: Stamp,
@@ -353,14 +299,11 @@ impl Watcher {
         Watcher { configs, stop }
     }
 
-    /// The newest config loaded since the last call.
     pub fn latest(&self) -> Option<Config> {
         self.configs.try_iter().last()
     }
 }
 
-/// One look at the files: when they changed since `seen`, loads them with `load`. `seen`
-/// becomes the stamp taken before the load, so whatever is written during it differs from it.
 fn look(
     sources: &Sources,
     seen: &mut Stamp,
@@ -408,7 +351,6 @@ mod tests {
         assert_eq!(config.settings, Settings::default());
         assert_eq!(config.theme, Theme::arctic());
         assert_eq!(config.theme_file, None, "the built-in arctic");
-        // Operator Mono, if this Mac has it; status says so if it doesn't.
         match &config.font {
             Some(font) => {
                 assert_eq!(font.name, "Operator Mono");
@@ -445,7 +387,6 @@ mod tests {
                 "ui_font \"No Such Sans\" isn't installed; the panels use the system font"
             ]
         );
-        // The bundled JetBrains Mono needs no install.
         std::fs::write(
             home.join(SETTINGS),
             r#"{"font": "JetBrains Mono", "ui_font": "JetBrains Mono"}"#,
@@ -456,9 +397,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// The panels' Operator Mono is Medium where the terminals' is Book, beside it or beside
-    /// another terminal family, found by style name: by traits, its Bold would be taken for its
-    /// regular face.
     #[cfg(target_os = "macos")]
     #[test]
     fn operator_mono_for_the_panels_is_medium() {
@@ -492,7 +430,6 @@ mod tests {
             );
             assert!(config.problems.is_empty(), "{:?}", config.problems);
         }
-        // The terminals keep Book.
         let config = Config::with_fonts(Settings::default());
         let font = config.font.expect("Operator Mono, as the panels found it");
         assert_eq!(font.regular().postscript, "OperatorMono-Book");
@@ -546,7 +483,6 @@ mod tests {
         assert_eq!(config.theme.get("canvas").unwrap().hex(), "#101010");
         assert_eq!(config.theme.get("accent").unwrap().hex(), "#123456");
         assert!(config.programs.icon("program-icons/mine.svg").is_some());
-        // An icon named like a bundled one replaces it, with no programs.json entry.
         let neovim = config.programs.icon("program-icons/neovim.svg").unwrap();
         assert_ne!(&neovim[..], b"<svg/>");
         std::fs::write(home.join("program-icons/neovim.svg"), "<svg/>").unwrap();
@@ -618,7 +554,6 @@ mod tests {
         let sources = sources(&home);
         let mut seen = sources.stamp();
         let mut settings = Settings::default();
-        // settings.json names a theme, and the theme file lands while that load runs.
         std::fs::write(home.join(SETTINGS), r#"{"theme": "mine"}"#).unwrap();
         let first = look(&sources, &mut seen, &mut settings, |sources, previous| {
             let config = Config::load(sources, previous);

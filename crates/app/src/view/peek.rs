@@ -1,24 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The peek (`feature-inventory.md` §15, [`model::peek`]): a live terminal in an 80% × 80%
-//! dialog over the window, under a 34 pt bar, as Herdr app's `terminal.peek` draws it with its
-//! `peek` mod (`app:src/window.rs` `peek_terminal`, `cfg/mods/peek/main.js`).
-//!
-//! ```text
-//! scrim        the whole window, dimmed; a press on it closes the peek
-//! └─ peek      80% × 80%, centered
-//!    ├─ bar    status glyph, icon, name, status word, "from <parent>", ↗ go to / ↗ keep, ✕
-//!    └─ area   the terminal, with a pane's handlers: keys (Esc too), mouse, wheel, drops,
-//!              right-clicks (the terminal menu, without the pane items); its find bar
-//!              (`cmd-f`) at the top right
-//! ```
-//!
-//! The terminal takes the keyboard while no popup does, and takes the size as the pane in use
-//! does: the area's grid. The glyph spins through braille frames every 90 ms while it works.
-
 use std::ops::Range;
 
 use herdr_shared::Displayed;
@@ -34,10 +13,8 @@ use crate::view::shell::{pane_input, program_icon};
 use crate::view::spinner;
 use crate::view::terminal::look::color;
 
-/// The bar's height (`peek_terminal`'s `{ "px": 34 }` block).
 pub const BAR: f32 = 34.0;
 
-/// The dialog's share of the window, each way.
 pub const SHARE: f32 = 0.8;
 
 pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
@@ -52,7 +29,6 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
         None => el().key(PEEK_KEY).w_full().h_full().fill(background),
     };
     let (vw, vh) = s.view_size();
-    // Inside the dialog's 1 pt border, until the area is laid out.
     let area_w = s.peek_area_w().unwrap_or(vw * SHARE - 2.0);
     let area = el()
         .key("peek-area")
@@ -64,8 +40,6 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
         .on_layout_tx(|s: &mut State, rect, tx| s.peek_laid_out(rect, tx))
         .child(pane_input(body, PEEK))
         .children(crate::view::find::view(s, PEEK, &bar.address, area_w));
-    // Herdr app's dialog frame, as the popups' (`view::overlay::frame`), but the terminal in
-    // it takes the keyboard and its own close.
     let dialog = col()
         .key("peek")
         .w(vw * SHARE)
@@ -74,11 +48,8 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
         .fill(c.popover)
         .border(1.0, c.border)
         .shadow(8.0, 28.0, Color::BLACK.alpha(0.45))
-        // A hard edge: a soft one would fade the terminal's first column.
         .clip_soft(0.0)
-        // Inside the border, so the terminal doesn't draw over it.
         .padding(1.0)
-        // A press inside stays inside.
         .on_press(|_: &mut State| {})
         .child(bar_view(s, &bar, cx))
         .child(area);
@@ -92,7 +63,6 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     )
 }
 
-/// Who it is and how it's doing, and what can be done with it.
 fn bar_view(s: &State, bar: &model::peek::PeekBar, cx: &Cx<State>) -> El {
     let c = &s.chrome;
     let font = |weight| s.ui_font(12.0, weight);
@@ -174,7 +144,6 @@ fn bar_view(s: &State, bar: &model::peek::PeekBar, cx: &Cx<State>) -> El {
         .child(button(s, "peek-close", "✕", Action::ClosePeek))
 }
 
-/// A bar button: muted, brighter under the pointer.
 fn button(s: &State, key: &str, label: &str, action: Action) -> El {
     let c = &s.chrome;
     text(label.to_owned())
@@ -189,9 +158,6 @@ fn button(s: &State, key: &str, label: &str, action: Action) -> El {
         .on_press_tx(move |s: &mut State, tx| s.act(action.clone(), tx))
 }
 
-/// The word under a point of a terminal's grid (device pixels from its top left), in the
-/// soft-wrapped line it's on as the snapshot shows it ([`terminal::links::word`]), and the word's
-/// bytes in that line.
 pub fn word_at(snapshot: &Snapshot, x: f32, y: f32) -> Option<(String, Range<usize>)> {
     if x < 0.0 || y < 0.0 || snapshot.cell_width == 0 || snapshot.cell_height == 0 {
         return None;
@@ -213,7 +179,6 @@ pub fn word_at(snapshot: &Snapshot, x: f32, y: f32) -> Option<(String, Range<usi
     let mut line = String::new();
     let mut at = None;
     for (y, r) in rows.iter().enumerate().take(last + 1).skip(first) {
-        // The spacer half of a wide character is its first half's.
         let mut start = line.len();
         for (x, cell) in r.cells.iter().enumerate() {
             match cell.width {
@@ -242,7 +207,6 @@ mod tests {
 
     #[test]
     fn the_word_under_a_cell_comes_from_its_soft_wrapped_line() {
-        // 15 columns: "devbox/t3" wraps after "dev".
         let mut s = replay(
             b"ran t12 and devbox/t3. done\r\ndevbox/t4",
             15,

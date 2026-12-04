@@ -1,6 +1,3 @@
-//! The real core: herdr-client's [`Supervisor`] and [`MachineWatcher`], calls answered through
-//! [`Pending::try_take`], and one thread that reads every attach stream.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -26,24 +23,19 @@ use model::{Event, Request, TerminalUpdate, Token};
 
 use super::{Attachment, Link, News, Out, PutFailed, Upload, unavailable};
 
-/// How much of one stream's output the reader moves before it looks at the others.
 const TURN_BYTES: usize = 1 << 20;
 
-/// herdr-core through herdr-client. Nothing connects until [`Link::start`].
 pub struct Live {
     options: SupervisorOptions,
     supervisor: Option<Supervisor>,
     machines: Option<MachineWatcher>,
     streams: Option<Streams>,
-    /// The connection the news so far belongs to; answers from older ones are dropped.
     generation: u64,
     calls: Vec<(Token, CallAnswer)>,
     docs: Vec<(Option<String>, DocAnswer)>,
     machine_calls: Vec<(MachineCall, MachineAnswer)>,
     controls: HashMap<String, StreamControl>,
-    /// Answers known at once (no connection), for the next poll.
     ready: Vec<News>,
-    /// Files copied beside terminals, from the threads that send them.
     puts: (Sender<News>, Receiver<News>),
     wake: Option<rune::Waker>,
 }
@@ -71,7 +63,6 @@ impl MachineAnswer {
     }
 }
 
-/// How long a machine call may take: adding or dialing one goes through ssh.
 const MACHINE_CALL: Duration = Duration::from_secs(120);
 
 enum DocAnswer {
@@ -80,7 +71,6 @@ enum DocAnswer {
 }
 
 impl Live {
-    /// A link that connects through `transport` (`hc connect`, or the socket).
     pub fn new(transport: Transport) -> Live {
         Live::with_options(SupervisorOptions::new(transport))
     }
@@ -108,7 +98,6 @@ impl Live {
     }
 }
 
-/// A client error in the model's terms.
 fn rpc(error: Error) -> RpcError {
     match error {
         Error::Rpc(error) => error,
@@ -397,8 +386,6 @@ impl Link for Live {
         };
         match out {
             Out::Input(bytes) => control.input(&bytes),
-            // The app sends these only on a stream that allows AUTOMATIC_INPUT: anything else
-            // would go as DATA, which takes the size.
             Out::Automatic(bytes) if control.caps().automatic_input => control.automatic(&bytes),
             Out::Automatic(_) => {}
             Out::Resize { cols, rows } => control.resize(cols, rows),
@@ -432,7 +419,6 @@ impl Link for Live {
             return;
         };
         let (news, wake, address) = (self.puts.0.clone(), self.wake.clone(), address.to_owned());
-        // Reading and sending the files is I/O: never on the UI thread.
         let _ = std::thread::Builder::new()
             .name("hc-put".into())
             .spawn(move || {
@@ -446,7 +432,6 @@ impl Link for Live {
     }
 }
 
-/// Wakes the stream reader: its streams have something, or an attach was answered.
 #[derive(Default)]
 struct Signal {
     set: Mutex<bool>,
@@ -459,7 +444,6 @@ impl Signal {
         self.changed.notify_one();
     }
 
-    /// Waits until notified, or `timeout`.
     fn wait(&self, timeout: Duration) {
         let set = self.set.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut set, _) = self
@@ -498,9 +482,6 @@ enum StreamNews {
     },
 }
 
-/// The thread that reads every attach stream: it moves each terminal's output into its terminal
-/// worker, which returns the credit once it parsed the bytes (rule 2), so the UI only hears when a
-/// stream starts or ends, and a worker that falls behind holds its stream to the credit window.
 struct Streams {
     signal: Arc<Signal>,
     commands: Sender<Command>,
@@ -528,7 +509,6 @@ impl Streams {
         }
     }
 
-    /// The wake hook for a stream it reads.
     fn wake(&self) -> herdr_client::Wake {
         let signal = self.signal.clone();
         Arc::new(move || signal.notify())
@@ -613,7 +593,6 @@ fn read_streams(
                             writer: writer.clone(),
                         },
                     );
-                    // Its first paint may already be waiting.
                     more = true;
                 }
                 Err(error) => post(StreamNews::Attached {
@@ -630,13 +609,10 @@ fn read_streams(
                     Some(StreamItem::Data(bytes)) => {
                         moved += bytes.len();
                         let n = bytes.len();
-                        // Credit once the worker parsed them, not when they're queued: a parser
-                        // that falls behind then holds the core to its credit window.
                         let control = r.stream.control();
                         r.writer
                             .write_then(bytes, Box::new(move || control.credit(n)));
                     }
-                    // Only observers hear RESIZE; this client follows `size` events.
                     Some(StreamItem::Resize { .. }) => {}
                     Some(StreamItem::Closed(reason)) => {
                         post(StreamNews::Ended {

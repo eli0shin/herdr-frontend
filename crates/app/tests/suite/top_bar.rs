@@ -1,9 +1,3 @@
-//! The top bar lends the panes under it the row their height is nearest (`view::top_bar`), on the
-//! demo core through Rune's real runtime with no window: the tab strip and the sidebar's top row
-//! give up padding, never the tabs, the top panes' grids get the row and the core is told it,
-//! and it holds through a resize, the zoom, a new font and a pane zoomed or put back, each in
-//! the frame it happens.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::demo_core;
 use herdr_frontend::link::{Fake, Out};
@@ -13,7 +7,6 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
 const SCALE: f32 = 2.0;
 
-/// The demo core's split tab, pn-1 | (pn-2 / pn-3), settled in a `SIZE.0` × `h` window.
 fn runtime(h: f32) -> (Runtime<State>, Fake) {
     let fake = demo_core();
     let mut rt = app().headless_runtime((SIZE.0, h), Env::new(true, SCALE));
@@ -44,18 +37,14 @@ fn element(rt: &Runtime<State>, key: &str) -> ElementInfo {
         .unwrap_or_else(|| panic!("no element keyed {key}"))
 }
 
-/// One row, in device pixels, at the window's scale (`scale` × the zoom).
 fn cell(rt: &Runtime<State>, scale: f32) -> u32 {
     rt.state.face(scale).metrics.cell_height
 }
 
-/// The window height, at zoom 1, whose tab area under the full bar is `short` device pixels
-/// short of `rows` whole rows in the column with `gaps` 1 pt split gaps.
 fn height(rt: &Runtime<State>, rows: u32, short: u32, gaps: f32) -> f32 {
     BAR + gaps + (rows * cell(rt, SCALE) - short) as f32 / SCALE
 }
 
-/// The shown panes' terminals, their rects in the tab area, and the grids they hold.
 fn panes(rt: &Runtime<State>) -> Vec<(String, String, model::Rect, u16)> {
     rt.state
         .shown_panes()
@@ -67,13 +56,10 @@ fn panes(rt: &Runtime<State>) -> Vec<(String, String, model::Rect, u16)> {
         .collect()
 }
 
-/// The device pixels a pane `h` points tall leaves above its whole rows at `scale`.
 fn leftover(h: f32, cell: u32, scale: f32) -> u32 {
     ((h * scale + 1e-3).floor() as u32) % cell
 }
 
-/// What the window draws of the top bar and the tab area: the strip, the sidebar's top row, the
-/// tab area and each pane's slot.
 fn drawn(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
     let mut drawn: Vec<_> = rt
         .elements()
@@ -96,11 +82,6 @@ fn same(a: &[(String, [f32; 4])], b: &[(String, [f32; 4])]) -> bool {
         })
 }
 
-/// The window's top bar and the panes under it agree, to within the device pixel Rune snaps
-/// what it draws to: the strip and the sidebar's top row are the bar [`State::top_bar`] makes
-/// for the work column, the tab area starts under it, the tabs keep their 29 pt and 2 pt above
-/// and 1 below, and the model lays the panes out in the tab area drawn. Returns the bar's
-/// height.
 fn consistent(rt: &Runtime<State>) -> f32 {
     let scale = SCALE * rt.state.zoom();
     let near = |a: f32, b: f32| (a - b).abs() <= 1.0 / scale + 1e-3;
@@ -136,7 +117,6 @@ fn consistent(rt: &Runtime<State>) -> f32 {
 fn a_tab_area_nearly_a_row_short_takes_the_row_from_the_bar() {
     let (probe, _) = runtime(SIZE.1);
     let c = cell(&probe, SCALE);
-    // The right column's two panes and the 1 pt gap between them: 4 px short of 20 rows.
     let (rt, fake) = runtime(height(&probe, 20, 4, 1.0));
     let bar = consistent(&rt);
     assert!((bar - (BAR - 2.0)).abs() < 0.01, "lends 4 px, 2 pt: {bar}");
@@ -150,12 +130,10 @@ fn a_tab_area_nearly_a_row_short_takes_the_row_from_the_bar() {
     for (pane, address, rect, rows) in &panes {
         let left = leftover(rect.h, c, SCALE);
         if pane == "pn-1" {
-            // Beside the column, the full-height pane keeps its gap: 2 px.
             assert!(left <= 2, "{pane}: {left} px over its rows");
         } else {
             assert_eq!(left, 0, "{pane} is whole rows");
         }
-        // The core holds each terminal at that grid.
         let told = fake
             .sent_to(address)
             .into_iter()
@@ -171,7 +149,6 @@ fn a_tab_area_nearly_a_row_short_takes_the_row_from_the_bar() {
 fn a_tab_area_far_from_a_row_keeps_the_whole_bar() {
     let (probe, _) = runtime(SIZE.1);
     let c = cell(&probe, SCALE);
-    // More than the 6 pt the padding lends.
     let short = (LEND_MAX * SCALE) as u32 + 1;
     assert!(short < c / 2);
     let (rt, _) = runtime(height(&probe, 20, short, 1.0));
@@ -183,8 +160,6 @@ fn a_tab_area_far_from_a_row_keeps_the_whole_bar() {
     assert_eq!(leftover(top.2.h, c, SCALE), c - short, "rounds down");
 }
 
-/// `change` from a settled window: the first frame after it draws the bar and the panes as
-/// every later one does.
 fn lands_in_one_frame(
     what: &str,
     rt: &mut Runtime<State>,
@@ -223,8 +198,6 @@ fn a_resize_lends_and_takes_back_in_one_frame() {
 
 #[test]
 fn zooming_a_pane_lends_for_its_own_rows_in_one_frame() {
-    // Lending for the column's gap: zoomed, pn-2 fills the area with no gap, and the area is
-    // 2 px short of a row less, which the bar doesn't lend.
     let (probe, _) = runtime(SIZE.1);
     let c = cell(&probe, SCALE);
     let (mut rt, fake) = runtime(height(&probe, 20, 4, 1.0));
@@ -237,7 +210,6 @@ fn zooming_a_pane_lends_for_its_own_rows_in_one_frame() {
             .expect("pn-2")
     };
     let t2 = address(&rt);
-    // A click focuses pn-2, and the zoom keys zoom it.
     let r = element(&rt, "pane-pn-2").rect;
     rt.pointer_down(r[0] + 20.0, r[1] + r[3] - 10.0);
     rt.pointer_up(r[0] + 20.0, r[1] + r[3] - 10.0);
@@ -265,7 +237,6 @@ fn zooming_a_pane_lends_for_its_own_rows_in_one_frame() {
             "{left} px over its rows"
         );
     }
-    // The core heard the zoomed pane's grid once, at the bar it ends up under.
     let resizes: Vec<Out> = fake.sent_to(&t2)[sent..]
         .iter()
         .filter(|o| matches!(o, Out::Resize { .. }))
@@ -280,8 +251,6 @@ fn the_zoom_and_the_font_keep_the_bar_and_the_rows_in_step() {
     let (probe, _) = runtime(SIZE.1);
     let (mut rt, _) = runtime(height(&probe, 20, 4, 1.0));
     assert!(consistent(&rt) < BAR);
-    // Each zoom step and font size: the bar lends exactly what TopBar::over says for the window
-    // as it is, and the column's top pane is whole rows when it does.
     let check = |rt: &Runtime<State>| {
         let bar = consistent(rt);
         let scale = SCALE * rt.state.zoom();
@@ -331,7 +300,6 @@ fn press(rt: &mut Runtime<State>, key: &str, shift: bool) {
     });
 }
 
-/// The last `terminal.run` the app made.
 fn last_run(fake: &Fake) -> herdr_proto::methods::TerminalRun {
     fake.core()
         .calls
@@ -347,11 +315,8 @@ fn last_run(fake: &Fake) -> herdr_proto::methods::TerminalRun {
 #[test]
 fn a_new_terminal_starts_at_the_rows_its_tab_lends_for() {
     let (probe, _) = runtime(SIZE.1);
-    // The split tab's column, less its gap, is 13 px short of a row: more than the bar lends. A
-    // tab of one pane is 11 px short, which it lends.
     let (mut rt, fake) = runtime(height(&probe, 20, 13, 1.0));
     assert_eq!(consistent(&rt), BAR);
-    // A new tab of one pane lends the row; splitting it down puts the gap back, and it doesn't.
     for (what, key, shift, lends) in [
         ("a new tab", "t", false, true),
         ("a split down", "d", true, false),
@@ -380,7 +345,6 @@ fn a_new_terminal_starts_at_the_rows_its_tab_lends_for() {
             }),
             "{what}: it starts at the grid its pane holds"
         );
-        // So nothing resizes it to another grid once it shows.
         for told in fake.sent_to(&address) {
             if let Out::Resize { cols, rows } = told {
                 assert_eq!((cols, rows), (grid.columns, grid.rows), "{what}");

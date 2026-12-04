@@ -1,16 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The shared world as this screen sees it: each machine's layout from its [`Mirror`], and the
-//! core's terminal records. Everything here is shared with Herdr app and every other client; this
-//! screen's own choices (focus, zoom, the selected tab) are in [`crate::view`].
-//!
-//! Ids are qualified, as herdr-app holds them: `devbox/sp…` for another machine's, bare for this
-//! one's. Spaces are in machine order: this machine first, then the others by name; within a
-//! machine, the shared order (`herdr-core-protocol.md` §3 "The `herdr-app` document").
-
 use std::collections::BTreeMap;
 
 use herdr_proto::Terminal;
@@ -19,16 +6,12 @@ use herdr_shared::{Document, Mirror, Node, Space, Tab, machine_of};
 
 use crate::checkouts::Checkout;
 
-/// A machine: `None` is the core this screen is connected to.
 pub type MachineKey = Option<String>;
 
-/// One machine's layout.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Machine {
     pub mirror: Mirror,
-    /// What [`Mirror::shown`] returned last: the document with this screen's pending edits.
     shown: Option<Document>,
-    /// `machine.list`'s view of it. `None` for this machine.
     pub status: Option<MachineView>,
 }
 
@@ -41,12 +24,10 @@ impl Machine {
         }
     }
 
-    /// The layout as shown (`None` until read).
     pub fn shown(&self) -> Option<&Document> {
         self.shown.as_ref()
     }
 
-    /// Whether calls to it can work now: this machine always, another one while connected.
     pub fn reachable(&self) -> bool {
         self.status
             .as_ref()
@@ -58,16 +39,11 @@ impl Machine {
     }
 }
 
-/// Every machine's layout plus the terminal records.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
     machines: BTreeMap<MachineKey, Machine>,
     terminals: BTreeMap<String, Terminal>,
-    /// What git last said about each terminal's folder ([`crate::checkouts`]), where it is in a
-    /// checkout.
     checkouts: BTreeMap<String, Checkout>,
-    /// The core this screen is connected to (`hello.core`), and every machine `machine.list`
-    /// has, temporary ones too: what a record's `parent` may name a machine by.
     core: Option<CoreInfo>,
     every_machine: Vec<MachineView>,
 }
@@ -79,7 +55,6 @@ impl Default for World {
 }
 
 impl World {
-    /// This machine, nothing read yet.
     pub fn new() -> World {
         let mut machines = BTreeMap::new();
         machines.insert(None, Machine::new(None));
@@ -92,7 +67,6 @@ impl World {
         }
     }
 
-    /// The machines, this one first, then by name.
     pub fn machines(&self) -> impl Iterator<Item = (&MachineKey, &Machine)> {
         self.machines.iter()
     }
@@ -109,8 +83,6 @@ impl World {
         self.machines.iter_mut()
     }
 
-    /// Takes a `machine.list`: other machines appear and go (temporary ones are left out, as
-    /// herdr-app does). This machine always stays. Returns whether the set changed.
     pub(crate) fn set_machines(&mut self, list: &[MachineView]) -> bool {
         self.every_machine = list.to_vec();
         let wanted: BTreeMap<MachineKey, &MachineView> = list
@@ -131,16 +103,10 @@ impl World {
         before != self.machines.keys().cloned().collect::<Vec<_>>()
     }
 
-    /// The core this screen is connected to, from its `hello`.
     pub(crate) fn set_core(&mut self, core: CoreInfo) {
         self.core = Some(core);
     }
 
-    /// An address as this core names it. Another core's record may name a machine by that
-    /// core's host name or core id (`host-alpha/t4`, `alpha-id/t4`), or name this machine
-    /// itself: a prefix that is this core's id or name means a local `t4`; otherwise it maps
-    /// through `machine.list` by name, then id, then a host only one machine has
-    /// (`herdr-core-protocol.md` §5 "Parents and children"). Unknown prefixes stay as they are.
     pub fn normalize<'a>(&self, address: &'a str) -> std::borrow::Cow<'a, str> {
         use std::borrow::Cow;
         let Some((prefix, id)) = address.split_once('/') else {
@@ -169,17 +135,14 @@ impl World {
         }
     }
 
-    /// Whether a machine's layout has been read (`None`: this machine).
     pub fn loaded(&self, machine: Option<&str>) -> bool {
         self.machine(machine).is_some_and(|m| m.shown.is_some())
     }
 
-    /// Whether the machine an id belongs to has been read, so an id missing from it is gone.
     pub fn loaded_for(&self, id: &str) -> bool {
         self.loaded(machine_of(id))
     }
 
-    /// Every space, in order.
     pub fn spaces(&self) -> impl Iterator<Item = &Space> {
         self.machines
             .values()
@@ -191,7 +154,6 @@ impl World {
         self.doc_for(id)?.spaces.iter().find(|s| s.id == id)
     }
 
-    /// Every tab, in space order.
     pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
         self.spaces().flat_map(|s| s.tabs.iter())
     }
@@ -200,27 +162,22 @@ impl World {
         self.doc_for(id)?.tab(id)
     }
 
-    /// The space holding a tab, or a node inside one.
     pub fn space_of(&self, node: &str) -> Option<&Space> {
         self.doc_for(node)?.space_of(node)
     }
 
-    /// The tab holding a node (a pane or a container).
     pub fn tab_of(&self, node: &str) -> Option<&Tab> {
         self.doc_for(node)?.tab_of(node)
     }
 
-    /// The pane showing a terminal.
     pub fn pane_of(&self, address: &str) -> Option<String> {
         self.doc_for(address)?.pane_of(address)
     }
 
-    /// The terminal a pane shows.
     pub fn address_of(&self, pane: &str) -> Option<&str> {
         self.doc_for(pane)?.address_of(pane)
     }
 
-    /// A node by id, anywhere.
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.tab_of(id)?.root.find(id)
     }
@@ -245,7 +202,6 @@ impl World {
         self.terminals.get(address).is_some_and(Terminal::is_live)
     }
 
-    /// A live terminal whose program reports a status: an agent (herdr-app's `agents()`).
     pub fn is_agent(&self, address: &str) -> bool {
         self.terminals
             .get(address)
@@ -271,13 +227,10 @@ impl World {
         }
     }
 
-    /// The checkout a terminal's folder is in, as git last said; `None` outside one, or before
-    /// git said.
     pub fn checkout(&self, address: &str) -> Option<&Checkout> {
         self.checkouts.get(address)
     }
 
-    /// What git said about a terminal's folder: the checkout it is in, or `None` (not one).
     pub(crate) fn set_checkout(&mut self, address: &str, checkout: Option<Checkout>) {
         match checkout {
             Some(c) => self.checkouts.insert(address.to_owned(), c),
@@ -285,8 +238,6 @@ impl World {
         };
     }
 
-    /// The folder a new terminal beside this one starts in: its live folder, else its launch
-    /// folder.
     pub fn folder_of(&self, address: &str) -> Option<&str> {
         let t = self.terminals.get(address)?;
         t.foreground
@@ -296,9 +247,6 @@ impl World {
             .or_else(|| (!t.cwd.is_empty()).then_some(t.cwd.as_str()))
     }
 
-    /// What a space is called: its name, else its first terminal's checkout (a worktree's own
-    /// top), else that terminal's folder, else the space's own folder (`app:src/model.rs`
-    /// `space_name`). A checkout stands until git answers for a folder the terminal moved to.
     pub fn space_name(&self, space: &Space, home: &str) -> String {
         if !space.name.is_empty() {
             return space.name.clone();
@@ -320,7 +268,6 @@ impl World {
     }
 }
 
-/// Looking a tab up in one space.
 pub trait SpaceExt {
     fn tab(&self, id: &str) -> Option<&Tab>;
 }
@@ -331,8 +278,6 @@ impl SpaceExt for Space {
     }
 }
 
-/// What a tab is called: its name, else its place in its space (1, 2, …) (`app:src/model.rs`
-/// `tab_name`).
 pub fn tab_name(space: &Space, tab: &Tab) -> String {
     if !tab.name.is_empty() {
         return tab.name.clone();
@@ -340,8 +285,6 @@ pub fn tab_name(space: &Space, tab: &Tab) -> String {
     (space.tabs.iter().position(|t| t.id == tab.id).unwrap_or(0) + 1).to_string()
 }
 
-/// A folder as a name: its last part, `~` for the home folder (`app:src/model.rs`
-/// `folder_name`).
 pub fn folder_name(path: &str, home: &str) -> String {
     let full = path;
     let path = path.trim_end_matches(['/', '\\']);

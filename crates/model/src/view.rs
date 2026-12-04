@@ -1,20 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! This screen's own view of the shared world: the shown space, each space's selected tab, each
-//! tab's focused pane, focus history and zoom, settled tabs, recently closed spaces, seen
-//! attention and the tab jump list. None of it goes in the shared document (protocol rule 6):
-//! it is saved as JSON in herdr-frontend's home ([`View::to_json`]), like herdr-app's `view.json`
-//! (`app:src/mirror.rs` `View`).
-//!
-//! The view keeps ids, not copies, and falls back where an id is gone: the first space, the first
-//! tab, the first pane. [`View::reconcile`] forgets what a read layout no longer has, and leaves
-//! alone what belongs to a machine not read yet, so a slow machine's choices survive startup
-//! (`View::preserve_unloaded`). The jump list lives in memory only and starts empty
-//! (`feature-inventory.md` §4).
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use herdr_proto::StatusState;
@@ -23,31 +6,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::world::{SpaceExt, World};
 
-/// Focus history per tab: how many panes it remembers.
 pub const FOCUS_HISTORY: usize = 32;
-/// Recently closed spaces remembered.
 pub const RECENT_SPACES: usize = 20;
 
-/// How many recent palette commands are kept (the palette shows the first five).
 pub const PALETTE_RECENT: usize = 20;
 
-/// One tab's view.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub focused: Option<String>,
-    /// Panes focused before, most recent last: closing the focused pane goes back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub before: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zoomed: Option<String>,
-    /// Put away (ms since the epoch): out of the tab keys, still running.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settled: Option<u64>,
-    /// For a tab a program opened (a labeled terminal this screen placed in a new tab of the
-    /// shown space, or one that took focus with `herdr.focus_from`), the tab shown then: closing
-    /// it while shown goes back there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opener: Option<String>,
 }
@@ -58,34 +32,24 @@ impl TabView {
     }
 }
 
-/// A closed space, so opening it again doesn't ask for its name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recent {
     pub name: String,
     pub folder: String,
 }
 
-/// What this screen last knew about an agent's attention: the fallback when no client shares
-/// `herdr.seen`. Restored only while the agent still reports the same word.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenRecord {
     pub word: Option<StatusState>,
     pub seen: bool,
 }
 
-/// Ctrl+G O / Ctrl+G I over tabs, like Neovim's jump list without `jumpoptions=stack`
-/// (`cfg/mods/navigator-status/jump-list.js`): a tab joins once it was on screen for
-/// [`JumpList::DWELL`] seconds, a tab is in the list once, at its last place, and going somewhere
-/// new after jumping back drops nothing. Closed tabs are skipped.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JumpList {
     list: Vec<String>,
-    /// Where you are in the list: its length when past the end (not jumping).
     pos: usize,
-    /// The tab on screen, and since when.
     current: Option<String>,
     since: f64,
-    /// The tab a jump asked for, until it shows.
     pending: Option<String>,
 }
 
@@ -109,7 +73,6 @@ impl JumpList {
         }
     }
 
-    /// The tab on screen now (call after every change). `now` is the app clock in seconds.
     pub fn shown(&mut self, tab: Option<&str>, now: f64) {
         let Some(tab) = tab else { return };
         if self.current.as_deref() == Some(tab) {
@@ -118,7 +81,6 @@ impl JumpList {
         if self.pending.as_deref() == Some(tab) {
             self.pending = None;
         } else {
-            // You went there yourself: the tab you left is an entry if you stayed.
             self.pending = None;
             if let Some(current) = self.current.clone()
                 && now - self.since >= Self::DWELL
@@ -145,14 +107,10 @@ impl JumpList {
         None
     }
 
-    /// The tab Ctrl+G O shows, if any. `live`: whether a tab is still open.
     pub fn back(&mut self, live: impl Fn(&str) -> bool) -> Option<String> {
-        // Leaving the end: remember where you are, so Ctrl+G I comes back. Only when there is
-        // somewhere to go.
         if self.pos >= self.list.len()
             && let Some(current) = self.current.clone()
         {
-            // Closed tabs go first, so making room can't drop the one to go back to.
             self.list.retain(|t| live(t));
             if !self.list.iter().any(|t| *t != current) {
                 return None;
@@ -163,35 +121,20 @@ impl JumpList {
         self.jump(self.pos as isize - 1, -1, &live)
     }
 
-    /// The tab Ctrl+G I shows, if any.
     pub fn forward(&mut self, live: impl Fn(&str) -> bool) -> Option<String> {
         self.jump(self.pos as isize + 1, 1, &live)
     }
 }
 
-/// The layout's order and this screen's choices just before a change, so what replaces a
-/// closed space or tab can be picked from where it was.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Before {
-    /// Every space and its tabs, in order.
     pub spaces: Vec<(String, Vec<String>)>,
-    /// The space shown.
     pub active: Option<String>,
-    /// Each space's selected tab.
     pub selected: BTreeMap<String, String>,
-    /// The placed agents in the Agents list order, as `(address, tab)`.
     pub agents: Vec<(String, String)>,
-    /// Each tab a program opened, and the tab it was opened from ([`TabView::opener`]).
     pub openers: BTreeMap<String, String>,
-    /// The machines whose layouts were read (`None`: this one), so a tab that shows up in one of
-    /// them landed, rather than being read for the first time.
     pub loaded: BTreeSet<Option<String>>,
-    /// The terminals `herdr.close_to` names on the shown tab's terminals, qualified, in pane
-    /// order: where closing that tab goes (the model's record, so it holds after the terminals
-    /// carrying it went).
     pub close_to: Vec<String>,
-    /// Each terminal's `herdr.focus_from` label (`""` without one), so a change to it on a
-    /// terminal already known is a focus request.
     pub focus_from: BTreeMap<String, String>,
 }
 
@@ -230,27 +173,17 @@ impl Before {
     }
 }
 
-/// This screen's view.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct View {
-    /// The space shown.
     pub active: Option<String>,
-    /// Each space's selected tab.
     pub spaces: BTreeMap<String, String>,
     pub tabs: BTreeMap<String, TabView>,
-    /// Closed spaces, most recent first.
     pub recent: Vec<Recent>,
-    /// Attention per agent address, as last saved (see [`SeenRecord`]).
     pub seen: BTreeMap<String, SeenRecord>,
-    /// The palette's commands by name, most recent first ([`PALETTE_RECENT`] at most).
     pub palette: Vec<String>,
-    /// The machine whose review this screen showed last (`""` is this computer): where `cmd-r`
-    /// goes ([`crate::review`]). `None` until a review was shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<String>,
-    /// The space last shown on each machine (`""` is this computer): where a review starts on a
-    /// machine with none running.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub machine_spaces: BTreeMap<String, String>,
     #[serde(skip)]
@@ -258,7 +191,6 @@ pub struct View {
 }
 
 impl View {
-    /// Reads a saved view. Unknown fields are ignored, missing ones take their defaults.
     pub fn from_json(text: &str) -> Result<View, serde_json::Error> {
         serde_json::from_str(text)
     }
@@ -267,7 +199,6 @@ impl View {
         serde_json::to_string_pretty(self).expect("a view always serializes")
     }
 
-    /// The space shown: the chosen one, else the first.
     pub fn active_space<'w>(&self, world: &'w World) -> Option<&'w Space> {
         self.active
             .as_deref()
@@ -275,7 +206,6 @@ impl View {
             .or_else(|| world.spaces().next())
     }
 
-    /// A space's selected tab: the chosen one, else its first.
     pub fn selected_tab<'w>(&self, _world: &'w World, space: &'w Space) -> Option<&'w Tab> {
         self.spaces
             .get(&space.id)
@@ -283,12 +213,10 @@ impl View {
             .or_else(|| space.tabs.first())
     }
 
-    /// The tab on screen.
     pub fn shown_tab<'w>(&self, world: &'w World) -> Option<&'w Tab> {
         self.selected_tab(world, self.active_space(world)?)
     }
 
-    /// A tab's focused pane: the chosen one, else its first.
     pub fn focused_in(&self, tab: &Tab) -> Option<String> {
         self.tabs
             .get(&tab.id)
@@ -298,12 +226,10 @@ impl View {
             .or_else(|| tab.root.panes().first().map(|n| n.id.clone()))
     }
 
-    /// The focused pane of the tab on screen.
     pub fn focused(&self, world: &World) -> Option<String> {
         self.focused_in(self.shown_tab(world)?)
     }
 
-    /// The zoomed pane, while it's there and the tab has more than one pane.
     pub fn zoomed_in(&self, tab: &Tab) -> Option<String> {
         self.tabs
             .get(&tab.id)
@@ -313,7 +239,6 @@ impl View {
             .map(str::to_owned)
     }
 
-    /// What a tab draws: only the zoomed pane when one is zoomed.
     pub fn shown_root<'t>(&self, tab: &'t Tab) -> &'t Node {
         self.zoomed_in(tab)
             .and_then(|id| tab.root.find(&id))
@@ -324,8 +249,6 @@ impl View {
         self.tabs.get(tab).is_some_and(|v| v.settled.is_some())
     }
 
-    /// Focuses a pane of a tab and remembers the one it leaves. A zoomed tab shows the pane it
-    /// focuses, never a hidden one (`app:src/model.rs` `Tab::focus`).
     pub fn focus(&mut self, tab: &str, pane: &str) {
         let v = self.tabs.entry(tab.to_owned()).or_default();
         if v.zoomed.is_some() {
@@ -341,7 +264,6 @@ impl View {
         v.focused = Some(pane.to_owned());
     }
 
-    /// Selects a tab and shows its space. Shown again, a settled tab is back.
     pub fn select_tab(&mut self, world: &World, tab: &str) -> bool {
         let Some(space) = world.space_of(tab).filter(|s| s.tab(tab).is_some()) else {
             return false;
@@ -352,7 +274,6 @@ impl View {
         true
     }
 
-    /// Focuses a pane anywhere: shows its tab and space.
     pub fn focus_pane(&mut self, world: &World, pane: &str) -> bool {
         let Some(tab) = world
             .tab_of(pane)
@@ -361,7 +282,6 @@ impl View {
             return false;
         };
         let tab = tab.id.clone();
-        // Focus with the tab's real current focus as "the one it leaves".
         let current = world.tab(&tab).and_then(|t| self.focused_in(t));
         let v = self.tabs.entry(tab.clone()).or_default();
         if v.focused.is_none() {
@@ -371,8 +291,6 @@ impl View {
         self.select_tab(world, &tab)
     }
 
-    /// Zooms a pane, or unzooms it when it is the zoomed one. A one-pane tab doesn't zoom.
-    /// Zooming focuses the pane. Returns whether it is zoomed now.
     pub fn toggle_zoom(&mut self, world: &World, pane: &str) -> bool {
         let Some(tab) = world.tab_of(pane) else {
             return false;
@@ -400,7 +318,6 @@ impl View {
         self.tabs.entry(tab.to_owned()).or_default().settled = Some(now_ms);
     }
 
-    /// Remembers that a program opened `tab` from `opener` ([`TabView::opener`]).
     pub fn opened_from(&mut self, tab: &str, opener: &str) {
         self.tabs.entry(tab.to_owned()).or_default().opener = Some(opener.to_owned());
     }
@@ -411,14 +328,12 @@ impl View {
             .is_some_and(|v| v.settled.take().is_some())
     }
 
-    /// A command run from the palette, remembered first (`cfg/frame/palette/main.js` `go`).
     pub fn remember_command(&mut self, name: &str) {
         self.palette.retain(|n| n != name);
         self.palette.insert(0, name.to_owned());
         self.palette.truncate(PALETTE_RECENT);
     }
 
-    /// A closed space, remembered first.
     pub fn remember_closed(&mut self, name: &str, folder: &str) {
         self.recent.retain(|r| r.name != name);
         self.recent.insert(
@@ -431,14 +346,8 @@ impl View {
         self.recent.truncate(RECENT_SPACES);
     }
 
-    /// After the layout changed: forget what read layouts no longer have, move focus off panes
-    /// that went (back to the one focused before), end zooms of one-pane tabs, and replace a
-    /// closed space or tab from where it was in `before` (the one that slides into its place, or
-    /// the last; for a shown space gone without having been in `before`, what showed before, else
-    /// the first). Ids of machines not read yet are kept as they are.
     pub fn reconcile(&mut self, world: &World, before: &Before) {
         let gone = |id: &str, exists: bool| !exists && world.loaded_for(id);
-        // Tabs.
         self.tabs.retain(|id, _| !gone(id, world.tab(id).is_some()));
         for (id, v) in self.tabs.iter_mut() {
             let Some(tab) = world.tab(id) else { continue };
@@ -458,7 +367,6 @@ impl View {
             }
         }
         self.tabs.retain(|_, v| !v.is_empty());
-        // Each space's selected tab.
         self.spaces
             .retain(|id, _| !gone(id, world.space(id).is_some()));
         for (space_id, tabs) in &before.spaces {
@@ -471,7 +379,6 @@ impl View {
             if space.tab(selected).is_some() {
                 continue;
             }
-            // The tab that slides into the slot, or the last one.
             let at = tabs.iter().position(|t| t == selected).unwrap_or(0);
             let next = tabs[at + 1..]
                 .iter()
@@ -488,7 +395,6 @@ impl View {
             .retain(|space, tab| world.space(space).is_none_or(|s| s.tab(tab).is_some()));
         self.machine_spaces
             .retain(|_, id| !gone(id, world.space(id).is_some()));
-        // The space shown.
         if let Some(active) = self.active.clone()
             && gone(&active, world.space(&active).is_some())
         {
@@ -507,10 +413,7 @@ impl View {
                         })
                 })
                 .map(|id| (*id).clone())
-                // A saved space whose machine wasn't read yet, gone once it is: keep what showed
-                // meanwhile (`app:src/mirror.rs` `View::apply_machine`).
                 .or_else(|| before.active.clone().filter(|id| world.space(id).is_some()))
-                // A saved space gone at startup: the first, as herdr-app's `View::apply` does.
                 .or_else(|| world.spaces().next().map(|s| s.id.clone()));
         }
     }
@@ -525,7 +428,6 @@ mod tests {
         move |t: &str| tabs.iter().any(|x| x == t)
     }
 
-    /// Shows tabs one after another, each for `dwell` seconds.
     fn visit(j: &mut JumpList, tabs: &[&str], now: &mut f64) {
         for tab in tabs {
             j.shown(Some(tab), *now);
@@ -566,7 +468,6 @@ mod tests {
         assert_eq!(j.forward(&all).as_deref(), Some("d"));
         j.shown(Some("d"), now);
         assert_eq!(j.forward(&all), None);
-        // b closes: back from d skips it.
         let no_b = live(&["a", "c", "d"]);
         assert_eq!(j.back(&no_b).as_deref(), Some("c"));
         j.shown(Some("c"), now);

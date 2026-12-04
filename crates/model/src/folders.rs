@@ -1,37 +1,18 @@
-//! The new-space folder picker (`cmd-n`, `ctrl-g ctrl-s`; Eli's `new-space` mod,
-//! `feature-inventory.md` §11): the folders a new space can start in, and how a typed filter ranks
-//! them. A port of `cfg/mods/new-space/folders.js`; its tests follow
-//! `dot/tests/herdr-app-new-space.mjs`.
-//!
-//! The folders, best first: the focused terminal's ("here", so Enter right away starts where you
-//! are, as plain `space.new` does), then `zoxide query -l` in frecency order, then the `repos`
-//! config's paths ("repo") zoxide hasn't seen. Nothing is walked, so the list is there at once.
-//! [`crate::Model`] asks the space's machine for zoxide's list, the repos config and (on another
-//! machine) `$HOME` when the popup opens ([`NewSpace`]).
-
 use serde_json::Value;
 
-/// How long each of the picker's lookups may take, in seconds (the mod's 5 s).
 pub const LOOKUP_TIMEOUT: f64 = 5.0;
 
-/// The repos config, as the picker reads it on the space's machine.
 pub const REPOS_CONFIG: &str = r#"cat "${XDG_CONFIG_HOME:-$HOME/.config}/repos/config.json""#;
 
-/// Where a folder came from: its tag in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// The focused terminal's folder: "here".
     Here,
-    /// zoxide's list: no tag.
     Zoxide,
-    /// The repos config: "repo".
     Repo,
-    /// A typed `/…`, `~` or `~/…` path: "path".
     Typed,
 }
 
 impl Source {
-    /// The tag the row shows.
     pub fn tag(self) -> Option<&'static str> {
         match self {
             Source::Here => Some("here"),
@@ -42,7 +23,6 @@ impl Source {
     }
 }
 
-/// One folder a new space can start in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Folder {
     pub path: String,
@@ -50,7 +30,6 @@ pub struct Folder {
 }
 
 impl Folder {
-    /// The row's two parts: the folder's name and its parent, both as shown (`~` for home).
     pub fn parts(&self, home: Option<&str>) -> (String, String) {
         let shown = display_path(&self.path, home);
         match shown.rfind('/') {
@@ -62,19 +41,14 @@ impl Folder {
     }
 }
 
-/// One of the picker's lookups on the space's machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lookup {
-    /// `$HOME` on another machine.
     Home,
-    /// `zoxide query -l`.
     Zoxide,
-    /// The repos config.
     Repos,
 }
 
 impl Lookup {
-    /// What runs for it.
     pub fn argv(self) -> Vec<String> {
         let words: &[&str] = match self {
             Lookup::Home => &["sh", "-c", r#"printf %s "$HOME""#],
@@ -85,20 +59,14 @@ impl Lookup {
     }
 }
 
-/// The open picker: the machine its space goes on, where you are, and what its lookups said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewSpace {
-    /// Which opening this is, so a late answer for an earlier one is dropped.
     pub opening: u64,
-    /// The shown space's machine (`None`: this computer). The space is made there.
     pub machine: Option<String>,
-    /// The focused terminal's folder.
     pub focused: Option<String>,
-    /// The machine's home, for `~`: this computer's at once; another machine's once it answers.
     pub home: Option<String>,
     pub zoxide: Option<String>,
     pub repos: Option<String>,
-    /// Lookups not answered yet. While any is, the list says "Loading folders…".
     pub waiting: Vec<Lookup>,
 }
 
@@ -107,7 +75,6 @@ impl NewSpace {
         !self.waiting.is_empty()
     }
 
-    /// A lookup answered: its output, or `""` when it failed (as the mod's `output`).
     pub fn answered(&mut self, lookup: Lookup, output: String) {
         let Some(at) = self.waiting.iter().position(|l| *l == lookup) else {
             return;
@@ -124,7 +91,6 @@ impl NewSpace {
         }
     }
 
-    /// The folders gathered so far: only where you are until the lookups are all in.
     pub fn folders(&self) -> Vec<Folder> {
         if self.loading() {
             return gather(self.focused.as_deref(), None, &[]);
@@ -133,7 +99,6 @@ impl NewSpace {
         gather(self.focused.as_deref(), self.zoxide.as_deref(), &repos)
     }
 
-    /// The rows for `query`: a typed path first (`path`), then the matching folders, best first.
     pub fn rows(&self, query: &str) -> Vec<Folder> {
         let home = self.home.as_deref();
         let ranked = rank(query, self.folders(), home);
@@ -149,8 +114,6 @@ impl NewSpace {
     }
 }
 
-/// The folders, best first: `focused`, then zoxide's lines, then `repos` (`gatherFolders`). Each
-/// once, trailing slashes trimmed.
 pub fn gather(focused: Option<&str>, zoxide: Option<&str>, repos: &[String]) -> Vec<Folder> {
     let mut out: Vec<Folder> = Vec::new();
     let mut add = |path: &str, source: Source| {
@@ -175,7 +138,6 @@ pub fn gather(focused: Option<&str>, zoxide: Option<&str>, repos: &[String]) -> 
     out
 }
 
-/// The paths in a repos `config.json` (`{repos: [{path}]}`); none when it is unreadable.
 pub fn repos_paths(config: &str) -> Vec<String> {
     let Ok(value) = serde_json::from_str::<Value>(config) else {
         return Vec::new();
@@ -189,7 +151,6 @@ pub fn repos_paths(config: &str) -> Vec<String> {
     }
 }
 
-/// `path` with home as `~`.
 pub fn display_path(path: &str, home: Option<&str>) -> String {
     match home {
         Some(home) if !home.is_empty() => match path.strip_prefix(home) {
@@ -200,8 +161,6 @@ pub fn display_path(path: &str, home: Option<&str>) -> String {
     }
 }
 
-/// A typed path (`/…`, `~`, `~/…`) as a folder, so any folder stays reachable (`typedFolder`).
-/// `~` needs the machine's home.
 pub fn typed_folder(query: &str, home: Option<&str>) -> Option<String> {
     let q = query.trim();
     if q.starts_with('/') {
@@ -216,9 +175,6 @@ pub fn typed_folder(query: &str, home: Option<&str>) -> Option<String> {
     (q == "~" || q.starts_with("~/")).then(|| trim_slash(&format!("{home}{}", &q[1..])))
 }
 
-/// fzf-like (`rankFolders`): every space-separated term must match somewhere in the shown path,
-/// in any order, a term's letters in order. A term inside the last segment beats one elsewhere,
-/// a segment start beats mid-word, shorter names win, and ties keep the gathered order.
 pub fn rank(query: &str, folders: Vec<Folder>, home: Option<&str>) -> Vec<Folder> {
     let query = query.trim().to_lowercase();
     let terms: Vec<&str> = query.split_whitespace().collect();
@@ -237,13 +193,10 @@ pub fn rank(query: &str, folders: Vec<Folder>, home: Option<&str>) -> Vec<Folder
     scored.into_iter().map(|(_, _, f)| f).collect()
 }
 
-/// One term's score in a lowercased shown path, `None` when it doesn't match (`scoreTerm`).
-/// Positions and lengths count UTF-16 units, as the mod's do.
 fn score_term(term: &str, path: &str) -> Option<f64> {
     let units = |s: &str| s.encode_utf16().count();
     let base = &path[path.rfind('/').map_or(0, |i| i + 1)..];
     if let Some(at) = base.find(term) {
-        // Shorter names win: "repos" over "repos-clean-index-keeps-focus".
         let start = if at == 0 { 200.0 } else { 0.0 };
         let whole = if units(base) == units(term) {
             300.0
@@ -260,7 +213,6 @@ fn score_term(term: &str, path: &str) -> Option<f64> {
         };
         return Some(500.0 + start - units(path) as f64 / 100.0);
     }
-    // In-order letters: reward runs and segment starts.
     let chars: Vec<char> = path.chars().collect();
     let mut score = 0.0;
     let mut at: Option<usize> = None;
@@ -280,7 +232,6 @@ fn score_term(term: &str, path: &str) -> Option<f64> {
     Some(score)
 }
 
-/// Trailing slashes go, but `/` stays `/` (`trimSlash`).
 fn trim_slash(path: &str) -> String {
     if path.chars().count() > 1 {
         path.trim_end_matches('/').to_owned()
@@ -465,7 +416,6 @@ mod tests {
             ["/Users/eli/code/api"],
             "listed once, as typed"
         );
-        // Another machine's `~` waits for its home.
         ns.home = None;
         assert!(typed_folder("~", ns.home.as_deref()).is_none());
         ns.waiting = vec![Lookup::Home];

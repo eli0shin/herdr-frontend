@@ -1,11 +1,5 @@
 name: version check
 
-# The version PR's only check (docs/release.md "The flow"). That PR changes no code: it bumps
-# package.json, Cargo.toml and Cargo.lock, writes CHANGELOG.md and deletes the changesets, so it
-# needs none of ci.yml's builds and tests, only that the three files carry one version.
-# version.yml starts this on `changeset-release/main` after it updates the branch: a push made
-# with GITHUB_TOKEN starts no workflow, but a dispatch does, and the run's check lands on the
-# version PR's head commit.
 on:
   workflow_dispatch:
 
@@ -24,5 +18,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: scripts/sync-version --check
-        # package.json, Cargo.toml and Cargo.lock carry package.json's version.
         run: scripts/sync-version --check

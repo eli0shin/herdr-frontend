@@ -13,21 +13,13 @@ herdr-frontend = { path = "../app" }
 rune = { workspace = true }
 serde_json = "1.0.154"
 
-# The UIKit host (`src/host/`): the app, its scene and window, the Metal view Rune draws into, the
-# display link, touches, the keyboards and the clipboard. Only on iOS; the versions Rune's tree uses.
 [target.'cfg(target_os = "ios")'.dependencies]
-# The completion handlers that read the clipboard's items (`src/host/send.rs`). The version
-# objc2-ui-kit already uses.
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSIndexPath", "NSItemProvider", "NSNotification", "NSObject", "NSProgress", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSValue"] }
-# Whether a hardware keyboard is connected, and its connects and disconnects, for the key bar
-# (`GCKeyboard`). The objc2 version the other framework crates here use.
 objc2-game-controller = { version = "0.3.2", default-features = false, features = ["std", "GCKeyboard"] }
-# Photos' picker for the key bar's share (`src/host/share.rs`): its configuration and results. The
-# objc2 version the other framework crates here use.
 objc2-photos-ui = { version = "0.3.2", default-features = false, features = ["std", "PHPicker"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-metal", "CADisplayLink", "CALayer", "CAFrameRateRange", "CAMetalLayer"] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [

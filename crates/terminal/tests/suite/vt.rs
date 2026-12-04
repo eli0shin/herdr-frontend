@@ -1,6 +1,3 @@
-//! A [`Vt`] driven directly: replies, effects, render holds, scrollback, colors and the input
-//! encoders.
-
 use std::time::{Duration, Instant};
 
 use ghostty_vt_sys::{
@@ -35,7 +32,6 @@ fn answers_queries_from_its_config() {
         color_scheme: Some(ColorScheme::Dark),
         ..config()
     });
-    // Colors, pixel and cell sizes, grid size, color scheme, cursor position.
     vt.write(b"\x1b]11;?\x07\x1b]10;?\x1b\\\x1b[14t\x1b[16t\x1b[18t\x1b[?996n\x1b[3;5H\x1b[6n");
     assert_eq!(
         replies(&mut vt),
@@ -55,7 +51,6 @@ fn answers_queries_from_its_config() {
 
 #[test]
 fn leaves_queries_it_cannot_answer_unanswered() {
-    // No pixel size before the metrics are known, no theme background, no color scheme.
     let mut vt = Vt::new(&Config::default());
     vt.write(b"\x1b[14t\x1b[16t\x1b]11;?\x07\x1b[?996n");
     assert_eq!(replies(&mut vt), "");
@@ -66,7 +61,6 @@ fn reports_its_size_under_mode_2048() {
     let mut vt = Vt::new(&config());
     vt.write(b"\x1b[?2048h");
     assert_eq!(replies(&mut vt), "\x1b[48;24;80;528;800t");
-    // The report's pixels are rows and columns of the whole-pixel cell.
     vt.resize(100, 30, 21, 45);
     assert_eq!(replies(&mut vt), "\x1b[48;30;100;1350;2100t");
     let s = vt.snapshot();
@@ -109,13 +103,11 @@ fn says_when_the_program_turns_size_reports_on() {
     vt.write(b"\x1b[?2048h");
     assert_eq!(replies(&mut vt), "\x1b[48;24;80;528;800t");
     assert_eq!(vt.take_events(), [Event::SizeReportsOn]);
-    // Output while it's on, a resize, or a report sent again, isn't.
     vt.write(b"hello\x1b[18t");
     vt.resize(100, 30, 21, 45);
     vt.report_size();
     replies(&mut vt);
     assert_eq!(vt.take_events(), []);
-    // Turning it on again while it's on answers again, so it says so again.
     vt.write(b"\x1b[?2048h");
     assert_eq!(replies(&mut vt), "\x1b[48;30;100;1350;2100t");
     assert_eq!(vt.take_events(), [Event::SizeReportsOn]);
@@ -124,7 +116,6 @@ fn says_when_the_program_turns_size_reports_on() {
     vt.write(b"\x1b[?2048h\x1b[?2048l");
     assert_eq!(vt.take_events(), [], "it ended off");
 
-    // Before the cell is known there's no report to send, but the program turned it on.
     let mut vt = Vt::new(&Config::default());
     vt.write(b"\x1b[?2048h");
     assert_eq!(replies(&mut vt), "");
@@ -157,7 +148,6 @@ fn turns_effects_into_events() {
             },
             Event::Progress(Progress::Set(50)),
             Event::Progress(Progress::Remove),
-            // A full reset (RIS) clears the progress report too.
             Event::Progress(Progress::Remove),
             Event::Reset,
         ]
@@ -188,11 +178,7 @@ fn clipboard_writes_can_be_denied() {
 
 #[test]
 fn program_resume_reports_are_left_to_the_core() {
-    // OSC 7577 (`docs/research/osc-7577.md`): herdr-core checks the report against the token it
-    // gave the terminal and keeps the command. The viewer has no token, so it draws nothing,
-    // answers nothing and raises nothing, whichever terminator the program uses.
     let mut vt = Vt::new(&config());
-    // The spec's example: `nvim -S /home/user/.local/state/nvim/sessions/8f2c1d.vim`.
     let set = "pid=74877:time=1795543200:argv=bnZpbQ==,LVM=,L2hvbWUvdXNlci8ubG9jYWwvc3RhdGUvbnZpbS9zZXNzaW9ucy84ZjJjMWQudmlt:mac=9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b";
     let clear = "pid=74877:time=1795543200:clear=1:mac=0000000000000000000000000000000000000000000000000000000000000000";
     vt.write(format!("a\x1b]7577;{set}\x1b\\b\x1b]7577;{clear}\x07c").as_bytes());
@@ -201,7 +187,6 @@ fn program_resume_reports_are_left_to_the_core() {
     assert_eq!(replies(&mut vt), "");
 }
 
-/// Standard base64 with padding, for OSC 52 payloads.
 fn base64(data: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -223,7 +208,6 @@ fn base64(data: &[u8]) -> String {
 
 #[test]
 fn clipboard_writes_are_capped() {
-    // Herdr app's limit: exactly 1 MiB of text goes through, one byte more is refused whole.
     let limit = Config::default().clipboard_max_bytes;
     assert_eq!(limit, 1 << 20);
     let mut vt = Vt::new(&config());
@@ -244,7 +228,6 @@ fn clipboard_writes_are_capped() {
     assert_eq!(vt.take_events(), []);
     assert_eq!(replies(&mut vt), "");
 
-    // Writes under the limit still go through afterwards.
     vt.write(&osc52(b"ok"));
     assert_eq!(
         vt.take_events(),
@@ -261,7 +244,6 @@ fn a_render_hold_shows_the_frame_from_when_it_began() {
     vt.write(b"before");
     assert_eq!(vt.snapshot().line(0), "before");
 
-    // The program begins a synchronized update and starts redrawing.
     vt.write(b"\x1b[?2026h\r\x1b[Kduring");
     assert!(vt.hold_started().is_some());
     assert!(
@@ -276,7 +258,6 @@ fn a_render_hold_shows_the_frame_from_when_it_began() {
     assert!(!vt.can_show());
     assert_eq!(vt.snapshot().line(0), "before");
 
-    // It ends the update: the whole redraw shows at once.
     vt.write(b"\x1b[?2026l");
     assert!(vt.can_show());
     let done = vt.snapshot();
@@ -303,7 +284,6 @@ fn a_render_hold_expires() {
     let s = vt.snapshot();
     assert_eq!(s.line(0), "stuck");
     assert!(!s.modes.held);
-    // The program sees the mode as off.
     vt.write(b"\x1b[?2026$p");
     assert_eq!(replies(&mut vt), "\x1b[?2026;2$y");
     assert!(!vt.expire_hold(Instant::now() + Duration::from_secs(5)));
@@ -360,7 +340,6 @@ fn scrollback_can_be_turned_off() {
 
 #[test]
 fn scrollback_limits_prune_old_history() {
-    // Pruning works in whole pages, so the limit is approximate in both directions.
     let mut vt = Vt::new(&Config {
         scrollback: Scrollback {
             max_lines: Some(1_000),
@@ -393,7 +372,6 @@ fn themes_set_the_default_colors() {
     assert_eq!(s.screen[0].cells[0].fg, Some(Rgb::new(0xaa, 0, 0)));
     let built_in = s.colors.palette[2];
 
-    // A new theme rebuilds every row, and colors the program set itself (OSC 4) still win.
     vt.write(b"\x1b]4;2;rgb:00/bb/00\x07");
     vt.set_theme(&Theme {
         palette: vec![(1, Rgb::new(0xcc, 0, 0)), (2, Rgb::new(0, 0x11, 0))],
@@ -405,7 +383,6 @@ fn themes_set_the_default_colors() {
     assert_eq!(s.colors.palette[2], Rgb::new(0, 0xbb, 0));
     assert_ne!(s.colors.palette[2], built_in);
 
-    // Back to the library's defaults.
     vt.set_theme(&Theme::default());
     vt.write(b"\x1b]104\x07");
     let s = vt.snapshot();
@@ -418,7 +395,6 @@ fn keys_encode_for_the_programs_modes() {
     let mut vt = Vt::new(&config());
     let up = KeyEvent::press(GHOSTTY_KEY_ARROW_UP, Mods::NONE);
     assert_eq!(vt.encode_key(&up), b"\x1b[A");
-    // Application cursor keys (DECCKM).
     vt.write(b"\x1b[?1h");
     assert_eq!(vt.encode_key(&up), b"\x1bOA");
 
@@ -429,8 +405,6 @@ fn keys_encode_for_the_programs_modes() {
     };
     assert_eq!(vt.encode_key(&ctrl_c), b"\x03");
 
-    // Under the kitty keyboard protocol, Esc is unambiguous, and the Shift the layout used to
-    // type `:` is consumed, so the program sees `:` rather than shift+;.
     vt.write(b"\x1b[>1u");
     assert_eq!(vt.modes().kitty_keyboard, 1);
     assert_eq!(
@@ -454,7 +428,6 @@ fn keys_encode_for_the_programs_modes() {
 #[test]
 fn the_mouse_encodes_only_while_tracked() {
     let mut vt = Vt::new(&config());
-    // Column 3, row 3 of a 10x22 cell grid.
     let click = MouseEvent {
         action: MouseAction::Press,
         button: Some(MouseButton::Left),
@@ -509,7 +482,6 @@ fn pastes_follow_bracketed_paste_and_refuse_unsafe_text() {
         vt.paste("ls\nrm", false),
         Ok(b"\x1b[200~ls\nrm\x1b[201~".to_vec())
     );
-    // A paste never mixes with replies waiting to go out.
     vt.write(b"\x1b[5n");
     assert_eq!(vt.paste("x", false), Ok(b"\x1b[200~x\x1b[201~".to_vec()));
     assert_eq!(replies(&mut vt), "\x1b[0n");
@@ -521,13 +493,10 @@ fn focus_encodes_as_csi_i_and_o() {
     assert_eq!(encode_focus(Focus::Lost), b"\x1b[O");
 }
 
-/// A pixel in the left half of a cell in `config()`'s 10x22 cells. Ghostty takes a cell into a
-/// selection when the pointer crosses its middle, so presses go here...
 fn at(col: u16, row: u16) -> (f32, f32) {
     (f32::from(col) * 10.0 + 2.0, f32::from(row) * 22.0 + 11.0)
 }
 
-/// ...and drags that end on a cell go past its middle.
 fn past(col: u16, row: u16) -> (f32, f32) {
     (f32::from(col) * 10.0 + 8.0, f32::from(row) * 22.0 + 11.0)
 }
@@ -552,7 +521,6 @@ fn dragging_selects_cells_and_a_click_clears_them() {
     let s = vt.snapshot();
     assert_eq!(s.screen[0].selection, Some((0, 4)), "the frame shows it");
 
-    // Across rows, the way text flows.
     select(&mut vt, SelectAction::Press, at(6, 0), 1);
     select(&mut vt, SelectAction::Drag, past(5, 1), 1);
     select(&mut vt, SelectAction::Release, past(5, 1), 1);
@@ -622,7 +590,6 @@ fn a_drag_held_past_the_top_scrolls_back_and_keeps_selecting() {
     let text = vt.selection_text().expect("still selecting");
     assert!(text.starts_with("line 15\nline 16"), "{text:?}");
 
-    // Back inside, the ticks stop; letting go keeps the selection.
     select(&mut vt, SelectAction::Drag, past(3, 1), 1);
     assert_eq!(vt.autoscroll_deadline(), None);
     select(&mut vt, SelectAction::Release, at(3, 1), 1);
@@ -635,13 +602,11 @@ fn find_counts_hits_in_the_scrollback_and_marks_those_on_screen() {
     vt.write(&lines(100));
     vt.find("line 9");
     let s = vt.snapshot();
-    // line 9 and line 90 to 99.
     let found = s.find.expect("searching");
     assert_eq!(
         (found.total, found.selected, found.complete),
         (11, None, true)
     );
-    // On screen (lines 78 to 100): 90 to 99, matched on their first six columns.
     let marked: Vec<String> = s
         .screen
         .iter()
@@ -654,7 +619,6 @@ fn find_counts_hits_in_the_scrollback_and_marks_those_on_screen() {
     assert_eq!(first.matches.len(), 1);
     assert_eq!((first.matches[0].start, first.matches[0].end), (0, 5));
 
-    // Next goes up from the bottom; the selected hit is marked.
     assert!(vt.find_next(false));
     let s = vt.snapshot();
     assert_eq!(s.find.unwrap().selected, Some(0));
@@ -666,7 +630,6 @@ fn find_counts_hits_in_the_scrollback_and_marks_those_on_screen() {
         .collect();
     assert_eq!(selected, ["line 99"]);
 
-    // Back from the newest wraps to the oldest, line 9, and scrolls to it.
     assert!(vt.find_next(true));
     let s = vt.snapshot();
     assert_eq!(s.find.unwrap().selected, Some(10));
@@ -677,12 +640,10 @@ fn find_counts_hits_in_the_scrollback_and_marks_those_on_screen() {
             .any(|r| r.text().trim_end() == "line 9" && r.matches.iter().any(|m| m.selected))
     );
 
-    // New output is searched too.
     vt.scroll(Scroll::Bottom);
     vt.write(b"line 9 again\r\n");
     assert_eq!(vt.snapshot().find.unwrap().total, 12);
 
-    // An empty query stops it.
     vt.find("");
     let s = vt.snapshot();
     assert_eq!(s.find, None);
@@ -697,7 +658,6 @@ fn links_are_urls_paths_and_hyperlinks_under_a_cell() {
         ..config()
     });
     vt.write(b"see https://a.com ok\r\n");
-    // A path that wraps onto the next row, and an OSC 8 hyperlink.
     vt.write(b"at ./src/vt/link.rs:42\r\n\x1b]8;;https://b.org/x\x1b\\click\x1b]8;;\x1b\\ me");
     vt.snapshot();
     let link = vt.link_at_cell(6, 0).expect("the url");
@@ -745,7 +705,6 @@ fn links_are_urls_paths_and_hyperlinks_under_a_cell() {
         }]
     );
 
-    // The snapshot finds the same text links, and leaves the hyperlink (its URI is the worker's).
     let s = vt.snapshot();
     assert_eq!(
         s.found_link(6, 0).map(|l| l.target).as_deref(),
@@ -758,15 +717,12 @@ fn links_are_urls_paths_and_hyperlinks_under_a_cell() {
     assert_eq!(s.found_link(2, 3), None);
     assert!(s.screen[3].cells[2].hyperlink);
 
-    // Hovering underlines it; leaving takes the underline away.
     assert!(vt.hover(Some((25.0, 3.0 * 22.0 + 5.0)), None));
     assert_eq!(vt.snapshot().link, link.spans);
     assert!(vt.hover(None, None));
     assert!(vt.snapshot().link.is_empty());
 }
 
-/// A word the caller found to be a live terminal's address is underlined as a link is, ahead of
-/// a link, for as long as it's the word under the pointer.
 #[test]
 fn a_hovered_terminal_address_is_underlined_before_a_link() {
     let mut vt = Vt::new(&Config {
@@ -787,7 +743,6 @@ fn a_hovered_terminal_address_is_underlined_before_a_link() {
         }],
         "the word, not its dot"
     );
-    // `devbox.lan/t3` reads as a path too: the address wins, across the wrap.
     assert_eq!(
         vt.link_at_cell(1, 1).map(|l| l.target).as_deref(),
         Some("devbox.lan/t3:4"),
@@ -809,11 +764,8 @@ fn a_hovered_terminal_address_is_underlined_before_a_link() {
             }
         ]
     );
-    // Without the address it's the link, if there is one; a word that isn't the one named
-    // isn't underlined.
     vt.hover(at(5.0, 0.0), Some("t9".into()));
     assert!(vt.snapshot().link.is_empty());
-    // Output that moves another word under the pointer takes the underline away.
     vt.hover(at(5.0, 0.0), Some("t12".into()));
     assert!(!vt.snapshot().link.is_empty());
     vt.write(b"\x1b[Hran t13");
@@ -849,7 +801,6 @@ fn a_snapshot_carries_the_rows_around_the_viewport() {
     assert_eq!(s.above.len(), usize::from(terminal::OVERSCAN));
     assert_eq!(s.above.last().map(|r| text(r)), Some("line 77".into()));
     assert!(s.below.is_empty(), "nothing below the bottom");
-    // The cursor is still counted from the viewport's top.
     assert_eq!(s.cursor.position, Some((0, 23)));
 
     vt.scroll(Scroll::Delta(-30));
@@ -867,12 +818,10 @@ fn a_snapshot_carries_the_rows_around_the_viewport() {
 fn scrolling_by_rows_leaves_part_of_a_row_in_view() {
     let mut vt = Vt::new(&config());
     vt.write(&lines(100));
-    // A row and a quarter up: the viewport moves one row and sits a quarter of one lower.
     vt.scroll_rows(1.25, 1);
     let s = vt.snapshot();
     assert_eq!((s.scrollbar.offset, s.nudge, s.scrolled), (76, 0.25, 1));
     assert_eq!(s.line(0), "line 77");
-    // Back down a quarter is on a row again; down past the bottom stops there, on its rows.
     vt.scroll_rows(-0.25, 2);
     let s = vt.snapshot();
     assert_eq!((s.scrollbar.offset, s.nudge), (76, 0.0));
@@ -880,17 +829,14 @@ fn scrolling_by_rows_leaves_part_of_a_row_in_view() {
     let s = vt.snapshot();
     assert_eq!((s.scrollbar.offset, s.nudge, s.scrolled), (77, 0.0, 3));
     assert!(s.scrollbar.at_bottom);
-    // A sum a float can't hit exactly still lands on its row.
     for seq in 4..14 {
         vt.scroll_rows(0.1, seq);
     }
     let s = vt.snapshot();
     assert_eq!((s.scrollbar.offset, s.nudge), (76, 0.0));
-    // At the top there's no row above to show part of.
     vt.scroll(Scroll::Top);
     vt.scroll_rows(0.5, 14);
     assert_eq!(vt.snapshot().nudge, 0.0);
-    // Any other scroll drops the part row; so does output that moves the viewport.
     vt.scroll(Scroll::Row(40));
     vt.scroll_rows(0.5, 15);
     assert_eq!(vt.snapshot().nudge, 0.5);
@@ -899,7 +845,6 @@ fn scrolling_by_rows_leaves_part_of_a_row_in_view() {
     vt.scroll(Scroll::Bottom);
     vt.scroll_rows(0.5, 16);
     assert_eq!(vt.snapshot().nudge, 0.5, "half a row up from the bottom");
-    // Output the bottom follows keeps it, so a slow scroll still leaves a streaming bottom.
     vt.write(b"more\r\n");
     let s = vt.snapshot();
     assert!(s.scrollbar.at_bottom);
@@ -912,8 +857,6 @@ fn scrolling_by_rows_leaves_part_of_a_row_in_view() {
     assert!((s.nudge - 0.1).abs() < 1e-4, "{}", s.nudge);
 }
 
-/// A frame a program holds (synchronized output) shows the rows from when the hold began, so
-/// it reports the smooth scroll and part row of then; the scrolls since show when it ends.
 #[test]
 fn a_held_frame_reports_the_scroll_it_shows() {
     let mut vt = Vt::new(&config());

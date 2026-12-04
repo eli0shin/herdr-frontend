@@ -1,13 +1,7 @@
-//! Where each [`Motion`] goes, as Vim's `normal.c` and `textobject.c` move: words by Vim's
-//! character classes (`fwd_word`, `bck_word`, `end_word`, `bckend_word`), paragraphs by empty
-//! lines (`findpar`), `%` by bracket nesting, and the view keys by rows.
-
 use crate::buffer::{Buffer, Pos, Spot, Text, is_word};
 use crate::command::{FindKind, Motion};
 use crate::engine::{Search, Session, Want};
 
-/// Where a motion leaves the cursor, the column `j` and `k` keep after it, and the view's new
-/// first row for the motions that scroll.
 pub(crate) struct Moved {
     pub to: Pos,
     pub want: Want,
@@ -24,11 +18,8 @@ impl Moved {
     }
 }
 
-/// Why a motion didn't move: `Some` says so in the bar ("Pattern not found"); `None` is a
-/// motion with nowhere to go, which Vim answers with a beep and this with nothing.
 pub(crate) type Stuck = Option<String>;
 
-/// Where `motion` goes from the session's cursor. A search remembers its query in the session.
 pub(crate) fn go<B: Buffer + ?Sized>(
     motion: &Motion,
     count: Option<usize>,
@@ -137,7 +128,6 @@ pub(crate) fn go<B: Buffer + ?Sized>(
             let row = match motion {
                 M::HalfPageDown => (c.row + by).min(last),
                 M::HalfPageUp => c.row.saturating_sub(by),
-                // At the end there's nowhere to scroll: the cursor goes to the edge instead.
                 M::PageDown if new_top == top => view_bottom,
                 M::PageUp if new_top == top => new_top,
                 _ => c.row,
@@ -196,7 +186,6 @@ pub(crate) fn go<B: Buffer + ?Sized>(
     })
 }
 
-/// A word motion `n` times from `c`.
 fn words<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     c: Pos,
@@ -210,7 +199,6 @@ fn words<B: Buffer + ?Sized>(
     Moved::to(t.pos(spot))
 }
 
-/// `w`: past this word and the blanks after it, stopping at an empty line (`fwd_word`).
 pub(crate) fn word_forward<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, big: bool) -> Spot {
     let class = t.class_at(start, big);
     let Some(mut s) = t.next(start) else {
@@ -236,8 +224,6 @@ pub(crate) fn word_forward<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, big
     s
 }
 
-/// `b`: back over blanks (stopping at an empty line), then to the start of the word
-/// (`bck_word`).
 pub(crate) fn word_back<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, big: bool) -> Spot {
     let Some(mut s) = t.prev(start) else {
         return start;
@@ -261,7 +247,6 @@ pub(crate) fn word_back<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, big: b
     s
 }
 
-/// `e`: to the end of this word, or past blanks to the end of the next (`end_word`).
 pub(crate) fn word_end<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, big: bool) -> Spot {
     let class = t.class_at(start, big);
     let Some(mut s) = t.next(start) else {
@@ -285,8 +270,6 @@ pub(crate) fn word_end<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, big: bo
     s
 }
 
-/// `ge`: back before this word's start, then over blanks to the end of the word before
-/// (`bckend_word`).
 pub(crate) fn word_end_back<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, big: bool) -> Spot {
     let class = t.class_at(start, big);
     let Some(mut s) = t.prev(start) else {
@@ -312,7 +295,6 @@ pub(crate) fn word_end_back<B: Buffer + ?Sized>(t: &mut Text<B>, start: Spot, bi
     s
 }
 
-/// The last row with text, or the last row when none has any.
 fn last_with_text<B: Buffer + ?Sized>(t: &mut Text<B>) -> usize {
     let last = t.last_row();
     (0..=last)
@@ -321,7 +303,6 @@ fn last_with_text<B: Buffer + ?Sized>(t: &mut Text<B>) -> usize {
         .unwrap_or(last)
 }
 
-/// `f`, `F`, `t`, `T`: the `n`th `ch` along the cursor's line.
 fn find<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     c: Pos,
@@ -338,7 +319,6 @@ fn find<B: Buffer + ?Sized>(
     if kind.forward() {
         let from = at + usize::from(on) + skip;
         let j = (from..line.len()).filter(|&i| line[i].1 == ch).nth(n - 1)?;
-        // `from` is past the cursor's cell, so `j - 1` is at worst the cursor's own.
         Some(line[if till { j - 1 } else { j }].0)
     } else {
         let below = at.checked_sub(1 + skip)?;
@@ -347,8 +327,6 @@ fn find<B: Buffer + ?Sized>(
         if !till {
             return Some(found);
         }
-        // Just after it: the line's next cell, or, past the line's last text (where a prompt's
-        // cursor starts), the row's next cell.
         Some(match line.get(j + 1) {
             Some(&(next, _)) => next,
             None => {
@@ -363,7 +341,6 @@ fn find<B: Buffer + ?Sized>(
 const OPEN: [char; 3] = ['(', '[', '{'];
 const CLOSE: [char; 3] = [')', ']', '}'];
 
-/// `%`: the first bracket at or after the cursor on its line, and the one matching it.
 fn matching<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos) -> Option<Pos> {
     let line = t.line(c.row);
     let at = line.partition_point(|(p, _)| *p < c);
@@ -381,7 +358,6 @@ fn matching<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos) -> Option<Pos> {
     pair(t, Spot::Cell(from), open, close, forward).map(|s| t.pos(s))
 }
 
-/// From a bracket, the one that closes (or opens) it, nesting counted.
 pub(crate) fn pair<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     from: Spot,
@@ -410,8 +386,6 @@ pub(crate) fn pair<B: Buffer + ?Sized>(
     }
 }
 
-/// `}` and `{`: `n` times to the next empty line after a line with text (`findpar`). Past the
-/// last one, `}` stops at the end of the last line and `{` at the first.
 fn paragraph<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos, forward: bool, n: usize) -> Pos {
     let mut y = t.line_rows(c.row).0;
     for _ in 0..n {
@@ -448,7 +422,6 @@ fn paragraph<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos, forward: bool, n: usiz
     Pos::new(y, 0)
 }
 
-/// The keyword under the cursor, or the next one on its line (`*`, `#`).
 fn word_at<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos) -> Option<String> {
     let line = t.line(c.row);
     let at = line.partition_point(|(p, _)| *p < c);
@@ -464,7 +437,6 @@ fn word_at<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos) -> Option<String> {
     Some(line[start..=end].iter().map(|(_, ch)| *ch).collect())
 }
 
-/// The `n`th match from `c` (not counting one starting at `c`), wrapping around the buffer.
 fn search_from<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     c: Pos,
@@ -485,7 +457,6 @@ fn search_from<B: Buffer + ?Sized>(
         return Err(Some(format!("Pattern not found: {}", search.query)));
     }
     let len = starts.len();
-    // The index of the first match after the cursor, or of the last before it.
     let i = if backward {
         let before = starts.partition_point(|p| *p < c);
         (before + len - 1 - (n - 1) % len) % len
@@ -496,7 +467,6 @@ fn search_from<B: Buffer + ?Sized>(
     Ok(starts[i])
 }
 
-/// No word character touches the match on either side.
 fn whole_word<B: Buffer + ?Sized>(t: &mut Text<B>, start: Pos, end: Pos) -> bool {
     let before = t.prev(Spot::Cell(start));
     let after = t.next(Spot::Cell(end));

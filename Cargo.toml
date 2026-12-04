@@ -20,14 +20,10 @@ rust-version = "1.99.1"
 license = "MIT"
 publish = false
 
-# Rune is pinned to one `dev` rev. Every Rune line here and in [patch.crates-io] uses the same URL
-# and rev; to bump, follow docs/research/rune.md §1 and run `just check-pins`.
 [workspace.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
 
-# Rune's own [patch.crates-io] list at the pinned rev. Cargo does not inherit patches from a
-# dependency, so the workspace root repeats it, at the same URL and rev as `rune`.
 [patch.crates-io]
 winit = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
 sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
@@ -38,8 +34,6 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "15041b21
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "15041b21d7f9728c9c9284be4871d6c0924f11b9" }
 
-# opencode-rune's dev profile: dependencies at opt-level 1, and the crates that shape text, paint and
-# decode every frame at opt-level 3, so debug runs don't stutter.
 [profile.dev.package."*"]
 debug = false
 opt-level = 1
@@ -61,17 +55,9 @@ opt-level = 3
 [profile.dev.package.memchr]
 opt-level = 3
 
-# `cargo test`'s builds (`just test`, `just e2e`): line tables only for the workspace's own crates,
-# enough for a panic's backtrace to name its files and lines, without the variable and type info
-# a debugger reads, so the test binaries link sooner. Dependencies have none already (above).
 [profile.test]
 debug = "line-tables-only"
 
-# What `just bundle` and `just install` ship: opencode-rune's release profile, the whole program
-# optimised as one (fat LTO, one codegen unit). Against Cargo's default it builds slower (5 m 52 s
-# cold and 2 m 17 s after an app-crate edit, against 1 m 53 s and 7 s) for a smaller binary and
-# 10-15% less UI time a frame on `just pane-budget`'s heavy loads (docs/research/rune.md §1).
-# Symbols stay (Cargo strips only debug info), so a panic's backtrace still names functions.
 [profile.release]
 lto = "fat"
 codegen-units = 1

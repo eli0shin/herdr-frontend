@@ -1,7 +1,3 @@
-//! Copy mode (`ctrl-g [`, `docs/research/feature-inventory.md` §16) in the window, on a fake
-//! core through Rune's real runtime with no window: the bar, Vim's motions over the scrollback,
-//! search, the visual modes, yanking to the clipboard and every way out.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::demo_core;
 use herdr_frontend::link::{Fake, Out};
@@ -92,7 +88,6 @@ fn ctrl(rt: &mut Runtime<State>, c: char) {
     press(rt, Key::Text(c.to_string()), Mods { ctrl: true, ..NONE });
 }
 
-/// Types each character as a key, with Shift for capitals and shifted symbols.
 fn keys(rt: &mut Runtime<State>, text: &str) {
     for c in text.chars() {
         let shift = c.is_ascii_uppercase() || "~!@#$%^&*()_+{}|:\"<>?".contains(c);
@@ -135,7 +130,6 @@ fn ctrl_g_bracket_opens_the_bar_at_the_programs_cursor() {
     assert_eq!(cursor_line(&rt), "$");
     assert_eq!(cursor(&rt).0, 2, "at the prompt's cursor");
 
-    // Motions with counts; the view follows into the history.
     keys(&mut rt, "3k");
     assert_eq!(cursor_line(&rt), "line 98");
     keys(&mut rt, "gg");
@@ -180,7 +174,6 @@ fn search_finds_in_the_scrollback_and_v_and_y_copy_to_the_clipboard() {
     press(&mut rt, Key::Enter, NONE);
     assert_eq!(text(&rt, "copy-hint"), "Pattern not found: nowhere");
 
-    // V selects rows; y copies them and leaves; the view goes back to the bottom.
     keys(&mut rt, "Vj");
     assert_eq!(text(&rt, "copy-mode-name"), "VISUAL LINE");
     assert!(shown(&rt).screen[y].selection.is_some());
@@ -265,7 +258,6 @@ fn a_yank_that_finds_nothing_stays_in_copy_mode_and_says_why() {
     assert_eq!(text(&rt, "copy-hint"), "Pattern not found: zzz");
     assert_eq!(board.text().as_deref().map(String::as_str), Some("before"));
 
-    // At the prompt, past its text, there's no word under the cursor.
     keys(&mut rt, "G$l");
     keys(&mut rt, "yiw");
     frames(&mut rt, 3);
@@ -276,7 +268,6 @@ fn a_yank_that_finds_nothing_stays_in_copy_mode_and_says_why() {
     assert_eq!(text(&rt, "copy-hint"), "Nothing to copy");
     assert_eq!(board.text().as_deref().map(String::as_str), Some("before"));
 
-    // One that copies something leaves.
     keys(&mut rt, "k$yiw");
     frames(&mut rt, 3);
     assert_eq!(*rt.state.model.mode(), Mode::Normal);

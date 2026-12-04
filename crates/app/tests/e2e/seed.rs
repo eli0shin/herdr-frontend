@@ -1,15 +1,3 @@
-//! The world every scenario starts from (`docs/e2e.md` "The seed"): three spaces with tabs, a
-//! three-pane split and fake agents in each status, written to a fresh isolated core as another
-//! client (Herdr app, say) would have left it.
-//!
-//! Fake agents are `sh` scripts (`FAKE_AGENT`) that report OSC 7501 status the way Pi and Claude
-//! do. Each reads its status from a control file every 200 ms and reports it when it changes, so
-//! a step can move an agent to another status ([`World::set_status`]) without typing into it.
-//!
-//! Ids are made from names (`id("sp", "work")`), the same on every core, so a scenario names
-//! them as `{{sp:work}}`, `{{tb:work-2}}`, `{{p:pi}}` and `{{t:pi}}` (the terminal's address,
-//! which differs per core).
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -19,8 +7,6 @@ use serde_json::{Value, json};
 
 use crate::isolated::Core;
 
-/// A fake agent: sets its title once, then reports the control file's status whenever it
-/// changes, and prints it.
 const FAKE_AGENT: &str = r#"#!/bin/sh
 # fake-agent NAME CTL TITLE: herdr-frontend's end-to-end harness (docs/e2e.md).
 name=$1; ctl=$2; title=$3
@@ -38,8 +24,6 @@ while :; do
 done
 "#;
 
-/// A space's id, a tab's or a pane's, from its name: `sp`, `tb`, `p` or `s` and 32 hex digits,
-/// as herdr-app makes them.
 pub fn id(kind: &str, name: &str) -> String {
     let hash = |seed: u64| {
         let mut h = 0xcbf2_9ce4_8422_2325_u64 ^ seed;
@@ -52,7 +36,6 @@ pub fn id(kind: &str, name: &str) -> String {
     format!("{kind}{:016x}{:016x}", hash(1), hash(2))
 }
 
-/// One pane of the seed: a shell, or an agent with its first status.
 enum Pane {
     Shell(&'static str),
     Agent {
@@ -62,7 +45,6 @@ enum Pane {
     },
 }
 
-/// The seeded core: its terminals by name, and where the fake agents read their status.
 pub struct World {
     names: BTreeMap<String, String>,
     agents: PathBuf,
@@ -70,8 +52,6 @@ pub struct World {
     folders: PathBuf,
 }
 
-/// The seed's spaces, outside in: `(space, name, folder, tabs)`, each tab `(tab, name, panes)`.
-/// A tab with three panes is split `p1 | (p2 / p3)`.
 type Tabs = &'static [(&'static str, &'static str, &'static [Pane])];
 const SEED: &[(&str, &str, &str, Tabs)] = &[
     (
@@ -141,7 +121,6 @@ const SEED: &[(&str, &str, &str, Tabs)] = &[
 ];
 
 impl World {
-    /// Seeds `core`: terminals, agents and the sub-agent, then the layout document.
     pub fn seed(core: &Core) -> Result<World, String> {
         let agents = core.scratch.join("agents");
         let folders = core.scratch.join("code");
@@ -201,7 +180,6 @@ impl World {
                                "tabs": made}),
             );
         }
-        // A sub-agent of `pi`, with no pane: it shows under its parent.
         let parent = world.address("pi")?;
         let work = world.folders.join("work");
         world.agent(
@@ -213,7 +191,6 @@ impl World {
             Some(parent),
             None,
         )?;
-        // `done` has to have been working for its turn to count.
         world.wait_status(core, "done", "done")?;
         for agent in ["pi", "blocked", "idle", "explore"] {
             world.wait_reported(core, agent)?;
@@ -222,12 +199,10 @@ impl World {
         Ok(world)
     }
 
-    /// The space ids the seed made, in order.
     pub fn space_ids(&self) -> Vec<String> {
         SEED.iter().map(|(space, ..)| id("sp", space)).collect()
     }
 
-    /// A seeded terminal's address.
     pub fn address(&self, name: &str) -> Result<String, String> {
         self.names
             .get(&format!("t:{name}"))
@@ -235,13 +210,10 @@ impl World {
             .ok_or_else(|| format!("no seeded terminal {name:?}"))
     }
 
-    /// A folder under the seed's `code/`.
     pub fn folder(&self, name: &str) -> String {
         self.folders.join(name).display().to_string()
     }
 
-    /// `{{kind:name}}` in `text`, replaced: `t` is a terminal's address, `sp`, `tb`, `p` and `s`
-    /// ids (also of things a step makes later), `folder` a folder under the seed's `code/`.
     pub fn resolve(&self, text: &str) -> Result<String, String> {
         let mut out = String::new();
         let mut rest = text;
@@ -266,7 +238,6 @@ impl World {
         Ok(out)
     }
 
-    /// Every string in `value`, resolved.
     pub fn resolve_json(&self, value: &Value) -> Result<Value, String> {
         Ok(match value {
             Value::String(s) => Value::String(self.resolve(s)?),
@@ -285,14 +256,11 @@ impl World {
         })
     }
 
-    /// Moves a fake agent to another status (`state=done:app=pi`); it reports it within 200 ms.
     pub fn set_status(&self, agent: &str, status: &str) -> Result<(), String> {
         self.address(agent)?;
         std::fs::write(self.agents.join(agent), status).map_err(|e| e.to_string())
     }
 
-    /// Starts a fake agent labeled for a space and tab, the way `spawn-worker` does
-    /// (`hc run --bg --keep --no-parent --label herdr.space=… --label herdr.tab=…`).
     pub fn adopt(
         &mut self,
         core: &Core,
@@ -336,7 +304,6 @@ impl World {
         labels: Option<BTreeMap<String, String>>,
     ) -> Result<String, String> {
         let ctl = self.agents.join(name);
-        // A done agent starts working, so its turn goes up when it finishes.
         let first = if status.starts_with("state=done") {
             status.replacen("state=done", "state=working", 1)
         } else {
@@ -404,7 +371,6 @@ impl World {
     }
 }
 
-/// Polls `done` for up to 10 s.
 fn until(what: &str, mut done: impl FnMut() -> Result<bool, String>) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !done()? {
@@ -416,7 +382,6 @@ fn until(what: &str, mut done: impl FnMut() -> Result<bool, String>) -> Result<(
     Ok(())
 }
 
-/// Writes the layout document at the version it reads.
 fn write_layout(core: &Core, doc: Value) -> Result<(), String> {
     let read = core
         .conn

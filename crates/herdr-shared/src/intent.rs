@@ -1,26 +1,8 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Edits to a machine's layout, kept as what the person meant so they can be replayed on a newer
-//! copy after a `conflict` (`herdr-core-protocol.md` §3 "Concurrency and versioning", rule 3).
-//!
-//! Each intent carries every id it creates, made once with [`fresh_id_on`](crate::fresh_id_on),
-//! so a replay makes the same ids. Applying one is idempotent: an intent whose new ids already
-//! exist, or whose terminal already has a pane, does nothing. So replaying a write whose reply was
-//! lost never doubles it, and a terminal both apps placed never shows twice. An intent whose
-//! target is gone does nothing either; the `Mirror` then drops it.
-//!
-//! Ids are as the app holds them: qualified for their machine (`devbox/p…`), bare on this one.
-
 use crate::document::{Axis, Content, Document, Node, Size, Space, Tab};
 use crate::tree::{Side, Slot};
 
-/// One edit to one machine's layout.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Intent {
-    /// A space with one tab holding one pane, at the end of the machine's spaces.
     NewSpace {
         space: String,
         name: String,
@@ -30,7 +12,6 @@ pub enum Intent {
         pane: String,
         content: Content,
     },
-    /// A tab holding one pane, after `after` (the tab this screen has selected), else at the end.
     NewTab {
         space: String,
         tab: String,
@@ -39,17 +20,13 @@ pub enum Intent {
         content: Content,
         after: Option<String>,
     },
-    /// A pane beside `target` (see [`Node::split`]).
     Split {
         target: String,
         axis: Axis,
         pane: String,
         content: Content,
-        /// The container made when the target's parent runs the other way.
         container: String,
     },
-    /// Takes a pane out: closing it (its terminal is killed) and parking it (it keeps running)
-    /// both do this to the layout. Its tab, then its space, close when left empty.
     RemovePane {
         pane: String,
     },
@@ -67,87 +44,56 @@ pub enum Intent {
         tab: String,
         name: String,
     },
-    /// Names a pane: its block's `title`, as herdr-app's `pane.rename` writes it. An empty name
-    /// takes the title away (unnamed again).
     RenamePane {
         pane: String,
         name: String,
     },
-    /// To a 0-based place among the machine's spaces.
     MoveSpace {
         space: String,
         to: usize,
     },
-    /// To a 0-based place within its space.
     MoveTab {
         tab: String,
         to: usize,
     },
-    /// Two panes of one tab trade places. `from` is where `pane` was when the person swapped
-    /// them: once it has moved, the swap is done (or overtaken), so a replay doesn't swap back.
-    /// Make it with [`Intent::swap_panes`].
     SwapPanes {
         pane: String,
         target: String,
         from: Slot,
     },
-    /// A pane dragged beside another pane of its tab (see [`Document::move_pane`]). As with
-    /// [`Intent::SwapPanes`], `from` is where it was: once it has moved, a replay does nothing.
-    /// Make it with [`Intent::move_pane`].
     MovePane {
         pane: String,
         target: String,
         side: Side,
-        /// The container made when the target's parent runs the other way.
         container: String,
         from: Slot,
     },
-    /// Split sizes (a divider drag). Nodes that are gone are skipped.
     Resize {
         sizes: Vec<(String, Size)>,
     },
-    /// Places a terminal its labels put in a space and tab (see [`crate::adoption`]).
     Adopt(Adopt),
 }
 
-/// Places a labeled terminal that no pane shows, as herdr-app's `adopt` does: into the labeled
-/// tab, split right of its last pane; else a new tab in the labeled space; else a new space under
-/// the labeled id. A space or tab made this way has no name, so it's called Herdr's way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Adopt {
     pub terminal: String,
-    /// `herdr.space`, qualified.
     pub space: String,
-    /// `herdr.tab`, qualified, when labeled.
     pub tab: Option<String>,
-    /// The new pane's id.
     pub pane: String,
-    /// The new tab's id when `tab` is `None`.
     pub new_tab: String,
-    /// The container a split may need.
     pub container: String,
-    /// A new space's folder (see [`crate::adoption::folder`]).
     pub folder: String,
-    /// Where a new tab goes: after this screen's selected tab of that space.
     pub after: Option<String>,
 }
 
-/// Where an adopted terminal went. None of these take focus: the app keeps its active space, the
-/// space's selected tab, and the tab's focus, zoom and focus history as they were (only a screen
-/// with no active space shows the new one).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placement {
     NewSpace,
     NewTab,
-    /// Split right of the tab's last pane.
-    Split {
-        tab: String,
-    },
+    Split { tab: String },
 }
 
 impl Intent {
-    /// Swaps two panes of one tab, as they are placed in `doc` now. `None` when `pane` isn't
-    /// there.
     pub fn swap_panes(doc: &Document, pane: &str, target: &str) -> Option<Intent> {
         Some(Intent::SwapPanes {
             pane: pane.to_owned(),
@@ -156,8 +102,6 @@ impl Intent {
         })
     }
 
-    /// Moves a pane beside another, as they are placed in `doc` now. `None` when `pane` isn't
-    /// there.
     pub fn move_pane(
         doc: &Document,
         pane: &str,
@@ -176,8 +120,6 @@ impl Intent {
 }
 
 impl Document {
-    /// Applies an intent. False when it does nothing: its target is gone, or it was already
-    /// applied (its ids exist, or its terminal already has a pane).
     pub fn apply(&mut self, intent: &Intent) -> bool {
         match intent {
             Intent::NewSpace {
@@ -237,7 +179,6 @@ impl Document {
                 if !is_pane || self.has_id(pane) || self.shows(content) {
                     return false;
                 }
-                // A container id already taken is never reused: two nodes would share it.
                 let wraps = self
                     .tab_of(target)
                     .and_then(|t| t.root.parent_of(target))
@@ -277,7 +218,6 @@ impl Document {
                 container,
                 from,
             } => {
-                // A container id already taken is never reused: two nodes would share it.
                 self.slot_of(pane).as_ref() == Some(from)
                     && !self.has_id(container)
                     && self.move_pane(pane, target, *side, container.clone())
@@ -296,14 +236,12 @@ impl Document {
         }
     }
 
-    /// Whether a terminal block's terminal already has a pane.
     fn shows(&self, content: &Content) -> bool {
         content
             .address()
             .is_some_and(|address| self.pane_of(address).is_some())
     }
 
-    /// Places a labeled terminal (see [`Adopt`]). `None` when it already has a pane.
     pub fn adopt(&mut self, adopt: &Adopt) -> Option<Placement> {
         let Adopt {
             terminal,
@@ -321,8 +259,6 @@ impl Document {
         let mut tab_id = tab.as_ref().unwrap_or(new_tab);
         let block = Node::pane(pane.clone(), terminal.clone());
         if self.space(space).is_none() {
-            // A labeled tab that lives in another space would get a second copy: the new space
-            // gets a fresh tab instead.
             if self.tab(tab_id).is_some() {
                 tab_id = new_tab;
             }
@@ -335,7 +271,6 @@ impl Document {
             });
             return Some(Placement::NewSpace);
         }
-        // herdr-app looks for the labeled tab anywhere on the machine.
         if let Some(existing) = self.tab_mut(tab_id) {
             let id = existing.id.clone();
             let last = existing.root.panes().last().map(|p| p.id.clone());
@@ -344,7 +279,6 @@ impl Document {
                     let container = container.clone();
                     existing.root.split(&last, Axis::Row, block, container);
                 }
-                // An empty tab: the pane goes straight into its root.
                 None => existing.root.children_mut()?.push(block),
             }
             return Some(Placement::Split { tab: id });
@@ -444,7 +378,6 @@ mod tests {
         }));
         assert!(!d.apply(&Intent::Adopt(adopt("t1", "s1", None))));
         assert_eq!(d.addresses(), ["t1"]);
-        // Mods aren't terminals: two of the same mod are fine.
         let board = Content::mod_block("board", None);
         for pane in ["m1", "m2"] {
             assert!(d.apply(&Intent::Split {
@@ -490,7 +423,6 @@ mod tests {
                 pane: "gone".into(),
                 name: "x".into(),
             },
-            // A tab's root is no pane.
             Intent::RenamePane {
                 pane: "c1".into(),
                 name: "x".into(),
@@ -584,7 +516,6 @@ mod tests {
         let once = d.clone();
         assert!(!d.apply(&move_down), "a replay doesn't move it again");
         assert_eq!(d, once);
-        // A container id already in the document is never made twice.
         let taken = Intent::move_pane(&d, "x2", "x1", Side::Left, "c1".into()).unwrap();
         assert!(!d.apply(&taken));
         assert_eq!(
@@ -644,13 +575,11 @@ mod tests {
     #[test]
     fn adoption_follows_herdr_app() {
         let mut d = doc();
-        // Labeled tab: split right of its last pane.
         assert_eq!(
             d.adopt(&adopt("t2", "s1", Some("c1"))),
             Some(Placement::Split { tab: "c1".into() })
         );
         assert_eq!(d.tab("c1").unwrap().root.addresses(), ["t1", "t2"]);
-        // A tab the space doesn't have: a new unnamed tab under the labeled id, at the end.
         assert_eq!(
             d.adopt(&adopt("t3", "s1", Some("c9"))),
             Some(Placement::NewTab)
@@ -660,13 +589,11 @@ mod tests {
             (tab.name.as_str(), tab.root.addresses()),
             ("", vec!["t3".to_owned()])
         );
-        // No tab label: a new tab with a fresh id, after the given one.
         let mut a = adopt("t4", "s1", None);
         a.after = Some("c1".into());
         assert_eq!(d.adopt(&a), Some(Placement::NewTab));
         let tabs: Vec<_> = d.spaces[0].tabs.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(tabs, ["c1", "tb-t4", "c9"]);
-        // An unknown space: a new unnamed space under the labeled id, in the terminal's folder.
         assert_eq!(
             d.adopt(&adopt("t5", "sp9", Some("tb9"))),
             Some(Placement::NewSpace)
@@ -677,7 +604,6 @@ mod tests {
             (space.tabs[0].id.as_str(), space.tabs[0].name.as_str()),
             ("tb9", "")
         );
-        // Already placed: nothing.
         assert_eq!(d.adopt(&adopt("t5", "sp9", Some("tb9"))), None);
     }
 

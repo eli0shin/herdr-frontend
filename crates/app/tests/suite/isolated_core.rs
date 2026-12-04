@@ -1,10 +1,3 @@
-//! The app against a real, isolated herdr-core (`docs/plan.md` "Testing rules"): it reads the
-//! layout another client wrote, draws the shown tab's terminals live, lets each take its pane's
-//! size, types into the focused one, and never writes the layout.
-//!
-//! The core is a `test-*` session with scratch dirs under `/tmp` (herdr-client's test support),
-//! never the person's. Without an `hc` the test skips, except under CI.
-
 use std::time::{Duration, Instant};
 
 use crate::support::IsolatedCore;
@@ -19,7 +12,6 @@ use serde_json::json;
 
 const WAIT: Duration = Duration::from_secs(30);
 
-/// Runs `script` under `sh`, at `size` if given.
 fn run(conn: &Connection, core: &IsolatedCore, script: &str, size: Option<(u16, u16)>) -> String {
     conn.call(TerminalRun {
         argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
@@ -43,7 +35,6 @@ fn record(conn: &Connection, address: &str) -> herdr_proto::Terminal {
     .expect("terminal.get")
 }
 
-/// Frames until `done` holds, the way a window would draw them as its waker fires.
 fn until(rt: &mut Runtime<State>, what: &str, mut done: impl FnMut(&mut Runtime<State>) -> bool) {
     let deadline = Instant::now() + WAIT;
     loop {
@@ -72,7 +63,6 @@ fn the_app_draws_and_types_into_live_core_terminals_and_leaves_the_layout_alone(
         return;
     };
     let conn = Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect");
-    // `cat` echoes what's typed through the terminal, then prints it again.
     let a = run(&conn, &core, "printf 'hello-from-core\\n'; exec cat", None);
     let b = run(
         &conn,
@@ -81,7 +71,6 @@ fn the_app_draws_and_types_into_live_core_terminals_and_leaves_the_layout_alone(
         Some((100, 30)),
     );
 
-    // Another client (Herdr app, say) wrote the layout: one tab, `a | b`.
     let doc = json!({"spaces": [{
         "id": "sp-1", "name": "isolated", "folder": core.folder().display().to_string(),
         "tabs": [tab("tb-1", "work", split("tb-1", "row", vec![pane("pn-a", &a), pane("pn-b", &b)]))],
@@ -112,7 +101,6 @@ fn the_app_draws_and_types_into_live_core_terminals_and_leaves_the_layout_alone(
         text_of(rt, &a).contains("hello-from-core") && text_of(rt, &b).contains("second pane")
     });
 
-    // The focused pane takes the size: the core's grid becomes the pane's.
     let grid = |rt: &Runtime<State>, pane: &str| {
         let (_, rect, _) = rt
             .state
@@ -128,7 +116,6 @@ fn the_app_draws_and_types_into_live_core_terminals_and_leaves_the_layout_alone(
         let r = record(&conn, &a);
         rt.state.in_use() == Some(a.as_str()) && (r.cols, r.rows) == want
     });
-    // And the app draws it at the core's grid.
     until(&mut rt, "the local terminal to follow the core", |rt| {
         rt.state.viewers[&a]
             .pane
@@ -136,15 +123,12 @@ fn the_app_draws_and_types_into_live_core_terminals_and_leaves_the_layout_alone(
             .is_some_and(|p| (p.snapshot.cols, p.snapshot.rows) == want)
     });
 
-    // The unfocused pane attached `resumed`, and being shown in the window in front, takes its
-    // pane's size too.
     let want_b = grid(&rt, "pn-b");
     until(&mut rt, "the shown pane to take its size", |_| {
         let r = record(&conn, &b);
         (r.cols, r.rows) == want_b
     });
 
-    // Plain typing goes to the focused terminal.
     for key in [
         Key::Text("t".into()),
         Key::Text("y".into()),
@@ -164,7 +148,6 @@ fn the_app_draws_and_types_into_live_core_terminals_and_leaves_the_layout_alone(
     });
     assert!(!text_of(&rt, &b).contains("typed"));
 
-    // The layout was only read.
     let now = conn
         .call(DocGet {
             name: "herdr-app".into(),
@@ -177,9 +160,6 @@ fn the_app_draws_and_types_into_live_core_terminals_and_leaves_the_layout_alone(
     drop(rt);
 }
 
-/// A program that floods its terminal, with the app's parser held up: the core stops at the
-/// credit window, so what waits unparsed never outgrows it (rule 2). Once the parser runs again,
-/// the output flows on.
 #[test]
 fn a_parser_behind_the_output_holds_the_core_to_the_credit_window() {
     let Some(core) = IsolatedCore::new() else {
@@ -214,7 +194,6 @@ fn a_parser_behind_the_output_holds_the_core_to_the_credit_window() {
         text_of(rt, &flood).contains("flood-line")
     });
 
-    // Hold the terminal's worker inside a parsed callback: it parses nothing more.
     let (release, held) = std::sync::mpsc::channel::<()>();
     let (entered, inside) = std::sync::mpsc::channel::<()>();
     rt.state.viewers[&flood].terminal.writer().write_then(
@@ -224,12 +203,10 @@ fn a_parser_behind_the_output_holds_the_core_to_the_credit_window() {
             let _ = held.recv();
         }),
     );
-    // The stall waits behind whatever output was queued already.
     inside
         .recv_timeout(WAIT)
         .expect("the worker took the stall");
 
-    // The program goes on writing; the core may send only what the credit window allows.
     let window = herdr_proto::frame::WINDOW;
     let mut most = 0;
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -243,7 +220,6 @@ fn a_parser_behind_the_output_holds_the_core_to_the_credit_window() {
         "{most} bytes wait unparsed, past the {window}-byte credit window"
     );
 
-    // Running again, the worker parses the backlog, credits it, and the core sends more.
     let generation = |rt: &Runtime<State>| {
         rt.state.viewers[&flood]
             .pane
@@ -290,10 +266,6 @@ fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Splits made here go into the core's `herdr-app` document as Herdr app writes them: the new
-/// pane beside the focused one with half its share, its terminal started labeled for the space
-/// and tab, a split across the axis wrapped in a container of its own; and a keyboard resize
-/// writes the two sizes. The app then draws what it wrote.
 #[test]
 fn a_split_made_here_shows_in_the_document_as_herdr_app_writes_it() {
     let Some(core) = IsolatedCore::new() else {
@@ -315,7 +287,6 @@ fn a_split_made_here_shows_in_the_document_as_herdr_app_writes_it() {
         text_of(rt, &a).contains("first")
     });
 
-    // Cmd+D: split right.
     let cmd = Mods {
         cmd: true,
         ..Default::default()
@@ -346,7 +317,6 @@ fn a_split_made_here_shows_in_the_document_as_herdr_app_writes_it() {
     assert!(r.is_live(), "the new pane's terminal runs");
     assert_eq!(r.label("herdr.space"), Some("sp-1"));
     assert_eq!(r.label("herdr.tab"), Some("tb-1"));
-    // The new pane is focused and draws its terminal.
     assert_eq!(
         rt.state.model.focused_pane().as_deref(),
         Some(new_pane.as_str())
@@ -355,7 +325,6 @@ fn a_split_made_here_shows_in_the_document_as_herdr_app_writes_it() {
         rt.state.viewers.contains_key(&b)
     });
 
-    // Cmd+Shift+D on it: split down, across the row, so the new pane is wrapped in a column.
     let cmd_shift = Mods {
         cmd: true,
         shift: true,
@@ -374,13 +343,11 @@ fn a_split_made_here_shows_in_the_document_as_herdr_app_writes_it() {
         "it took the slot's size"
     );
     let below = &column["children"];
-    // Inside the new column the two share equally: neither has a size of its own.
     assert_eq!(below[0]["id"], new_pane.as_str());
     assert_eq!(below[0].get("size"), None);
     assert_eq!(below[1]["type"], "block");
     assert_eq!(below[1].get("size"), None);
 
-    // Alt+Shift+H from the bottom pane: the row's divider moves 5 columns left, so pn-a shrinks.
     let (_, before) = read_doc(&conn);
     let alt_shift = Mods {
         alt: true,
@@ -398,14 +365,10 @@ fn a_split_made_here_shows_in_the_document_as_herdr_app_writes_it() {
     let (wa, wc) = (weight(&root["children"][0]), weight(&root["children"][1]));
     assert!(wa < 0.5 && wc > 0.5, "{wa} {wc}");
     assert!((wa + wc - 1.0).abs() < 1e-4);
-    // What the app shows is what it wrote: three panes.
     assert_eq!(rt.state.shown_panes().len(), 3);
     drop(rt);
 }
 
-/// Ctrl+L in a terminal whose Neovim label names a server nobody listens on: `nvim
-/// --remote-send` runs on the core and fails, so the label is cleared and the pane moves. Skips
-/// without `nvim` on the core's PATH.
 #[test]
 fn ctrl_l_past_a_dead_neovim_clears_its_label_and_moves_the_pane() {
     let Some(core) = IsolatedCore::new() else {
@@ -464,10 +427,6 @@ fn ctrl_l_past_a_dead_neovim_clears_its_label_and_moves_the_pane() {
     drop(rt);
 }
 
-/// The terminal menu's Rename names the pane in the core's `herdr-app` document the way Herdr app
-/// 0.1.18's `pane.rename` does, which is what it reads back: the block's `title`, trimmed, and
-/// nothing else changed; an empty name takes the `title` away, leaving the document as it was
-/// (`app:src/window.rs` `pane.rename`, `app:src/layout.rs` `Node::title`).
 #[test]
 fn a_pane_renamed_here_shows_in_the_document_as_herdr_app_reads_it() {
     let Some(core) = IsolatedCore::new() else {
@@ -488,7 +447,6 @@ fn a_pane_renamed_here_shows_in_the_document_as_herdr_app_reads_it() {
     });
 
     let rename = |rt: &mut Runtime<State>, name: &str| {
-        // A right-click on the pane opens the terminal menu; Rename is its first item.
         let (x, y) = rt.find("pane-pn-a").expect("the pane");
         rt.secondary_down(x, y);
         rt.button_up(x, y, rune::PointerButton::Secondary);
@@ -536,7 +494,6 @@ fn a_pane_renamed_here_shows_in_the_document_as_herdr_app_reads_it() {
         json!({"id": "pn-a", "type": "block", "title": "server", "content": {"terminal": a}}),
     );
 
-    // The prompt shows the name; clearing it leaves the document as it was written.
     assert_eq!(rename(&mut rt, ""), "server");
     until(&mut rt, "the name to leave the document", |_| {
         doc = read_doc(&conn).0;

@@ -1,9 +1,3 @@
-//! Records the core sends in several places: the Terminal record, its status, machines.
-//!
-//! Every struct keeps the fields it doesn't know in `extra`, so a newer core's additions survive.
-//! Optional fields the core always writes (as `null` when unset) serialize as `null`; those it
-//! leaves out when unset are left out. A record decoded and encoded again equals the core's.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -11,9 +5,7 @@ use serde_json::{Map, Value};
 
 use crate::words::string_enum;
 
-/// Unknown fields, kept as sent.
 pub type Extra = Map<String, Value>;
-/// A terminal's labels: free-form `key=value`, all of them in each `labels` event.
 pub type Labels = BTreeMap<String, String>;
 
 pub(crate) fn is_false(b: &bool) -> bool {
@@ -21,7 +13,6 @@ pub(crate) fn is_false(b: &bool) -> bool {
 }
 
 string_enum! {
-    /// `Terminal.state`.
     #[derive(Default)]
     pub enum TerminalState {
         #[default]
@@ -31,25 +22,20 @@ string_enum! {
 }
 
 string_enum! {
-    /// Why a program ended or is pending: `Terminal.reason`, `lost`/`finished` events and CLOSE.
     pub enum Reason {
         Exited = "exited",
         Killed = "killed",
-        /// The terminal finished while an attach stream was open on it.
         Finished = "finished",
         ServerStop = "server_stop",
         HostShutdown = "host_shutdown",
-        /// A kept program died by a signal without an exit code; a new shell follows.
         Signaled = "signaled",
         HolderLost = "holder_lost",
         StoppedByRestart = "stopped_by_restart",
-        /// The initial spawn timed out; input and attach stay `unavailable` until it resolves.
         SpawnPending = "spawn_pending",
     }
 }
 
 string_enum! {
-    /// `Status.state`: the program's own word (OSC 7501).
     #[derive(Default)]
     pub enum StatusState {
         #[default]
@@ -62,7 +48,6 @@ string_enum! {
 }
 
 string_enum! {
-    /// `Status.kind`: why a program is blocked.
     pub enum BlockedKind {
         Permission = "permission",
         Question = "question",
@@ -71,7 +56,6 @@ string_enum! {
 }
 
 string_enum! {
-    /// `MachineView.state`: a machine's line, from polling `machine.list`.
     #[derive(Default)]
     pub enum MachineState {
         #[default]
@@ -83,15 +67,12 @@ string_enum! {
     }
 }
 
-/// One OSC 7501 record, stored verbatim by the core.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Status {
     pub state: StatusState,
-    /// Only when blocked, and only when the program said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<BlockedKind>,
-    /// 0..100, when the program said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<u8>,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -104,7 +85,6 @@ pub struct Status {
     pub extra: Extra,
 }
 
-/// What runs in a terminal now: the foreground process group's leader and its folder.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Foreground {
@@ -116,7 +96,6 @@ pub struct Foreground {
     pub extra: Extra,
 }
 
-/// A template's first message: whether it was sent, and why not.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FirstMessage {
@@ -131,26 +110,20 @@ pub struct FirstMessage {
     pub extra: Extra,
 }
 
-/// The Terminal record (`core:schema/hc.openrpc.json` `Terminal`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Terminal {
-    /// `t7`, or `machine/t7` for a machine this core added.
     pub address: String,
     pub labels: Labels,
     pub argv: Vec<String>,
-    /// The launch folder; `foreground.cwd` is the live one.
     pub cwd: String,
     pub state: TerminalState,
     pub created_ms: u64,
-    /// `exact`, or `inexact` after a core crash.
     pub screen: String,
     pub cols: u16,
     pub rows: u16,
     pub name: Option<String>,
     pub pid: Option<u32>,
-    /// The terminal that started it, set once. On remote records the machine prefix may be a
-    /// host name or core id (`herdr-core-protocol.md` §5).
     pub parent: Option<String>,
     pub keep: bool,
     pub rm: bool,
@@ -159,13 +132,11 @@ pub struct Terminal {
     pub template: Option<String>,
     pub identity: String,
     pub title: String,
-    /// The root status, `None` when the program never said or it was cleared.
     pub status: Option<Status>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub records: BTreeMap<String, Status>,
     pub reported: bool,
     pub status_ms: Option<u64>,
-    /// Goes up each time the root status leaves `working`.
     pub turn: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub foreground: Option<Foreground>,
@@ -195,7 +166,6 @@ impl Terminal {
     }
 }
 
-/// A viewer's colors and cell size: attach `display`, `terminal.run` `display`, and FACTS.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Display {
@@ -205,14 +175,12 @@ pub struct Display {
     pub bg: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
-    /// Cell width and height in pixels.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell: Option<[u32; 2]>,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// `{id, name}` of a core.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CoreInfo {
@@ -222,7 +190,6 @@ pub struct CoreInfo {
     pub extra: Extra,
 }
 
-/// A machine this core added (`machine.add`, `machine.rename`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Machine {
@@ -230,10 +197,8 @@ pub struct Machine {
     pub id: String,
     pub host: String,
     pub target: String,
-    /// Its hc version when last seen.
     pub version: String,
     pub session: Option<String>,
-    /// An agent's sandbox: herdr-app hides it and its spaces.
     pub temporary: bool,
     pub via: bool,
     pub keeps_running_after_logout: Option<bool>,
@@ -242,7 +207,6 @@ pub struct Machine {
     pub extra: Extra,
 }
 
-/// A machine and its line state (`machine.list`, `machine.connect`, `terminal.list`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineView {

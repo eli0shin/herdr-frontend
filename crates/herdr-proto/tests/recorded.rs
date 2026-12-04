@@ -1,5 +1,3 @@
-//! Real messages from an isolated herdr-core 0.1.22, recorded by `scripts/record_proto_fixtures.py`.
-
 use std::collections::BTreeSet;
 
 use herdr_proto::event::EventKind;
@@ -31,7 +29,6 @@ fn calls() -> Vec<Value> {
     lines(CALLS).collect()
 }
 
-/// Decodes a value as `T` and encodes it again: nothing may be lost or added.
 fn round_trip<T: Serialize + DeserializeOwned>(value: &Value, what: &str) -> T {
     let typed: T =
         serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{what}: {e}\n{value}"));
@@ -43,14 +40,12 @@ fn round_trip<T: Serialize + DeserializeOwned>(value: &Value, what: &str) -> T {
     typed
 }
 
-/// Checks one recorded call: its params and its reply both survive a typed round trip.
 fn check<C: Call + Serialize + DeserializeOwned>(call: &Value)
 where
     C::Result: Serialize,
 {
     let method = call["request"]["method"].as_str().unwrap();
     assert_eq!(method, C::METHOD);
-    // The recording sends one malformed request on purpose; a typed one can't be malformed.
     if call["reply"]["error"]["data"]["kind"] != "invalid_params" {
         round_trip::<C>(&call["request"]["params"], &format!("{method} params"));
     }
@@ -163,7 +158,6 @@ fn the_recorded_hello_passes_the_check() {
     );
 }
 
-/// The methods `herdr_proto::methods` types, beside the ones it leaves out on purpose.
 #[test]
 fn every_schema_method_is_typed_or_left_out_on_purpose() {
     let typed = [
@@ -219,7 +213,6 @@ fn every_schema_method_is_typed_or_left_out_on_purpose() {
     assert_eq!(methods, covered);
 }
 
-/// Every param a typed struct sends is one the schema names.
 #[test]
 fn typed_params_use_the_schema_names() {
     let schema: Value = serde_json::from_str(SCHEMA).unwrap();
@@ -675,7 +668,6 @@ fn the_recorded_missed_resyncs() {
         let changes = set.apply(notification);
         if changes.resynced {
             resyncs += 1;
-            // Events from before the snapshot, delivered again, change nothing.
             for old in before_missed.drain(..) {
                 assert!(set.apply(old).is_empty());
             }
@@ -693,7 +685,6 @@ fn the_recorded_missed_resyncs() {
     assert_eq!(t1.label("herdr.seen"), Some("1"));
 }
 
-/// Reads frames.bin in pieces of every size from 1 to 97 bytes.
 fn decode_in_pieces(bytes: &[u8]) -> Vec<Frame> {
     let mut decoder = Decoder::new();
     let mut frames = Vec::new();

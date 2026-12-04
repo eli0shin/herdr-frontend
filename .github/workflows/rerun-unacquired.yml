@@ -1,13 +1,5 @@
 name: rerun unacquired
 
-# Re-runs a finished ci or version run's jobs that GitHub cancelled without ever giving them a
-# runner ("The job was not acquired by Runner of type hosted even after multiple attempts"), on PRs
-# and main alike, at most twice per run (docs/ci.md "Jobs GitHub never started"). Nothing else is
-# re-run: a job that ran, or was cancelled for anything else, stays as it is. scripts/rerun-unacquired
-# decides, and its tests (`just test`) cover what it decides from the jobs and annotations.
-#
-# A workflow_run workflow runs from main, so a change here takes effect once merged. It checks out
-# main, never the run's commit, and only reads and re-runs through the API.
 on:
   workflow_run:
     workflows: [ci, version]
@@ -15,8 +7,6 @@ on:
 
 permissions: {}
 
-# One at a time per run. GitHub may also start this for an attempt this workflow started and is
-# waiting on; that one waits its turn and then finds its attempt already handled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
@@ -25,12 +15,11 @@ jobs:
   rerun:
     if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
-    # It waits up to 130 minutes for an attempt it started (WAIT_SECONDS), to look at that one too.
     timeout-minutes: 150
     permissions:
-      actions: write # reading the run and its jobs, and re-running them
-      checks: read # a job's annotations, which are its check run's
-      contents: read # checking out main for the script
+      actions: write
+      checks: read
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:

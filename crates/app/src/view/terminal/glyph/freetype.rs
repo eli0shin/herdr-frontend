@@ -1,24 +1,3 @@
-//! Font fallback and rasterizing as Ghostty's FreeType face does on Linux
-//! (`ghostty:src/font/face/freetype.zig` `renderGlyph` and `getGlyphSize`,
-//! `font/SharedGridSet.zig`, `font/CodepointResolver.zig`, `font/discovery.zig` `Fontconfig`,
-//! `font/Collection.zig` `scaleFactor`, at `v1.3.1`), with skrifa's outlines and bitmap strikes
-//! and an exact-area rasterizer ([`super::coverage`]) where Ghostty has FreeType.
-//!
-//! - **Faces.** The terminal font, then the JetBrains Mono backup behind another terminal font
-//!   (resized by its ideograph width), the Symbols Nerd Font, the color emoji font and the text
-//!   one, then the faces fontconfig finds for a character (`discoverFallback`), resized as the
-//!   backup is. Ghostty embeds Noto Color Emoji and Noto Emoji on Linux. The text one is embedded
-//!   here too ([`NOTO_EMOJI`]); the color one is the installed Noto Color Emoji, found by family,
-//!   which draws as Ghostty's does and spares the binary its 10 MB.
-//! - **Outlines.** A glyph its constraint moves or sizes is loaded unhinted, since hinting would be
-//!   undone by the move (`glyphLoadFlags`); any other is hinted as Ghostty's default
-//!   `freetype-load-flags` hint it, light: CFF fonts by their own hinter, the rest autohinted. Its
-//!   points are scaled and moved to the constrained box, centered by whole pixels in a cell
-//!   wider than the face, and rasterized.
-//! - **Color glyphs.** A bitmap strike's glyph (Noto Color Emoji's PNGs) is quantized to whole
-//!   pixels, resized to its box as `stbir_resize_uint8` resizes it (Mitchell down, Catmull-Rom
-//!   up, premultiplied), and handed over with the darker edges Ghostty's shader gives them.
-
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path as FilePath, PathBuf};
@@ -41,31 +20,24 @@ use crate::config::fonts::fontconfig::{Fontconfig, Query};
 use crate::view::terminal::font::JETBRAINS_MONO;
 use crate::view::terminal::font::{Face, FaceKey};
 
-/// A glyph's pixels and place, as `renderGlyph` returns them.
 pub(super) struct Rendered {
     pub x: i32,
     pub top: i32,
     pub width: u32,
     pub height: u32,
     pub color: bool,
-    /// RGBA, straight alpha, for a color glyph; an alpha mask otherwise.
     pub data: Vec<u8>,
 }
 
-/// The faces fontconfig is asked for per character, at most.
 const DISCOVERED: usize = 16;
 
-/// The embedded fonts' bytes, shared by every size.
 static NERD: LazyLock<Arc<[u8]>> = LazyLock::new(|| Arc::from(SYMBOLS_NERD_FONT));
 static EMOJI_TEXT: LazyLock<Arc<[u8]>> = LazyLock::new(|| Arc::from(NOTO_EMOJI));
 static BACKUP: LazyLock<Arc<[u8]>> = LazyLock::new(|| Arc::from(JETBRAINS_MONO));
 
-/// Installed font files read so far, by path: each is read once, whatever sizes and zooms its
-/// faces are drawn at (Noto Color Emoji is 10 MB, a CJK collection tens).
 static FILES: LazyLock<Mutex<HashMap<PathBuf, Arc<[u8]>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// The bytes of the font file at `path`, read the first time.
 fn file(path: &FilePath) -> Option<Arc<[u8]>> {
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(data) = files.get(path) {
@@ -76,17 +48,12 @@ fn file(path: &FilePath) -> Option<Arc<[u8]>> {
     Some(data)
 }
 
-/// One face of a font file at a size.
 struct Font {
     data: Arc<[u8]>,
     index: u32,
-    /// Pixels per em it's drawn at.
     px: f64,
-    /// It has color glyphs (FreeType's `FT_HAS_COLOR`): a bitmap strike or color layers.
     color: bool,
-    /// Its file and index, or what embeds it: a face found twice is opened once.
     name: String,
-    /// Its light hinting at `px`, made the first time an unhinted glyph won't do.
     hinting: RefCell<Option<Option<HintingInstance>>>,
 }
 
@@ -106,7 +73,6 @@ impl Font {
         })
     }
 
-    /// The installed face of the file at `path`.
     fn open(path: &FilePath, index: u32, px: f64) -> Option<Font> {
         Font::new(
             file(path)?,
@@ -120,13 +86,10 @@ impl Font {
         FontRef::from_index(&self.data, self.index).ok()
     }
 
-    /// The glyph it has for `c`, if any.
     fn glyph(&self, c: char) -> Option<GlyphId> {
         self.font()?.charmap().map(c).filter(|g| g.to_u32() != 0)
     }
 
-    /// Light hinting, as FreeType's light mode picks it: a CFF font by its own hinter, which its
-    /// driver declares light, anything else by the autohinter.
     fn hinter(
         &self,
         outlines: &OutlineGlyphCollection,
@@ -160,7 +123,6 @@ impl Font {
     }
 }
 
-/// Which of a terminal font's faces a character resolved to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Which {
     Primary,
@@ -171,22 +133,15 @@ enum Which {
     Fallback(usize),
 }
 
-/// The faces one terminal font falls back to, at its size, in Ghostty's collection's order.
 struct Faces {
     primary: Font,
-    /// The terminal font as `scaleFactor` reads it.
     measured: Measured,
-    /// FreeType's whole-pixel ppem at the terminal font's size, which fallback faces are measured
-    /// at before they're resized.
     ppem: f64,
     backup: Option<Font>,
     nerd: Font,
-    /// The installed Noto Color Emoji, opened the first time a character is looked for in it.
     emoji: OnceCell<Option<Font>>,
     emoji_text: Option<Font>,
-    /// The terminal font's size, which the emoji face is opened at (no size adjustment).
     px: f64,
-    /// The faces discovery found, in the order it found them.
     fallbacks: Vec<Font>,
 }
 
@@ -194,7 +149,6 @@ thread_local! {
     static FACES: RefCell<HashMap<FaceKey, Faces>> = RefCell::new(HashMap::new());
 }
 
-/// The installed face of `family`, by fontconfig.
 fn installed(family: &str) -> Option<(std::path::PathBuf, u32)> {
     let fc = Fontconfig::system()?.lock().ok()?;
     fc.discover(&Query {
@@ -251,7 +205,6 @@ impl Faces {
         }
     }
 
-    /// The collection's faces in order: the terminal font, then its fallbacks.
     fn in_order(&self) -> impl Iterator<Item = Which> + '_ {
         [
             Which::Primary,
@@ -264,7 +217,6 @@ impl Faces {
         .chain((0..self.fallbacks.len()).map(Which::Fallback))
     }
 
-    /// `CodepointResolver.getIndex`: the face for `c` in `presentation`.
     fn resolve(&mut self, face: &Face, c: char, presentation: Presentation) -> Option<Which> {
         let emoji_wanted = match presentation {
             Presentation::Emoji => true,
@@ -272,12 +224,9 @@ impl Faces {
             Presentation::Default => super::is_emoji_presentation(c),
         };
         let has = |f: Option<&Font>| f.is_some_and(|f| f.glyph(c).is_some());
-        // The terminal font comes first, in any presentation unless one is asked for: it isn't a
-        // fallback face (`Entry.hasCodepoint`).
         if presentation != Presentation::Emoji && has(Some(&self.primary)) {
             return Some(Which::Primary);
         }
-        // Then the fallback faces that have it in the presentation wanted, in order.
         let wanted = self.in_order().skip(1).find(|&w| {
             self.get(w)
                 .is_some_and(|f| f.color == emoji_wanted && f.glyph(c).is_some())
@@ -288,18 +237,14 @@ impl Faces {
         if let Some(found) = self.discover(face, c, emoji_wanted) {
             return Some(found);
         }
-        // Any presentation.
         self.in_order().find(|&w| has(self.get(w)))
     }
 
-    /// The first face discovery finds for `c` that has it in the presentation wanted, resized so
-    /// its ideograph width matches the terminal font's (color faces aren't resized).
     fn discover(&mut self, face: &Face, c: char, emoji: bool) -> Option<Which> {
         let found = {
             let fc = Fontconfig::system()?.lock().ok()?;
             fc.fallbacks(c, f64::from(face.points), DISCOVERED)
         };
-        // A face in the other presentation isn't opened (`DeferredFace.hasCodepoint`).
         for f in found.into_iter().filter(|f| f.emoji == emoji) {
             let name = format!("{}#{}", f.file.display(), f.index);
             if self.fallbacks.iter().any(|loaded| loaded.name == name) {
@@ -323,8 +268,6 @@ impl Faces {
     }
 }
 
-/// `font`, measured at the terminal font's size, resized to it by its ideograph width
-/// (`default_fallback_adjustment`).
 fn resized(font: Font, primary: &Measured, ppem: f64) -> Font {
     let scale = Measured::of(&font, ppem).map_or(1.0, |m| scale_factor(primary, &m));
     Font {
@@ -334,31 +277,24 @@ fn resized(font: Font, primary: &Measured, ppem: f64) -> Font {
     }
 }
 
-/// What `Collection.scaleFactor` reads of a face, as Ghostty's FreeType `getMetrics` measures it:
-/// on its light-hinted glyphs, advances in whole pixels, per FreeType's whole-pixel ppem.
 #[derive(Clone, Copy, Debug, Default)]
 struct Measured {
     px_per_em: f64,
-    /// The widest ASCII advance.
     cell_width: f64,
-    /// The ASCII glyphs' bounding box's height.
     ascii_height: Option<f64>,
     cap_height: Option<f64>,
     ex_height: Option<f64>,
-    /// `水`'s advance, unless its outline is wider than that.
     ic_width: Option<f64>,
     line_height: f64,
     ascent: f64,
 }
 
 impl Measured {
-    /// `font` as Ghostty measures it at `ppem`, FreeType's whole-pixel size for its `px`.
     fn of(font: &Font, ppem: f64) -> Option<Measured> {
         let fref = font.font()?;
         let outlines = fref.outline_glyphs();
         let advances = fref.glyph_metrics(Size::new(font.px as f32), LocationRef::default());
         let hinter = font.hinter(&outlines);
-        // A glyph's hinted outline's box and its advance, rounded as FreeType rounds a hinted one.
         let glyph = |c: char| -> Option<((f64, f64, f64, f64), f64)> {
             let g = font.glyph(c)?;
             let mut path = Path::default();
@@ -435,9 +371,6 @@ impl Measured {
     }
 }
 
-/// `Collection.scaleFactor` with `ic_width`: the ratio of the terminal font's ideograph width to
-/// the face's, each in ems, falling back to the ex height, the cap height and the line height
-/// when the face doesn't have the one before. The terminal font's may be estimated.
 fn scale_factor(primary: &Measured, face: &Measured) -> f64 {
     let (pe, fe) = (1.0 / primary.px_per_em, 1.0 / face.px_per_em);
     let has = |v: Option<f64>| v.is_some_and(|v| v > 0.0);
@@ -453,8 +386,6 @@ fn scale_factor(primary: &Measured, face: &Measured) -> f64 {
     if f > 0.0 { p / f } else { 1.0 }
 }
 
-/// The constraint Ghostty gives this glyph: every emoji covers its cells; anything else takes
-/// its Nerd Font rule, `fit` if it's another symbol, or none.
 fn constraint_for(c: char, color: bool) -> Constraint {
     if color {
         Constraint::EMOJI
@@ -463,7 +394,6 @@ fn constraint_for(c: char, color: bool) -> Constraint {
     }
 }
 
-/// Resolves and rasterizes `c` for a cell.
 pub(super) fn render(
     face: &Face,
     c: char,
@@ -480,7 +410,6 @@ pub(super) fn render(
         let font = faces.get(which)?;
         let g = font.glyph(c)?;
         let constraint = constraint_for(c, font.color);
-        // FreeType's face is as wide as its hinted advance, a whole number of pixels.
         let mut m = face.metrics;
         m.face_width = m.face_width.round();
         if font.color {
@@ -491,7 +420,6 @@ pub(super) fn render(
     })
 }
 
-/// An outline's path, in pixels from the glyph's origin, y up.
 #[derive(Default)]
 struct Path(Vec<Segment>);
 
@@ -531,7 +459,6 @@ impl OutlinePen for Path {
 }
 
 impl Path {
-    /// Its exact bounds (`FT_Outline_Get_BBox`): `(x0, y0, x1, y1)`.
     fn bounds(&self) -> Option<(f64, f64, f64, f64)> {
         let points = self.points();
         let mut it = points.iter();
@@ -541,7 +468,6 @@ impl Path {
         }))
     }
 
-    /// Every point on it, curves sampled finely: for its exact bounds.
     fn points(&self) -> Vec<(f64, f64)> {
         let mut out = Vec::new();
         let mut at = (0.0, 0.0);
@@ -580,7 +506,6 @@ impl Path {
         out
     }
 
-    /// Fills it into `cov`, each point mapped by `map`.
     fn fill(&self, cov: &mut Coverage, map: impl Fn(f64, f64) -> (f64, f64)) {
         let mut start = (0.0, 0.0);
         let mut at = (0.0, 0.0);
@@ -623,8 +548,6 @@ impl Path {
     }
 }
 
-/// Where a glyph goes once constrained: its box, moved to the middle of a cell wider than the
-/// face by whole pixels, as FreeType hints by whole pixels.
 fn place(constraint: Constraint, glyph: GlyphBox, m: &Metrics, width: u32) -> GlyphBox {
     let mut sized = constraint.constrain(glyph, m, width);
     let cell_w = f64::from(m.cell_width);
@@ -634,8 +557,6 @@ fn place(constraint: Constraint, glyph: GlyphBox, m: &Metrics, width: u32) -> Gl
     sized
 }
 
-/// `renderGlyph` for an outline: loaded unhinted when its constraint moves it, its points moved
-/// to the constrained box, rasterized into a bitmap just big enough for it.
 fn outline(
     font: &Font,
     g: GlyphId,
@@ -674,7 +595,6 @@ fn outline(
         width,
     );
     let (sx, sy) = (sized.width / rw, sized.height / rh);
-    // The outline from its origin (y up, on the baseline): scaled and moved to the box.
     let moved = |x: f64, y: f64| ((x - x0) * sx + sized.x, (y - y0) * sy + sized.y - baseline);
     let left = sized.x.floor();
     let right = (sized.x + sized.width).ceil();
@@ -691,7 +611,6 @@ fn outline(
     });
     Some(Rendered {
         x: left as i32,
-        // From the cell's top to the bitmap's: the bitmap's top is `top` above the baseline.
         top: m.cell_height as i32 - (top as i32 + m.cell_baseline as i32),
         width: pw as u32,
         height: ph as u32,
@@ -700,8 +619,6 @@ fn outline(
     })
 }
 
-/// `renderGlyph` for a bitmap strike's glyph: its box quantized to whole pixels, the bitmap
-/// resized to it.
 fn bitmap(
     font: &Font,
     g: GlyphId,
@@ -713,7 +630,6 @@ fn bitmap(
     let strikes = BitmapStrikes::new(&fref);
     let b = strikes.glyph_for_size(Size::new(font.px as f32), g)?;
     let (bw, bh) = (b.width as usize, b.height as usize);
-    // Premultiplied RGBA, 0 to 1.
     let source: Vec<[f32; 4]> = match b.data {
         BitmapData::Png(bytes) => png_premultiplied(bytes, bw, bh)?,
         BitmapData::Bgra(bytes) => bytes
@@ -777,7 +693,6 @@ fn bitmap(
     })
 }
 
-/// A strike's PNG as premultiplied RGBA, as FreeType hands a color bitmap over.
 fn png_premultiplied(bytes: &[u8], w: usize, h: usize) -> Option<Vec<[f32; 4]>> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -821,18 +736,14 @@ fn png_premultiplied(bytes: &[u8], w: usize, h: usize) -> Option<Vec<[f32; 4]>> 
     )
 }
 
-/// `stbir_resize_uint8`'s defaults: Mitchell to make an image smaller, Catmull-Rom to make it
-/// bigger, edges clamped, every channel alike (premultiplied in, premultiplied out).
 fn resize(src: &[[f32; 4]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<[f32; 4]> {
     let rows = resample(src, sw, sh, dw, true);
     resample(&rows, dw, sh, dh, false)
 }
 
-/// One pass of [`resize`]: along x into `to` columns, or along y into `to` rows.
 fn resample(src: &[[f32; 4]], w: usize, h: usize, to: usize, along_x: bool) -> Vec<[f32; 4]> {
     let from = if along_x { w } else { h };
     let scale = to as f64 / from as f64;
-    // Smaller: the kernel widens with the source pixels each destination pixel covers.
     let (b, c, support) = if scale < 1.0 {
         (1.0 / 3.0, 1.0 / 3.0, 2.0 / scale)
     } else {
@@ -878,7 +789,6 @@ fn resample(src: &[[f32; 4]], w: usize, h: usize, to: usize, along_x: bool) -> V
     out
 }
 
-/// The Mitchell–Netravali cubic with parameters `b` and `c`, at `x`.
 fn cubic_bc(x: f64, b: f64, c: f64) -> f64 {
     let x = x.abs();
     if x < 1.0 {
@@ -934,8 +844,6 @@ mod tests {
         assert!(r.data.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
     }
 
-    /// `✔`, text by default and not in JetBrains Mono or the Nerd Font, draws from the embedded
-    /// Noto Emoji, as in Ghostty, whatever else is installed.
     #[test]
     fn a_text_emoji_draws_from_noto_emoji() {
         let face = face();

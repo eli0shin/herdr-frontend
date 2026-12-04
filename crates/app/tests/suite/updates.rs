@@ -1,8 +1,3 @@
-//! The window's updates (`docs/release.md` "Installing and updating") through Rune's real
-//! runtime with no window, on a fake source: a newer release downloads by itself, the sidebar
-//! and one toast say it's ready, and "Restart to update" (its button, or the palette) swaps it in
-//! and restarts.
-
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,7 +8,6 @@ use herdr_frontend::update::{Busy, CheckFailed, Release, Source, Updates, Versio
 use herdr_frontend::{SIZE, State, app};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
-/// GitHub with one release, and an app that records what it's asked to do.
 struct Fake {
     latest: Version,
     downloads: Mutex<Vec<Version>>,
@@ -74,7 +68,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// Frames until `done` holds (the update's jobs run on threads).
 fn until(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
     for _ in 0..500 {
         frames(rt, 1);

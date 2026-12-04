@@ -1,8 +1,3 @@
-//! Framed mode: `[channel u32 LE][kind u8][len u32 LE][payload]` (`core:crates/herdr-core/src/wire.rs`).
-//!
-//! Channel 0 carries one JSON-RPC message per DATA frame. Every other channel is a stream: an attach
-//! stream's terminal bytes, or an events stream's notification lines.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -10,39 +5,23 @@ use serde_json::{Map, Value};
 
 use crate::types::{Display, Reason};
 
-/// Bytes in a frame header.
 pub const HEADER: usize = 9;
-/// The largest payload the core accepts or sends: 16 MiB.
 pub const MAX_PAYLOAD: usize = 16 << 20;
-/// The JSON-RPC channel.
 pub const CONTROL: u32 = 0;
-/// Credit every stream starts with before the client returns any: 256 KiB.
 pub const WINDOW: usize = 256 * 1024;
-/// How far a viewer may fall behind before the core repaints it instead: 4 MiB.
 pub const MAX_PENDING: usize = 4 << 20;
-/// Unread replies the core keeps before it drops the connection: 64 MiB.
 pub const MAX_CONTROL: usize = 64 << 20;
 
-/// The kind byte of each frame (`herdr-core-protocol.md` §1 "Framing").
 pub mod kind {
-    /// Channel 0: one JSON-RPC message. Streams: their bytes. Viewer → core: human input.
     pub const DATA: u8 = 0;
-    /// Both ways: u32 LE count of bytes the receiver consumed.
     pub const CREDIT: u8 = 1;
-    /// Client → core: empty (detach). Core → client: a JSON reason.
     pub const CLOSE: u8 = 2;
-    /// u16 LE cols, u16 LE rows. Viewer → core; core → observers that asked for it.
     pub const RESIZE: u8 = 3;
-    /// Viewer → core: 1 gained focus, 0 lost it.
     pub const FOCUS: u8 = 4;
-    /// Viewer → core: `Display` JSON.
     pub const FACTS: u8 = 5;
-    /// Viewer → core: replies the terminal engine generated; not human activity.
     pub const AUTOMATIC_INPUT: u8 = 6;
 }
 
-/// A frame's kind. Kinds this crate doesn't know decode as `Unknown` and are skipped by callers,
-/// as the core skips them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Data,
@@ -85,10 +64,8 @@ impl From<Kind> for u8 {
     }
 }
 
-/// What went wrong reading or writing frames. Either way the connection can't continue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FrameError {
-    /// A payload above `MAX_PAYLOAD`.
     TooLarge { len: usize },
 }
 
@@ -102,7 +79,6 @@ impl fmt::Display for FrameError {
 
 impl std::error::Error for FrameError {}
 
-/// One frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub channel: u32,
@@ -119,22 +95,18 @@ impl Frame {
         }
     }
 
-    /// DATA: a JSON-RPC message on channel 0, or human input on an attach channel.
     pub fn data(channel: u32, bytes: impl Into<Vec<u8>>) -> Self {
         Frame::new(channel, Kind::Data, bytes)
     }
 
-    /// CREDIT: the client consumed `bytes` bytes of this stream.
     pub fn credit(channel: u32, bytes: u32) -> Self {
         Frame::new(channel, Kind::Credit, bytes.to_le_bytes())
     }
 
-    /// CLOSE from the client: detach or unsubscribe.
     pub fn close(channel: u32) -> Self {
         Frame::new(channel, Kind::Close, Vec::new())
     }
 
-    /// RESIZE: the viewer's grid. Sending it takes the size (§4).
     pub fn resize(channel: u32, cols: u16, rows: u16) -> Self {
         let mut payload = Vec::with_capacity(4);
         payload.extend_from_slice(&cols.to_le_bytes());
@@ -142,25 +114,19 @@ impl Frame {
         Frame::new(channel, Kind::Resize, payload)
     }
 
-    /// FOCUS: gaining focus counts as activity and takes the size; losing it doesn't.
     pub fn focus(channel: u32, gained: bool) -> Self {
         Frame::new(channel, Kind::Focus, vec![u8::from(gained)])
     }
 
-    /// FACTS: the viewer's colors and cell size.
     pub fn facts(channel: u32, display: &Display) -> Self {
         let payload = serde_json::to_vec(display).expect("Display always serializes");
         Frame::new(channel, Kind::Facts, payload)
     }
 
-    /// AUTOMATIC_INPUT: replies the terminal engine generated. Send it only when both
-    /// `hello.features` and the attach reply allow it; otherwise send DATA.
     pub fn automatic_input(channel: u32, bytes: impl Into<Vec<u8>>) -> Self {
         Frame::new(channel, Kind::AutomaticInput, bytes)
     }
 
-    /// A CREDIT frame's count. `None` for other kinds and malformed payloads, which the core
-    /// ignores too.
     pub fn credit_bytes(&self) -> Option<u32> {
         match (self.kind, <[u8; 4]>::try_from(self.payload.as_slice())) {
             (Kind::Credit, Ok(bytes)) => Some(u32::from_le_bytes(bytes)),
@@ -168,7 +134,6 @@ impl Frame {
         }
     }
 
-    /// A RESIZE frame's `(cols, rows)`. `None` for other kinds and malformed payloads.
     pub fn resize_grid(&self) -> Option<(u16, u16)> {
         match (self.kind, self.payload.as_slice()) {
             (Kind::Resize, &[c0, c1, r0, r1]) => {
@@ -178,7 +143,6 @@ impl Frame {
         }
     }
 
-    /// A FOCUS frame's state. `None` for other kinds and malformed payloads.
     pub fn focus_gained(&self) -> Option<bool> {
         match (self.kind, self.payload.as_slice()) {
             (Kind::Focus, &[byte]) => Some(byte != 0),
@@ -186,13 +150,10 @@ impl Frame {
         }
     }
 
-    /// Why the core closed a stream. `None` for other kinds; an empty or malformed reason gives
-    /// an empty `CloseReason`, since the stream is over either way.
     pub fn close_reason(&self) -> Option<CloseReason> {
         (self.kind == Kind::Close).then(|| CloseReason::from_payload(&self.payload))
     }
 
-    /// Appends the encoded frame to `out`.
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         let len = self.payload.len();
         if len > MAX_PAYLOAD {
@@ -206,7 +167,6 @@ impl Frame {
         Ok(())
     }
 
-    /// The encoded frame.
     pub fn encode(&self) -> Result<Vec<u8>, FrameError> {
         let mut out = Vec::with_capacity(HEADER + self.payload.len());
         self.encode_into(&mut out)?;
@@ -214,8 +174,6 @@ impl Frame {
     }
 }
 
-/// The JSON reason on a CLOSE from the core, such as
-/// `{"reason":"exited","exit_code":0,"signal":null}`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CloseReason {
@@ -228,17 +186,14 @@ pub struct CloseReason {
 }
 
 impl CloseReason {
-    /// Parses a CLOSE payload. Empty or malformed payloads give an empty reason.
     pub fn from_payload(payload: &[u8]) -> Self {
         serde_json::from_slice(payload).unwrap_or_default()
     }
 }
 
-/// Splits a byte stream into frames, however the reads split it.
 #[derive(Debug, Default)]
 pub struct Decoder {
     buf: Vec<u8>,
-    /// Where the next undecoded byte is in `buf`.
     start: usize,
 }
 
@@ -247,7 +202,6 @@ impl Decoder {
         Self::default()
     }
 
-    /// Adds bytes read from the connection.
     pub fn push(&mut self, bytes: &[u8]) {
         if self.start > 0 && self.start == self.buf.len() {
             self.buf.clear();
@@ -259,8 +213,6 @@ impl Decoder {
         self.buf.extend_from_slice(bytes);
     }
 
-    /// The next whole frame, or `None` until more bytes arrive. A header announcing a payload
-    /// above `MAX_PAYLOAD` is an error that repeats: the connection must end.
     pub fn next_frame(&mut self) -> Result<Option<Frame>, FrameError> {
         let pending = &self.buf[self.start..];
         let Some(header) = pending.get(..HEADER) else {
@@ -284,12 +236,10 @@ impl Decoder {
         Ok(Some(frame))
     }
 
-    /// Bytes pushed but not yet returned as frames.
     pub fn buffered(&self) -> usize {
         self.buf.len() - self.start
     }
 
-    /// Whether the stream sits between frames, so an end of stream here is clean.
     pub fn is_between_frames(&self) -> bool {
         self.buffered() == 0
     }

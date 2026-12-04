@@ -1,11 +1,5 @@
 name: release artifacts
 
-# Builds a GitHub Release's downloads and uploads them to the release: Horde.app for
-# Apple silicon in a .dmg, signed with the Developer ID, notarized and stapled, and the Linux
-# x86_64 tarball, each with a SHA-256 file (docs/release.md "Artifacts"). It also uploads the
-# iOS and iPadOS app to TestFlight (docs/release.md "TestFlight"). version.yml calls it right
-# after changesets tags a release; run it by hand (Actions > release artifacts > Run workflow) to
-# redo a release's.
 on:
   workflow_call:
     inputs:
@@ -13,9 +7,6 @@ on:
         description: The release's tag, such as v0.1.0.
         required: true
         type: string
-    # They live in the signed-release environment, which only main can deploy to; the macos job
-    # names it, so it gets the environment's values. The caller still passes each one by name.
-    # Without them the build is signed ad hoc and the release notes say it isn't notarized.
     secrets:
       DEVELOPMENT_ID_CERTIFICATE_BASE64:
         required: false
@@ -29,8 +20,6 @@ on:
         required: false
       NOTARY_APP_SPECIFIC_PASSWORD:
         required: false
-      # The App Store Connect API key the macos job uploads to TestFlight with. Without them it
-      # uploads nothing and says so.
       APP_STORE_CONNECT_API_KEY_ID:
         required: false
       APP_STORE_CONNECT_API_ISSUER_ID:
@@ -55,8 +44,6 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
       - name: release
-        # The tag has a release, and the tag's tree carries the tag's version in package.json,
-        # Cargo.toml and Cargo.lock, so whatever is built here reports the version it ships as.
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -65,62 +52,33 @@ jobs:
           test "v$(jq -r .version package.json)" = "$TAG"
           scripts/sync-version --check
 
-  # Everything the release builds on a Mac, in one job so a release takes one macOS runner, never
-  # two (docs/release.md "One macOS runner"): the .dmg, built, signed, notarized and uploaded to the
-  # release, and the iOS and iPadOS app uploaded to TestFlight. Linking either needs Apple's SDK,
-  # so it builds on a macOS runner, free for this public repository (docs/release.md "Where it
-  # builds"). ci.yml's macos job builds and tests PRs on the same runner and Xcode; only this one
-  # signs, notarizes and uploads.
-  #
-  # The two builds run side by side: each spends most of its time in a fat-LTO step on one core,
-  # and the runner has three. The TestFlight build starts in the background from a second checkout
-  # of the tag, with a target folder of its own, so neither waits for Cargo's lock on the other's;
-  # its later step waits for it and fails if it failed. Each part fails its own steps and neither
-  # stops the other: a failed TestFlight upload still uploads the .dmg, and the reverse.
   macos:
     needs: check
-    # GitHub's macOS 27 image on Apple silicon (there is no macos-27 label), with Xcode 27 as its
-    # default: its codesign, notarytool and stapler, and the iOS SDK. ci.yml's macos job runs on it
-    # too.
     runs-on: xcode-27
-    # The signing secrets and the App Store Connect API key are this environment's. Its deployment
-    # branch policy allows only main, so a run from any other branch fails here instead of reaching
-    # them (docs/release.md "Signing").
     environment: signed-release
-    # Each part has its own timeout, so one that hangs fails its step and the other still finishes;
-    # the job's is the cap on both.
     timeout-minutes: 150
     permissions:
-      contents: write # uploading to the release and editing its notes
-    # The linux-notes job's group: the two edit the release notes one at a time.
+      contents: write
     concurrency:
       group: release-artifacts-${{ inputs.tag }}
       cancel-in-progress: false
-      # Every job waits its turn: with the default queue a run for the same tag (a redo by hand)
-      # would cancel the job still pending, as version.yml queues its runs.
       queue: max
     steps:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag }}
       - name: checkout for TestFlight
-        # The TestFlight build's own copy of the tag, so its target/ is its own.
         uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag }}
           path: testflight
       - name: toolchain
         id: toolchain
-        # The channel rust-toolchain.toml pins, for the runner's own aarch64-apple-darwin: the app
-        # is Apple silicon only.
         run: |
           rustup toolchain install
           rustup show
       - name: TestFlight (start)
         id: testflight-start
-        # With the three secrets it starts the build, signing and upload in the background; with
-        # none it skips, with a notice (the release still ships); with some, scripts/ios-testflight
-        # fails, and its step below says so. A tag from before the script has no TestFlight build.
         env:
           TAG: ${{ inputs.tag }}
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -140,10 +98,6 @@ jobs:
             exit 0
           fi
           rustup target add aarch64-apple-ios
-          # Inline, so a tag run again by hand needs no script from a later commit. Its output goes
-          # to files here: the step below shows the log and passes the version and build on. The
-          # status is written to a temporary file and renamed into place, so that step never reads
-          # it half-written. The runner leaves it running until the job ends.
           dir=$RUNNER_TEMP/testflight
           mkdir -p "$dir"
           nohup bash -c 'scripts/ios-testflight >"$1/out" 2>"$1/log"; echo $? >"$1/status.tmp"; mv "$1/status.tmp" "$1/status"' \
@@ -152,8 +106,6 @@ jobs:
           echo "scripts/ios-testflight: started in the background"
       - name: build, sign, notarize
         id: package
-        # The same script `just package` runs. With the six secrets it signs with the Developer ID
-        # and notarizes; with none it signs ad hoc; with some it fails.
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         timeout-minutes: 120
         env:
@@ -174,8 +126,6 @@ jobs:
           SHA256: ${{ steps.package.outputs.sha256 }}
         run: gh release upload "$TAG" "$DMG" "$SHA256" --clobber --repo "$GITHUB_REPOSITORY"
       - name: release notes and summary
-        # The release notes get an install section, replaced on each run, that says whether the
-        # download is notarized. The job summary says the same.
         if: ${{ !cancelled() && steps.upload.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,9 +177,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: TestFlight (build, sign, upload)
         id: testflight
-        # Waits for the background build started above, shows its log, and fails if it failed:
-        # the same script `just testflight` runs, signing in with the App Store Connect API key
-        # instead of Xcode's account. Nothing goes on the GitHub Release.
         if: ${{ !cancelled() && steps.testflight-start.outputs.started == 'true' }}
         timeout-minutes: 90
         run: |
@@ -238,7 +185,6 @@ jobs:
           tail -n +1 -f "$dir/log" &
           tailer=$!
           while [[ ! -f $dir/status ]]; do sleep 1; done
-          # tail shows what the script wrote last before it stops.
           sleep 1
           kill "$tailer"
           cat "$dir/out" | tee -a "$GITHUB_OUTPUT"
@@ -263,31 +209,23 @@ jobs:
           path: testflight/target/ios/testflight/xcodebuild.log
           if-no-files-found: ignore
 
-  # The Linux x86_64 tarball (docs/release.md "Linux"). No secrets: nothing on Linux is signed.
   linux:
     needs: check
-    # Ubuntu 24.04's glibc (2.39) is the oldest the binary needs.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
-      contents: write # uploading to the release
+      contents: write
     outputs:
       tarball: ${{ steps.package.outputs.tarball }}
-    # A group of its own, so a run for the same tag (a redo by hand) waits for this one. Not the
-    # macos job's, which holds that for its whole build: the notes edit is the linux-notes job's.
     concurrency:
       group: release-artifacts-${{ inputs.tag }}-linux
       cancel-in-progress: false
-      # Every job waits its turn: with the default queue a run for the same tag (a redo by hand)
-      # would cancel the job still pending, as version.yml queues its runs.
       queue: max
     steps:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag }}
       - name: packages
-        # libxkbcommon for Rune's keyboard handling to link against, and desktop-file-validate for
-        # the desktop entry.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev desktop-file-utils
@@ -297,8 +235,6 @@ jobs:
           rustup show
       - name: build
         id: package
-        # The same script `just package` runs on Linux. A tag from before the Linux build (a run by
-        # hand for an older release) has no script: it gets no Linux download, and says so.
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -317,23 +253,19 @@ jobs:
           SHA256: ${{ steps.package.outputs.sha256 }}
         run: gh release upload "$TAG" "$TARBALL" "$SHA256" --clobber --repo "$GITHUB_REPOSITORY"
 
-  # The Linux tarball's install section in the release notes. A job of its own on the macos job's
-  # group, so the two never edit the notes at once (the second waits for the first), while the
-  # Linux build runs beside the macos job instead of waiting for it.
   linux-notes:
     needs: linux
     if: needs.linux.outputs.tarball != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # editing the release notes
+      contents: write
     concurrency:
       group: release-artifacts-${{ inputs.tag }}
       cancel-in-progress: false
       queue: max
     steps:
       - name: release notes and summary
-        # A Linux install section of its own, replaced on each run; the macos job's stays as it is.
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}

@@ -1,34 +1,23 @@
-//! Grid and padding math: how many cells fit a pane, where the leftover pixels go, and the size a
-//! terminal reports.
-//!
-//! A port of `ghostty:src/renderer/size.zig` and the padding parts of `ghostty:src/Surface.zig` at
-//! `vt-1.0.2` (`573c4a21`). All values are device pixels. See
-//! `docs/research/terminal-rendering.md` §4 "Sizing".
-
 use crate::face::DEFAULT_DPI;
 
-/// One cell, in device pixels (from [`crate::Metrics`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CellSize {
     pub width: u32,
     pub height: u32,
 }
 
-/// The pixels a terminal is drawn into, padding included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ScreenSize {
     pub width: u32,
     pub height: u32,
 }
 
-/// A grid in cells. Ghostty's cell count type is `u16`, as are RESIZE's fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GridSize {
     pub columns: u16,
     pub rows: u16,
 }
 
-/// Space around the grid, in device pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Padding {
     pub top: u32,
@@ -37,21 +26,15 @@ pub struct Padding {
     pub left: u32,
 }
 
-/// Ghostty's `window-padding-balance`: where the pixels the grid doesn't fill go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PaddingBalance {
-    /// The grid hugs the top left, after the explicit padding.
     #[default]
     False,
-    /// Balanced on all sides, with the top capped at half the horizontal padding plus half a cell;
-    /// the rest goes to the bottom.
     True,
-    /// Balanced equally on all sides.
     Equal,
 }
 
 impl ScreenSize {
-    /// The screen less padding, saturating at 0.
     pub fn sub_padding(self, padding: Padding) -> ScreenSize {
         ScreenSize {
             width: self.width.saturating_sub(padding.left + padding.right),
@@ -59,7 +42,6 @@ impl ScreenSize {
         }
     }
 
-    /// The unfilled space right of and below the grid, when padding isn't balanced.
     pub fn blank_padding(self, padding: Padding, grid: GridSize, cell: CellSize) -> Padding {
         let padded_width = u32::from(grid.columns) * cell.width + padding.left + padding.right;
         let padded_height = u32::from(grid.rows) * cell.height + padding.top + padding.bottom;
@@ -73,9 +55,7 @@ impl ScreenSize {
 }
 
 impl GridSize {
-    /// The cells that fit: `floor(screen / cell)` each way, at least 1.
     pub fn new(screen: ScreenSize, cell: CellSize) -> GridSize {
-        // Ghostty divides in f32; the cast truncates toward zero and saturates.
         let fit = |screen: u32, cell: u32| ((screen as f32 / cell as f32) as u16).max(1);
         GridSize {
             columns: fit(screen.width, cell.width),
@@ -85,8 +65,6 @@ impl GridSize {
 }
 
 impl Padding {
-    /// Ghostty's `scaledPadding`: `window-padding-x/y` in points, converted to device pixels and
-    /// floored.
     pub fn from_points(
         top: u32,
         bottom: u32,
@@ -104,7 +82,6 @@ impl Padding {
         }
     }
 
-    /// Half the unfilled space on each side, floored, so the grid is centered.
     pub fn balanced(screen: ScreenSize, grid: GridSize, cell: CellSize) -> Padding {
         let space_right = screen.width as f32 - f32::from(grid.columns) * cell.width as f32;
         let space_bottom = screen.height as f32 - f32::from(grid.rows) * cell.height as f32;
@@ -119,7 +96,6 @@ impl Padding {
     }
 }
 
-/// Everything needed to lay out one terminal: its pixels, its cell and its padding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Size {
     pub screen: ScreenSize,
@@ -127,9 +103,6 @@ pub struct Size {
     pub padding: Padding,
 }
 
-/// What a terminal of this size tells the core and the program: the grid for RESIZE and
-/// `ghostty_terminal_resize`, the cell for FACTS and the `SIZE` callback, and a pixel size that is
-/// exactly `cols × cell` by `rows × cell` (§4 rule 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SizeReport {
     pub grid: GridSize,
@@ -139,8 +112,6 @@ pub struct SizeReport {
 }
 
 impl Size {
-    /// A size for a screen, with Ghostty's padding: the explicit padding, then the leftover
-    /// pixels balanced if `balance` says so.
     pub fn new(
         screen: ScreenSize,
         cell: CellSize,
@@ -156,17 +127,14 @@ impl Size {
         size
     }
 
-    /// The grid that fits the screen less padding.
     pub fn grid(&self) -> GridSize {
         GridSize::new(self.terminal(), self.cell)
     }
 
-    /// The screen less padding.
     pub fn terminal(&self) -> ScreenSize {
         self.screen.sub_padding(self.padding)
     }
 
-    /// Recompute the padding from the explicit padding, as Ghostty does on every resize.
     pub fn balance_padding(&mut self, explicit: Padding, mode: PaddingBalance) {
         self.padding = explicit;
         if mode == PaddingBalance::False {
@@ -181,7 +149,6 @@ impl Size {
         }
     }
 
-    /// The grid, cell and whole-cell pixel size to report.
     pub fn report(&self) -> SizeReport {
         let grid = self.grid();
         SizeReport {
@@ -192,7 +159,6 @@ impl Size {
         }
     }
 
-    /// The cell under a point on the surface (padding included), clamped to the grid.
     pub fn surface_to_grid(&self, x: f64, y: f64) -> (u16, u16) {
         let grid = self.grid();
         let column =
@@ -201,7 +167,6 @@ impl Size {
         (column.min(grid.columns - 1), row.min(grid.rows - 1))
     }
 
-    /// The top-left corner of a cell on the surface.
     pub fn grid_to_surface(&self, column: u16, row: u16) -> (f64, f64) {
         (
             f64::from(column) * f64::from(self.cell.width) + f64::from(self.padding.left),
@@ -231,11 +196,8 @@ mod tests {
         }
     }
 
-    // The tests below are Ghostty's own, from renderer/size.zig.
-
     #[test]
     fn balance_equal_distributes_whitespace_equally() {
-        // (1050 − 8) / 10 = 104 columns, (850 − 8) / 20 = 42 rows, 10 px left over each way.
         let size = Size::new(
             screen(1050, 850),
             cell(10, 20),
@@ -247,7 +209,6 @@ mod tests {
 
     #[test]
     fn balance_true_shifts_excess_top_to_bottom() {
-        // 54 × 26 cells; balanced is 5 and 15; the top cap is (0 + 0 + 20) / 2 = 10.
         let size = Size::new(
             screen(1090, 1070),
             cell(20, 40),
@@ -348,7 +309,6 @@ mod tests {
 
     #[test]
     fn padding_from_points() {
-        // Ghostty's default window-padding is 2 pt each side.
         assert_eq!(
             Padding::from_points(2, 2, 2, 2, 1.0),
             even((2.0 * DEFAULT_DPI / 72.0) as u32)
@@ -357,7 +317,6 @@ mod tests {
             Padding::from_points(2, 2, 2, 2, 2.0),
             even((4.0 * DEFAULT_DPI / 72.0) as u32)
         );
-        // Fractional scales floor.
         assert_eq!(
             Padding::from_points(3, 0, 0, 0, 1.5).top,
             (4.5 * DEFAULT_DPI / 72.0).floor() as u32
@@ -395,7 +354,6 @@ mod tests {
 
     #[test]
     fn report_is_whole_cells() {
-        // Eli's Ghostty: no padding, unbalanced, Operator Mono's 21×45 cell at 2x.
         let size = Size::new(
             screen(2000, 1000),
             cell(21, 45),

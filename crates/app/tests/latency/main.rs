@@ -1,31 +1,3 @@
-//! Input-to-frame latency on this machine, macOS or Linux (`docs/latency.md`): herdr-frontend in a
-//! real window on an isolated, seeded herdr-core, with its latency trace on (`terminal::latency`),
-//! keys typed into a shell through its control socket, and a report of where each key's time went
-//! on its way to the screen. Then programs flood the terminal ([`FLOODS`]: `yes`, `cat` of a big
-//! file, a full-screen program repainting as fast as it can) and the report follows each flood's
-//! frames stage by stage. The run fails if a flood showed a new frame on fewer than [`MIN_SHOWN`]
-//! of the display's refreshes: the regression check for painting every refresh.
-//!
-//! `--idle <seconds>` measures the window at rest instead ([`idle`]): no keys and no floods, the
-//! GPU time it and the compositor take with no agent working and then with two working. Each
-//! `--stream <name>` adds a phase with a program streaming output into the shell
-//! ([`streams`]), and `--ghostty` measures Ghostty.app running the same streams in a window of
-//! the same size ([`ghostty`]) instead of the app.
-//!
-//! It opens a window on the person's display, so plain `cargo test` only builds it: it runs when
-//! `HERDR_LATENCY=1` (`just latency`). Like the end-to-end harness it uses only its own core and
-//! home, and sends no OS-level input. `--summarize <trace>` reports a trace recorded elsewhere
-//! (`HORDE_LATENCY=<file> herdr-frontend`, typing and clicking by hand) and opens nothing.
-//!
-//! ```text
-//! just latency [--keys <n>] [--gap <ms>] [--flood <yes|cat|tui>]... [--no-flood]
-//!              [--display <name>] [--fill] [--run <command>] [--app <herdr-frontend>]
-//! just latency --idle <seconds> [--run <command> | --stream <yes|cat|tui|agent|cargo|all>...]
-//!              [--display <name>] [--fill] [--app <herdr-frontend>]
-//! just latency --idle <seconds> --ghostty [--no-shadow] [--stream <yes|cat|tui|agent|cargo|all>]...
-//! just latency --summarize <trace.jsonl>
-//! ```
-
 #[allow(dead_code)]
 #[path = "../e2e/apps.rs"]
 mod apps;
@@ -51,18 +23,12 @@ use serde_json::{Value, json};
 use apps::{App, Programs, Which};
 use report::{header, row};
 
-/// Runs it; without it the binary only says it skipped.
 const RUN_VAR: &str = "HERDR_LATENCY";
 
-/// Where `just latency` ran: relative paths in the arguments are from there, since Cargo runs
-/// this from the package's folder.
 const CWD_VAR: &str = "HERDR_LATENCY_CWD";
 
-/// The app to measure when no `--app` is given: `just latency` sets it to the release build it
-/// just made. It isn't passed as `--app`, so `--ghostty` can refuse an `--app` the person gave.
 const APP_VAR: &str = "HERDR_LATENCY_APP";
 
-/// The stages of one interaction, in order (`terminal::latency::Stage`).
 const STAGES: [&str; 11] = [
     "os",
     "handler",
@@ -77,7 +43,6 @@ const STAGES: [&str; 11] = [
     "presented",
 ];
 
-/// What each step from the stage before means, for the report.
 const STEPS: [(&str, &str); 10] = [
     ("handler", "OS event to the app's handler"),
     ("encoded", "handler to the worker's encoding"),
@@ -91,50 +56,29 @@ const STEPS: [(&str, &str); 10] = [
     ("presented", "encoded to on screen"),
 ];
 
-/// The floods, in the order they run: each prints faster than any display refreshes, so every
-/// refresh while it runs has something new to show.
 const FLOODS: [&str; 3] = ["yes", "cat", "tui"];
 
-/// The share of a flood's refreshes that must show a new frame, or the run fails.
 const MIN_SHOWN: f64 = 0.9;
 
-/// A snapshot that folded in at least this much output is part of a flood; a typed key's echo
-/// and a prompt are less.
 const FLOOD_BYTES: u64 = 1024;
 
-/// Snapshots of one flood come at most this far apart; a longer gap ends it. The harness leaves
-/// more quiet than this between floods ([`BETWEEN_FLOODS`]), so a flood whose frames stall for
-/// less stays one flood, and its stall counts as missed refreshes.
 const FLOOD_GAP_MS: f64 = 1000.0;
 
-/// The quiet the harness leaves after a flood ends, before the next one starts, on top of the
-/// second [`wait_quiet`] waits.
 const BETWEEN_FLOODS: Duration = Duration::from_secs(2);
 
-/// A flood lasts at least this long, so a burst (a prompt redrawn, a `clear`) isn't one.
 const FLOOD_MIN_MS: f64 = 500.0;
 
 struct Options {
     keys: usize,
     gap: Duration,
     floods: Vec<String>,
-    /// The display to open the window on, by a part of its name; the main one if `None`.
     display: Option<String>,
-    /// Open the window over all of the display but the menu bar and the Dock, rather than its
-    /// middle.
     fill: bool,
-    /// Measure the window at rest for this many seconds a phase ([`idle`]) instead of typing.
     idle: Option<f64>,
-    /// With `idle`, a phase for each of these streams ([`streams`]).
     streams: Vec<String>,
-    /// With `idle`, measure Ghostty.app running the streams instead of the app.
     ghostty: bool,
-    /// With `ghostty`, turn its window's shadow off (`macos-window-shadow = false`), as the app's
-    /// window has none.
     no_shadow: bool,
     run: Option<String>,
-    /// With `idle`, the command palette is open while the window is measured: what's over the
-    /// shell draws in the surface above the rings' layers (`src/over.rs`).
     popup: bool,
     app: Option<PathBuf>,
     summarize: Option<PathBuf>,
@@ -142,9 +86,7 @@ struct Options {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // `cargo test` hands every test binary its filter and flags: only a run or a summary reads them.
     if std::env::var_os(RUN_VAR).is_none() && !args.iter().any(|a| a == "--summarize") {
-        // Still check the options, so a regression in them fails `cargo test`.
         match check_options() {
             Ok(n) => println!(
                 "latency: {n} option checks passed; skipped measuring: it opens a window on \
@@ -193,8 +135,6 @@ fn run(options: &Options) -> Result<(), String> {
         return Err(format!("no app at {}", programs.frontend.display()));
     }
     if cfg!(target_os = "linux") {
-        // Both drive macOS: `place_on` asks AppKit for the displays, and `ghostty` opens
-        // Ghostty.app. On Linux the window manager places the window, as for any app.
         if options.display.is_some() || options.fill {
             return Err("--display and --fill place the window on macOS only".into());
         }
@@ -214,9 +154,6 @@ fn run(options: &Options) -> Result<(), String> {
         print!("{}", report::report(&phases, None));
         return Ok(());
     }
-    // The window inherits them; nothing else in this process has started yet. Rune writes its
-    // frame log only in a build with the `frame-profile` feature.
-    // SAFETY: no other thread is running to read the environment concurrently.
     unsafe {
         std::env::set_var(terminal::latency::VAR, &trace);
         std::env::set_var("RUNE_FRAME_LOG", &rune_log);
@@ -261,7 +198,6 @@ fn run(options: &Options) -> Result<(), String> {
         return Ok(());
     }
     let measured = measure(options, &app, &core, &trace);
-    // Time for the last frames to be shown and written.
     std::thread::sleep(Duration::from_millis(500));
     app.quit(&core);
     measured?;
@@ -275,12 +211,7 @@ fn run(options: &Options) -> Result<(), String> {
     check(&text, options.floods.len())
 }
 
-/// Opens the window on the display whose name has `name` in it (the main display if `None`),
-/// without touching the displays' arrangement: a saved place for it (`window.json`) in the app's
-/// isolated home, the middle 80% of that display, or with `fill` all of it but the menu bar and
-/// the Dock. The window opens there as at any launch (`window::Keeper`).
 fn place_on(name: Option<&str>, fill: bool, home: &Path) -> Result<(), String> {
-    // NSScreen's frames and visible frames, in points from the main display's bottom left.
     let script = r#"ObjC.import("AppKit"); var s = $.NSScreen.screens; var out = [];
         for (var i = 0; i < s.count; i++) { var d = s.objectAtIndex(i); var f = d.frame;
           var v = d.visibleFrame;
@@ -306,9 +237,6 @@ fn place_on(name: Option<&str>, fill: bool, home: &Path) -> Result<(), String> {
     };
     let name = screen["name"].as_str().unwrap_or("the main display");
     let f = |s: &Value, k: &str| s[k].as_f64().unwrap_or(0.0);
-    // A window's place is in the main display's pixels, from its top left, as winit makes it.
-    // The app checks it against each display in that display's own pixels, so a place on a
-    // display of another scale would read as off every display and open on the main one.
     let scale = f(main, "scale");
     if f(screen, "scale") != scale {
         return Err(format!(
@@ -346,8 +274,6 @@ fn place_on(name: Option<&str>, fill: bool, home: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The regression check: the trace has as many floods as the run ran, and each showed a new
-/// frame on at least [`MIN_SHOWN`] of its refreshes.
 fn check(text: &str, expected: usize) -> Result<(), String> {
     let lines = parse_lines(text);
     let floods = floods(&lines);
@@ -380,7 +306,6 @@ fn check(text: &str, expected: usize) -> Result<(), String> {
     }
 }
 
-/// The window's size in pixels, from the tree of the last frame it drew.
 fn window_pixels(app: &App) -> Option<(f64, f64)> {
     let tree = app.probe(&json!({ "tree": true })).ok()?;
     let tree = tree.get("tree").unwrap_or(&tree);
@@ -393,9 +318,6 @@ fn window_pixels(app: &App) -> Option<(f64, f64)> {
     Some((w * scale, h * scale))
 }
 
-/// Brings the window forward on the first space, as [`measure`] does, types `--run`'s command
-/// into the split tab's shell if there is one (a program streaming output, say), and measures
-/// the window ([`idle::phases`]), then each `--stream` with no agent working.
 fn at_rest(
     options: &Options,
     app: &App,
@@ -438,17 +360,12 @@ fn at_rest(
     Ok(phases)
 }
 
-/// Types into the split tab's shell: keys one at a time with a gap, then the floods, with keys
-/// typed during the first.
 fn measure(
     options: &Options,
     app: &App,
     core: &isolated::Core,
     trace: &Path,
 ) -> Result<(), String> {
-    // A covered window draws nothing, so nothing would reach the screen: bring it forward, as
-    // a second launch does. A tiling window manager may still leave it under others; the
-    // report then counts the frames macOS skipped.
     app.probe(&json!({ "raise": true }))?;
     let (code, reply) = app.cli(core, &["do", "space.select", r#"{"index":1}"#])?;
     if code != 0 {
@@ -462,7 +379,6 @@ fn measure(
     let letters = "abcdefghijklmnopqrstuvwxyz";
     let mut typed = 0;
     for i in 0..options.keys {
-        // A fresh line every 40 keys, so the line never wraps.
         let key = if i % 40 == 39 {
             "ctrl-u".to_owned()
         } else {
@@ -470,7 +386,6 @@ fn measure(
         };
         app.probe(&json!({ "keys": key }))?;
         typed += 1;
-        // Spread the keys across the display's refresh, as a person's are.
         let jitter = Duration::from_micros((i as u64 * 7919) % 16_667);
         std::thread::sleep(options.gap + jitter);
     }
@@ -481,7 +396,6 @@ fn measure(
         eprintln!("latency: flood {}: {flood}", n + 1);
         app.probe(&json!({ "type": format!("{command}\n") }))?;
         if n == 0 {
-            // Keys typed while it floods: what typing behind a busy program costs.
             std::thread::sleep(Duration::from_millis(200));
             for i in 0..10 {
                 app.probe(&json!({ "keys": &letters[i..i + 1] }))?;
@@ -489,8 +403,6 @@ fn measure(
                 std::thread::sleep(Duration::from_millis(150));
             }
         }
-        // Wait on the trace rather than the window: asking for its element tree while it
-        // floods would take UI time from the very frames being measured.
         if !wait_quiet(trace, Duration::from_secs(60)) {
             return Err(format!("flood {flood} didn't end within a minute"));
         }
@@ -503,7 +415,6 @@ fn measure(
     Ok(())
 }
 
-/// What's typed into the shell to run a flood, with the files it needs written under `dir`.
 fn flood_command(name: &str, dir: &Path) -> Result<String, String> {
     let write = |file: &str, body: &[u8]| -> Result<String, String> {
         let path = dir.join(file);
@@ -511,15 +422,11 @@ fn flood_command(name: &str, dir: &Path) -> Result<String, String> {
         Ok(format!("'{}'", path.display()))
     };
     Ok(match name {
-        // About 75 MB, as fast as the pipe goes: a few seconds.
         "yes" => "yes 0123456789abcdefghijklmnopqrstuvwxyz | head -n 2000000".to_owned(),
-        // About 14 MB of numbered lines in colors, read ten times over: a few seconds.
         "cat" => {
             let file = write("flood.txt", &numbered_lines())?;
             format!("cat {}", vec![file; 10].join(" "))
         }
-        // A full-screen program on the alternate screen, repainting every row with new text
-        // inside synchronized output (mode 2026) as fast as it can, for four seconds.
         "tui" => format!("perl {}", write("repaint.pl", REPAINT.as_bytes())?),
         other => {
             return Err(format!(
@@ -530,7 +437,6 @@ fn flood_command(name: &str, dir: &Path) -> Result<String, String> {
     })
 }
 
-/// The `cat` flood's file: about 14 MB of numbered lines in colors.
 fn numbered_lines() -> Vec<u8> {
     let mut body = Vec::with_capacity(15 << 20);
     for n in 0..200_000u32 {
@@ -544,8 +450,6 @@ fn numbered_lines() -> Vec<u8> {
     body
 }
 
-/// The `tui` flood: four seconds of repaints, or as many as its argument says, until
-/// interrupted.
 const REPAINT: &str = r#"$| = 1;
 my ($rows, $cols) = split ' ', `stty size`;
 my $run = 1;
@@ -563,8 +467,6 @@ for (my $n = 0; $run && time < $end; $n++) {
 print "\e[?25h\e[?1049l";
 "#;
 
-/// Waits until the trace has had no flood-sized snapshot for a second, at most `max`: true once
-/// it has.
 fn wait_quiet(trace: &Path, max: Duration) -> bool {
     let start = std::time::Instant::now();
     let mut read = 0;
@@ -574,7 +476,6 @@ fn wait_quiet(trace: &Path, max: Duration) -> bool {
         let Ok(text) = std::fs::read_to_string(trace) else {
             continue;
         };
-        // Only whole lines: the last may still be being written.
         let end = text.rfind('\n').map_or(0, |i| i + 1);
         let busy = text[read.min(end)..end]
             .lines()
@@ -590,7 +491,6 @@ fn wait_quiet(trace: &Path, max: Duration) -> bool {
     false
 }
 
-/// The report: each stage's share of an interaction's time, the totals, and the frame pacing.
 fn summarize(text: &str) -> String {
     let lines = parse_lines(text);
     let probes: Vec<&Value> = lines.iter().filter(|l| l.get("input").is_some()).collect();
@@ -609,8 +509,6 @@ fn summarize(text: &str) -> String {
         complete.len(),
         frames.len() - skipped,
     ));
-    // Each step over every interaction that got that far; the totals over those that reached
-    // the screen.
     for input in ["key", "click", "text"] {
         let these: Vec<&Value> = probes
             .iter()
@@ -632,8 +530,6 @@ fn summarize(text: &str) -> String {
             }
             out.push_str(&row(what, &gaps));
         }
-        // A frame that drew without building rows (or a trace from before `built`) still has
-        // a frame: the UI's whole part of it, from the snapshot taken.
         let frame: Vec<f64> = these
             .iter()
             .filter_map(|p| Some(p["drawn"].as_f64()? - p["taken"].as_f64()?))
@@ -679,17 +575,13 @@ fn parse_lines(text: &str) -> Vec<Value> {
         .collect()
 }
 
-/// One flood found in a trace: a run of flood-sized snapshots of one terminal
-/// ([`FLOOD_BYTES`], [`FLOOD_GAP_MS`], [`FLOOD_MIN_MS`]), and the frames drawn meanwhile.
 struct Flood<'a> {
     index: usize,
     terminal: u64,
-    /// From its first snapshot published to its last, ms on the trace's clock.
     from: f64,
     to: f64,
     period: f64,
     publishes: Vec<&'a Value>,
-    /// The frames that took a snapshot from it, drawn in the run (and up to a refresh after).
     frames: Vec<&'a Value>,
 }
 
@@ -698,7 +590,6 @@ impl Flood<'_> {
         (self.to - self.from) / self.period
     }
 
-    /// The frames that reached the screen.
     fn shown(&self) -> Vec<f64> {
         self.frames
             .iter()
@@ -706,7 +597,6 @@ impl Flood<'_> {
             .collect()
     }
 
-    /// The share of its refreshes that showed a new frame: frames shown over refreshes.
     fn shown_share(&self) -> f64 {
         let shown = self.shown();
         match (shown.first(), shown.last()) {
@@ -718,7 +608,6 @@ impl Flood<'_> {
     }
 }
 
-/// The floods in a trace, in the order they ran.
 fn floods(lines: &[Value]) -> Vec<Flood<'_>> {
     let hz = lines
         .iter()
@@ -774,8 +663,6 @@ fn floods(lines: &[Value]) -> Vec<Flood<'_>> {
         .collect()
 }
 
-/// Each flood's frames stage by stage: how many of the display's refreshes got a snapshot
-/// published, a frame drawn and a frame shown, and the gaps between them.
 fn flood_report(lines: &[Value]) -> String {
     let mut out = String::new();
     for flood in floods(lines) {
@@ -882,8 +769,6 @@ fn flood_report(lines: &[Value]) -> String {
     out
 }
 
-/// The frame pacing: the display's refresh, the gaps between frames shown back to back, how
-/// many refreshes were missed while drawing continuously, and the frames' CPU time.
 fn pacing(frames: &[&Value]) -> String {
     let mut out = String::new();
     let hz: Vec<f64> = frames.iter().filter_map(|f| f["hz"].as_f64()).collect();
@@ -897,7 +782,6 @@ fn pacing(frames: &[&Value]) -> String {
         .iter()
         .filter_map(|f| f["presented"].as_f64())
         .collect();
-    // Frames shown back to back: a gap under three refreshes is the window drawing continuously.
     let gaps: Vec<f64> = presented
         .windows(2)
         .map(|w| w[1] - w[0])
@@ -1006,8 +890,6 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
     if options.no_shadow && !options.ghostty {
         return Err("--no-shadow needs --ghostty".into());
     }
-    // `--run`'s program doesn't end: the first stream's command would be typed into it rather
-    // than the shell, and its phase would measure `--run`'s program under the stream's name.
     if options.run.is_some() && !options.streams.is_empty() {
         return Err(
             "--run and --stream can't go together: --run's program would still be \
@@ -1019,7 +901,6 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         if options.idle.is_none() {
             return Err("--ghostty needs --idle".into());
         }
-        // The Ghostty run would ignore these, so it wouldn't measure what they ask for.
         let ignored = [
             (
                 options.run.is_some(),
@@ -1052,8 +933,6 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
     Ok(options)
 }
 
-/// Checks [`parse`] against invocations it must take and combinations it must refuse, so a
-/// regression fails plain `cargo test`, which opens no window.
 fn check_options() -> Result<usize, String> {
     const TAKEN: &[&[&str]] = &[
         &[],
@@ -1174,8 +1053,6 @@ fn check_options() -> Result<usize, String> {
             Err(_) => {}
         }
     }
-    // `just latency` names its release build in APP_VAR, not as `--app`, so a run without one
-    // parses with none, and `--ghostty` takes it; the app comes from `--app`, then APP_VAR.
     let app = |args: &[&str]| parsed(args).map(|o| o.app);
     if app(&["--idle", "5", "--ghostty"])?.is_some() {
         return Err("a run without --app should parse with no app".into());
@@ -1205,15 +1082,12 @@ fn check_options() -> Result<usize, String> {
     Ok(TAKEN.len() + REFUSED.len() + 2 + resolved.len())
 }
 
-/// The app to measure: `--app` if given, else the default `just latency` set ([`APP_VAR`]), else
-/// the debug build `cargo test` made.
 fn frontend(app: Option<&Path>, default: Option<std::ffi::OsString>) -> PathBuf {
     app.map(Path::to_path_buf)
         .or_else(|| default.map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_horde")))
 }
 
-/// A path from the arguments, relative to where `just latency` ran ([`CWD_VAR`]).
 fn from_cwd(path: String) -> PathBuf {
     match std::env::var_os(CWD_VAR) {
         Some(cwd) => Path::new(&cwd).join(path),
@@ -1221,7 +1095,6 @@ fn from_cwd(path: String) -> PathBuf {
     }
 }
 
-/// The Cargo target folder this binary was built into (`target/debug/deps/latency-…`).
 fn target_dir() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     exe.ancestors()

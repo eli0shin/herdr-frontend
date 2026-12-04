@@ -13,27 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Everything runs here, on every PR and push to main: these jobs are the check, and nothing is
-  # run locally as a gate. Standard GitHub-hosted runners, macOS included, are free on this public repository.
-  # `check` is the Linux build and tests, `tagged-build` builds libghostty-vt on Linux at a release
-  # tag, and `e2e` runs the whole app through the scenarios on Linux (docs/e2e.md). `macos` runs
-  # the same tests on Apple silicon, where the macOS-only code and tests run too (CoreText, the
-  # libghostty-vt xcframework link, the spinner layers, the centered fonts), builds the iOS app,
-  # and runs the scenarios there, all in one job. docs/ci.md has the layout, the caches and the
-  # timings.
-  #
-  # Each runs only when the change can affect it: `changes` maps the changed paths to the parts
-  # they can affect (.github/ci-paths, docs/ci.md "Work avoidance"), and each job's `if` reads its
-  # part. A job skipped this way shows as skipped, which counts as passed. When `changes` doesn't
-  # finish, every part runs.
-  #
-  # Except on the version PR: it changes no code, and its only check is `version check`
-  # (version-check.yml). Its pull_request runs wait for an approval that never comes, since
-  # GITHUB_TOKEN opened it; each job's `if` keeps one approved by mistake from running anyway.
   changes:
-    # A PR's merge commit against the base it merged onto. A push to main, each part against the
-    # last main run where that part passed, read through the Actions API, so a run that was
-    # cancelled, failed or skipped a part leaves its changes for the next one to test.
     if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -50,7 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # A push compares with commits from earlier runs.
           fetch-depth: 0
       - name: docs
         run: test -f README.md && test -f AGENTS.md
@@ -60,7 +39,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-affected github
       - name: map
-        # Every pattern in .github/ci-paths still names a file, so a rename doesn't leave one stale.
         if: ${{ !cancelled() }}
         run: scripts/ci-affected check
 
@@ -72,20 +50,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: packages
-        # Mesa's software Vulkan driver (lavapipe) for the headless Rune tests, libxkbcommon for
-        # Rune's keyboard handling to link against, and libclang for the bindings check.
         uses: ./.github/actions/packages
         with:
           packages: mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libclang-dev
       - uses: ./.github/actions/setup
         with:
-          # `e2e` restores this job's cache: `just e2e` builds a subset of what `just test` does.
           cache: linux
       - name: just test
-        # The same entry point used locally: rune pins, fmt, clippy, tests and the bindings check.
         run: just test
       - name: failed frames
-        # A frame test that fails keeps the looks and the frame between them (tests/frames).
         if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -94,9 +67,6 @@ jobs:
           if-no-files-found: ignore
 
   tagged-build:
-    # A release builds from its tag (release-artifacts.yml), and the Linux Zig build of
-    # libghostty-vt once stopped on a tag that wasn't its own. PRs and main have no tag, and `check`
-    # reuses the cached library, so this builds it afresh in a copy of the tree tagged v9.9.9.
     needs: changes
     if: ${{ !cancelled() && github.head_ref != 'changeset-release/main' && (needs.changes.result != 'success' || needs.changes.outputs.tagged-build == 'true') }}
     runs-on: ubuntu-latest
@@ -110,53 +80,14 @@ jobs:
         run: just tagged-build
 
   macos:
-    # Every macOS check in one job, so a run takes one macOS runner, never more: GitHub allows 5
-    # macOS jobs at a time per account, and with more per run, jobs waited or were never picked up
-    # ("not acquired by Runner"; docs/ci.md "Jobs"). The tests on Apple silicon, where the
-    # macOS-only code and tests run too (CoreText, the libghostty-vt xcframework link, the spinner
-    # layers, the centered fonts), the iOS app, and the e2e scenarios in the runner's logged-in
-    # desktop, where the window opens on its display.
-    #
-    # The parts run one after another: `just test-build` builds the tests, which builds the
-    # scenarios' too, then `just test`, `just ios-check`, and `just e2e` last, alone on the runner.
-    # Beside `just test` or a build, the runner's 3 cores are saturated, ScreenCaptureKit takes
-    # seconds to capture the window, and now and then fails with "could not create image from
-    # window" (ticket 103, docs/ci.md "After ticket 103"). Each part has its own step, so the
-    # failing steps name the parts that failed; each runs even if the one before it failed, except
-    # the scenarios, which need the build.
-    #
-    # One cache, `macos-ios`, holds the macOS build and the iOS targets'. It has its own name, not
-    # the old `macos` cache's: rust-cache saves only after a restore that missed, and main's runs
-    # would otherwise keep restoring the macOS-only cache and never save one with the iOS targets.
-    #
-    # The iOS app (docs/ios.md): its UIKit host compiles only for an iOS target, so no other job
-    # builds it. Clippy for an iPhone and the simulator, then the simulator's app bundle (the icon
-    # through actool). Its plain parts (the key mapping, the iOS state, the SSH transport) are
-    # tested by `just test`; running tests in a simulator adds nothing here.
-    #
-    # The newest macOS GitHub has: `xcode-27` is its macOS 27 image on Apple silicon (there is no
-    # macos-27 label), with Xcode 27 as its default. Its SDKs link the macOS and iOS builds, and its
-    # actool compiles the Icon Composer icon for the bundle.
-    #
-    # Work avoidance skips the parts the change can't affect, and the job when it can affect none:
-    # its `just test` (`macos`), its scenarios (`macos-e2e`) and `just ios-check` (`ios`). It stays
-    # one job; the RUN_* values below are each part's, and every part runs when `changes` didn't
-    # finish.
     needs: changes
     if: ${{ !cancelled() && github.head_ref != 'changeset-release/main' && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true' || needs.changes.outputs.macos-e2e == 'true' || needs.changes.outputs.ios == 'true') }}
     runs-on: xcode-27
-    # The runner is a virtual machine whose paravirtualized GPU loses glyphs Rune's Metal backend
-    # uploaded by blit (`docs/research/rune.md` §7), which no real Mac does. The tests that
-    # compare frames dumped frame by frame (`switching`, `no_animations`) are left out here
-    # (`crates/app/build.rs`); `check` runs them on Linux. A one-frame `--snap` (`glyph_placement`)
-    # uploads every glyph in place and stays.
     env:
       HERDR_NO_DRAWN_FRAMES: "1"
       RUN_MACOS_TESTS: ${{ needs.changes.result != 'success' || needs.changes.outputs.macos == 'true' }}
       RUN_MACOS_E2E: ${{ needs.changes.result != 'success' || needs.changes.outputs.macos-e2e == 'true' }}
       RUN_IOS: ${{ needs.changes.result != 'success' || needs.changes.outputs.ios == 'true' }}
-    # Each part has its own timeout, so one that hangs fails its step and the parts after it still
-    # run; the job's is the cap on them all.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -166,13 +97,10 @@ jobs:
           cache: macos-ios
       - id: build
         name: build (just test-build)
-        # A compile error fails here, and again in `just test`, which names it. `just ios-check`
-        # builds for other targets, so it needs none of this.
         if: env.RUN_MACOS_TESTS == 'true' || env.RUN_MACOS_E2E == 'true'
         timeout-minutes: 30
         run: just test-build
       - name: macos (just test)
-        # As `check`, on Apple silicon, where the macOS-only code and tests run too.
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.RUN_MACOS_TESTS == 'true' }}
         timeout-minutes: 45
         run: just test
@@ -188,13 +116,10 @@ jobs:
         timeout-minutes: 30
         run: just ios-check
       - name: e2e (just e2e)
-        # Builds nothing more: `just e2e` runs `cargo test --workspace --test e2e`, the same
-        # feature set as `just test`'s `cargo test`. Last, with nothing beside it (see above).
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.RUN_MACOS_E2E == 'true' }}
         timeout-minutes: 30
         run: just e2e --app frontend
       - name: e2e report
-        # The run's report, screenshots, trees and app logs (target/e2e/<run>/).
         if: ${{ always() && steps.build.outcome == 'success' && env.RUN_MACOS_E2E == 'true' }}
         uses: actions/upload-artifact@v4
         with:
@@ -204,10 +129,6 @@ jobs:
           retention-days: 14
 
   e2e:
-    # The whole app in a real window on isolated cores, through every scenario, Horde
-    # alone: Herdr app isn't on the runners, and the side-by-side comparison is local only
-    # (docs/e2e.md "On CI"). The window opens on a headless sway, drawn by lavapipe. The macOS
-    # run is in the `macos` job.
     name: e2e (linux)
     needs: changes
     if: ${{ !cancelled() && github.head_ref != 'changeset-release/main' && (needs.changes.result != 'success' || needs.changes.outputs.linux-e2e == 'true') }}
@@ -216,20 +137,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: packages
-        # As `check`, plus sway for a compositor to open the window on, grim for the
-        # screenshots and jq for scripts/headless-wayland.
         uses: ./.github/actions/packages
         with:
           packages: mesa-vulkan-drivers libvulkan1 libxkbcommon-dev sway grim jq
       - uses: ./.github/actions/setup
         with:
-          # `check`'s cache, which holds every dependency this build needs; `check` saves it.
           cache: linux
           save-cache: "false"
       - name: just e2e
         run: scripts/headless-wayland just e2e --app frontend
       - name: report
-        # The run's report, screenshots, trees and app logs (target/e2e/<run>/).
         if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -1,7 +1,3 @@
-//! `herdr.owner` and `herdr.open_url` (`docs/cli.md` "Opening a link where you are"): the window
-//! that takes a terminal's size labels itself its owner, and only the owner opens the links a
-//! program asks for, on its own device.
-
 use crate::support;
 
 use herdr_proto::ErrorKind;
@@ -9,7 +5,6 @@ use herdr_shared::labels::{OPEN_URL, OPENED, OWNER};
 use model::{Effect, Event, Model, Request, TerminalUpdate};
 use support::*;
 
-/// One space, one tab, one pane showing t1.
 fn one_pane() -> Core {
     Core::new(
         doc(vec![space("sp1", vec![tab("tb1", vec![pane("p1", "t1")])])]),
@@ -17,14 +12,12 @@ fn one_pane() -> Core {
     )
 }
 
-/// A window on `core` with id `id`.
 fn window(core: &mut Core, id: &str) -> Model {
     let mut m = connected(core);
     m.set_window_id(id);
     m
 }
 
-/// The core's news of `address` as it stands: what every other window hears after a write.
 fn news(core: &Core, address: &str) -> Event {
     Event::Terminals(TerminalUpdate {
         terminals: vec![core.terminals[address].clone()],
@@ -32,7 +25,6 @@ fn news(core: &Core, address: &str) -> Event {
     })
 }
 
-/// `m` hears the core's news of t1.
 fn hear(m: &mut Model, core: &mut Core) {
     let event = news(core, "t1");
     drive(m, core, event);
@@ -42,14 +34,11 @@ fn label<'c>(core: &'c Core, address: &str, key: &str) -> Option<&'c str> {
     core.terminals[address].label(key)
 }
 
-/// `m` takes t1's size: its owner write, answered.
 fn take(m: &mut Model, core: &mut Core) {
     let claim = m.claim("t1").expect("an owner write");
     run_effects(m, core, vec![claim]);
 }
 
-/// The links `fx` opens. The app answers each once the system took it: `drive` answers them
-/// all, as a headless run does.
 fn opened(m: &mut Model, core: &mut Core, fx: &[Effect]) -> Vec<String> {
     let mut urls = Vec::new();
     for e in fx {
@@ -67,7 +56,6 @@ fn opened(m: &mut Model, core: &mut Core, fx: &[Effect]) -> Vec<String> {
     urls
 }
 
-/// `m` hears `event`; the links it opens, each answered as the system took it.
 fn ask(m: &mut Model, core: &mut Core, event: Event) -> Vec<String> {
     let fx = drive(m, core, event);
     opened(m, core, &fx)
@@ -94,20 +82,17 @@ fn the_owner_label_follows_the_window_that_takes_the_size() {
     assert_eq!(label(&core, "t1", OWNER), Some("mac-1"));
     assert_eq!(mac.claim("t1"), None, "the label names it already");
 
-    // The phone hears it, then takes the size.
     hear(&mut phone, &mut core);
     assert!(phone.owned_elsewhere("t1"));
     take(&mut phone, &mut core);
     assert_eq!(label(&core, "t1", OWNER), Some("iphone-2"));
     assert_eq!(phone.claim("t1"), None);
 
-    // The mouse over the Mac's window takes it back.
     hear(&mut mac, &mut core);
     assert!(mac.owned_elsewhere("t1"));
     take(&mut mac, &mut core);
     assert_eq!(label(&core, "t1", OWNER), Some("mac-1"));
 
-    // A model with no window id writes nothing.
     let mut bare = connected(&mut core);
     assert_eq!(bare.claim("t1"), None);
     assert!(!bare.owned_elsewhere("t1"));
@@ -137,7 +122,6 @@ fn one_write_at_a_time_and_a_failed_one_waits_for_news() {
         "tried again after the core's news"
     );
 
-    // A dropped connection answers nothing: the next size taken writes again.
     assert_eq!(mac.claim("t1"), None, "the retry is under way");
     mac.step(core.now, Event::Lost);
     assert!(
@@ -188,10 +172,8 @@ fn a_fresh_nonce_asks_again_and_nothing_else_does() {
     }
     assert_eq!(answers(&core), ["n1", "n2"]);
 
-    // Other news of the terminal, with the request unchanged, opens nothing.
     let other = core.label_elsewhere("t1", "x", "1");
     assert!(ask(&mut mac, &mut core, other).is_empty());
-    // Nor a request first seen in a resync: it's from before this window connected.
     core.terminals
         .get_mut("t1")
         .unwrap()
@@ -200,14 +182,11 @@ fn a_fresh_nonce_asks_again_and_nothing_else_does() {
     let snapshot = core.snapshot();
     assert!(ask(&mut mac, &mut core, snapshot).is_empty());
 
-    // Nor one while the app is away (the iOS app in the background).
     mac.set_away(true);
     let asked = core.label_elsewhere("t1", OPEN_URL, &format!("n4 {url}"));
     assert!(ask(&mut mac, &mut core, asked).is_empty());
     mac.set_away(false);
 
-    // Paths and `file:` URIs name files on the terminal's machine: no answer, so `horde-open`
-    // says nothing opened them.
     for (nonce, target) in [
         ("n5", "/tmp/a.txt"),
         ("n6", "FILE:///tmp/a.txt"),

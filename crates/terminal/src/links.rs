@@ -1,18 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Links in terminal text: Ghostty's URL and file path pattern (`ghostty:src/config/url.zig`),
-//! as Herdr app uses it unchanged (`app:src/links.rs`), and the link under a column of a line.
-//!
-//! The pattern finds scheme URLs (`https://`, `mailto:`, `file:`, ...), rooted paths (`/`,
-//! `./`, `../`, `~/`, `$VAR/`, `.dir/`) and bare relative paths with a slash (`src/main.rs`,
-//! `lib/x.zig:42:10`). Whether a path exists is for whoever opens it to find out.
-//!
-//! [`word`] is the run of text around a column that could name a terminal (`app:src/links.rs`
-//! `word`): whoever knows which terminals are live decides whether it does.
-
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -41,7 +26,6 @@ static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!("{scheme_url}|{rooted_path}|{bare_path}")).expect("the link pattern")
 });
 
-/// The link in `text` that covers byte `at`, as a byte range.
 pub fn find(text: &str, at: usize) -> Option<Range<usize>> {
     for m in PATTERN.find_iter(text) {
         let m = m.ok()?;
@@ -55,9 +39,6 @@ pub fn find(text: &str, at: usize) -> Option<Range<usize>> {
     None
 }
 
-/// The word around byte `at` of `text` that could be a terminal address: letters, digits, `-`,
-/// `_`, `/` and `.`, without dots at its ends. `None` when `at` isn't in one
-/// (`app:src/links.rs` `word`).
 pub fn word(text: &str, at: usize) -> Option<Range<usize>> {
     let allowed = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '/' | '.');
     if !text.get(at..)?.chars().next().is_some_and(allowed) {
@@ -86,7 +67,6 @@ mod tests {
         PATTERN.find(text).unwrap().map(|m| m.as_str())
     }
 
-    /// Ghostty's own cases (`ghostty:src/config/url.zig`), as Herdr app keeps them.
     #[test]
     fn matches_like_ghostty() {
         let cases = [

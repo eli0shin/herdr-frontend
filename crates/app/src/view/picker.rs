@@ -1,17 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The tab and agent picker (`cmd-p`, Herdr app's shipped `picker`, `feature-inventory.md` §10):
-//! 640 wide, at most 0.8 of the window, 40 from the top, "Go to…". Spaces with an agent first,
-//! each under its avatar and name, then "earlier: N quiet spaces ▾", then "new tab", "new space"
-//! and "new space on <machine>". Tab rows: status glyph, name, "needs you" / "finished", the
-//! agents' programs and "+N" sub-agents. Ctrl+D closes the selected tab.
-//!
-//! Rows and matching are [`model::popups::picker_rows`]; the programs' names come from
-//! `programs.json`.
-
 use herdr_shared::Displayed;
 use model::mode::ListPopup;
 use model::popups::{self, PickerRow};
@@ -30,14 +16,10 @@ pub const PLACE: Place = Place::Top {
     height: 0.8,
 };
 
-/// The list's height: 320 points, ten 32-point rows (`cfg/mods/picker/main.js`); more scroll.
 pub const LIST_H: f32 = 320.0;
 
-/// The list's scroll viewport.
 pub const ROWS: &str = "picker-rows";
 
-/// The picker's space colors (`cfg/mods/picker/main.js` `MARK`), in the order a new space gets
-/// them (`PROJECT_COLORS`).
 const COLORS: [&str; 6] = [
     "#22a99a", "#e3814f", "#5b8def", "#8b7cf6", "#3fae6a", "#d9649a",
 ];
@@ -49,9 +31,6 @@ pub fn rows(s: &State, list: &ListPopup) -> Vec<PickerRow> {
     })
 }
 
-/// Each space's avatar color: the one the sidebar keeps for it in herdr-frontend's home, so both
-/// agree. A space not given one yet gets the color fewest spaces before it have, in space order
-/// (`spaceColors`); the home space none.
 fn space_color(s: &State, space: &str, name: &str) -> Color {
     if name == "~" {
         return s.chrome.dim;
@@ -128,7 +107,6 @@ pub fn view(s: &State, list: &ListPopup) -> El {
                     team,
                     ..
                 } => {
-                    // Working spins, as the shipped picker's `glyph` does; the rest are marks.
                     let glyph = match status {
                         Some(Displayed::Working) => {
                             spinner::over_ring(s, format!("picker-working-{i}"), 12.0)

@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""Generate crates/app/src/view/terminal/glyph/tables.rs from a Ghostty checkout.
-
-    python3 -I scripts/gen_ghostty_tables.py GHOSTTY_DIR EMOJI_DATA
-
-GHOSTTY_DIR is a checkout of ghostty-org/ghostty at the tag the renderer ports (v1.4.0). Its
-generated src/font/nerd_font_tables.zig, each Nerd Font code point's glyph constraint
-(`font/nerd_font_attributes.zig` `getConstraint`), becomes a range table here.
-
-EMOJI_DATA is the Unicode `emoji-data.txt` from the uucode Ghostty pins (its build.zig.zon,
-`ucd/emoji/emoji-data.txt`). Its `Emoji_Presentation` code points, which Ghostty draws as emoji
-when no variation selector says otherwise (`font/CodepointResolver.zig`), become a range table.
-
-It's a 3-level lookup (`src/unicode/lut.zig`): stage1[cp >> 8] is an offset into stage2,
-stage2[offset + (cp & 0xff)] an index into stage3, and stage3 holds the values.
-"""
 
 import os
 import re
@@ -23,7 +8,6 @@ MAX_CP = 0x10FFFF
 
 
 def arrays(text):
-    """The `stage1`, `stage2` and `stage3` initializers in a generated table file."""
     out = {}
     for name in ("stage1", "stage2", "stage3"):
         m = re.search(name + r": \[\d+\][^=]*= \.\{", text)
@@ -48,7 +32,6 @@ def ints(body):
 
 
 def ranges(lookup):
-    """[(lo, hi, value)] for every run of code points with the same non-null value."""
     out = []
     run = None
     for cp in range(MAX_CP + 1):
@@ -83,7 +66,6 @@ FLOATS = ("pad_left", "pad_right", "pad_top", "pad_bottom", "relative_width", "r
 
 
 def constraint(body):
-    """A stage3 struct literal as a Rust `Constraint` expression."""
     parts = []
     for name, value in re.findall(r"\.(\w+) = ([^,]+),", body):
         value = value.strip()
@@ -130,7 +112,6 @@ def nerd(ghostty):
 
 
 def emoji_presentation(path):
-    """The `Emoji_Presentation` ranges in emoji-data.txt, merged."""
     out = []
     for line in open(path, encoding="utf-8"):
         data = line.split("#", 1)[0].strip()
@@ -150,7 +131,7 @@ def emoji_presentation(path):
 
 def main():
     if len(sys.argv) != 3:
-        raise SystemExit(__doc__)
+        raise SystemExit("usage: python3 -I scripts/gen_ghostty_tables.py GHOSTTY_DIR EMOJI_DATA")
     ghostty = sys.argv[1]
     emoji = emoji_presentation(sys.argv[2])
     constraints, nerd_ranges = nerd(ghostty)

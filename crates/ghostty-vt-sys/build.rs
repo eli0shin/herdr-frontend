@@ -1,29 +1,12 @@
-//! Links the pinned libghostty-vt release, checksum-checked, as a static library.
-//!
-//! - macOS: the release's prebuilt xcframework, its macOS slice thinned to the target's
-//!   architecture. No Zig (`terminal-rendering.md` §1).
-//! - iOS: the same xcframework's `ios-arm64` slice for a device, and `ios-arm64-simulator` for the
-//!   simulator. Each is arm64 alone, so it's copied as it is (`docs/research/ios.md` §2).
-//! - Linux: built from the release's source and deps tarballs with the pinned Zig, as
-//!   `PACKAGING-LIBGHOSTTY.md` "Building libghostty-vt" describes. The release has no prebuilt
-//!   Linux library.
-//!
-//! Downloads and the Linux build are cached outside `target/` so `cargo clean` and new worktrees
-//! don't repeat them: `$GHOSTTY_VT_CACHE_DIR`, else `~/Library/Caches/ghostty-vt-sys` on macOS and
-//! `$XDG_CACHE_HOME/ghostty-vt-sys` (or `~/.cache/ghostty-vt-sys`) on Linux.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
 use sha2::{Digest, Sha256};
 
-/// The pinned release. Bump it with the three downloads below, then regenerate `src/bindings.rs`.
 const VERSION: &str = "1.0.2";
 const RELEASE: &str = "https://release.files.ghostty.org/libghostty-vt/1.0.2";
 
-/// A pinned file: its name, where it's published, and its SHA-256 (from the release's `SHA256SUMS`,
-/// or Zig's `download/index.json`).
 struct Download {
     file: &'static str,
     base: &'static str,
@@ -46,10 +29,8 @@ const DEPS: Download = Download {
     sha256: "c56156dbea82fdf71f13bf0d704cdf4393b6a04208d7f9691e0d7f60c7f9ca4d",
 };
 
-/// The Zig the Linux build uses: 1.0.2's `minimum_zig_version` is 0.17.0, and any 0.17 patch works.
 const ZIG_VERSION: &str = "0.17.1";
 const ZIG_BASE: &str = "https://ziglang.org/download/0.17.1";
-/// Zig for the machine running the build, by `<arch>-<os>` as Zig names its downloads.
 const ZIG: &[(&str, Download)] = &[
     (
         "x86_64-linux",
@@ -85,10 +66,8 @@ const ZIG: &[(&str, Download)] = &[
     ),
 ];
 
-/// The macOS slice: a universal (arm64 + x86_64) static library and its headers.
 const SLICE: &str = "ghostty-vt.xcframework/macos-arm64_x86_64";
 
-/// The iOS slices, each arm64 alone: a device's and the simulator's.
 const IOS_SLICE: &str = "ghostty-vt.xcframework/ios-arm64";
 const IOS_SIM_SLICE: &str = "ghostty-vt.xcframework/ios-arm64-simulator";
 
@@ -98,7 +77,6 @@ fn main() {
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let cache = cache_dir();
-    // The static library goes alone in its search directory, so the linker can't pick another.
     let lib = out.join("lib");
     fs::create_dir_all(&lib).unwrap();
 
@@ -112,7 +90,6 @@ fn main() {
 
     println!("cargo:rustc-link-search=native={}", lib.display());
     println!("cargo:rustc-link-lib=static=ghostty-vt");
-    // `DEP_GHOSTTY_VT_INCLUDE` for dependents' build scripts, and the bindgen binary's header path.
     println!("cargo:include={}", headers.display());
     println!(
         "cargo:rustc-env=GHOSTTY_VT_INCLUDE_DIR={}",
@@ -121,7 +98,6 @@ fn main() {
     println!("cargo:rustc-env=GHOSTTY_VT_PINNED_VERSION={VERSION}");
 }
 
-/// Thins the xcframework's universal archive into `lib` and returns its headers.
 fn link_xcframework(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
         "aarch64" => "arm64",
@@ -144,8 +120,6 @@ fn link_xcframework(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
     slice.join("Headers")
 }
 
-/// Copies the xcframework's iOS archive for the target (a device or the simulator) into `lib`
-/// and returns its headers.
 fn link_ios_slice(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
     assert!(
@@ -171,8 +145,6 @@ fn link_ios_slice(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
     slice.join("Headers")
 }
 
-/// Copies the Linux build's static library into `lib`, building it first if it isn't cached, and
-/// returns its headers.
 fn link_source_build(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
     let abi = env::var("CARGO_CFG_TARGET_ENV").unwrap();
@@ -195,7 +167,6 @@ fn link_source_build(cache: &Path, out: &Path, lib: &Path) -> PathBuf {
     tree.join("include")
 }
 
-/// Builds libghostty-vt for `target` with the pinned Zig and installs it to `tree`.
 fn build_from_source(cache: &Path, out: &Path, target: &str, tree: &Path) {
     let host = env::var("HOST").unwrap();
     let host_arch = host.split('-').next().unwrap();
@@ -225,8 +196,6 @@ fn build_from_source(cache: &Path, out: &Path, target: &str, tree: &Path) {
     let source = work.join(format!("libghostty-vt-{VERSION}"));
     let deps = work.join(format!("libghostty-vt-{VERSION}-deps"));
 
-    // Installed beside the cache entry and renamed into place once complete, so concurrent builds
-    // never read a partial tree.
     let name = tree.file_name().unwrap().to_str().unwrap();
     let part = tree.with_file_name(format!("{name}.{}.part", std::process::id()));
     let _ = fs::remove_dir_all(&part);
@@ -240,15 +209,9 @@ fn build_from_source(cache: &Path, out: &Path, target: &str, tree: &Path) {
         .args(["-Doptimize=ReleaseFast", "-Dcpu=baseline"])
         .arg(format!("-Dtarget={target}"))
         .current_dir(&source)
-        // A new, empty global cache, as PACKAGING-LIBGHOSTTY.md requires for Zig 0.17.
         .env("ZIG_GLOBAL_CACHE_DIR", work.join("zig-global-cache"))
-        // No git repository, as for a tarball unpacked anywhere else. Without a version option the
-        // build versions itself from the repository around the source, and `work` sits in our
-        // `target/`, in our checkout: at a release tag of ours its build stops, as the tag isn't
-        // its own. A GIT_DIR that doesn't exist also overrides one a git hook passes down.
         .env("GIT_DIR", work.join("no-git-repository")));
     if fs::rename(&part, tree).is_err() {
-        // Another build finished first; keep its tree.
         let _ = fs::remove_dir_all(&part);
     }
     let _ = fs::remove_dir_all(&work);
@@ -271,7 +234,6 @@ fn cache_dir() -> PathBuf {
         .join("ghostty-vt-sys")
 }
 
-/// Returns the cached file, downloading it first if it's missing or doesn't match the checksum.
 fn fetch(cache: &Path, download: &Download) -> PathBuf {
     let Download {
         file,
@@ -293,8 +255,6 @@ fn fetch(cache: &Path, download: &Download) -> PathBuf {
 
     fs::create_dir_all(cache)
         .unwrap_or_else(|e| panic!("cannot create cache dir {}: {e}", cache.display()));
-    // A per-process name, renamed into place once verified, so concurrent builds never read a
-    // partial or unverified file.
     let part = cache.join(format!("{file}.{}.part", std::process::id()));
     let url = format!("{base}/{file}");
     run(Command::new("curl")
@@ -311,7 +271,6 @@ fn fetch(cache: &Path, download: &Download) -> PathBuf {
     path
 }
 
-/// `dir`, emptied of any earlier contents.
 fn fresh_dir(dir: &Path) -> PathBuf {
     if dir.exists() {
         fs::remove_dir_all(dir).unwrap();

@@ -17,8 +17,8 @@ license texts are in [licenses/](licenses/) unless another place is given.
 | ---- | ----------- | ------- |
 | `crates/app/src/view/terminal/sprite/raster.rs` | `src/painter.zig` `fill`, `src/internal/tess/fill_plotter.zig`, `Spline.zig`, `Polygon.zig`, `Pen.zig`, `src/internal/arc.zig`, `src/internal/raster/multisample.zig`, `src/compositor.zig` (source-over). `Spline.zig`, `arc.zig` and `Pen.zig` are themselves adapted from Cairo (© 2002 University of Southern California, used by z2d under the MPL). | MPL-2.0 |
 
-That file carries the MPL header, says it was modified, and stays MPL-2.0: changes to it are
-MPL-2.0 too, and a binary that contains it must come with a way to get its source. It is the only MPL file. The crate that holds it,
+That file was modified for herdr-frontend and stays MPL-2.0; this section is its MPL notice
+(MPL-2.0 Exhibit A). Changes to it are MPL-2.0 too, and a binary that contains it must come with a way to get its source. It is the only MPL file. The crate that holds it,
 `herdr-frontend` (`crates/app`), is `MIT AND MPL-2.0` in its `Cargo.toml`.
 
 ## Herdr app (Apache-2.0)
@@ -31,7 +31,7 @@ Source files: ported from Herdr app at tag
 [v0.1.18](https://github.com/herdrdev/herdr-app/tree/9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c)
 (`9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c`; Herdr app paths below are at that revision) and
 modified for herdr-frontend: rewritten onto its own types and crates, split differently, and
-changed where its design differs. Each carries a notice saying so.
+changed where its design differs.
 
 | File | Ported from (Herdr app path, functions) |
 | ---- | --------------------------------------- |
@@ -98,7 +98,7 @@ Assets and data files:
 | File | Copied from | Changed? |
 | ---- | ----------- | -------- |
 | `assets/programs/herdr.json` | [`defaults/programs.json`](https://github.com/herdrdev/herdr-app/blob/1180a5cec3b8bd4dfebf4a9b217ab8cb59a96ffa/defaults/programs.json) at [`1180a5c`](https://github.com/herdrdev/herdr-app/tree/1180a5cec3b8bd4dfebf4a9b217ab8cb59a96ffa) | Unchanged |
-| `crates/model/src/keys.json` | [`defaults/keys.macos.json`](https://github.com/herdrdev/herdr-app/blob/9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c/defaults/keys.macos.json) at v0.1.18 | Modified: Eli's edits and added bindings (`layout:eli`, `mod:copy-mode` and the global keys he added). JSON holds no comment, so this row is its notice. |
+| `crates/model/src/keys.json` | [`defaults/keys.macos.json`](https://github.com/herdrdev/herdr-app/blob/9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c/defaults/keys.macos.json) at v0.1.18 | Modified: Eli's edits and added bindings (`layout:eli`, `mod:copy-mode` and the global keys he added). |
 | `assets/icons/` | [`defaults/icons/`](https://github.com/herdrdev/herdr-app/tree/1180a5cec3b8bd4dfebf4a9b217ab8cb59a96ffa/defaults/icons) at `1180a5c` | Unchanged, except the last line of `LICENSES.md`, which now points here. The icons' own licenses are under "Icons" below. |
 
 ## Ghostty (MIT)

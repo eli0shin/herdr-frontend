@@ -1,18 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The command palette (`cmd-shift-p`, Herdr app's `frame-palette`, `feature-inventory.md`
-//! §10): 620 wide, at most 0.85 of the window, 60 from the top. Every command by name with its
-//! key; empty, the recent ones first and then every group under its title; typed, the matches
-//! best first, each with its group. Ten rows show at once; ↑/↓ stop at the ends, Page Up and
-//! Page Down move ten.
-//!
-//! Rows and matching are [`model::popups::palette_rows`]; Enter runs the row through
-//! [`model::Action::FromPalette`], so it is remembered as recent. A command that needs a name
-//! asks for it in the prompt.
-
 use model::mode::ListPopup;
 use model::popups::{self, PaletteRow};
 use rune::{El, col, row, text};
@@ -28,18 +13,14 @@ pub const PLACE: Place = Place::Top {
     height: 0.85,
 };
 
-/// The list's height: ten 32-point rows (Herdr app's `LIST_H`); more scroll.
 pub const LIST_H: f32 = 10.0 * 32.0;
 
-/// The list's scroll viewport.
 pub const ROWS: &str = "palette-rows";
 
 pub fn rows(s: &State, list: &ListPopup) -> Vec<PaletteRow> {
     popups::palette_rows(&s.model, &list.query)
 }
 
-/// Per item, whether it is a row and which: group titles go before a group's first row while
-/// nothing is typed.
 pub fn picks(rows: &[PaletteRow], typed: bool) -> Vec<Option<usize>> {
     let mut out = Vec::new();
     for (i, r) in rows.iter().enumerate() {

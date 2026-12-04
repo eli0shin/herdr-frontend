@@ -1,42 +1,31 @@
-//! This device's network addresses, to tell whether a connection's own address is still there
-//! after the network changed ([`crate::SupervisorHandle::network_changed`]).
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// Whether one of this device's interfaces has `ip` now. Unknown (the list can't be read) counts
-/// as yes, so the caller tests the connection rather than drop it.
 pub(crate) fn has_address(ip: IpAddr) -> bool {
     addresses().is_none_or(|all| all.contains(&ip))
 }
 
-/// Every address on this device's interfaces, up or not.
 fn addresses() -> Option<Vec<IpAddr>> {
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: `getifaddrs` fills `list` with a list it allocates, freed below.
     if unsafe { libc::getifaddrs(&mut list) } != 0 {
         return None;
     }
     let mut found = Vec::new();
     let mut at = list;
     while !at.is_null() {
-        // SAFETY: `at` is a node of the list `getifaddrs` returned, not yet freed.
         let node = unsafe { &*at };
         if let Some(ip) = ip_of(node.ifa_addr) {
             found.push(ip);
         }
         at = node.ifa_next;
     }
-    // SAFETY: `list` came from `getifaddrs`, and nothing points into it any more.
     unsafe { libc::freeifaddrs(list) };
     Some(found)
 }
 
-/// The IPv4 or IPv6 address in `addr`, if it holds one.
 fn ip_of(addr: *const libc::sockaddr) -> Option<IpAddr> {
     if addr.is_null() {
         return None;
     }
-    // SAFETY: a non-null `ifa_addr` points at a socket address whose family says its type.
     unsafe {
         match i32::from((*addr).sa_family) {
             libc::AF_INET => {

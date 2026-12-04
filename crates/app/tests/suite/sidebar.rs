@@ -1,7 +1,3 @@
-//! The Agents sidebar (`feature-inventory.md` §1 and §6) on the agents core, through Rune's real
-//! runtime with no window: its rows, clicks, folds, the sort menu, the toggle and the edge drag,
-//! the order it publishes, and the shared state it keeps in the home.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,8 +15,6 @@ use serde_json::Value;
 
 use crate::support::child;
 
-/// A Herdr app home with its own values, which herdr-frontend must never read or write
-/// (`AGENTS.md`): the binary runs with `HERDR_APP_HOME` naming it, as Herdr app would find it.
 fn decoy_herdr_app() -> PathBuf {
     let dir = scratch("app");
     std::fs::create_dir_all(dir.join("layouts/.state")).unwrap();
@@ -47,7 +41,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A runtime on the agents core, settled and laid out; with a home when given one.
 fn runtime_with(home: Option<&Path>) -> (Runtime<State>, Fake) {
     let fake = agents_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
@@ -73,7 +66,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// An element on screen, not one fading out after it left the view.
 fn element(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -98,7 +90,6 @@ fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     frames(rt, 2);
 }
 
-/// The headers' labels, in order.
 fn headers(rt: &Runtime<State>) -> Vec<String> {
     rt.state
         .list
@@ -111,14 +102,12 @@ fn headers(rt: &Runtime<State>) -> Vec<String> {
         .collect()
 }
 
-/// Whether an element is on screen at a key path (`ag-t10/edge`).
 fn at(rt: &Runtime<State>, path: &str) -> bool {
     rt.elements()
         .iter()
         .any(|e| e.path.ends_with(&format!("/{path}")) && !e.exiting)
 }
 
-/// A text element's text, by its key path.
 fn text_of(rt: &Runtime<State>, path_end: &str) -> String {
     rt.elements()
         .into_iter()
@@ -127,7 +116,6 @@ fn text_of(rt: &Runtime<State>, path_end: &str) -> String {
         .unwrap_or_else(|| panic!("no text at {path_end}"))
 }
 
-/// Every text under a key path, in tree order.
 fn texts_under(rt: &Runtime<State>, prefix: &str) -> Vec<String> {
     rt.elements()
         .into_iter()
@@ -140,7 +128,6 @@ fn shared_file(dir: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join(SHARED)).unwrap()).unwrap()
 }
 
-/// Waits for the saver thread to write `name` so that `check` holds.
 fn eventually(dir: &Path, name: &str, check: impl Fn(&Value) -> bool) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
@@ -176,12 +163,9 @@ fn the_sidebar_lists_agents_under_its_top_row() {
         !has(&rt, "ag-t13"),
         "workers stay folded until their orchestration has focus"
     );
-    // The first header sits right under the top row.
     let first = element(&rt, "hdr-pinned").unwrap();
     assert_eq!(first.rect[1], 38.0);
     assert_eq!(first.rect[3], 20.0);
-    // A row is eli-agents' height: its 22 and 19 pt lines, 4 pt of padding and the 1 pt
-    // border GPUI lays out inside it, above and below. Its content sits 9 pt in.
     let row = element(&rt, "ag-t15").unwrap();
     assert_eq!(row.rect[3], 22.0 + 19.0 + 2.0 * (4.0 + 1.0));
     let body = rt
@@ -190,7 +174,6 @@ fn the_sidebar_lists_agents_under_its_top_row() {
         .find(|e| e.path.ends_with("ag-t15/body"))
         .unwrap();
     assert_eq!(body.rect[0] - row.rect[0], 9.0);
-    // Row titles: the named tab, the agent's live title, the Pi session's.
     assert_eq!(text_of(&rt, "ag-t11/body/line1/title"), "review");
     assert_eq!(
         text_of(&rt, "ag-t10/body/line1/title"),
@@ -223,7 +206,6 @@ fn the_published_order_follows_the_rows() {
         ["t15", "t11", "t10", "t12", "t13", "t14"],
         "navigation keeps the folded workers"
     );
-    // Focusing a worker opens its orchestration, and the rows and numbers follow.
     rt.state.step(0.0, model::Action::FocusAgent("t13".into()));
     rt.state.settle();
     frames(&mut rt, 2);
@@ -243,7 +225,6 @@ fn an_open_orchestration_has_one_border_its_sections() {
     rt.state.settle();
     frames(&mut rt, 2);
     let edge = |address: &str| at(&rt, &format!("ag-{address}/edge"));
-    // The idle orchestrator sits in Working for its working worker, and is drawn so.
     assert!(edge("t12"), "the orchestrator has its section's border");
     let o = rt.state.list.rows.iter().find_map(|r| match r {
         Row::Agent(a) if a.address == "t12" => Some((a.status, a.edge)),
@@ -256,7 +237,6 @@ fn an_open_orchestration_has_one_border_its_sections() {
             Some(herdr_shared::Displayed::Working)
         ))
     );
-    // Its working and done workers have none, but keep their status marks.
     for (w, mark) in [("t13", "spinner"), ("t14", "done")] {
         assert!(
             has(&rt, &format!("ag-{w}")) && !edge(w),
@@ -267,7 +247,6 @@ fn an_open_orchestration_has_one_border_its_sections() {
             "{w}'s {mark}"
         );
     }
-    // A live agent without workers keeps its own.
     assert!(edge("t10") && edge("t11"));
 }
 
@@ -286,7 +265,6 @@ fn a_row_click_focuses_its_agent_and_a_sub_agent_click_peeks() {
     click(&mut rt, "ag-t15");
     assert_eq!(rt.state.model.active_space().unwrap().id, "sp-3");
 
-    // A sub-agent has no pane: its click peeks it, and its row is raised.
     click(&mut rt, "sub-t20");
     assert_eq!(
         rt.state.model.focused_terminal(),
@@ -314,7 +292,6 @@ fn the_icon_or_chevron_folds_sub_agents_and_headers_never_fold() {
     click(&mut rt, "ag-t10/body/line1/icon");
     assert!(has(&rt, "sub-t20") && has(&rt, "sub-t22"));
 
-    // A header is not a control: a click leaves every row where it was.
     let before = rt.state.list.clone();
     click(&mut rt, "hdr-sec-4");
     assert_eq!(rt.state.list.rows, before.rows);
@@ -355,7 +332,6 @@ fn the_sort_menu_picks_by_click_or_keys() {
     assert_eq!(rt.state.shared.sort(), Sort::Grouped);
     assert_eq!(headers(&rt), ["Pinned", "herdr-frontend", "dotfiles"]);
 
-    // The keys: it opens on the current sort; up, then Enter.
     click(&mut rt, "ag-sort");
     let model::Mode::Popup(model::PopupState::List(list)) = rt.state.model.mode() else {
         panic!("{:?}", rt.state.model.mode())
@@ -365,7 +341,6 @@ fn the_sort_menu_picks_by_click_or_keys() {
     press(&mut rt, Key::Enter, Mods::default());
     assert_eq!(rt.state.shared.sort(), Sort::Priority);
     assert!(!has(&rt, "sort-menu"));
-    // Esc closes it with nothing picked.
     click(&mut rt, "ag-sort");
     press(&mut rt, Key::Escape, Mods::default());
     assert!(!has(&rt, "sort-menu"));
@@ -418,9 +393,6 @@ fn the_edge_drags_the_width_between_200_and_600() {
     assert_eq!(rt.state.sidebar.width, 200.0);
 }
 
-/// The real binary, headless, with `HERDR_APP_HOME` naming a decoy on its process alone: the
-/// sidebar starts from the defaults (priority sort, 366 pt, shown), not the decoy's grouped,
-/// 420 pt, hidden; and a sort change leaves the decoy's files as they were.
 #[test]
 fn the_binary_never_reads_or_writes_herdr_apps_home() {
     let decoy = decoy_herdr_app();
@@ -457,7 +429,6 @@ fn the_binary_never_reads_or_writes_herdr_apps_home() {
         (width - 366.0).abs() < 0.5,
         "the sidebar is {width} pt wide"
     );
-    // The priority sort's sections, not the grouped sort's spaces.
     let headers = |tree: &Value| -> Vec<String> {
         tree["elements"]
             .as_array()
@@ -470,7 +441,6 @@ fn the_binary_never_reads_or_writes_herdr_apps_home() {
     let sections = headers(&at_start);
     assert!(sections.iter().any(|h| h == "Needs you"), "{sections:?}");
 
-    // A sort change: the rows regroup, and nothing goes to the decoy.
     let script = dir.join("script.json");
     std::fs::write(
         &script,
@@ -499,7 +469,6 @@ fn the_binary_never_reads_or_writes_herdr_apps_home() {
     let _ = std::fs::remove_dir_all(&decoy);
 }
 
-/// Every file under `dir`, with its bytes.
 fn decoy_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
     let mut dirs = vec![dir.to_owned()];
@@ -521,17 +490,14 @@ fn decoy_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 fn a_fresh_home_starts_from_the_defaults_and_keeps_its_own_after() {
     let dir = scratch("home");
     let (mut rt, _) = runtime_with(Some(&dir));
-    // A fresh home starts from the defaults: priority, the 366 pt sidebar, colors assigned afresh.
     assert_eq!(rt.state.shared.sort(), Sort::Priority);
     assert_eq!(element(&rt, "sidebar").unwrap().rect[2], 366.0);
-    // The home gets the colors the spaces were given, the published order and the times.
     let file = eventually(&dir, SHARED, |v| v.get("dotfiles.agents.order").is_some());
     assert_eq!(file["space.colors"]["sp-1"], "ansi6");
     assert_eq!(file["space.colors"]["sp-2"], "ansi3");
     assert_eq!(file["dotfiles.agents.order"]["addresses"][0], "t15");
     eventually(&dir, TIMES, |v| v["changed"]["t10"]["s"] == "working");
 
-    // Changes go to the home.
     click(&mut rt, "ag-sort");
     click(&mut rt, "sort-menu/sort-grouped");
     let cmd = Mods {
@@ -542,7 +508,6 @@ fn a_fresh_home_starts_from_the_defaults_and_keeps_its_own_after() {
     let file = eventually(&dir, SHARED, |v| v["sidebar.hidden"] == true);
     assert_eq!(file["agents.sort"], "grouped");
 
-    // The next run reads the home's own file.
     drop(rt);
     let (rt, _) = runtime_with(Some(&dir));
     assert_eq!(rt.state.shared.sort(), Sort::Grouped);

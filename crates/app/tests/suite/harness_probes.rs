@@ -1,12 +1,3 @@
-//! The end-to-end harness's requests (`herdr_frontend::e2e`, `docs/e2e.md`), against the whole
-//! app as the window runs it ([`live_with`]), headless, on a real isolated herdr-core and an
-//! isolated home: typed keys reach the focused terminal through the app's own key handling, the
-//! window answers its number, and a window that hasn't drawn has no tree. A window the harness
-//! didn't start refuses them all.
-//!
-//! The core is a `test-*` session with scratch dirs under `/tmp` (herdr-client's test support),
-//! never the person's. Without an `hc` the test skips, except under CI.
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -23,7 +14,6 @@ use herdr_frontend::{SIZE, State, live_with};
 use rune::{Env, Runtime};
 use serde_json::{Value, json};
 
-/// The whole app on `core`, serving `home`'s socket, with or without the harness requests.
 fn open(core: &IsolatedCore, home: &Path, probes: bool) -> Window {
     let _opening = watch("opening the window", HANG).socket(&home.join(SOCKET));
     Window::new(
@@ -32,7 +22,6 @@ fn open(core: &IsolatedCore, home: &Path, probes: bool) -> Window {
     )
 }
 
-/// Frames until `done` holds, as the window draws them while its wakers fire.
 fn until(rt: &mut Runtime<State>, what: &str, mut done: impl FnMut(&mut Runtime<State>) -> bool) {
     let mut watched = watch(format!("waiting for {what}"), HANG).window(rt);
     if let Some(socket) = rt.state.control_socket() {
@@ -53,7 +42,6 @@ fn until(rt: &mut Runtime<State>, what: &str, mut done: impl FnMut(&mut Runtime<
     }
 }
 
-/// One request on the window's socket, the window drawing frames until the answer comes.
 fn ask(rt: &mut Runtime<State>, home: &Path, request: Value) -> Value {
     let socket = home.join(SOCKET);
     let asking = std::thread::spawn(move || {
@@ -96,8 +84,6 @@ fn a_harness_window_takes_keys_and_reports_itself() {
         rt.state.in_use() == Some(address.as_str())
     });
 
-    // Typed text and a chord go through the window's key handling into the focused terminal,
-    // which `cat` echoes back.
     assert_eq!(
         ask(&mut rt, home, json!({"type": "typed-by-harness\n"})),
         json!({"ok": true})
@@ -117,7 +103,6 @@ fn a_harness_window_takes_keys_and_reports_itself() {
         json!({"error": "keys: can't read the key \"hyper-x\""})
     );
 
-    // Headless, there is no native window and no drawn frame.
     let window = ask(&mut rt, home, json!({"window": true}));
     assert_eq!(window["window"], Value::Null);
     assert_eq!(window["pid"], json!(std::process::id()));

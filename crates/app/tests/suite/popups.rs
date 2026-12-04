@@ -1,7 +1,3 @@
-//! The palette, the pickers, the prompt and confirm dialogs, the menus and the settings dialog
-//! through Rune's real runtime with no window (`feature-inventory.md` §3, §10): what they draw,
-//! where the keyboard goes, and what picking runs on the fake core.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::{agents_core, busy_core, demo_core, folders_core};
 use herdr_frontend::link::Fake;
@@ -36,7 +32,6 @@ fn element(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
         .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-/// Whether the element keyed `key` shows whole in the scroll viewport keyed `list`.
 fn in_view(rt: &Runtime<State>, list: &str, key: &str) -> bool {
     let v = element(rt, list)
         .unwrap_or_else(|| panic!("no {list}"))
@@ -45,8 +40,6 @@ fn in_view(rt: &Runtime<State>, list: &str, key: &str) -> bool {
     r[1] >= v[1] - 0.5 && r[1] + r[3] <= v[1] + v[3] + 0.5
 }
 
-/// The wheel over the middle of the element keyed `key`, `dy` points (negative: content up,
-/// showing what's below), then frames enough for it to land.
 fn wheel_over(rt: &mut Runtime<State>, key: &str, dy: f32) {
     let r = element(rt, key).unwrap_or_else(|| panic!("no {key}")).rect;
     rt.wheel_xy(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, 0.0, dy);
@@ -101,7 +94,6 @@ fn list(rt: &Runtime<State>) -> ListPopup {
     }
 }
 
-/// Clicks the middle of an element.
 fn click(rt: &mut Runtime<State>, key: &str) {
     let e = element(rt, key).unwrap_or_else(|| panic!("no {key}"));
     let (x, y) = (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0);
@@ -147,7 +139,6 @@ fn doc_tab_names(fake: &Fake, space: &str) -> Vec<String> {
 #[test]
 fn the_palette_filters_runs_a_command_and_remembers_it() {
     let (mut rt, _) = runtime();
-    // Whether the focused pane draws as focused (a solid cursor).
     let pane_focused = |rt: &Runtime<State>| {
         let address = rt
             .state
@@ -176,7 +167,6 @@ fn the_palette_filters_runs_a_command_and_remembers_it() {
     assert!(element(&rt, "palette-head-tab").is_some());
     assert_eq!(text_of(&rt, "palette-title-0"), "New tab");
 
-    // ↑ stops at the top; ↓ moves and the list scrolls to keep it in view.
     press(&mut rt, "", Key::Up);
     assert_eq!(list(&rt).cursor, 0);
     let height = palette.rect[3];
@@ -211,7 +201,6 @@ fn the_palette_filters_runs_a_command_and_remembers_it() {
         "focus went back"
     );
 
-    // Open again: the recent command first, under "Recent".
     ch(&mut rt, "⌘⇧", 'p');
     frames(&mut rt, 2);
     assert!(element(&rt, "palette-head-recent").is_some());
@@ -230,34 +219,29 @@ fn the_palette_is_one_flat_list_the_wheel_scrolls_without_moving_the_cursor() {
     ch(&mut rt, "⌘⇧", 'p');
     frames(&mut rt, 2);
     let rows = list(&rt).rows;
-    // Every row and group title is laid out, on screen or not.
     assert!(element(&rt, &format!("palette-row-{}", rows - 1)).is_some());
     assert!(element(&rt, "palette-head-app").is_some());
     assert!(!in_view(&rt, "palette-rows", "palette-head-app"));
     let height = element(&rt, "palette").unwrap().rect[3];
     let first = element(&rt, "palette-row-0").unwrap().rect;
 
-    // The wheel scrolls the list; the cursor stays where it was, out of view.
     wheel_over(&mut rt, "palette-rows", -200.0);
     assert_eq!(list(&rt).cursor, 0, "the wheel leaves the cursor");
     let moved = element(&rt, "palette-row-0").unwrap().rect;
     assert!(moved[1] < first[1] - 100.0, "{first:?} → {moved:?}");
     assert_eq!(element(&rt, "palette").unwrap().rect[3], height);
-    // Core news (a relist) keeps where it scrolled.
     rt.state.settle();
     frames(&mut rt, 2);
     assert_eq!(element(&rt, "palette-row-0").unwrap().rect, moved);
     wheel_over(&mut rt, "palette-rows", 100.0);
     assert_eq!(list(&rt).cursor, 0);
 
-    // A key moves the cursor, and its row comes back into view.
     wheel_over(&mut rt, "palette-rows", -400.0);
     press(&mut rt, "", Key::Down);
     frames(&mut rt, 2);
     assert_eq!(list(&rt).cursor, 1);
     assert!(in_view(&rt, "palette-rows", "palette-row-1"));
     assert!(!in_view(&rt, "palette-rows", "palette-head-tab"));
-    // Row 0 opens the Tab group: it comes into view with the group's title.
     press(&mut rt, "", Key::Up);
     frames(&mut rt, 2);
     assert!(in_view(&rt, "palette-rows", "palette-row-0"));
@@ -300,7 +284,6 @@ fn a_palette_rename_asks_for_the_name_in_the_prompt() {
         "the name is selected"
     );
     assert_eq!(focused(&rt).as_deref(), Some("popup-filter"));
-    // Typing replaces it; Enter saves.
     type_text(&mut rt, "build");
     press(&mut rt, "", Key::Enter);
     frames(&mut rt, 2);
@@ -312,7 +295,6 @@ fn a_palette_rename_asks_for_the_name_in_the_prompt() {
 #[test]
 fn the_prompt_cancels_with_esc_and_saves_with_its_button() {
     let (mut rt, fake) = runtime();
-    // shift-f2: rename the space.
     press(&mut rt, "⇧", Key::Function(2));
     frames(&mut rt, 2);
     let prompt = element(&rt, "prompt").expect("the prompt");
@@ -352,7 +334,6 @@ fn closing_a_space_asks_and_cancel_or_confirm_answers() {
         Some("confirm"),
         "no field: the box"
     );
-    // Typing goes nowhere.
     ch(&mut rt, "", 'a');
     assert!(matches!(
         rt.state.model.mode(),
@@ -383,10 +364,8 @@ fn the_picker_goes_to_tabs_closes_them_and_unfolds_quiet_spaces() {
         element(&rt, "picker-head-sp-2").is_some(),
         "needs you: first"
     );
-    // dotfiles: review (0), shell (1); repos: fix (2), docs (3); earlier (4); new tab (5)…
     assert_eq!(list(&rt).rows, 7);
     assert_eq!(list(&rt).cursor, 0);
-    // The working agent's tab spins, as the shipped picker's glyph does: its arcs take turns.
     let elements = rt.elements();
     let spinner = elements
         .iter()
@@ -403,7 +382,6 @@ fn the_picker_goes_to_tabs_closes_them_and_unfolds_quiet_spaces() {
         "it turns"
     );
 
-    // "earlier" unfolds the quiet spaces and stays open on it.
     for _ in 0..4 {
         press(&mut rt, "⌃", Key::Text("n".into()));
     }
@@ -417,17 +395,13 @@ fn the_picker_goes_to_tabs_closes_them_and_unfolds_quiet_spaces() {
         "herdr-frontend's two tabs and scratch's one"
     );
 
-    // Typing filters by program: the Pi tabs.
     type_text(&mut rt, "pi");
-    // No quiet space matches, so no "earlier" row.
     assert_eq!(list(&rt).rows, 3 + 2, "three Pi tabs and the new rows");
-    // Ctrl+D closes the first (dotfiles' review) and the picker.
     press(&mut rt, "⌃", Key::Text("d".into()));
     rt.state.settle();
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
     assert_eq!(doc_tab_names(&fake, "sp-2"), ["shell"]);
 
-    // Enter on a tab shows it, in its space.
     ch(&mut rt, "⌘", 'p');
     type_text(&mut rt, "docs");
     press(&mut rt, "", Key::Enter);
@@ -441,7 +415,6 @@ fn an_open_picker_follows_a_tab_made_elsewhere_and_a_click_picks_the_row_drawn()
     ch(&mut rt, "⌘", 'p');
     frames(&mut rt, 2);
     assert_eq!(list(&rt).rows, 7);
-    // Another client adds a tab to `repos` while the picker is open.
     let mut doc = fake.core().docs[&None].0.clone();
     doc["spaces"][2]["tabs"]
         .as_array_mut()
@@ -460,8 +433,6 @@ fn an_open_picker_follows_a_tab_made_elsewhere_and_a_click_picks_the_row_drawn()
     frames(&mut rt, 2);
     assert_eq!(list(&rt).rows, 8, "the new tab is a row");
     assert!(element(&rt, "picker-row-7").is_some());
-    // The last row, "new space", is the one a click picks: its terminal is for a new space,
-    // not a tab of the shown one ("new tab", the row before, which a stale count would pick).
     click(&mut rt, "picker-row-7");
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
     let run = runs(&fake).pop().expect("terminal.run");
@@ -492,7 +463,6 @@ fn a_click_on_a_picker_row_picks_it_and_a_click_outside_closes() {
 #[test]
 fn the_space_picker_ranks_and_goes_to_a_terminal_tab() {
     let (mut rt, _) = runtime();
-    // On dotfiles' agent tab first.
     rt.state
         .step(0.0, model::Action::ShowTab("tb-review".into()));
     rt.state.step(0.0, model::Action::ShowTab("tb-work".into()));
@@ -512,14 +482,12 @@ fn the_space_picker_ranks_and_goes_to_a_terminal_tab() {
     assert_eq!(text_of(&rt, "space-name-1"), "dotfiles");
     type_text(&mut rt, "dotf");
     assert_eq!(list(&rt).rows, 1);
-    // Back to empty: back on the shown space.
     for _ in 0..4 {
         press(&mut rt, "", Key::Backspace);
     }
     frames(&mut rt, 1);
     assert_eq!(list(&rt).rows, 4);
     assert_eq!(list(&rt).cursor, 0);
-    // Ctrl+N to dotfiles, Enter: its selected tab is an agent's, so its shell shows.
     rt.state
         .step(0.0, model::Action::ShowTab("tb-review".into()));
     rt.state.step(0.0, model::Action::ShowTab("tb-work".into()));
@@ -552,8 +520,6 @@ fn an_unnamed_space_shows_its_checkout_and_the_space_picker_finds_its_branch() {
     assert_eq!(list(&rt).rows, 1, "its branch matches");
     press(&mut rt, "", Key::Escape);
 
-    // Neovim in front is a program (the programs table): once the shell is back in front, the
-    // folder is looked up again.
     let asked = fake.core().git.len();
     let mut t1 = fake.core().terminals["t1"].clone();
     t1.foreground = Some(herdr_proto::Foreground {
@@ -579,14 +545,12 @@ fn menus_open_where_the_right_click_was_and_run_their_items() {
     assert_eq!(menu.rect[..3], [500.0, 30.0, 200.0]);
     assert_eq!(focused(&rt).as_deref(), Some("menu"));
     assert_eq!(text_of(&rt, "menu-label-1"), "New tab");
-    // ↑ wraps to Close; Enter runs it.
     press(&mut rt, "", Key::Up);
     press(&mut rt, "", Key::Enter);
     rt.state.settle();
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
     assert_eq!(doc_tab_names(&fake, "sp-1"), ["work"]);
 
-    // A click on an item runs it; a menu near the edge stays inside the window.
     rt.secondary_down(SIZE.0 - 10.0, SIZE.1 - 10.0);
     rt.secondary_up(SIZE.0 - 10.0, SIZE.1 - 10.0);
     rt.state
@@ -606,12 +570,10 @@ fn menus_open_where_the_right_click_was_and_run_their_items() {
         "split right started a terminal"
     );
 
-    // Esc closes.
     rt.state.step(0.0, model::Action::TabMenu("tb-work".into()));
     press(&mut rt, "", Key::Escape);
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
 
-    // "Rename" opens the prompt with the keyboard in its field: no key is lost.
     rt.state.step(0.0, model::Action::TabMenu("tb-work".into()));
     frames(&mut rt, 2);
     assert_eq!(focused(&rt).as_deref(), Some("menu"));
@@ -634,7 +596,6 @@ fn settings_lists_the_files_and_opens_one_in_the_editor() {
     assert_eq!(focused(&rt).as_deref(), Some("settings"));
     assert_eq!(text_of(&rt, "settings-name-3"), "Machines");
     assert_eq!(text_of(&rt, "settings-name-1"), "keys.json");
-    // keys.json, in a new tab running the editor.
     press(&mut rt, "", Key::Down);
     press(&mut rt, "", Key::Enter);
     rt.state.settle();
@@ -646,12 +607,10 @@ fn settings_lists_the_files_and_opens_one_in_the_editor() {
         ["/bin/sh", "-c", "exec ${EDITOR:-nvim} \"$1\""]
     );
     assert_eq!(run.argv[4], path.to_string_lossy());
-    // The last row shows the config folder (recorded here: no Finder in tests).
     ch(&mut rt, "⌘", ',');
     press(&mut rt, "", Key::Up);
     press(&mut rt, "", Key::Enter);
     assert_eq!(rt.state.revealed, [rt.state.config_dir()]);
-    // The row before it opens the Machines dialog.
     ch(&mut rt, "⌘", ',');
     press(&mut rt, "", Key::Up);
     press(&mut rt, "", Key::Up);
@@ -660,8 +619,6 @@ fn settings_lists_the_files_and_opens_one_in_the_editor() {
     assert_eq!(list(&rt).popup, Popup::Machines);
 }
 
-/// The settings dialog (`cmd-,`) and the Machines dialog have no field: J and K move their
-/// cursor through the window's keys, as ↓ and ↑ do. The palette's field still types them.
 #[test]
 fn j_and_k_move_in_popups_without_a_field() {
     let (mut rt, _fake) = runtime();
@@ -682,7 +639,6 @@ fn j_and_k_move_in_popups_without_a_field() {
         ch(&mut rt, "", c);
         assert_eq!(list(&rt).cursor, list(&rt).rows - 1, "{c}: as ←/→, nothing");
     }
-    // Up to Machines (the row before the last), and Enter opens the Machines dialog.
     ch(&mut rt, "", 'k');
     press(&mut rt, "", Key::Enter);
     frames(&mut rt, 2);
@@ -696,7 +652,6 @@ fn j_and_k_move_in_popups_without_a_field() {
     ch(&mut rt, "", 'k');
     assert_eq!(list(&rt).cursor, start);
     press(&mut rt, "", Key::Escape);
-    // A popup with a field types them.
     ch(&mut rt, "⌘⇧", 'p');
     frames(&mut rt, 2);
     assert_eq!(list(&rt).popup, Popup::Palette);
@@ -822,7 +777,6 @@ fn the_pr_finder_lists_agents_watching_prs_filters_and_focuses_one() {
     assert_eq!(finder.rect[2], 620.0);
     assert_eq!(focused(&rt).as_deref(), Some("popup-filter"));
     assert_eq!(text_of(&rt, "pr-finder-title"), "Find a PR");
-    // The orchestrator (#21) and its working worker (#22, #23); the done worker watches none.
     assert_eq!(list(&rt).rows, 2);
     assert!(element(&rt, "pf-t12").is_some());
     assert!(element(&rt, "pf-t13").is_some());
@@ -837,11 +791,9 @@ fn the_pr_finder_lists_agents_watching_prs_filters_and_focuses_one() {
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
     assert_eq!(rt.state.model.focused_terminal(), Some("t13"));
 
-    // A click on a row focuses its agent too.
     ch(&mut rt, "⌃", 'g');
     ch(&mut rt, "", 'f');
     frames(&mut rt, 2);
-    // The rows slide to their places (they are keyed by agent); click once they're there.
     frames(&mut rt, 30);
     click(&mut rt, "pf-t12");
     rt.state.settle();

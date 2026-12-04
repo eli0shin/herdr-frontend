@@ -1,9 +1,3 @@
-//! [`Vt`]: one libghostty-vt terminal with its effects, its render state and its encoders, used
-//! from one thread.
-//!
-//! A [`crate::Terminal`] runs a `Vt` on its worker thread. A `Vt` can also be driven directly,
-//! with no thread at all, as the replay tests do.
-
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
@@ -30,49 +24,28 @@ pub use images::STORAGE_LIMIT as IMAGE_STORAGE_LIMIT;
 pub use link::Link;
 pub use select::AUTOSCROLL_EVERY;
 
-/// The scrollback rows a snapshot carries above and below the viewport ([`Snapshot::above`],
-/// [`Snapshot::below`]): enough for a view scrolling smoothly to draw the rows a fast trackpad
-/// flick moves past before the worker has caught up with it.
 pub const OVERSCAN: u16 = 12;
 
-/// Within this much of a row is on it: what a smooth scroll's float sums can be off by. A view
-/// that works out where the worker's rows are snaps the same way.
 pub const ON_ROW: f32 = 1e-3;
 
-/// How a terminal starts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub cols: u16,
     pub rows: u16,
-    /// The cell size in whole device pixels, for size reports and the mouse. Zero until the
-    /// metrics are known: size queries then go unanswered.
     pub cell_width: u32,
     pub cell_height: u32,
     pub scrollback: Scrollback,
     pub theme: Theme,
-    /// What `CSI ? 996 n` answers. `None` leaves the query unanswered.
     pub color_scheme: Option<ColorScheme>,
-    /// Let programs write the clipboard (OSC 52 and kitty's OSC 5522). Programs can never read
-    /// it.
     pub clipboard_write: bool,
-    /// The largest clipboard write, in bytes of decoded text. A larger one is refused with no
-    /// event, over OSC 52 and OSC 5522 alike.
     pub clipboard_max_bytes: usize,
     pub option_as_alt: OptionAsAlt,
-    /// How long a program may hold its frame (synchronized output) before it shows anyway.
     pub render_hold_timeout: Duration,
-    /// How soon after a key, a commit or a click a snapshot has to answer it to be urgent
-    /// ([`crate::ANSWER_WITHIN`]). Only a [`crate::Terminal`] uses it.
     pub answer_within: Duration,
-    /// The most bytes of kitty images each screen keeps; zero turns kitty graphics off. Images
-    /// come only in the escape sequence itself: a herdr-core terminal's program may be on another
-    /// machine, so file, temporary-file and shared-memory transmissions stay off.
     pub image_storage_limit: u64,
 }
 
 impl Default for Config {
-    /// Herdr app's terminal settings: 10,000 lines or 10 MB of scrollback, and clipboard
-    /// writes up to 1 MiB (`docs/research/feature-inventory.md` §17).
     fn default() -> Config {
         Config {
             cols: 80,
@@ -92,14 +65,9 @@ impl Default for Config {
     }
 }
 
-/// Scrollback limits. History is pruned in whole pages, so both are approximate (a little over
-/// or under), and whichever is reached first applies. libghostty's own default is only 10,000
-/// bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scrollback {
-    /// `None` for no line limit.
     pub max_lines: Option<usize>,
-    /// `None` for no byte limit. Zero turns scrollback off.
     pub max_bytes: Option<usize>,
 }
 
@@ -112,14 +80,11 @@ impl Default for Scrollback {
     }
 }
 
-/// The colors a terminal starts with, before a program changes them. `None` keeps
-/// libghostty's default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Theme {
     pub foreground: Option<Rgb>,
     pub background: Option<Rgb>,
     pub cursor: Option<Rgb>,
-    /// Palette entries to replace, such as the 16 ANSI colors.
     pub palette: Vec<(u8, Rgb)>,
 }
 
@@ -129,44 +94,31 @@ pub enum ColorScheme {
     Dark,
 }
 
-/// Where the viewport goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scroll {
     Top,
     Bottom,
-    /// Rows; up is negative.
     Delta(isize),
-    /// The first visible row, counted from the top of the scrollback (`Scrollbar::offset`).
     Row(usize),
-    /// Shell prompts (OSC 133); back is negative.
     Prompts(isize),
 }
 
-/// Something the program asked for that isn't a reply: the app decides what it means.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Bell,
     Title(String),
-    /// The raw OSC 7 value, often a `file://` URI.
     Pwd(String),
-    /// The program wrote the clipboard. `None` asks to clear it.
     Clipboard {
         location: ClipboardLocation,
         text: Option<String>,
     },
-    /// OSC 9 or 777. Shown in the app only, never as an OS notification.
     Notification {
         title: String,
         body: String,
     },
     Progress(Progress),
-    /// The program fully reset the terminal (RIS).
     Reset,
-    /// A paste sent to the worker was refused; see [`PasteRejected`].
     PasteRejected(PasteRejected),
-    /// The program turned in-band size reports (mode 2048) on, or on again. Every viewer's
-    /// terminal answers that with its own size report, this one's among the replies the same
-    /// write queued, and the program goes by the last report it hears.
     SizeReportsOn,
 }
 
@@ -177,7 +129,6 @@ pub enum ClipboardLocation {
     Primary,
 }
 
-/// An OSC 9;4 progress report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
     Remove,
@@ -187,66 +138,42 @@ pub enum Progress {
     Pause(Option<u8>),
 }
 
-/// DEC private mode 2026.
 const SYNCHRONIZED_OUTPUT: GhosttyMode = 2026;
-/// DEC private mode 2027, on from the start as in Ghostty and Herdr app: VS16 makes an emoji
-/// two cells wide.
 const GRAPHEME_CLUSTER: GhosttyMode = 2027;
 const BRACKETED_PASTE: GhosttyMode = 2004;
 const FOCUS_EVENT: GhosttyMode = 1004;
-/// DEC private mode 2048: in-band size reports.
 const IN_BAND_SIZE_REPORTS: GhosttyMode = 2048;
-/// How a mode 2048 size report starts: `CSI 48 ; rows ; cols ; height ; width t`.
 const SIZE_REPORT: &[u8] = b"\x1b[48;";
 
-/// The state callbacks write into, behind the terminal's userdata pointer.
 struct Effects {
-    /// Bytes for the program, from WRITE_PTY.
     pty: Vec<u8>,
     events: Vec<Event>,
-    /// What the SIZE callback reports.
     size: GhosttySizeReportSize,
     color_scheme: Option<ColorScheme>,
     clipboard_write: bool,
-    /// The largest clipboard write let through, in bytes of text.
     clipboard_max_bytes: usize,
-    /// The render state, so a hold can capture the frame the moment it begins.
     state: GhosttyRenderState,
-    /// What the terminal said when `state` was last updated.
     meta: Meta,
-    /// When the current render hold began.
     hold: Option<Instant>,
-    /// `state` holds a frame captured at the start of a hold that no snapshot has read yet.
     captured: bool,
-    /// Where smooth scrolling left the viewport ([`Vt::scroll_rows`]), and where it was when the
-    /// current hold began: a held frame shows the rows of then, so it reports that scroll.
     smooth: Smooth,
     held_smooth: Smooth,
 }
 
-/// The part of a row a smooth scroll left in view, and the last smooth scroll handled.
 #[derive(Clone, Copy, Debug, Default)]
 struct Smooth {
-    /// Rows the viewport sits below its top row, under one ([`Snapshot::nudge`]).
     nudge: f32,
-    /// The viewport's offset the part row was left at, and whether it was at the bottom then:
-    /// at the bottom it follows the output, and the part row with it.
     offset: u64,
     at_bottom: bool,
-    /// [`Snapshot::scrolled`].
     scrolled: u64,
 }
 
 impl Smooth {
-    /// Whether the part row still belongs to a viewport at `bar`: it stayed where it was left,
-    /// or it was left at the bottom and is still there, following the output.
     fn holds_at(&self, bar: Scrollbar) -> bool {
         bar.offset == self.offset || (self.at_bottom && bar.at_bottom)
     }
 }
 
-/// Terminal data read together with each render-state update, so it describes the same
-/// moment.
 #[derive(Clone, Copy, Debug, Default)]
 struct Meta {
     scrollbar: Scrollbar,
@@ -257,12 +184,8 @@ struct Meta {
     kitty_keyboard: u8,
 }
 
-/// One libghostty-vt terminal. Not `Send`: it stays on the thread that made it.
 pub struct Vt {
     term: GhosttyTerminal,
-    /// The terminal's userdata, owned by the `Vt` and freed after the terminal. A raw pointer
-    /// rather than a `Box`, so the library's copy stays valid while the `Vt` moves and uses it:
-    /// every access goes through it ([`Vt::effects`]).
     effects: NonNull<Effects>,
     rows_iter: GhosttyRenderStateRowIterator,
     cells: GhosttyRenderStateRowCells,
@@ -273,23 +196,15 @@ pub struct Vt {
     selector: select::Selector,
     option_as_alt: OptionAsAlt,
     hold_timeout: Duration,
-    /// Rows of the last snapshot by id.
     rows_by_id: HashMap<RowId, Arc<Row>>,
-    /// What the last snapshot was built with: rows from other colors or widths are stale.
     built_with: Option<(Colors, u16)>,
     generation: u64,
-    /// The find bar's search, from its first query on.
     finder: Option<find::Finder>,
-    /// The viewport rows of the last snapshot, where links are looked up.
     shown: Vec<Arc<Row>>,
-    /// The cell under the pointer while Cmd is held, the word there that names a live
-    /// terminal (if the caller found one), and the cells underlined.
     hovered: Option<(u16, u16)>,
     hovered_address: Option<String>,
     underlined: Vec<Span>,
-    /// Copy mode, while it runs.
     copying: Option<copy::Copying>,
-    /// The kitty images the last snapshot listed.
     images: images::Images,
 }
 
@@ -298,9 +213,6 @@ impl Vt {
         let cols = config.cols.max(1);
         let rows = config.rows.max(1);
         images::install_png_decoder();
-        // SAFETY: every handle is created here, checked, and freed once in `Drop`. The userdata
-        // pointer is the boxed `Effects`, whose address is stable for the terminal's life, and
-        // each callback's signature matches its option's documented type.
         unsafe {
             let mut term: GhosttyTerminal = ptr::null_mut();
             ok(
@@ -317,7 +229,6 @@ impl Vt {
                 ghostty_render_state_row_iterator_new(ptr::null(), &mut rows_iter),
                 "ghostty_render_state_row_iterator_new",
             );
-            // Rows around the viewport, for a view scrolling by less than a row or ahead of us.
             let overscan = GhosttyRenderStateOverscan {
                 above: OVERSCAN,
                 below: OVERSCAN,
@@ -401,8 +312,6 @@ impl Vt {
                 GHOSTTY_TERMINAL_OPT_MODE_DEFAULT,
                 (&raw const grapheme).cast(),
             );
-            // This bounds kitty's OSC 5522 transactions; OSC 52 is checked in
-            // `on_clipboard_write`, since the library bounds it only by sequence length.
             let clipboard_max = config.clipboard_max_bytes;
             set(
                 term,
@@ -448,18 +357,10 @@ impl Vt {
         }
     }
 
-    /// Feeds the program's output.
     pub fn write(&mut self, bytes: &[u8]) {
-        // SAFETY: `term` is live.
         let was_on = unsafe { mode(self.term, IN_BAND_SIZE_REPORTS) };
         let replied = self.effects().pty.len();
-        // SAFETY: `term` is live and `bytes` is readable for its length. Callbacks run during
-        // the call and only touch `effects`.
         unsafe { ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len()) };
-        // Turning the mode on answers with a size report from inside the write, and so does
-        // turning it on again while it's on. Before the cell is known there's no report, only
-        // the mode changing.
-        // SAFETY: `term` is live.
         if unsafe { mode(self.term, IN_BAND_SIZE_REPORTS) } {
             let reported = self.effects().pty[replied..]
                 .windows(SIZE_REPORT.len())
@@ -471,41 +372,28 @@ impl Vt {
         self.copy_keep_pinned();
     }
 
-    /// The bytes the terminal wrote back to the program since the last call: query replies,
-    /// and the mode 2048 size report a resize sends. A herdr-core viewer sends them as
-    /// AUTOMATIC_INPUT.
     pub fn take_replies(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.effects_mut().pty)
     }
 
-    /// The effects since the last call.
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.effects_mut().events)
     }
 
-    /// Resizes the grid. The cell size, in whole device pixels, is what size reports and the
-    /// mouse use. Ends a render hold.
     pub fn resize(&mut self, cols: u16, rows: u16, cell_width: u32, cell_height: u32) {
         let (cols, rows) = (cols.max(1), rows.max(1));
-        // Set first: a program with mode 2048 on gets a size report from inside the resize.
         self.effects_mut().size = GhosttySizeReportSize {
             rows,
             columns: cols,
             cell_width,
             cell_height,
         };
-        // SAFETY: `term` is live.
         let result =
             unsafe { ghostty_terminal_resize(self.term, cols, rows, cell_width, cell_height) };
         ok(result, "ghostty_terminal_resize");
     }
 
-    /// Queues the mode 2048 size report again, for the grid and cell the terminal has now, if
-    /// the program turned in-band size reports on. A program with them on ignores SIGWINCH and
-    /// lays out at the last report it heard, which may be another viewer's: this one's tells
-    /// it this viewer's grid again. Nothing when the mode is off or the cell isn't known yet.
     pub fn report_size(&mut self) {
-        // SAFETY: `term` is live.
         if !unsafe { mode(self.term, IN_BAND_SIZE_REPORTS) } {
             return;
         }
@@ -515,8 +403,6 @@ impl Vt {
         }
         let mut buf = [0u8; 64];
         let mut written = 0;
-        // SAFETY: `size` is a whole `GhosttySizeReportSize`, `buf` is writable for its length
-        // and `written` for one `usize`.
         let result = unsafe {
             ghostty_size_report_encode(
                 GHOSTTY_SIZE_REPORT_MODE_2048,
@@ -533,7 +419,6 @@ impl Vt {
     pub fn set_scrollback(&mut self, limits: Scrollback) {
         let lines = limits.max_lines.unwrap_or(usize::MAX);
         let bytes = limits.max_bytes.unwrap_or(usize::MAX);
-        // SAFETY: `term` is live and each value is the `size_t` its option takes.
         unsafe {
             set(
                 self.term,
@@ -548,10 +433,7 @@ impl Vt {
         }
     }
 
-    /// Sets the default colors. Colors a program set itself (OSC 4, 10, 11, 12) still win.
     pub fn set_theme(&mut self, theme: &Theme) {
-        // SAFETY: `term` is live; each value is the type its option takes, or null to restore
-        // the library default.
         unsafe {
             let color = |rgb: Option<Rgb>| {
                 rgb.map(|c| GhosttyColorRgb {
@@ -573,8 +455,6 @@ impl Vt {
                 color(theme.background),
             );
             set_color(GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, color(theme.cursor));
-            // Back to the built-in palette first: the default palette is whatever the last
-            // theme set, and a theme only lists the entries it replaces.
             set(self.term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, ptr::null());
             if !theme.palette.is_empty() {
                 let mut palette = [GhosttyColorRgb::default(); 256];
@@ -602,19 +482,11 @@ impl Vt {
         }
     }
 
-    /// Moves the viewport. The part of a row a smooth scroll left in view goes: the screen sits
-    /// on its rows again.
     pub fn scroll(&mut self, scroll: Scroll) {
         self.effects_mut().smooth.nudge = 0.0;
         self.move_viewport(scroll);
     }
 
-    /// Scrolls the scrollback by `rows` rows, up for positive, as a trackpad does: whole rows
-    /// move the viewport and the rest shows as the viewport sitting that much lower, with part
-    /// of the row above in view ([`Snapshot::nudge`]). It never goes past the top or the
-    /// bottom. `seq` is the request's number, for [`Snapshot::scrolled`]. Any other scroll, or
-    /// output that moves the viewport (other than following it at the bottom), drops the part
-    /// row.
     pub fn scroll_rows(&mut self, rows: f32, seq: u64) {
         self.effects_mut().smooth.scrolled = seq;
         if !rows.is_finite() {
@@ -639,8 +511,6 @@ impl Vt {
             self.move_viewport(Scroll::Delta(-whole as isize));
         }
         let bar = self.scrollbar();
-        // At the top there's no row above to show part of; stopped by the top or the bottom,
-        // no part of a row past it.
         if bar.offset == 0 || bar.offset as i64 != from as i64 - whole {
             nudge = 0.0;
         }
@@ -650,15 +520,11 @@ impl Vt {
         smooth.at_bottom = bar.at_bottom;
     }
 
-    /// Drops the part of a row a smooth scroll left in view, so the screen sits on its rows
-    /// again. True if there was one.
     pub fn drop_nudge(&mut self) -> bool {
         std::mem::take(&mut self.effects_mut().smooth.nudge) != 0.0
     }
 
-    /// The scrollback and the viewport, as they are now.
     fn scrollbar(&self) -> Scrollbar {
-        // SAFETY: `term` is live.
         unsafe { read_meta(self.term) }.scrollbar
     }
 
@@ -685,7 +551,6 @@ impl Vt {
                 GhosttyTerminalScrollViewportValue { delta_prompt },
             ),
         };
-        // SAFETY: `term` is live, and the union field matches the tag.
         let result = unsafe {
             ghostty_terminal_scroll_viewport(
                 self.term,
@@ -696,29 +561,22 @@ impl Vt {
         self.copy_pin();
     }
 
-    /// Resets the terminal as RIS would. Ends a render hold.
     pub fn reset(&mut self) {
-        // SAFETY: `term` is live.
         unsafe { ghostty_terminal_reset(self.term) };
     }
 
-    /// When the current render hold began, if the program is holding its frame.
     pub fn hold_started(&self) -> Option<Instant> {
         self.effects().hold
     }
 
-    /// When the next frame of a playing kitty animation is due: take a snapshot then.
     pub fn animation_deadline(&self) -> Option<Instant> {
         self.images.next_frame()
     }
 
-    /// When the current hold must end, if there is one.
     pub fn hold_deadline(&self) -> Option<Instant> {
         self.effects().hold.map(|since| since + self.hold_timeout)
     }
 
-    /// Ends a hold that lasted past its timeout, as Ghostty does after one second: the program
-    /// may have crashed or forgotten to release it. True if it ended one.
     pub fn expire_hold(&mut self, now: Instant) -> bool {
         match self.hold_deadline() {
             Some(deadline) if now >= deadline => {
@@ -726,8 +584,6 @@ impl Vt {
                     mode: SYNCHRONIZED_OUTPUT,
                     value: false,
                 };
-                // SAFETY: `term` is live and the value is a `GhosttyTerminalModeConfig`. This
-                // doesn't invoke the render hold callback.
                 unsafe {
                     set(
                         self.term,
@@ -743,23 +599,16 @@ impl Vt {
         }
     }
 
-    /// A snapshot taken now would show a frame the last one didn't: always outside a hold, and
-    /// during one only until the frame captured when it began has been read.
     pub fn can_show(&self) -> bool {
         self.effects().hold.is_none() || self.effects().captured
     }
 
-    /// The current frame. Outside a render hold that's the terminal as it is now; during one,
-    /// the frame from when the hold began.
     pub fn snapshot(&mut self) -> Snapshot {
-        // SAFETY: `term`, the render state, the iterators and the encoders are live. Row and
-        // cell data are read before the next update, and every out pointer has its key's type.
         unsafe {
             self.refresh_find();
             self.refresh_copy_search();
             let state = self.effects().state;
             if self.effects().hold.is_none() {
-                // Animations move on once per frame drawn, before the frame is read.
                 self.images.tick(self.term, Instant::now());
                 self.effects_mut().meta = update(state, self.term);
             }
@@ -812,7 +661,6 @@ impl Vt {
                 ) == GHOSTTY_SUCCESS;
                 let id = RowId(u128::from(raw_id.bits[0]) << 64 | u128::from(raw_id.bits[1]));
                 let row_dirty: bool = row_get(self.rows_iter, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY);
-                // Overscan rows above the viewport are negative, those below from `rows` on.
                 let y: i32 = row_get(self.rows_iter, GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y);
                 let mut range = GhosttyRenderStateRowSelection {
                     size: size_of::<GhosttyRenderStateRowSelection>(),
@@ -825,12 +673,10 @@ impl Vt {
                 ) == GHOSTTY_SUCCESS)
                     .then_some((range.start_x, range.end_x));
 
-                // Find hits are the viewport's.
                 let matches = match u16::try_from(y) {
                     Ok(y) if y < rows => self.matches_on(y),
                     _ => Vec::new(),
                 };
-                // A kept row may carry an old hover; it's put right below.
                 let kept = (has_id && !full && !row_dirty)
                     .then(|| self.rows_by_id.get(&id))
                     .flatten()
@@ -884,7 +730,6 @@ impl Vt {
                     _ => CursorStyle::Block,
                 },
             };
-            // In copy mode its cursor is the one that shows.
             let cursor = self.copy_cursor().unwrap_or(program_cursor);
             let images = self.images.list(state, self.term);
             ok(
@@ -892,9 +737,6 @@ impl Vt {
                 "ghostty_render_state_clean",
             );
 
-            // The part row shows only while the viewport stays where it was left (or follows the
-            // output at the bottom it was left at), under a row. A held frame shows the rows and
-            // the scroll of when the hold began.
             let smooth = if self.effects().hold.is_none() {
                 let smooth = &mut self.effects_mut().smooth;
                 if smooth.holds_at(meta.scrollbar) && !above.is_empty() {
@@ -909,7 +751,6 @@ impl Vt {
             self.generation += 1;
             self.shown = screen.clone();
             self.refresh_hover();
-            // The hovered link's cells go on their rows, for the row to underline them.
             for (y, row) in screen.iter_mut().enumerate() {
                 let link = self
                     .underlined
@@ -954,7 +795,6 @@ impl Vt {
                     kitty_keyboard: meta.kitty_keyboard,
                     held: self.effects().hold.is_some(),
                 },
-                // Borrowed strings, copied before the next terminal call.
                 title: terminal_string(self.term, GHOSTTY_TERMINAL_DATA_TITLE),
                 pwd: terminal_string(self.term, GHOSTTY_TERMINAL_DATA_PWD),
                 find: self.found(),
@@ -965,7 +805,6 @@ impl Vt {
         }
     }
 
-    /// Reads the row under the row iterator.
     unsafe fn read_row(
         &mut self,
         id: RowId,
@@ -973,7 +812,6 @@ impl Vt {
         matches: Vec<crate::snapshot::Match>,
         colors: &Colors,
     ) -> Row {
-        // SAFETY: the caller positioned `rows_iter` on a row of the current render state.
         unsafe {
             let raw_row: GhosttyRow = row_get(self.rows_iter, GHOSTTY_RENDER_STATE_ROW_DATA_RAW);
             let mut wrapped = false;
@@ -1001,21 +839,14 @@ impl Vt {
         }
     }
 
-    /// The bytes a key event sends, with the program's keyboard modes as they are now. Empty
-    /// for a key that sends nothing, such as a lone modifier.
     pub fn encode_key(&mut self, event: &KeyEvent) -> Vec<u8> {
         let text = event.text.as_deref().unwrap_or("");
-        // Text with control characters (Ctrl+C's "\x03") isn't printable: the encoder builds
-        // those sequences from the key and mods.
         let printable = !text.is_empty() && !text.chars().any(char::is_control);
-        // SAFETY: the encoder, event and terminal are live; `text` outlives the encode call;
-        // `buf` and `written` are valid for writing.
         unsafe {
             ok(
                 ghostty_key_encoder_set_from_terminal(self.keys, self.term),
                 "ghostty_key_encoder_set_from_terminal",
             );
-            // The sync resets Option-as-Alt, so set it again every time (guides/input.md).
             let option_as_alt = self.option_as_alt.raw();
             ok(
                 ghostty_key_encoder_set(
@@ -1068,7 +899,6 @@ impl Vt {
                     other => panic!("ghostty_key_encoder_encode returned {other}"),
                 }
             }
-            // Don't keep a pointer to `text` in the event past this call.
             ghostty_key_event_set_utf8(
                 e,
                 GhosttyString {
@@ -1077,17 +907,12 @@ impl Vt {
                 },
             );
             match self.legacy_control(event) {
-                // modifyOtherKeys asked for the chord itself (`CSI 27;5;…~`): keep it.
                 Some(alias) if !buf.starts_with(b"\x1b[27;") => alias.to_vec(),
                 _ => buf,
             }
         }
     }
 
-    /// The control character xterm sends for Ctrl with `[`, `-`, `I` or `M` in the legacy
-    /// encoding, which libghostty-vt leaves to fixterms (`CSI 91;5u`): Esc, `^_`, Tab and
-    /// Return, as Herdr app sends them (`control_alias_bytes`). `None` for any other key, and
-    /// under the kitty keyboard protocol, which reports the chord.
     fn legacy_control(&self, event: &KeyEvent) -> Option<&'static [u8]> {
         if event.composing || event.action == KeyAction::Release || self.modes().kitty_keyboard != 0
         {
@@ -1107,8 +932,6 @@ impl Vt {
         }
     }
 
-    /// The bytes a mouse event sends to a program that tracks the mouse, in its format. Empty
-    /// when the program doesn't track the mouse, or for motion within the last reported cell.
     pub fn encode_mouse(&mut self, event: &MouseEvent) -> Vec<u8> {
         let size = self.effects().size;
         let (cell_width, cell_height) = (size.cell_width.max(1), size.cell_height.max(1));
@@ -1120,8 +943,6 @@ impl Vt {
             cell_height,
             ..Default::default()
         };
-        // SAFETY: the encoder, event and terminal are live, each option value has its type,
-        // and `buf` and `written` are valid for writing.
         unsafe {
             ok(
                 ghostty_mouse_encoder_set_from_terminal(self.mouse, self.term),
@@ -1186,15 +1007,10 @@ impl Vt {
         }
     }
 
-    /// The bytes pasting `text` sends, framed for the program's modes (bracketed paste) and
-    /// with unsafe control bytes replaced. Text that could run commands is refused unless
-    /// `allow_unsafe`.
     pub fn paste(&mut self, text: &str, allow_unsafe: bool) -> Result<Vec<u8>, PasteRejected> {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        // The pasted bytes come out of WRITE_PTY, mixed with nothing else: set any replies
-        // aside first.
         let replies = std::mem::take(&mut self.effects_mut().pty);
         let mime = "text/plain";
         let mimes = [GhosttyString {
@@ -1215,8 +1031,6 @@ impl Vt {
             allow_unsafe,
         };
         let mut pasted = false;
-        // SAFETY: `term` is live; `paste`, `mimes` and `source` outlive the call, and the reader
-        // reads `source` as the `&str` it points to.
         let result = unsafe { ghostty_terminal_paste(self.term, &paste, &mut pasted) };
         let bytes = std::mem::replace(&mut self.effects_mut().pty, replies);
         match result {
@@ -1228,15 +1042,11 @@ impl Vt {
         }
     }
 
-    /// The viewport shows the bottom of the screen (not scrolled back), as it is now.
     pub fn at_bottom(&self) -> bool {
-        // SAFETY: `term` is live and the key's output type is `bool`.
         unsafe { terminal_get(self.term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE) }
     }
 
-    /// The modes as they are now (a snapshot's modes are from its frame).
     pub fn modes(&self) -> Modes {
-        // SAFETY: `term` is live.
         let meta = unsafe { read_meta(self.term) };
         Modes {
             mouse_tracking: meta.mouse_tracking,
@@ -1250,21 +1060,16 @@ impl Vt {
 
 impl Vt {
     fn effects(&self) -> &Effects {
-        // SAFETY: `effects` is live until `Drop`, and callbacks only borrow it during library
-        // calls, which never run while this borrow is held.
         unsafe { self.effects.as_ref() }
     }
 
     fn effects_mut(&mut self) -> &mut Effects {
-        // SAFETY: as in `effects`, and `&mut self` makes this the only borrow from Rust.
         unsafe { self.effects.as_mut() }
     }
 }
 
 impl Drop for Vt {
     fn drop(&mut self) {
-        // SAFETY: each handle was created in `new` and is freed exactly once, the terminal last
-        // of those it refers to.
         unsafe {
             if let Some(finder) = &mut self.finder {
                 finder.free();
@@ -1282,15 +1087,12 @@ impl Drop for Vt {
             ghostty_render_state_row_iterator_free(self.rows_iter);
             ghostty_render_state_free(self.effects().state);
             ghostty_terminal_free(self.term);
-            // No callback can run once the terminal is gone.
             drop(Box::from_raw(self.effects.as_ptr()));
         }
     }
 }
 
-/// Reads the cell under `cells`.
 unsafe fn read_cell(cells: GhosttyRenderStateRowCells, colors: &Colors) -> Cell {
-    // SAFETY: the caller positioned `cells` on a cell; out pointers have their keys' types.
     unsafe {
         let raw: GhosttyCell = cell_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW);
         let mut wide: GhosttyCellWide = GHOSTTY_CELL_WIDE_NARROW;
@@ -1334,7 +1136,6 @@ unsafe fn grapheme(cells: GhosttyRenderStateRowCells) -> Grapheme {
         cap: bytes.len(),
         len: 0,
     };
-    // SAFETY: `buf` describes writable memory of `cap` bytes.
     let result = unsafe {
         ghostty_render_state_row_cells_get(
             cells,
@@ -1351,7 +1152,6 @@ unsafe fn grapheme(cells: GhosttyRenderStateRowCells) -> Grapheme {
                 cap: heap.len(),
                 len: 0,
             };
-            // SAFETY: as above, with a buffer of the size the library asked for.
             ok(
                 unsafe {
                     ghostty_render_state_row_cells_get(
@@ -1373,7 +1173,6 @@ unsafe fn cell_color(
     key: GhosttyRenderStateRowCellsData,
 ) -> Option<Rgb> {
     let mut color = GhosttyColorRgb::default();
-    // SAFETY: the key's output type is `GhosttyColorRgb`.
     match unsafe { ghostty_render_state_row_cells_get(cells, key, (&raw mut color).cast()) } {
         GHOSTTY_SUCCESS => Some(rgb(color)),
         GHOSTTY_NO_VALUE => None,
@@ -1383,7 +1182,6 @@ unsafe fn cell_color(
 
 fn style_color(color: GhosttyStyleColor, colors: &Colors) -> Option<Rgb> {
     match u32::from(color.tag) {
-        // SAFETY: the tag says which union field is set.
         GHOSTTY_STYLE_COLOR_PALETTE => {
             Some(colors.palette[unsafe { color.value.palette } as usize])
         }
@@ -1392,9 +1190,7 @@ fn style_color(color: GhosttyStyleColor, colors: &Colors) -> Option<Rgb> {
     }
 }
 
-/// Updates the render state from the terminal and reads the terminal data that goes with it.
 unsafe fn update(state: GhosttyRenderState, term: GhosttyTerminal) -> Meta {
-    // SAFETY: the caller passes live handles.
     unsafe {
         ok(
             ghostty_render_state_update(state, term),
@@ -1405,7 +1201,6 @@ unsafe fn update(state: GhosttyRenderState, term: GhosttyTerminal) -> Meta {
 }
 
 unsafe fn read_meta(term: GhosttyTerminal) -> Meta {
-    // SAFETY: the caller passes a live terminal; each out pointer has its key's type.
     unsafe {
         let scrollbar: GhosttyTerminalScrollbar =
             terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBAR);
@@ -1433,7 +1228,6 @@ unsafe fn read_meta(term: GhosttyTerminal) -> Meta {
 
 unsafe fn mode(term: GhosttyTerminal, mode: GhosttyMode) -> bool {
     let mut config = GhosttyTerminalModeConfig { mode, value: false };
-    // SAFETY: the key's in/out type is `GhosttyTerminalModeConfig`.
     ok(
         unsafe { ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_MODE, (&raw mut config).cast()) },
         "TERMINAL_DATA_MODE",
@@ -1441,20 +1235,15 @@ unsafe fn mode(term: GhosttyTerminal, mode: GhosttyMode) -> bool {
     config.value
 }
 
-/// A terminal string (the title or the pwd), copied. Empty when the program never set one.
 unsafe fn terminal_string(term: GhosttyTerminal, key: GhosttyTerminalData) -> String {
     let s: GhosttyString = unsafe { terminal_get(term, key) };
-    // SAFETY: the library returned a string readable for `len` bytes until the next mutating
-    // call, and it's copied now.
     unsafe { string(s) }
 }
 
-/// Copies a borrowed `GhosttyString`.
 unsafe fn string(s: GhosttyString) -> String {
     if s.ptr.is_null() || s.len == 0 {
         return String::new();
     }
-    // SAFETY: the caller passes a string the library says is readable for `len` bytes.
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).into_owned()
 }
 
@@ -1469,7 +1258,6 @@ fn ok(result: GhosttyResult, what: &str) {
 
 #[track_caller]
 unsafe fn set(term: GhosttyTerminal, option: GhosttyTerminalOption, value: *const c_void) {
-    // SAFETY: the caller passes a value of the option's type.
     ok(
         unsafe { ghostty_terminal_set(term, option, value) },
         "ghostty_terminal_set",
@@ -1478,7 +1266,6 @@ unsafe fn set(term: GhosttyTerminal, option: GhosttyTerminalOption, value: *cons
 
 unsafe fn terminal_get<T: Default>(term: GhosttyTerminal, key: GhosttyTerminalData) -> T {
     let mut out = T::default();
-    // SAFETY: the caller picks `T` as the key's output type.
     ok(
         unsafe { ghostty_terminal_get(term, key, (&raw mut out).cast()) },
         "ghostty_terminal_get",
@@ -1488,7 +1275,6 @@ unsafe fn terminal_get<T: Default>(term: GhosttyTerminal, key: GhosttyTerminalDa
 
 unsafe fn state_get<T: Default>(state: GhosttyRenderState, key: GhosttyRenderStateData) -> T {
     let mut out = T::default();
-    // SAFETY: the caller picks `T` as the key's output type.
     ok(
         unsafe { ghostty_render_state_get(state, key, (&raw mut out).cast()) },
         "ghostty_render_state_get",
@@ -1501,7 +1287,6 @@ unsafe fn row_get<T: Default>(
     key: GhosttyRenderStateRowData,
 ) -> T {
     let mut out = T::default();
-    // SAFETY: the caller picks `T` as the key's output type.
     ok(
         unsafe { ghostty_render_state_row_get(rows, key, (&raw mut out).cast()) },
         "ghostty_render_state_row_get",
@@ -1514,7 +1299,6 @@ unsafe fn cell_get<T: Default>(
     key: GhosttyRenderStateRowCellsData,
 ) -> T {
     let mut out = T::default();
-    // SAFETY: the caller picks `T` as the key's output type.
     ok(
         unsafe { ghostty_render_state_row_cells_get(cells, key, (&raw mut out).cast()) },
         "ghostty_render_state_row_cells_get",
@@ -1522,18 +1306,12 @@ unsafe fn cell_get<T: Default>(
     out
 }
 
-// Effects. Each runs inside `ghostty_terminal_vt_write` (or a resize, reset or paste) on the
-// `Vt`'s thread, with `userdata` the `Vt`'s `Effects`. None may write to the terminal.
-
 unsafe fn effects<'a>(userdata: *mut c_void) -> &'a mut Effects {
-    // SAFETY: userdata is the `Vt`'s `Effects`, alive as long as the terminal, and nothing else
-    // borrows it while the library is calling back.
     unsafe { &mut *userdata.cast::<Effects>() }
 }
 
 unsafe fn set_callbacks(term: GhosttyTerminal) {
     type Bare = unsafe extern "C" fn(GhosttyTerminal, *mut c_void);
-    // SAFETY: each function has the signature of its option's callback type.
     unsafe {
         set(
             term,
@@ -1599,7 +1377,6 @@ unsafe extern "C" fn on_write_pty(
     data: *const u8,
     len: usize,
 ) {
-    // SAFETY: the library passes `len` readable bytes, valid for this call.
     unsafe {
         effects(userdata)
             .pty
@@ -1612,10 +1389,8 @@ unsafe extern "C" fn on_size(
     userdata: *mut c_void,
     out: *mut GhosttySizeReportSize,
 ) -> bool {
-    // SAFETY: `out` is writable for one `GhosttySizeReportSize`.
     unsafe {
         let size = effects(userdata).size;
-        // Before the metrics are known there's no true pixel size to report.
         if size.cell_width == 0 || size.cell_height == 0 {
             return false;
         }
@@ -1625,12 +1400,9 @@ unsafe extern "C" fn on_size(
 }
 
 unsafe extern "C" fn on_render_hold(term: GhosttyTerminal, userdata: *mut c_void, held: bool) {
-    // SAFETY: `effects.state` is live; updating it reads the terminal, which the library allows
-    // from this callback (guides/rendering.md "Render holds").
     unsafe {
         let effects = effects(userdata);
         if held {
-            // The terminal holds exactly the frame the program wants left on screen.
             effects.meta = update(effects.state, term);
             effects.held_smooth = effects.smooth;
             effects.hold = Some(Instant::now());
@@ -1647,7 +1419,6 @@ unsafe extern "C" fn on_bell(_: GhosttyTerminal, userdata: *mut c_void) {
 }
 
 unsafe extern "C" fn on_title(term: GhosttyTerminal, userdata: *mut c_void) {
-    // SAFETY: reading the title is allowed in this callback (terminal.h, TitleChangedFn).
     unsafe {
         let title = terminal_string(term, GHOSTTY_TERMINAL_DATA_TITLE);
         effects(userdata).events.push(Event::Title(title));
@@ -1655,7 +1426,6 @@ unsafe extern "C" fn on_title(term: GhosttyTerminal, userdata: *mut c_void) {
 }
 
 unsafe extern "C" fn on_pwd(term: GhosttyTerminal, userdata: *mut c_void) {
-    // SAFETY: as in `on_title` (terminal.h, PwdChangedFn).
     unsafe {
         let pwd = terminal_string(term, GHOSTTY_TERMINAL_DATA_PWD);
         effects(userdata).events.push(Event::Pwd(pwd));
@@ -1671,7 +1441,6 @@ unsafe extern "C" fn on_color_scheme(
     userdata: *mut c_void,
     out: *mut GhosttyColorScheme,
 ) -> bool {
-    // SAFETY: `out` is writable for one `GhosttyColorScheme`.
     unsafe {
         match effects(userdata).color_scheme {
             Some(scheme) => {
@@ -1691,8 +1460,6 @@ unsafe extern "C" fn on_clipboard_write(
     userdata: *mut c_void,
     write: *const GhosttyClipboardWrite,
 ) {
-    // SAFETY: `write` and everything it points to are valid for this call, and the reply is
-    // made before returning.
     unsafe {
         let effects = effects(userdata);
         let write = &*write;
@@ -1713,8 +1480,6 @@ unsafe extern "C" fn on_clipboard_write(
             if write.contents_len > 0 && content.is_none() {
                 GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED
             } else if content.is_some_and(|c| c.data.len > effects.clipboard_max_bytes) {
-                // The library bounds only kitty's OSC 5522 by size, so OSC 52 is capped here,
-                // on the decoded bytes, before they're copied.
                 GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED
             } else {
                 let text = content.map(|c| string(c.data));
@@ -1747,7 +1512,6 @@ unsafe extern "C" fn on_notification(
     userdata: *mut c_void,
     notification: *const GhosttyTerminalDesktopNotification,
 ) {
-    // SAFETY: `notification` and its strings are valid for this call.
     unsafe {
         let n = &*notification;
         effects(userdata).events.push(Event::Notification {
@@ -1762,7 +1526,6 @@ unsafe extern "C" fn on_progress(
     userdata: *mut c_void,
     report: *const GhosttyTerminalProgressReport,
 ) {
-    // SAFETY: `report` is valid for this call.
     unsafe {
         let report = &*report;
         let percent = u8::try_from(report.progress).ok().map(|p| p.min(100));
@@ -1777,13 +1540,11 @@ unsafe extern "C" fn on_progress(
     }
 }
 
-/// The paste's MIME reader: writes the `&str` behind `userdata`.
 unsafe extern "C" fn read_paste(
     userdata: *mut c_void,
     _mime: GhosttyString,
     writer: GhosttyWriter,
 ) -> bool {
-    // SAFETY: `userdata` is the `&str` `Vt::paste` set, alive for the paste call.
     unsafe {
         let text: &str = *userdata.cast::<&str>();
         match writer.write {

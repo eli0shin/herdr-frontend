@@ -1,8 +1,3 @@
-//! Scrollback, find and links on a fake core, through Rune's real runtime with no window: the
-//! wheel at Eli's zoom and the scroll speed, smooth trackpad scrolling, the scrollbar, the find
-//! bar (`cmd-f`), Cmd-hover underlines and Cmd-click opening links, select all and copy on
-//! select (`docs/research/feature-inventory.md` §17).
-
 use base64::Engine as _;
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::demo_core;
@@ -36,7 +31,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// `t1` reset to a shell on the primary screen showing `text`.
 fn shell(rt: &mut Runtime<State>, fake: &Fake, text: &str) {
     let mut bytes = b"\x1bc".to_vec();
     bytes.extend_from_slice(text.as_bytes());
@@ -64,8 +58,6 @@ fn element(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
         .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-/// `key` in pn-1's slot: the other panes' terminals, resized to their panes, have scrollbacks
-/// and scrollbars too.
 fn in_pn1(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -118,7 +110,6 @@ fn hold(rt: &mut Runtime<State>, mods: Mods) {
     frames(rt, 2);
 }
 
-/// Where `t1`'s cell `(col, row)` is in the window, a little inside its left half.
 fn cell(rt: &Runtime<State>, col: u16, row: u16) -> (f32, f32) {
     let grid = rt
         .elements()
@@ -133,14 +124,11 @@ fn cell(rt: &Runtime<State>, col: u16, row: u16) -> (f32, f32) {
     )
 }
 
-/// The wheel buttons a mouse-tracking `t1` heard since `from`: up is positive.
 fn wheel_reports(fake: &Fake, from: usize) -> i32 {
     let sent = String::from_utf8(typed(fake, from)).unwrap();
     sent.matches("\x1b[<64;").count() as i32 - sent.matches("\x1b[<65;").count() as i32
 }
 
-/// Nine lines is three notches at any zoom: Rune's division by the zoom and the wheel's
-/// multiplication back can't lose one.
 #[test]
 fn notches_scroll_whole_lines_at_zooms_that_dont_divide_evenly() {
     for zoom in [1.1, 1.2] {
@@ -165,8 +153,6 @@ fn notches_scroll_whole_lines_at_zooms_that_dont_divide_evenly() {
     }
 }
 
-/// A slow notch (macOS hands over part of one) still scrolls a notch's three lines, as
-/// Ghostty's `scrollCallback` rounds it up to one.
 #[test]
 fn a_fractional_notch_is_a_whole_notch() {
     let (mut rt, fake, _) = runtime();
@@ -195,7 +181,6 @@ fn the_scroll_speed_multiplies_the_wheel() {
     frames(&mut rt, 2);
     assert_eq!(wheel_reports(&fake, from), 6, "a notch is six lines at 2");
 
-    // At its slowest a notch still moves a line.
     rt.state.with_settings(Settings {
         terminal_scroll_speed: 0.1,
         ..Settings::fixture()
@@ -205,7 +190,6 @@ fn the_scroll_speed_multiplies_the_wheel() {
     frames(&mut rt, 2);
     assert_eq!(wheel_reports(&fake, from), -1);
 
-    // A trackpad over the scrollback: twice the travel.
     rt.state.with_settings(Settings {
         terminal_scroll_speed: 2.0,
         ..Settings::fixture()
@@ -225,9 +209,6 @@ fn screen_el(rt: &Runtime<State>) -> ElementInfo {
         .expect("t1's grid")
 }
 
-/// A trackpad scrolls the scrollback by the pixel, with Herdr app's distances (a line per cell
-/// height of travel): between two rows the screen sits part of a row low, with part of the row
-/// above in view. Its momentum moves it on the same way.
 #[test]
 fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
     let (mut rt, fake, _) = runtime();
@@ -240,7 +221,6 @@ fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
         rt.wheel_event(WheelEvent::new(0.0, line * lines).at(x, y).precise(true));
         frames(rt, 3);
     };
-    // Where the grid sits on its rows: at the pane's bottom, under the space whole rows leave.
     let rest = screen_el(&rt).rect[1];
     let pane = element(&rt, "pane-pn-1").unwrap();
     assert!(
@@ -248,20 +228,16 @@ fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
         "the pane leaves space above whole rows"
     );
 
-    // A line and a half up.
     up(&mut rt, 1.5);
     assert_eq!(typed(&fake, from), b"", "the scrollback is the terminal's");
     let s = shown(&rt);
     assert_eq!((s.scrollbar.offset, s.nudge), (bottom - 1, 0.5));
-    // The screen sits half a row lower, on a device pixel, with the row above over it.
     let half = (line * 0.5 * 2.0).round() / 2.0;
     let grid = screen_el(&rt);
     assert_eq!(grid.rect[1] - rest, half);
     let above = element(&rt, "above").expect("the row above");
     assert_eq!(grid.rect[1] - above.rect[1], line);
     assert_eq!(above.rect[3], line, "one row");
-    // It slides under the grid's top edge: the space above stays the terminal's background,
-    // drawn over it.
     let margin = element(&rt, "top-margin").expect("the space above the grid");
     assert_eq!(margin.rect[1], pane.rect[1]);
     assert_eq!(margin.rect[1] + margin.rect[3], rest);
@@ -275,7 +251,6 @@ fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
         "drawn over the row above"
     );
 
-    // Momentum, after the fingers lift, carries on by the pixel.
     let mut coast = WheelEvent::new(0.0, line * 0.5).at(x, y).precise(true);
     coast.momentum = true;
     rt.wheel_event(coast);
@@ -285,7 +260,6 @@ fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
     assert_eq!(screen_el(&rt).rect[1], rest, "on its rows again");
     assert!(element(&rt, "above").is_none());
 
-    // A click lands on the cell under the pointer wherever the screen sits.
     up(&mut rt, 0.5);
     let (cx, cy) = cell(&rt, 0, 0);
     rt.pointer_down(cx, cy);
@@ -302,7 +276,6 @@ fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
     );
     press(&mut rt, Key::Escape, NONE);
 
-    // Down to the bottom and half a row up, then typing: back on the rows.
     up(&mut rt, -3.0);
     up(&mut rt, 0.5);
     assert_eq!(shown(&rt).nudge, 0.5);
@@ -315,7 +288,6 @@ fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
     );
     assert_eq!(screen_el(&rt).rect[1], rest);
 
-    // Back down past the bottom: on a row again, following output.
     up(&mut rt, 1.5);
     up(&mut rt, -4.0);
     let s = shown(&rt);
@@ -324,8 +296,6 @@ fn a_trackpad_scrolls_the_scrollback_by_the_pixel() {
     assert!(element(&rt, "above").is_none());
 }
 
-/// Frames, a few milliseconds apart, until `done` holds for `t1`'s shown snapshot: the
-/// terminal answers on its worker thread.
 fn frames_until(rt: &mut Runtime<State>, done: impl Fn(&terminal::Snapshot) -> bool) {
     for _ in 0..400 {
         rt.invalidate();
@@ -339,21 +309,15 @@ fn frames_until(rt: &mut Runtime<State>, done: impl Fn(&terminal::Snapshot) -> b
     panic!("t1 never showed what was waited for");
 }
 
-/// A selection made right after a smooth scroll, before the worker's snapshot of it has come
-/// back, lands on the row drawn under the pointer: the worker has moved by the scroll when the
-/// selection reaches it, so only its own part row is taken off the pointer.
 #[test]
 fn a_drag_right_after_a_scroll_selects_the_row_under_the_pointer() {
     let fake = demo_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
     rt.state.with_settings(Settings::fixture());
-    // No `settle`: the terminal answers on its worker thread, as in the window.
     rt.state.connect(Box::new(fake.clone()));
     frames_until(&mut rt, |_| true);
     let lines: String = (1..=100).map(|i| format!("line {i}\r\n")).collect();
     fake.output("t1", format!("\x1bc{lines}").as_bytes());
-    // At rest at the bottom, and at its pane's grid: until the pane's resize lands, the bottom
-    // (and the rows drawn) are the core's first grid's.
     let (_, rect, _) = rt
         .state
         .shown_panes()
@@ -370,11 +334,8 @@ fn a_drag_right_after_a_scroll_selects_the_row_under_the_pointer() {
     let line = rt.state.face(2.0).cell_pt().1;
     let grid = screen_el(&rt);
 
-    // Two and a half rows up, and at once, with no frame between, a drag along a row: the
-    // frame that handles both draws the screen 2.5 rows low, ahead of the worker.
     let (x, y) = (grid.rect[0] + 2.0, grid.rect[1] + 2.0 * line);
     rt.wheel_event(WheelEvent::new(0.0, line * 2.5).at(x, y).precise(true));
-    // The worker's rows will sit half a row low: its sixth is drawn 5.5 rows down.
     let row_y = grid.rect[1] + (0.5 + 5.5) * line;
     rt.pointer_down(x, row_y);
     rt.pointer_move(x + 60.0, row_y);
@@ -388,7 +349,6 @@ fn a_drag_right_after_a_scroll_selects_the_row_under_the_pointer() {
     assert_eq!(selected, [5], "the row under the pointer, {:?}", s.line(5));
 }
 
-/// A notch moves whole lines from wherever a trackpad left the screen: the part row stays.
 #[test]
 fn a_notch_after_a_trackpad_keeps_the_part_row() {
     let (mut rt, fake, _) = runtime();
@@ -416,10 +376,8 @@ fn the_scrollbar_shows_where_the_viewport_is_and_drags_it() {
     frames(&mut rt, 2);
     let lane = in_pn1(&rt, "scrollbar").expect("the scrollbar");
     let thumb = in_pn1(&rt, "scrollbar-thumb").unwrap();
-    // At the bottom, the thumb sits at the lane's end.
     assert!((thumb.rect[1] + thumb.rect[3] - (lane.rect[1] + lane.rect[3])).abs() < 0.5);
 
-    // Dragged to the top, the viewport goes to the top of the scrollback.
     let (x, y) = (thumb.rect[0] + 1.0, thumb.rect[1] + 2.0);
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
@@ -430,7 +388,6 @@ fn the_scrollbar_shows_where_the_viewport_is_and_drags_it() {
     assert_eq!(shown(&rt).scrollbar.offset, 0);
     assert_eq!(shown(&rt).line(0), "line 1");
 
-    // None on the alternate screen.
     fake.output("t1", b"\x1b[?1049h");
     frames(&mut rt, 3);
     assert!(in_pn1(&rt, "scrollbar").is_none());
@@ -459,14 +416,12 @@ fn cmd_f_finds_in_the_screen_and_scrollback() {
     assert!(element(&rt, "find-bar-pn-1").is_some());
     assert_eq!(focused(&rt).as_deref(), Some("find-pn-1"));
 
-    // Typing searches as it goes and never reaches the program.
     type_text(&mut rt, "line 9");
     assert_eq!(typed(&fake, from), b"");
     assert_eq!(count(&rt), "11 matches");
     let s = shown(&rt);
     assert!(s.screen.iter().any(|r| !r.matches.is_empty()));
 
-    // Enter goes up from the bottom; Shift+Enter back down, wrapping to the oldest.
     press(&mut rt, Key::Enter, NONE);
     frames(&mut rt, 2);
     assert_eq!(count(&rt), "1 / 11");
@@ -493,7 +448,6 @@ fn cmd_f_finds_in_the_screen_and_scrollback() {
     assert_eq!(count(&rt), "11 / 11");
     assert_eq!(shown(&rt).line(0), "line 9", "scrolled up to it");
 
-    // Clicking the terminal gives typing back to the program; the bar and hits stay.
     let (x, y) = cell(&rt, 0, 3);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -505,7 +459,6 @@ fn cmd_f_finds_in_the_screen_and_scrollback() {
     frames(&mut rt, 2);
     assert_eq!(typed(&fake, from), b"x");
 
-    // Escape in the field closes the bar and its hits; the query stays for next time.
     press(&mut rt, Key::Command('f'), CMD);
     frames(&mut rt, 2);
     assert_eq!(focused(&rt).as_deref(), Some("find-pn-1"));
@@ -518,7 +471,6 @@ fn cmd_f_finds_in_the_screen_and_scrollback() {
     assert!(shown(&rt).screen.iter().all(|r| r.matches.is_empty()));
     assert_eq!(shown(&rt).find, None);
 
-    // Reopening brings the query back, selected, so typing replaces it.
     press(&mut rt, Key::Command('f'), CMD);
     frames(&mut rt, 2);
     let edit = &rt.state.viewers["t1"].find.as_ref().unwrap().edit;
@@ -535,7 +487,6 @@ fn each_terminal_keeps_its_own_query() {
     hundred_lines(&mut rt, &fake);
     press(&mut rt, Key::Command('f'), CMD);
     type_text(&mut rt, "line 5");
-    // The other pane's terminal gets its own bar.
     let other = element(&rt, "pane-pn-2").expect("pn-2");
     let (x, y) = (other.rect[0] + 20.0, other.rect[1] + 20.0);
     rt.pointer_down(x, y);
@@ -555,7 +506,6 @@ fn each_terminal_keeps_its_own_query() {
     assert!(element(&rt, "find-bar-pn-1").is_some(), "t1's bar stays");
 }
 
-/// The columns of `t1`'s first row its rows underline as the hovered link.
 fn underlined(rt: &Runtime<State>) -> Option<(u16, u16)> {
     shown(rt).screen[0].link
 }
@@ -581,7 +531,6 @@ fn cmd_hover_underlines_links_and_cmd_click_opens_urls() {
     hold(&mut rt, NONE);
     assert!(underlined(&rt).is_none(), "gone with Cmd");
 
-    // Out of the pane, the link isn't under the pointer: Cmd held or pressed there shows none.
     hold(&mut rt, CMD);
     assert!(underlined(&rt).is_some());
     let sidebar = element(&rt, "sidebar").expect("the sidebar");
@@ -595,7 +544,6 @@ fn cmd_hover_underlines_links_and_cmd_click_opens_urls() {
     rt.pointer_move(x, y);
     frames(&mut rt, 2);
 
-    // Cmd-click opens it, and nothing reaches the program or the selection.
     let from = mark(&fake);
     hold(&mut rt, CMD);
     rt.pointer_down(x, y);
@@ -606,8 +554,6 @@ fn cmd_hover_underlines_links_and_cmd_click_opens_urls() {
     assert!(shown(&rt).screen.iter().all(|r| r.selection.is_none()));
 }
 
-/// Off a link, Cmd-click is a click: it selects, or reaches a program tracking the mouse
-/// (Ghostty's `mouseButtonCallback` takes it only over a link).
 #[test]
 fn cmd_click_off_a_link_selects_or_reaches_the_program() {
     let (mut rt, fake, board) = runtime();
@@ -628,7 +574,6 @@ fn cmd_click_off_a_link_selects_or_reaches_the_program() {
     assert_eq!(board.text().as_deref().map(String::as_str), Some("hello"));
     hold(&mut rt, NONE);
 
-    // A program tracking the mouse hears it.
     fake.output("t1", b"\x1b[?1000h\x1b[?1006h");
     frames(&mut rt, 3);
     let from = mark(&fake);
@@ -637,7 +582,6 @@ fn cmd_click_off_a_link_selects_or_reaches_the_program() {
     rt.pointer_up(x, y);
     frames(&mut rt, 3);
     let sent = String::from_utf8(typed(&fake, from)).unwrap();
-    // SGR reports have no bit for Cmd: a plain press and release.
     assert_eq!(sent, "\x1b[<0;1;1M\x1b[<0;1;1m");
 }
 
@@ -680,7 +624,6 @@ fn cmd_click_on_a_source_path_opens_it_in_neovim_beside_the_pane() {
     );
     assert!(rt.take_path_requests().is_empty());
 
-    // A folder goes to the opener.
     fake.core().exec = Some(Ok(ExecResult {
         code: Some(0),
         stdout: base64::engine::general_purpose::STANDARD.encode("0\td\t/tmp/src\n"),

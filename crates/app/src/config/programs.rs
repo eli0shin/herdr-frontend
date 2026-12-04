@@ -1,17 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! What runs in a terminal, as the panels show it: a name, an icon and colors (herdr-app's
-//! `programs.json`, `app:src/programs.rs`).
-//!
-//! The table is herdr-app's built-in one (`assets/programs/herdr.json`, with its icons in
-//! `assets/icons/`), then Eli's `programs.json` (`assets/programs/eli.json`: Pi in purple, Neovim
-//! with its full-color logo), then the home's `programs.json`, each entry by entry. An icon path
-//! is relative to the home (`icons/pi.svg`, `program-icons/neovim.svg`): a file there wins, else
-//! the bundled one by the same path.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -20,7 +6,6 @@ use serde::Deserialize;
 const HERDR: &str = include_str!("../../../../assets/programs/herdr.json");
 const ELI: &str = include_str!("../../../../assets/programs/eli.json");
 
-// `ICONS`: every bundled icon as (`icons/<file>` or `program-icons/<file>`, bytes), by build.rs.
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -37,17 +22,14 @@ struct Table {
 struct Entry {
     #[serde(default)]
     name: Option<String>,
-    /// A path relative to the home.
     #[serde(default)]
     icon: Option<String>,
-    /// A one-color glyph, drawn in the program's color; else a picture in its own colors.
     #[serde(default)]
     tint: Option<bool>,
     #[serde(default)]
     tile: Option<String>,
     #[serde(default)]
     color: Option<String>,
-    /// Other process names (or agents' OSC 7501 app names) for this entry.
     #[serde(default, rename = "match")]
     also: Vec<String>,
 }
@@ -75,29 +57,21 @@ impl Table {
     }
 }
 
-/// How one terminal shows (herdr-app's `program`: `{ key, name, icon, tint, tile, color, shell,
-/// agent }`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
-    /// The table's entry: `pi`, `nvim`, `shell`, `program`, …
     pub key: String,
     pub name: String,
-    /// The icon's path relative to the home.
     pub icon: Option<String>,
-    /// A one-color glyph drawn in [`Program::color`] (or the caller's); false: a picture.
     pub tint: bool,
     pub tile: Option<String>,
     pub color: Option<String>,
     pub shell: bool,
-    /// Named by the agent's own status report, not by the process.
     pub agent: bool,
 }
 
-/// The table, and the icon files it can draw.
 #[derive(Clone, Debug)]
 pub struct Programs {
     table: Table,
-    /// Icons by home-relative path: the home's own files over the bundled ones.
     icons: BTreeMap<String, Arc<[u8]>>,
 }
 
@@ -108,9 +82,6 @@ impl Default for Programs {
 }
 
 impl Programs {
-    /// The built-in table with the home's `programs.json` text on top, and the home's icon
-    /// files (by home-relative path) over the bundled ones. `Err` says what is wrong with the
-    /// home's file; the built-in table is used then.
     pub fn new(
         mine: Option<&str>,
         home_icons: BTreeMap<String, Arc<[u8]>>,
@@ -137,8 +108,6 @@ impl Programs {
         }
     }
 
-    /// The home-relative icon paths the table names that aren't bundled: the files the home
-    /// must bring.
     pub fn icon_paths(mine: Option<&str>) -> Vec<String> {
         let mine: Table = mine
             .and_then(|t| serde_json::from_str(t).ok())
@@ -149,19 +118,14 @@ impl Programs {
             .collect()
     }
 
-    /// An icon's file, by its home-relative path.
     pub fn icon(&self, path: &str) -> Option<&Arc<[u8]>> {
         self.icons.get(path)
     }
 
-    /// How a terminal shows: from the agent's own report (`app`, its OSC 7501 name), else the
-    /// program it runs (`argv`).
     pub fn of(&self, app: Option<&str>, argv: &[String]) -> Program {
         resolve(&self.table, app, argv)
     }
 
-    /// A terminal record's program: its status's `app`, else its foreground process's argv, else
-    /// the argv it was started with (herdr-app's `program_of` and `running_argv`).
     pub fn of_terminal(&self, record: &herdr_proto::Terminal) -> Program {
         let app = record.status.as_ref().map(|s| s.app.as_str());
         let argv = record
@@ -174,7 +138,6 @@ impl Programs {
     }
 }
 
-/// A command's name: its path's last part, without a login shell's `-` or `.exe`.
 fn base(s: &str) -> &str {
     let s = s.rsplit(['/', '\\']).next().unwrap_or(s);
     let s = s.trim_start_matches('-');
@@ -207,8 +170,6 @@ fn resolve(t: &Table, app: Option<&str>, argv: &[String]) -> Program {
             None => shown("agent", &entry("agent"), Some(app), false, true),
         };
     }
-    // Herdr app starts commands in the person's shell: `zsh -ic '"$@"; exec "$0" -i' zsh <cmd>…`,
-    // or fish's `command $argv[2..]; exec $argv[1] -i`; on macOS as login shells (`-lic`, `-li`).
     if argv.len() > 4
         && t.shells.iter().any(|s| s == base(&argv[0]))
         && argv[1].starts_with('-')
@@ -224,10 +185,8 @@ fn resolve(t: &Table, app: Option<&str>, argv: &[String]) -> Program {
     let Some(first) = argv.first().map(|a| base(a)) else {
         return shown("shell", &entry("shell"), None, true, false);
     };
-    // `node …/vite.js dev`, `npx vite`, `uv run pytest`: the program they run, when it's known.
     if t.interpreters.iter().any(|i| i == first) {
         for arg in argv[1..].iter().filter(|a| !a.starts_with('-')) {
-            // A script's name without its extension, never a module path (`http.server`).
             let name = base(arg);
             let stem = [".js", ".mjs", ".cjs", ".ts", ".py", ".rb"]
                 .iter()
@@ -268,7 +227,6 @@ fn shown(key: &str, e: &Entry, name: Option<&str>, shell: bool, agent: bool) -> 
     }
 }
 
-/// A color for a program nobody listed, the same every time (herdr-app's `hash_color`).
 fn hash_color(s: &str) -> &'static str {
     const PALETTE: [&str; 8] = [
         "#6d5bd0", "#2f80ed", "#0f9d8a", "#d9822b", "#c2417d", "#3a7d44", "#8a5a44", "#4e5d94",

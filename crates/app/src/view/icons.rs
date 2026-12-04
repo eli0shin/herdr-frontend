@@ -1,37 +1,23 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend: the path data
-// of its shipped mods' SVG icons, many of them Lucide icons (ISC,
-// assets/icons/LICENSE-Lucide.txt). See THIRD-PARTY-NOTICES.md.
-
-//! The chrome's one-color glyphs, tinted with `.color()`: the same shapes as the icons Herdr
-//! app's shipped mods draw (`mods/workspace-chrome/*.svg`, `mods/pane/close.svg`, Lucide-style
-//! glyphs, `assets/icons/LICENSES.md`).
-
 use rune::Icon;
 
-/// A ×: closes (`pane/close.svg`).
 pub static CLOSE: Icon = Icon {
     name: "herdr-close",
     view: 16.0,
     body: r#"<path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
 };
 
-/// This computer (`workspace-chrome/monitor.svg`).
 pub static MONITOR: Icon = Icon {
     name: "herdr-monitor",
     view: 24.0,
     body: r#"<rect x="3" y="4" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 20h7M12 16v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-/// Another machine (`workspace-chrome/server.svg`).
 pub static SERVER: Icon = Icon {
     name: "herdr-server",
     view: 24.0,
     body: r#"<rect x="3.5" y="4" width="17" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
-/// Lucide's stroke, as the Lucide glyphs below draw.
 macro_rules! lucide {
     ($paths:literal) => {
         concat!(
@@ -42,14 +28,12 @@ macro_rules! lucide {
     };
 }
 
-/// The Agents list sorted by priority (`workspace-chrome/clock.svg`).
 pub static CLOCK: Icon = Icon {
     name: "herdr-clock",
     view: 24.0,
     body: lucide!(r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#),
 };
 
-/// The Agents list grouped by space (`workspace-chrome/layers.svg`).
 pub static LAYERS: Icon = Icon {
     name: "herdr-layers",
     view: 24.0,
@@ -58,28 +42,24 @@ pub static LAYERS: Icon = Icon {
     ),
 };
 
-/// The current choice in a menu (`workspace-chrome/check.svg`).
 pub static CHECK: Icon = Icon {
     name: "herdr-check",
     view: 24.0,
     body: lucide!(r#"<path d="M20 6 9 17l-5-5"/>"#),
 };
 
-/// Open: sub-agents shown (`workspace-chrome/chevron-down.svg`).
 pub static CHEVRON_DOWN: Icon = Icon {
     name: "herdr-chevron-down",
     view: 24.0,
     body: lucide!(r#"<path d="m6 9 6 6 6-6"/>"#),
 };
 
-/// Folded: sub-agents hidden (`workspace-chrome/chevron-right.svg`).
 pub static CHEVRON_RIGHT: Icon = Icon {
     name: "herdr-chevron-right",
     view: 24.0,
     body: lucide!(r#"<path d="m9 18 6-6-6-6"/>"#),
 };
 
-/// A watched pull request (Lucide's `git-pull-request`, as `eli-agents` ships it).
 pub static GIT_PULL_REQUEST: Icon = Icon {
     name: "herdr-git-pull-request",
     view: 24.0,
@@ -88,7 +68,6 @@ pub static GIT_PULL_REQUEST: Icon = Icon {
     ),
 };
 
-/// Renaming (`workspace-chrome/square-pen.svg`).
 pub static RENAME: Icon = Icon {
     name: "herdr-square-pen",
     view: 24.0,
@@ -97,63 +76,54 @@ pub static RENAME: Icon = Icon {
     ),
 };
 
-/// Something new (`workspace-chrome/plus.svg`).
 pub static PLUS: Icon = Icon {
     name: "herdr-plus",
     view: 24.0,
     body: lucide!(r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
 };
 
-/// A split to the right (`workspace-chrome/panel-right.svg`).
 pub static PANEL_RIGHT: Icon = Icon {
     name: "herdr-panel-right",
     view: 24.0,
     body: lucide!(r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"#),
 };
 
-/// A split below (`workspace-chrome/panel-bottom.svg`).
 pub static PANEL_BOTTOM: Icon = Icon {
     name: "herdr-panel-bottom",
     view: 24.0,
     body: lucide!(r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>"#),
 };
 
-/// Zoom (`workspace-chrome/square.svg`).
 pub static SQUARE: Icon = Icon {
     name: "herdr-square",
     view: 24.0,
     body: lucide!(r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#),
 };
 
-/// A terminal (`workspace-chrome/terminal.svg`).
 pub static TERMINAL: Icon = Icon {
     name: "herdr-terminal",
     view: 24.0,
     body: lucide!(r#"<path d="M12 19h8"/><path d="m4 17 6-6-6-6"/>"#),
 };
 
-/// Closing, in menus (`workspace-chrome/x.svg`).
 pub static MENU_CLOSE: Icon = Icon {
     name: "herdr-menu-x",
     view: 24.0,
     body: lucide!(r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#),
 };
 
-/// A search field (`workspace-chrome/search.svg`).
 pub static SEARCH: Icon = Icon {
     name: "herdr-search",
     view: 24.0,
     body: r#"<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></g>"#,
 };
 
-/// The palette's field (`frame/palette/command.svg`).
 pub static COMMAND: Icon = Icon {
     name: "herdr-command",
     view: 24.0,
     body: r#"<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></g>"#,
 };
 
-/// A file (`workspace-chrome/file-text.svg`).
 pub static FILE: Icon = Icon {
     name: "herdr-file-text",
     view: 24.0,
@@ -162,7 +132,6 @@ pub static FILE: Icon = Icon {
     ),
 };
 
-/// A folder (`workspace-chrome/folder.svg`).
 pub static FOLDER: Icon = Icon {
     name: "herdr-folder",
     view: 24.0,
@@ -171,7 +140,6 @@ pub static FOLDER: Icon = Icon {
     ),
 };
 
-/// Copying a command (Lucide `copy`).
 pub static COPY: Icon = Icon {
     name: "herdr-copy",
     view: 24.0,
@@ -180,7 +148,6 @@ pub static COPY: Icon = Icon {
     ),
 };
 
-/// A menu item's icon (`cfg/mods/menu/main.js` `menuIcon`).
 pub fn menu_icon(icon: model::MenuIcon) -> &'static Icon {
     use model::MenuIcon as M;
     match icon {
@@ -196,7 +163,6 @@ pub fn menu_icon(icon: model::MenuIcon) -> &'static Icon {
     }
 }
 
-/// Spaces, on iOS (Lucide `layout-grid`).
 pub static GRID: Icon = Icon {
     name: "herdr-grid",
     view: 24.0,
@@ -205,7 +171,6 @@ pub static GRID: Icon = Icon {
     ),
 };
 
-/// Settings, on iOS (Lucide `settings`).
 pub static GEAR: Icon = Icon {
     name: "herdr-gear",
     view: 24.0,
@@ -214,7 +179,6 @@ pub static GEAR: Icon = Icon {
     ),
 };
 
-/// Brings up the on-screen keyboard, on the iOS key bar (Lucide `keyboard`).
 pub static KEYBOARD: Icon = Icon {
     name: "herdr-keyboard",
     view: 24.0,
@@ -223,7 +187,6 @@ pub static KEYBOARD: Icon = Icon {
     ),
 };
 
-/// Send a photo or a file, on the iOS key bar (Lucide `share`).
 pub static SHARE: Icon = Icon {
     name: "herdr-share",
     view: 24.0,
@@ -232,7 +195,6 @@ pub static SHARE: Icon = Icon {
     ),
 };
 
-/// Paste, on the iOS key bar (Lucide `clipboard-paste`).
 pub static PASTE: Icon = Icon {
     name: "herdr-paste",
     view: 24.0,
@@ -241,9 +203,6 @@ pub static PASTE: Icon = Icon {
     ),
 };
 
-/// The icon the window already draws for `action`, if any, for the which-key popup's rows: the
-/// menus' (rename, new, close, split, zoom), the palette's and the picker's fields, the sidebar's
-/// machine filter button and the settings dialog's Machines row. Nothing for the rest.
 pub fn action_icon(action: &model::Action) -> Option<&'static Icon> {
     use model::{Action as A, Popup, Split};
     Some(match action {

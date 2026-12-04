@@ -1,6 +1,3 @@
-//! The view controller and its Metal view: the layer Rune draws into, the display link that
-//! paces frames, and the touches, keys and text that go into the runtime.
-
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -44,90 +41,59 @@ use crate::app::{Boot, Connection};
 use crate::keys;
 use crate::network::Path;
 
-/// How long a hardware key is held before it repeats, and how often it repeats then (macOS's
-/// defaults: `InitialKeyRepeat` 25 and `KeyRepeat` 6, in 15 ms ticks).
 const REPEAT_DELAY: f64 = 0.375;
 const REPEAT_EVERY: f64 = 0.09;
 
-/// The background task keeping the core through a quick app switch, while it runs
-/// ([`Host::keep_core`]); `UIBackgroundTaskInvalid` (0) when none does.
 static KEEPING: AtomicUsize = AtomicUsize::new(0);
 
-/// Ends the background task keeping the core, if one runs: back in front, or its time is up.
 fn end_keeping(mtm: MainThreadMarker) {
     let task: UIBackgroundTaskIdentifier = KEEPING.swap(0, Ordering::AcqRel);
-    // SAFETY: a constant UIKit defines.
     if task != unsafe { UIBackgroundTaskInvalid } {
         UIApplication::sharedApplication(mtm).endBackgroundTask(task);
     }
 }
 
-/// The app as the host runs it: the runtime on the view's layer, the display link, and the
-/// connection it made.
 pub struct Host {
     layer: LayerHost<State>,
     view: Retained<MetalView>,
     link: Retained<CADisplayLink>,
     boot: Boot,
     connection: Option<Connection>,
-    /// The scene is in the background: Metal can't draw, and no frame is asked for.
     background: bool,
-    /// The core was let go in the background ([`Host::let_go`]): back in front, it connects
-    /// again.
     let_go: bool,
-    /// `HORDE_IOS_TRACE`'s measurement under way.
     trace: Trace,
-    /// A timer wake is queued for this deadline (seconds on the display link's clock).
     timer: Option<f64>,
-    /// The font size a pinch started from.
     pinch_from: Option<f32>,
-    /// How much of the view UIKit's keyboard covers (points).
     keyboard_height: f32,
-    /// The hardware key held down, repeating, and the repeat's turn (a newer press or a release
-    /// ends the turn).
     held: Option<(keys::Press, u64)>,
-    /// A trackpad or mouse-wheel scroll's last translation, for its deltas.
     scrolled: (f32, f32),
-    /// Where the finger (by its touch) or the pointer (0) went down, to tell a tap from a drag.
     landed: Option<(u64, f32, f32)>,
-    /// The connection's status as an open settings page last showed it.
     status_seen: String,
-    /// Which state the app is on: one more each time it connects to another machine, so items
-    /// read for a terminal on the last one aren't sent to the same address on this one.
     era: u64,
-    /// What items read in the background, or before the core connected, brought: sent once the
-    /// app is in front and connected ([`Host::unwait`]), not into a core that was let go.
     waiting: Vec<Waiting>,
 }
 
-/// What [`Host::waiting`] holds.
 enum Waiting {
     Files(u64, String, Vec<herdr_frontend::link::Upload>),
     Toast(u64, String, String),
 }
 
-/// Whether touch `id` lifting at `x`, `y` is a tap: it lifts near where it `landed`.
 fn is_tap(landed: Option<(u64, f32, f32)>, id: u64, x: f32, y: f32) -> bool {
-    /// UIKit's tap slop, about.
     const SLOP: f32 = 10.0;
     landed.is_some_and(|(i, lx, ly)| i == id && (x - lx).abs() < SLOP && (y - ly).abs() < SLOP)
 }
 
 impl Host {
-    /// Asks for a frame on the next display refresh.
     pub fn wake(&mut self) {
         if !self.background {
             self.link.setPaused(false);
         }
     }
 
-    /// One display refresh: draws a frame, carries out what the app asked, then stops the link
-    /// until something wakes it.
     fn tick(&mut self) {
         let frame = self.layer.frame();
         let asked = self.serve();
         self.unwait();
-        // An open settings page follows the connection's news (Connecting…, Connected).
         let status = format!("{:?}", self.layer.runtime().state.status);
         if status != self.status_seen {
             self.status_seen = status;
@@ -145,10 +111,7 @@ impl Host {
         }
     }
 
-    /// What the app asked for in the frame: true when it sent keys, which want another frame.
     fn serve(&mut self) -> bool {
-        // The links the app opened (a tap on one, Cmd-click from a hardware keyboard): Rune
-        // queues them for the host, which opens them on this device.
         for url in self.layer.runtime_mut().take_url_requests() {
             super::ui::open_url(MainThreadMarker::from(&*self.view), &url);
         }
@@ -175,7 +138,6 @@ impl Host {
                     super::ui::pick_fonts(&self.view, crate::app::fonts(&self.boot.home));
                 }
                 Request::OpenSettings | Request::OpenMachines => {
-                    // Opened once the frame is over: its pages read the state as they build.
                     let pad = self.boot.device == Device::Pad;
                     let machines = request == Request::OpenMachines;
                     dispatch2::DispatchQueue::main().exec_async(move || {
@@ -204,15 +166,11 @@ impl Host {
         more
     }
 
-    /// Connects to `machine`'s core in place of the one connected now: a fresh state, which
-    /// keeps the screens and the key bar.
     fn switch(&mut self, machine: Option<Machine>) {
         let rt = self.layer.runtime_mut();
-        // The old core goes off the UI thread: its connect may be waiting out a timeout.
         rt.state.release_link();
         let ios = rt.state.ios.take().map(|ios| *ios);
         let (_, state, connection) = self.boot.state(machine, ios);
-        // The old state goes, and its connection with it.
         rt.state = state;
         State::setup(&mut rt.state, super::waker());
         self.connection = connection;
@@ -221,7 +179,6 @@ impl Host {
         super::settings::refresh_soon();
     }
 
-    /// The first connect pinned the machine's host key: saved with the machine.
     fn pinned(&mut self) {
         let Some(connection) = &self.connection else {
             return;
@@ -238,8 +195,6 @@ impl Host {
         }
     }
 
-    /// Shows the on-screen keyboard when the app wants it (a text field, a tapped terminal),
-    /// and hides it otherwise. The view stays first responder, so hardware keys always arrive.
     fn keyboard(&mut self) {
         let rt = self.layer.runtime();
         let want = rt.state.wants_soft_keyboard(rt.presented_focus_key());
@@ -248,9 +203,6 @@ impl Host {
         }
     }
 
-    /// The keyboard's height as the app lays out under it: none while the app doesn't want the
-    /// keyboard, whatever UIKit still shows (the empty input view's bar), so hiding it gives the
-    /// terminal its rows back at once.
     fn apply_keyboard_inset(&mut self) {
         let inset = if self.view.ivars().soft.get() {
             self.keyboard_height
@@ -261,7 +213,6 @@ impl Host {
         self.wake();
     }
 
-    /// Wakes the runtime `secs` from now, for its timers (a toast's end, a spinner's next turn).
     fn wake_after(&mut self, secs: f64) {
         let now = self.link.timestamp();
         let due = now + secs.max(0.0);
@@ -281,7 +232,6 @@ impl Host {
         });
     }
 
-    /// The view's size, scale and safe area changed (layout, rotation).
     fn layout(&mut self) {
         let bounds = self.view.bounds();
         let scale = self.view.contentScaleFactor() as f32;
@@ -299,10 +249,6 @@ impl Host {
         self.wake();
     }
 
-    /// The scene went to the background, or came back. In the background every pane detaches,
-    /// so the size goes back to the desktop at once, and the core stays for a quick return
-    /// ([`Host::keep_core`]); back, the panes attach again, over it if it's still there, else
-    /// over a new connection (`docs/ios.md` "In the background").
     pub fn background(&mut self, background: bool) {
         if self.background == background {
             return;
@@ -329,24 +275,16 @@ impl Host {
             };
             self.trace.start(what, &self.layer.runtime().state);
             self.layout();
-            // A keyboard that came or went while away may have sent its notification then.
             self.hardware_keyboard_changed();
         }
     }
 
-    /// Going to the background: the panes detach now, and a background task keeps the core and
-    /// its connection, so a return within its time only reattaches them (Apple's TN2277, "keep
-    /// the socket open … the user switches … and then quickly switches back"). When the task's
-    /// time is up, the core goes ([`Host::let_go`]). With no core to keep, or no task to keep
-    /// it with, it goes now.
     fn keep_core(&mut self, mtm: MainThreadMarker) {
         if self.connection.is_none() {
             self.let_go();
             return;
         }
         self.layer.runtime_mut().state.pause();
-        // Its handler runs on the main thread, and must not wait on the network: letting the
-        // core go closes it on a thread of its own.
         let expired = RcBlock::new(move || {
             super::with_host(Host::let_go);
             end_keeping(mtm);
@@ -354,7 +292,6 @@ impl Host {
         let name = NSString::from_str("horde: the core's connection");
         let task = UIApplication::sharedApplication(mtm)
             .beginBackgroundTaskWithName_expirationHandler(Some(&name), Some(&expired));
-        // SAFETY: a constant UIKit defines.
         if task == unsafe { UIBackgroundTaskInvalid } {
             self.let_go();
         } else {
@@ -362,8 +299,6 @@ impl Host {
         }
     }
 
-    /// The core goes, in the background: the connection closes off the UI thread, and uploads
-    /// under way end and say so when the app is back (`State::disconnect`).
     fn let_go(&mut self) {
         if !self.background || self.let_go {
             return;
@@ -376,8 +311,6 @@ impl Host {
         self.trace.note("core let go");
     }
 
-    /// The path monitor reported `path` (`described` for the trace): `HORDE_IOS_TRACE`
-    /// notes every report, whether it `matters` or not.
     pub fn path_reported(&mut self, path: &Path, described: &str, matters: bool) {
         self.trace.note(&format!(
             "path: satisfied {}, interfaces [{}], {described}, matters {matters}",
@@ -386,8 +319,6 @@ impl Host {
         ));
     }
 
-    /// The device's network changed in a way that matters ([`crate::network::matters`]): the
-    /// core's connection is tested, or replaced at once if it can't carry on.
     pub fn network_changed(&mut self, path: &Path) {
         let what = format!("network: {}", path.interfaces.join(", "));
         self.layer.runtime_mut().state.network_changed();
@@ -395,7 +326,6 @@ impl Host {
         self.wake();
     }
 
-    /// The scene became active or stopped being active: the window's focus, as on the desktop.
     pub fn active(&mut self, active: bool) {
         self.layer
             .runtime_mut()
@@ -404,8 +334,6 @@ impl Host {
         self.wake();
     }
 
-    /// A finger on the screen: Rune's touch (taps, long presses, scrolling lists), and on a
-    /// terminal a scroll (`State::finger_drag`).
     fn touch(&mut self, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
         let rt = self.layer.runtime_mut();
         match phase {
@@ -423,8 +351,6 @@ impl Host {
         self.wake();
     }
 
-    /// The iPad's pointer (a trackpad or a mouse), which UIKit reports as touches: a mouse, as
-    /// on the desktop, so a drag on a terminal selects.
     fn pointer(&mut self, phase: TouchPhase, x: f32, y: f32) {
         let rt = self.layer.runtime_mut();
         match phase {
@@ -446,8 +372,6 @@ impl Host {
         self.wake();
     }
 
-    /// A trackpad's two fingers or a mouse wheel on the iPad: scrolls point by point, as the
-    /// desktop's trackpad does (UIKit reports both as translations in points).
     fn scroll(&mut self, state: UIGestureRecognizerState, at: (f32, f32), moved: (f32, f32)) {
         let rt = self.layer.runtime_mut();
         let (phase, delta) = match state {
@@ -475,7 +399,6 @@ impl Host {
         self.wake();
     }
 
-    /// A pinch on the screen: the terminal font size follows it, from where it started.
     fn pinch(&mut self, state: UIGestureRecognizerState, scale: f32) {
         let s = &mut self.layer.runtime_mut().state;
         match state {
@@ -490,8 +413,6 @@ impl Host {
         self.wake();
     }
 
-    /// A hardware key went down or up. UIKit doesn't repeat a held key, so a key held down
-    /// repeats here, after macOS's delay and at its rate, as on the desktop.
     fn key(&mut self, press: keys::Press, down: bool) {
         if let keys::Press::Key { physical, .. } = &press {
             if down {
@@ -530,7 +451,6 @@ impl Host {
         self.wake();
     }
 
-    /// The held key's next repeat, `secs` from now, if it's still the same press then.
     fn repeat_after(&self, turn: u64, secs: f64) {
         let Ok(when) = dispatch2::DispatchTime::try_from(Duration::from_secs_f64(secs)) else {
             return;
@@ -549,7 +469,6 @@ impl Host {
         });
     }
 
-    /// A key the key bar or the on-screen keyboard typed.
     fn send(&mut self, press: Press) {
         let rt = self.layer.runtime_mut();
         match press
@@ -562,8 +481,6 @@ impl Host {
         }
     }
 
-    /// Text from the on-screen keyboard, dictation or a paste through the keyboard, with the key
-    /// bar's modifiers on it.
     fn text(&mut self, text: &str) {
         for event in keys::typed(text) {
             let presses = self.layer.runtime_mut().state.ios_typed(event);
@@ -574,12 +491,10 @@ impl Host {
         self.wake();
     }
 
-    /// What the native settings show.
     pub fn settings(&self) -> Option<herdr_frontend::ios::Settings> {
         self.layer.runtime().state.ios_settings()
     }
 
-    /// A saved machine, for its form.
     pub fn machine(&self, name: &str) -> Option<Machine> {
         self.layer
             .runtime()
@@ -590,7 +505,6 @@ impl Host {
             .cloned()
     }
 
-    /// The machine form's Add (`old` is `None`) or Save.
     pub fn save_machine(
         &mut self,
         old: Option<&str>,
@@ -602,8 +516,6 @@ impl Host {
             None => s.ios_add_machine(name, destination),
             Some(old) => s.ios_edit_machine(old, name, destination),
         }?;
-        // The machine connected to, edited: a new address reconnects there; a rename alone
-        // (or nothing changed) keeps the session and only follows the name.
         if let Some(c) = self
             .connection
             .as_mut()
@@ -622,7 +534,6 @@ impl Host {
 
     pub fn delete_machine(&mut self, name: &str) {
         self.layer.runtime_mut().state.ios_remove_machine(name);
-        // The machine connected to, deleted: its session ends with it.
         if self
             .connection
             .as_ref()
@@ -633,18 +544,15 @@ impl Host {
         self.wake();
     }
 
-    /// The terminal font size, from the settings' stepper.
     pub fn font_size(&mut self, size: f32) {
         self.layer.runtime_mut().state.ios_font_size(size);
         self.wake();
     }
 
-    /// Opens Files over the settings page `page`, to add font files.
     pub fn pick_fonts_from(&self, page: &objc2_ui_kit::UIViewController) {
         super::ui::pick_fonts_over(page, crate::app::fonts(&self.boot.home));
     }
 
-    /// The rest of what a settings row does.
     pub fn settings_act(&mut self, act: &crate::settings::Act) {
         use crate::settings::Act;
         let s = &mut self.layer.runtime_mut().state;
@@ -670,8 +578,6 @@ impl Host {
         self.wake();
     }
 
-    /// The clipboard into `address`'s terminal: its text pasted now (true), else its images and
-    /// files read and sent there ([`super::send::paste`]).
     fn paste(&mut self, address: String, image_only: bool) -> bool {
         let Some(text) = super::send::paste(address.clone(), image_only, self.era) else {
             return false;
@@ -682,8 +588,6 @@ impl Host {
         true
     }
 
-    /// Whether what [`Host::waiting`] holds can go: the app is in front and its core connected,
-    /// or failing to connect (the files then say so, rather than wait with no sign).
     fn can_send(&self) -> bool {
         !self.background
             && matches!(
@@ -692,7 +596,6 @@ impl Host {
             )
     }
 
-    /// Sends what waited, once it can go; after a frame, so a toast's time starts now.
     fn unwait(&mut self) {
         if self.waiting.is_empty() || !self.can_send() {
             return;
@@ -705,9 +608,6 @@ impl Host {
         }
     }
 
-    /// Files read for `address`'s terminal (`super::send`) in `era`: sent to its machine, unless
-    /// the app has connected to another one since. While the app is in the background, or its
-    /// core is still connecting, they wait ([`Host::unwait`]).
     pub fn send_files(
         &mut self,
         era: u64,
@@ -729,7 +629,6 @@ impl Host {
         self.wake();
     }
 
-    /// An in-app error toast (what the host couldn't do).
     pub fn toast_error(&mut self, era: u64, title: &str, body: &str) {
         if era != self.era {
             return;
@@ -743,17 +642,11 @@ impl Host {
         self.wake();
     }
 
-    /// Font files were picked in Files and copied in: the first one's family draws the
-    /// terminals.
     pub fn fonts_imported(&mut self, family: String) {
         self.layer.runtime_mut().state.ios_font(Some(family));
         self.wake();
     }
 
-    /// UIKit moved the keyboard: `points` of it cover the view now. Going away while the app
-    /// wanted it means the person put it away (its dismiss key), so the app stops asking for it
-    /// instead of bringing it straight back. Not when a hardware keyboard took its place: that
-    /// one going away brings it back as it was.
     fn keyboard_inset(&mut self, points: f32) {
         self.keyboard_height = points;
         if points <= 0.0 && self.view.ivars().soft.get() && !hardware_keyboard() {
@@ -764,8 +657,6 @@ impl Host {
         self.apply_keyboard_inset();
     }
 
-    /// A hardware keyboard connected or the last one went away (`GCKeyboard`'s notifications),
-    /// or the app is starting: the key bar hides while one is there.
     fn hardware_keyboard_changed(&mut self) {
         let connected = hardware_keyboard();
         let rt = self.layer.runtime_mut();
@@ -780,14 +671,11 @@ impl Host {
     }
 }
 
-/// Whether a hardware keyboard is connected: all of them are one coalesced keyboard.
 fn hardware_keyboard() -> bool {
-    // SAFETY: a class property read on the main thread.
     unsafe { GCKeyboard::coalescedKeyboard() }.is_some()
 }
 
 define_class!(
-    // SAFETY: `UIViewController` has no subclassing requirements, and `Controller` has no `Drop`.
     #[unsafe(super(UIViewController, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "HerdrViewController"]
@@ -797,13 +685,11 @@ define_class!(
         #[unsafe(method(loadView))]
         fn load_view(&self) {
             let view = MetalView::new(self.mtm());
-            // SAFETY: `setView:` takes a `UIView`.
             let _: () = unsafe { msg_send![self, setView: &*view] };
         }
 
         #[unsafe(method(viewDidLayoutSubviews))]
         fn view_did_layout_subviews(&self) {
-            // SAFETY: `UIViewController`'s `viewDidLayoutSubviews` has this signature.
             let _: () = unsafe { msg_send![super(self), viewDidLayoutSubviews] };
             if let Some(view) = self.view().and_then(|v| v.downcast::<MetalView>().ok()) {
                 view.start();
@@ -813,14 +699,12 @@ define_class!(
 
         #[unsafe(method(viewSafeAreaInsetsDidChange))]
         fn view_safe_area_insets_did_change(&self) {
-            // SAFETY: `UIViewController`'s `viewSafeAreaInsetsDidChange` has this signature.
             let _: () = unsafe { msg_send![super(self), viewSafeAreaInsetsDidChange] };
             super::with_host(Host::layout);
         }
 
         #[unsafe(method(viewDidAppear:))]
         fn view_did_appear(&self, animated: bool) {
-            // SAFETY: `UIViewController`'s `viewDidAppear:` has this signature.
             let _: () = unsafe { msg_send![super(self), viewDidAppear: animated] };
             if let Some(view) = self.view() {
                 view.becomeFirstResponder();
@@ -836,22 +720,17 @@ define_class!(
 
 impl Controller {
     pub fn new(mtm: MainThreadMarker) -> Retained<Controller> {
-        // SAFETY: `UIViewController`'s `init` has this signature.
         unsafe { msg_send![Controller::alloc(mtm), init] }
     }
 }
 
-/// The Metal view's own state.
 pub struct ViewIvars {
     started: Cell<bool>,
-    /// The on-screen keyboard is wanted: `inputView` is UIKit's keyboard, not [`Self::none`].
     soft: Cell<bool>,
-    /// An empty input view, standing in for the keyboard while it's hidden.
     none: RefCell<Option<Retained<UIView>>>,
 }
 
 define_class!(
-    // SAFETY: `UIView` has no subclassing requirements, and `MetalView` has no `Drop`.
     #[unsafe(super(UIView, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "HerdrMetalView"]
@@ -869,7 +748,6 @@ define_class!(
             true
         }
 
-        /// UIKit's keyboard while it's wanted, else an empty view in its place.
         #[unsafe(method_id(inputView))]
         fn input_view(&self) -> Option<Retained<UIView>> {
             if self.ivars().soft.get() {
@@ -879,7 +757,6 @@ define_class!(
             }
         }
 
-        /// The display link's callback.
         #[unsafe(method(step:))]
         fn step(&self, _link: &CADisplayLink) {
             super::with_host(Host::tick);
@@ -952,7 +829,6 @@ define_class!(
         #[unsafe(method(pressesBegan:withEvent:))]
         fn presses_began(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
             if !self.presses(presses, true) {
-                // SAFETY: `UIResponder`'s `pressesBegan:withEvent:` has this signature.
                 let _: () = unsafe { msg_send![super(self), pressesBegan: presses, withEvent: event] };
             }
         }
@@ -960,7 +836,6 @@ define_class!(
         #[unsafe(method(pressesEnded:withEvent:))]
         fn presses_ended(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
             if !self.presses(presses, false) {
-                // SAFETY: `UIResponder`'s `pressesEnded:withEvent:` has this signature.
                 let _: () = unsafe { msg_send![super(self), pressesEnded: presses, withEvent: event] };
             }
         }
@@ -968,18 +843,14 @@ define_class!(
         #[unsafe(method(pressesCancelled:withEvent:))]
         fn presses_cancelled(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
             if !self.presses(presses, false) {
-                // SAFETY: `UIResponder`'s `pressesCancelled:withEvent:` has this signature.
                 let _: () =
                     unsafe { msg_send![super(self), pressesCancelled: presses, withEvent: event] };
             }
         }
     }
 
-    // SAFETY: `NSObjectProtocol` has no safety requirements.
     unsafe impl NSObjectProtocol for MetalView {}
 
-    // SAFETY: each method has the selector's signature. The on-screen keyboard types as a
-    // terminal wants: nothing corrected, capitalized, or made smart.
     unsafe impl UITextInputTraits for MetalView {
         #[unsafe(method(autocapitalizationType))]
         fn autocapitalization_type(&self) -> UITextAutocapitalizationType {
@@ -1017,11 +888,9 @@ define_class!(
         }
     }
 
-    // SAFETY: each method has the selector's signature.
     unsafe impl UIKeyInput for MetalView {
         #[unsafe(method(hasText))]
         fn has_text(&self) -> bool {
-            // Always: so Backspace on an empty line still reaches the terminal.
             true
         }
 
@@ -1049,16 +918,12 @@ impl MetalView {
             soft: Cell::new(false),
             none: RefCell::new(Some(none)),
         });
-        // SAFETY: `UIView`'s `init` has this signature.
         let view: Retained<MetalView> = unsafe { msg_send![super(this), init] };
         view.setMultipleTouchEnabled(true);
         view
     }
 
-    /// Shows or hides the on-screen keyboard, staying first responder. True when that changed.
     fn set_soft_keyboard(&self, on: bool) -> bool {
-        // The input view is decided before the view becomes first responder again (after the
-        // keyboard's dismiss key resigned it), so UIKit brings back only what's wanted.
         let changed = self.ivars().soft.replace(on) != on;
         if !self.isFirstResponder() {
             self.becomeFirstResponder();
@@ -1068,7 +933,6 @@ impl MetalView {
         changed
     }
 
-    /// Mounts the runtime on the layer and starts the display link, once the view has its size.
     fn start(&self) {
         let mtm = self.mtm();
         if self.ivars().started.get() || self.window().is_none() {
@@ -1087,7 +951,6 @@ impl MetalView {
         self.setContentScaleFactor(scale);
         layer.setContentsScale(scale);
         let viewport = (bounds.size.width as f32, bounds.size.height as f32);
-        // SAFETY: a plain property read on the main thread.
         let style = unsafe { self.traitCollection().userInterfaceStyle() };
         let dark = style != UIUserInterfaceStyle::Light;
         let device = UIDevice::currentDevice(mtm);
@@ -1099,8 +962,6 @@ impl MetalView {
         let boot = Boot::new(kind, &device.name().to_string());
         let (spec, state, connection) = boot.state(None, None);
         let layer_ptr = Retained::as_ptr(&layer) as *mut c_void;
-        // SAFETY: the layer is this view's `CAMetalLayer` (`layerClass`), which lives as long as
-        // the view, and the view lives as long as the app; this runs on the main thread.
         let host = unsafe {
             LayerHost::from_core_animation_layer(
                 layer_ptr,
@@ -1120,7 +981,6 @@ impl MetalView {
             }
         };
         crate::app::started(layer_host.runtime_mut());
-        // SAFETY: `step:` is this class's method taking the display link.
         let link =
             unsafe { CADisplayLink::displayLinkWithTarget_selector(self.as_ref(), sel!(step:)) };
         link.setPreferredFrameRateRange(CAFrameRateRange {
@@ -1128,11 +988,8 @@ impl MetalView {
             maximum: 120.0,
             preferred: 120.0,
         });
-        // SAFETY: the main run loop, in its default mode.
         unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSDefaultRunLoopMode) };
         let center = NSNotificationCenter::defaultCenter();
-        // SAFETY: `keyboardWillChange:` is this class's method taking the notification; the view
-        // lives as long as the app, so it never has to stop observing.
         unsafe {
             center.addObserver_selector_name_object(
                 self.as_ref(),
@@ -1141,8 +998,6 @@ impl MetalView {
                 None,
             );
         }
-        // SAFETY: `hardwareKeyboard:` is this class's method taking the notification, the names
-        // are GameController's statics, and the view lives as long as the app.
         unsafe {
             for name in [
                 GCKeyboardDidConnectNotification,
@@ -1156,7 +1011,6 @@ impl MetalView {
                 );
             }
         }
-        // SAFETY: `pinch:` is this class's method taking the recognizer.
         let pinch = unsafe {
             UIPinchGestureRecognizer::initWithTarget_action(
                 UIPinchGestureRecognizer::alloc(mtm),
@@ -1165,9 +1019,6 @@ impl MetalView {
             )
         };
         self.addGestureRecognizer(&pinch);
-        // A trackpad's or a mouse wheel's scrolls, which come as no touches: only a pan with
-        // scroll types gets them. It takes no touches, so a finger keeps Rune's touch path.
-        // SAFETY: `scroll:` is this class's method taking the recognizer.
         let scroll = unsafe {
             UIPanGestureRecognizer::initWithTarget_action(
                 UIPanGestureRecognizer::alloc(mtm),
@@ -1178,9 +1029,6 @@ impl MetalView {
         scroll.setAllowedScrollTypesMask(UIScrollTypeMask::All);
         scroll.setAllowedTouchTypes(&NSArray::new());
         self.addGestureRecognizer(&scroll);
-        // A swipe to the left across the Agents drawer closes it (`State::ios_swiped_left`). The
-        // touches still reach Rune, so the list under the finger scrolls as it would.
-        // SAFETY: `swipeLeft:` is this class's method taking the recognizer.
         let swipe = unsafe {
             UISwipeGestureRecognizer::initWithTarget_action(
                 UISwipeGestureRecognizer::alloc(mtm),
@@ -1211,10 +1059,7 @@ impl MetalView {
             waiting: Vec::new(),
         });
         super::with_host(Host::layout);
-        // One connected at launch sends no notification.
         super::with_host(Host::hardware_keyboard_changed);
-        // `HORDE_IOS_OPEN=settings|font|machines|add-machine`: opens that native page at
-        // launch, for screenshots of the simulator, which has no touch to drive.
         let open = std::env::var("HORDE_IOS_OPEN").unwrap_or_default();
         if let Some(pages) = {
             use crate::settings::Page;
@@ -1248,12 +1093,10 @@ impl MetalView {
             .expect("the view's layer is a CAMetalLayer (`layerClass`)")
     }
 
-    /// How far the keyboard in `note` covers this view from the bottom, in points.
     fn keyboard_overlap(&self, note: &NSNotification) -> f32 {
         let Some(info) = note.userInfo() else {
             return 0.0;
         };
-        // SAFETY: the key is UIKit's own constant.
         let key = unsafe { UIKeyboardFrameEndUserInfoKey };
         let Some(value) = info
             .objectForKey(key)
@@ -1261,7 +1104,6 @@ impl MetalView {
         else {
             return 0.0;
         };
-        // SAFETY: the end frame is an `NSValue` holding a `CGRect`, in screen coordinates.
         let frame: CGRect = unsafe { msg_send![&*value, CGRectValue] };
         let Some(window) = self.window() else {
             return 0.0;
@@ -1288,7 +1130,6 @@ impl MetalView {
         }
     }
 
-    /// Hardware keys: true when every press was a key the runtime took.
     fn presses(&self, presses: &NSSet<UIPress>, down: bool) -> bool {
         let mtm = self.mtm();
         let mut all = true;

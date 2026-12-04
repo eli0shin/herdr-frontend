@@ -1,20 +1,3 @@
-//! Compares what Ghostty.app drew for a screen with what herdr-frontend's renderer drew for the
-//! same bytes, cell by cell (`docs/research/renderer-gates.md`, `scripts/ghostty-diff`).
-//!
-//!     pixel-diff [--scale S] [--region NAME=COL,ROW,COLS,ROWS]... GHOSTTY.png OURS.png SCREEN.bin COLS ROWS [DIFF.png]
-//!
-//! Each `--region` is also reported on its own: the cells from `COL`, `ROW`, `COLS` wide and `ROWS`
-//! tall. A negative `ROW` counts from the grid's bottom, so `-1` is the last row.
-//!
-//! Both images are captures at the device scale `S` (default 2; the capture's `scale` file says
-//! which: 2 on a Mac, 1 or 2 on Linux) with the grid at their top left: Ghostty's window and our
-//! `--snap`. The cell is JetBrains Mono's at 14 pt, or the font of the settings file
-//! `HORDE_SETTINGS` names, as the snap's `screen-file` scene drew it. The screen is replayed into a terminal to tell each cell's kind, so the report can
-//! say how text, decorated text, sprites and backgrounds each compare, and how each sprite
-//! character does on its own. For text it also measures where the ink sits in each cell, which
-//! is what the glyph placement gate asks. The diff image shows Ghostty's pixels dimmed, with
-//! every differing pixel in red.
-
 use std::fs::File;
 use std::io::BufWriter;
 use std::process::ExitCode;
@@ -25,7 +8,6 @@ use herdr_frontend::view::terminal::rows;
 use herdr_frontend::view::terminal::sprite;
 use terminal::{Snapshot, Width};
 
-/// An RGBA image.
 struct Image {
     width: usize,
     height: usize,
@@ -72,22 +54,14 @@ impl Image {
     }
 }
 
-/// What a cell holds, for grouping the comparison.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
-    /// Nothing drawn but its background.
     Blank,
-    /// A narrow character the regular face draws, on the row's line.
     Text,
-    /// Text with an underline, strikethrough or overline.
     Decorated,
-    /// A character our renderer draws as Ghostty's sprite does.
     Sprite,
-    /// A character Ghostty draws as a sprite that we still take from a font.
     FontSprite,
-    /// A wide, fallback, constrained or multi-code-point cell, pinned to its column.
     Pinned,
-    /// Under the cursor.
     Cursor,
 }
 
@@ -105,7 +79,6 @@ const KINDS: [Kind; 7] = [
 struct Tally {
     cells: usize,
     pixels: usize,
-    /// Pixels whose largest channel difference is over 0, 16 and 64.
     over: [usize; 3],
     abs_sum: u64,
     identical_cells: usize,
@@ -136,7 +109,6 @@ impl Tally {
     }
 }
 
-/// Where a cell's ink sits: its weight and centroid, from the difference to the cell's corner.
 fn ink(img: &Image, x0: usize, y0: usize, w: usize, h: usize) -> (f64, f64, f64) {
     let bg = img.px(x0, y0);
     let (mut sum, mut sx, mut sy) = (0.0, 0.0, 0.0);
@@ -159,7 +131,6 @@ fn ink(img: &Image, x0: usize, y0: usize, w: usize, h: usize) -> (f64, f64, f64)
     }
 }
 
-/// Each cell's kind, and its character if it's a sprite.
 fn kinds(
     snapshot: &Snapshot,
     face: &herdr_frontend::view::terminal::font::Face,
@@ -207,7 +178,6 @@ fn kinds(
                 Kind::Pinned
             };
             spill = if cell.width == Width::Wide { 1 } else { 0 };
-            // Sprites and pinned cells are each listed by their character too.
             let listed = match kind {
                 Kind::Sprite | Kind::FontSprite => sprite_char,
                 Kind::Pinned if !text.is_empty() => text.chars().next(),
@@ -219,7 +189,6 @@ fn kinds(
     kinds
 }
 
-/// A named block of cells to report on its own (`--region`).
 struct Region {
     name: String,
     col: usize,
@@ -229,7 +198,6 @@ struct Region {
 }
 
 impl Region {
-    /// `NAME=COL,ROW,COLS,ROWS` on a `grid_rows`-row grid, a negative `ROW` counting from its bottom.
     fn parse(spec: &str, grid_rows: u16) -> Result<Region, String> {
         let bad = || format!("--region {spec}: not NAME=COL,ROW,COLS,ROWS");
         let (name, nums) = spec.split_once('=').ok_or_else(bad)?;
@@ -303,7 +271,6 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     let g = Image::read(ghostty)?;
     let o = Image::read(ours)?;
-    // The font the snap drew with: `HORDE_SETTINGS`' or JetBrains Mono at 14 pt.
     let face = fixtures::screen_font()?
         .at(scale)
         .map_err(|e| e.to_string())?;
@@ -329,10 +296,8 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut by_char: std::collections::BTreeMap<char, Tally> = Default::default();
     let mut total = Tally::default();
     let mut in_region = vec![Tally::default(); regions.len()];
-    // Each region's ink placement, over its text and pinned cells: cells, dx sum, |dx| sum.
     let mut region_ink = vec![(0usize, 0.0f64, 0.0f64); regions.len()];
     let mut diff = vec![0u8; w * h * 4];
-    // Text placement: centroid offsets (ours − Ghostty) and ink ratios.
     let (mut n, mut dx, mut dy, mut adx, mut ady, mut ratio) = (0usize, 0.0, 0.0, 0.0, 0.0, 0.0);
     for cy in 0..usize::from(rows) {
         for cx in 0..usize::from(cols) {

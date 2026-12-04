@@ -1,15 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Context menus (Herdr app's `menu` mod, `feature-inventory.md` §10), at the pointer: 31-point
-//! items, each with its icon, its label and its command's key (its prefix key when it has one,
-//! [`model::help::hint`]), a divider above closing items. ↑/↓ move, Enter runs, Esc or a press
-//! outside closes. The tab menu is 200 wide, the terminal menu 220; both are at most 260 tall.
-//!
-//! Every [`model::mode::PopupState::Menu`] draws here, whichever feature opened it.
-
 use model::Menu;
 use rune::{El, col, el, row, text};
 
@@ -17,7 +5,6 @@ use crate::State;
 use crate::view::icons::menu_icon;
 use crate::view::overlay::{self, Place};
 
-/// Where a menu opens: the last right-click, else the window's middle third.
 pub fn place(s: &State, menu: &Menu) -> Place {
     let width = menu.width;
     let (vw, vh) = s.view_size();

@@ -1,11 +1,3 @@
-//! The link under a cell: an OSC 8 hyperlink, else a URL or file path found in the text by
-//! Ghostty's pattern ([`crate::links`]), over the soft-wrapped line the cell is on. Links are
-//! read from the rows the last snapshot showed, so a click opens what's on screen.
-//!
-//! While Cmd is held the hovered link is underlined; a word the caller found to be a live
-//! terminal's address ([`crate::links::word`]) is underlined first, as Cmd-click peeks it
-//! before opening a link.
-
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -14,25 +6,19 @@ use ghostty_vt_sys::*;
 use super::Vt;
 use crate::snapshot::{Row, Snapshot, Span, Width};
 
-/// A link in a terminal: what it opens, and where it is on screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
-    /// An OSC 8 hyperlink's URI, or the text that reads as a URL or path (`src/main.rs:42`).
     pub target: String,
-    /// The program marked it with OSC 8.
     pub hyperlink: bool,
-    /// The cells it covers, one span per viewport row.
     pub spans: Vec<Span>,
 }
 
 impl Vt {
-    /// The link at a pixel position (from the grid's top left), if there is one.
     pub fn link_at(&self, x: f32, y: f32) -> Option<Link> {
         let (col, row) = self.cell_at(x, y)?;
         self.link_at_cell(col, row)
     }
 
-    /// The link on viewport cell `(col, row)` of the last snapshot.
     pub fn link_at_cell(&self, col: u16, row: u16) -> Option<Link> {
         let screen = &self.shown;
         let cell = screen.get(usize::from(row))?.cells.get(usize::from(col))?;
@@ -42,9 +28,6 @@ impl Vt {
         found_in(screen, col, row)
     }
 
-    /// Underlines the link at a pixel position while Cmd is held, or nothing with `None`:
-    /// `address`, the word there when it names a live terminal, before any link. True if what's
-    /// underlined changed.
     pub fn hover(&mut self, at: Option<(f32, f32)>, address: Option<String>) -> bool {
         self.hovered = at.and_then(|(x, y)| self.cell_at(x, y));
         self.hovered_address = address.filter(|_| self.hovered.is_some());
@@ -54,15 +37,12 @@ impl Vt {
         changed
     }
 
-    /// The hovered link, found again on rows just read: output may have moved it.
     pub(super) fn refresh_hover(&mut self) {
         if self.hovered.is_some() {
             self.underlined = self.hovered_spans();
         }
     }
 
-    /// What's underlined at the hovered cell: the address word while it's still there, else the
-    /// link.
     fn hovered_spans(&self) -> Vec<Span> {
         let Some((col, row)) = self.hovered else {
             return Vec::new();
@@ -77,7 +57,6 @@ impl Vt {
             .unwrap_or_default()
     }
 
-    /// The OSC 8 hyperlink on a cell, and the run of cells on its row with the same URI.
     fn hyperlink(&self, col: u16, row: u16) -> Option<Link> {
         let uri = self.uri_at(col, row)?;
         let cells = &self.shown.get(usize::from(row))?.cells;
@@ -103,7 +82,6 @@ impl Vt {
     fn uri_at(&self, col: u16, row: u16) -> Option<String> {
         let r = self.grid_ref(col, row)?;
         let mut len = 0usize;
-        // SAFETY: `r` is fresh; a null buffer asks for the size, then `buf` has room for it.
         unsafe {
             match ghostty_grid_ref_hyperlink_uri(&r, std::ptr::null_mut(), 0, &mut len) {
                 GHOSTTY_OUT_OF_SPACE if len > 0 => {}
@@ -122,15 +100,11 @@ impl Vt {
 }
 
 impl Snapshot {
-    /// The URL or path the text on viewport cell `(col, row)` reads as, as [`Vt::link_at_cell`]
-    /// finds it where the cell isn't an OSC 8 hyperlink: for the UI thread, whose snapshot has
-    /// the text but not the hyperlinks' URIs ([`crate::Cell::hyperlink`] says where they are).
     pub fn found_link(&self, col: u16, row: u16) -> Option<Link> {
         found_in(&self.screen, col, row)
     }
 }
 
-/// A URL or path the pattern finds over the soft-wrapped line through `(col, row)`.
 fn found_in(screen: &[Arc<Row>], col: u16, row: u16) -> Option<Link> {
     let line = Line::through(screen, col, row)?;
     let range = crate::links::find(&line.text, line.at)?;
@@ -141,12 +115,9 @@ fn found_in(screen: &[Arc<Row>], col: u16, row: u16) -> Option<Link> {
     })
 }
 
-/// The soft-wrapped line through a cell, as text, with the cell each character starts in.
 struct Line {
     text: String,
-    /// `(byte, row, col, width)` for each character.
     places: Vec<(usize, u16, u16, u16)>,
-    /// The byte of the cell's character.
     at: usize,
 }
 
@@ -194,7 +165,6 @@ impl Line {
         })
     }
 
-    /// The cells a byte range of the line covers, one span per row.
     fn spans(&self, range: Range<usize>) -> Vec<Span> {
         let mut spans: Vec<Span> = Vec::new();
         for &(byte, y, x, width) in &self.places {

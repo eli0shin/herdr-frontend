@@ -1,13 +1,3 @@
-//! `just latency --idle <seconds> --ghostty`: the same phases in Ghostty.app, as the reference
-//! (`docs/latency.md` "While streaming"). A separate Ghostty instance with only this file's config
-//! (no user config): the font the app draws with on an isolated home (Operator Mono Book at
-//! 17 pt and the default zoom of 1.1, so 18.7 pt), arctic colors, no padding and no window
-//! decoration, and with `--no-shadow` no window shadow. Its window covers the display as the app's `--fill` window does, made fullscreen
-//! in its AeroSpace workspace when AeroSpace runs, as `scripts/ghostty-capture` does. Its shell
-//! runs each stream ([`streams`](crate::streams)) when told to through files in its folder, so
-//! nothing is typed or clicked. Only this instance is killed at the end. Ghostty writes no frame
-//! trace, so its phases report GPU time and busy share, and no frames.
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -54,8 +44,6 @@ confirm-close-surface = false
 quit-after-last-window-closed = true
 ";
 
-/// The shell Ghostty runs: each command published to `next` ([`publish`]) runs in a process
-/// group of its own until `stop` appears, then gets Ctrl-C's signal, as the app's shell does.
 const CONTROL: &str = r#"cd "$(dirname "$0")"
 set -m
 touch ready
@@ -73,7 +61,6 @@ while :; do
 done
 "#;
 
-/// The window of process `pid`: its CGWindowID and bounds in points.
 const WINDOW: &str = r#"import CoreGraphics
 let pid = Int32(CommandLine.arguments[1])!
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
@@ -85,7 +72,6 @@ for w in windows where (w[kCGWindowOwnerPID as String] as? Int32) == pid
 }
 "#;
 
-/// Kills the instance when the run ends, however it ends.
 struct Instance(u32);
 
 impl Drop for Instance {
@@ -108,7 +94,6 @@ pub fn run(options: &Options, seconds: f64, dir: &Path) -> Result<Vec<Phase>, St
         Ok(path.display().to_string())
     };
     let control = write("control.sh", CONTROL)?;
-    // Ghostty's window keeps its shadow by default, as Eli's Ghostty config leaves it.
     let shadow = if options.no_shadow {
         "macos-window-shadow = false\n"
     } else {
@@ -121,7 +106,6 @@ pub fn run(options: &Options, seconds: f64, dir: &Path) -> Result<Vec<Phase>, St
     let window_swift = write("window.swift", WINDOW)?;
 
     let mut phases = vec![idle::before(seconds)?];
-    // Not `open -g`: Ghostty makes no window when it starts in the background.
     let status = std::process::Command::new("open")
         .args(["-n", "-a", &app, "--args", "--config-default-files=false"])
         .arg(format!("--config-file={config}"))
@@ -187,7 +171,6 @@ pub fn run(options: &Options, seconds: f64, dir: &Path) -> Result<Vec<Phase>, St
     Ok(phases)
 }
 
-/// Polls `f` every 100 ms until it gives something, for at most `max`.
 fn wait_for<T>(max: Duration, mut f: impl FnMut() -> Option<T>) -> Option<T> {
     let start = Instant::now();
     while start.elapsed() < max {

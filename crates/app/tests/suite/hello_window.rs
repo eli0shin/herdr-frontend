@@ -1,5 +1,3 @@
-//! The hello window, rendered through Rune's real runtime with no window.
-
 use herdr_frontend::{SIZE, TITLE, spec};
 use rune::{App, Env};
 
@@ -19,7 +17,6 @@ fn the_window_is_dark_and_titled_herdr_frontend() {
             .unwrap_or_else(|| panic!("no element keyed {key}"))
     };
 
-    // At Eli's zoom, 1.1, the view lays out in 1 / 1.1 as many points: the root fills it.
     let root = by_key("root");
     let k = rt.zoom();
     assert_eq!(k, 1.1);

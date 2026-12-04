@@ -1,18 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Machines (`feature-inventory.md` §9), as pure rules: the machine filter's rows and what its
-//! keys do to the hidden list (Eli's `agent-machines` mod, `filter.js`), how a machine's line
-//! reads in the Machines dialog and what to run when it needs you (Herdr app's Settings →
-//! Machines), the machine menu, the ssh config's hosts and what a failed `machine.add` tells the
-//! person (the shipped `machine-add` mod). The window draws them and carries out the calls.
-//!
-//! A machine is keyed by its name in the filter, `""` for this computer, as the mod stores
-//! `dotfiles.agents.hidden-machines`: the hidden keys, so a machine connected later shows until
-//! it is hidden.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use herdr_proto::types::{MachineState, MachineView};
@@ -23,29 +8,17 @@ use crate::filter;
 use crate::mode::{Menu, MenuIcon, MenuItem, MenuTarget};
 use crate::world::World;
 
-/// What this computer is called wherever machines are listed.
 pub const THIS_COMPUTER: &str = "This computer";
 
-// ---- The machine filter (`ctrl-g /`, `cfg/mods/agent-machines`) --------------------------------
-
-/// One machine filter row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterRow {
-    /// `None` for "All machines"; `Some("")` for this computer.
     pub key: Option<String>,
     pub label: String,
-    /// Agents on it, hidden or not.
     pub agents: usize,
-    /// Its checkbox: its agents show ("All machines": nothing is hidden).
     pub shown: bool,
-    /// Known only from an agent or the hidden list, or its line isn't up.
     pub offline: bool,
 }
 
-/// The filter's rows: "All machines", this computer, the machines `machine.list` has (in
-/// machine order: by name, as their spaces are), then any machine known only from an agent or
-/// the hidden list (`filter.js` `machineRows`). `agents` counts every agent by machine key, and
-/// `local` is what this computer is called ([`crate::Model::local_name`]).
 pub fn filter_rows(
     world: &World,
     agents: &BTreeMap<String, usize>,
@@ -84,9 +57,6 @@ pub fn filter_rows(
     rows
 }
 
-/// The hidden list after a pick on row `i`: "All machines" shows every machine; Space (`only`
-/// false) shows or hides the row's machine; Enter (`only`) hides every listed machine but it
-/// (`main.js` `apply`, `filter.js` `toggleMachine`, `onlyMachine`).
 pub fn hidden_after(
     rows: &[FilterRow],
     hidden: &BTreeSet<String>,
@@ -110,9 +80,6 @@ pub fn hidden_after(
     next
 }
 
-// ---- Machine status (Herdr app's Settings → Machines) ------------------------------------------
-
-/// A word for a shell, quoted only when it must be (`machine-add/main.js` `shellArg`).
 pub fn shell_arg(word: &str) -> String {
     let plain = !word.is_empty()
         && word
@@ -125,12 +92,10 @@ pub fn shell_arg(word: &str) -> String {
     }
 }
 
-/// A machine's line state as people read it: `needs_login` is "needs login".
 pub fn state_word(state: &MachineState) -> String {
     state.as_str().replace(['_', '-'], " ")
 }
 
-/// How a machine's status dot reads: up, on its way, or not working.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
     Up,
@@ -146,8 +111,6 @@ pub fn line(state: &MachineState) -> Line {
     }
 }
 
-/// The line under a machine's name: how it is reached, its state and its hc version
-/// (`settings/main.js` `machineRow`).
 pub fn detail(view: &MachineView) -> String {
     let version = if view.machine.version.is_empty() {
         "hc version unknown".to_owned()
@@ -161,16 +124,12 @@ pub fn detail(view: &MachineView) -> String {
     )
 }
 
-/// Something only the person can do for a machine, and the command that does it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Need {
     pub text: String,
     pub command: String,
 }
 
-/// What a machine needs from the person: a login, a core update, or (on Linux, where the
-/// server ends programs at logout) lingering turned on. The core's `why` says why one is
-/// unreachable.
 pub fn needs(view: &MachineView) -> Vec<Need> {
     let name = shell_arg(&view.machine.name);
     let mut out = Vec::new();
@@ -202,7 +161,6 @@ pub fn needs(view: &MachineView) -> Vec<Need> {
     out
 }
 
-/// Why a machine that isn't connected isn't, when the core says.
 pub fn why(view: &MachineView) -> Option<&str> {
     (view.state != MachineState::Connected)
         .then_some(view.why.as_deref())
@@ -210,22 +168,15 @@ pub fn why(view: &MachineView) -> Option<&str> {
         .filter(|w| !w.is_empty())
 }
 
-/// A machine action the Machines dialog's menu runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MachineAction {
-    /// Its menu ([`machine_menu`]).
     Menu(String),
-    /// Dial it now (`machine.connect`).
     Connect(String),
-    /// Ask for its new name (the prompt).
     Rename(String),
-    /// Ask before forgetting it (the confirm dialog).
     Remove(String),
-    /// Add the machine ssh reaches this way (`machine.add`).
     Add(String),
 }
 
-/// A machine call for the window to make; its answer comes back to the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MachineCall {
     Add(String),
@@ -235,7 +186,6 @@ pub enum MachineCall {
 }
 
 impl MachineCall {
-    /// The machine it is about (for an add, its target).
     pub fn machine(&self) -> &str {
         match self {
             MachineCall::Add(m) | MachineCall::Connect(m) | MachineCall::Remove(m) => m,
@@ -243,7 +193,6 @@ impl MachineCall {
         }
     }
 
-    /// What it says while it runs.
     pub fn busy(&self) -> &'static str {
         match self {
             MachineCall::Add(_) | MachineCall::Connect(_) => "Connecting…",
@@ -252,7 +201,6 @@ impl MachineCall {
         }
     }
 
-    /// What it says once done (`settings/main.js` `machineAction`).
     pub fn done(&self) -> String {
         match self {
             MachineCall::Add(target) => format!("Added {target}"),
@@ -263,8 +211,6 @@ impl MachineCall {
     }
 }
 
-/// The menu for one machine in the Machines dialog: Connect while it isn't, a copy of each
-/// command it needs run, Rename and Remove. Connecting and copying go back to the dialog.
 pub fn machine_menu(view: &MachineView) -> Menu {
     let name = view.machine.name.clone();
     let back = |action: Action| vec![action, Action::Open(Popup::Machines)];
@@ -296,20 +242,15 @@ pub fn machine_menu(view: &MachineView) -> Menu {
     Menu::new(MenuTarget::Machine(name), items, 300.0)
 }
 
-// ---- Adding a machine (the shipped `machine-add` mod) ------------------------------------------
-
-/// A named `Host` of the ssh config (patterns aren't hosts one can pick).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Host {
     pub alias: String,
-    /// Its other names on the same `Host` line.
     pub aliases: Vec<String>,
     pub hostname: Option<String>,
     pub user: Option<String>,
 }
 
 impl Host {
-    /// The line beside its name: `user@hostname`, else its other names.
     pub fn sub(&self) -> String {
         let at: Vec<&str> = [self.user.as_deref(), self.hostname.as_deref()]
             .into_iter()
@@ -325,12 +266,8 @@ impl Host {
     }
 }
 
-/// How deep `Include`s nest before ssh stops.
 const INCLUDE_DEPTH: usize = 16;
 
-/// The hosts an ssh config names, with those of the files it includes (`machine-add/main.js`
-/// `parseConfig`). `include` is given an `Include` line's value and returns the texts of the
-/// files it names, in order.
 pub fn ssh_hosts(text: &str, include: &mut dyn FnMut(&str) -> Vec<String>) -> Vec<Host> {
     let mut hosts = Vec::new();
     parse_ssh(text, include, &mut hosts, 0);
@@ -403,7 +340,6 @@ fn parse_ssh(
     }
 }
 
-/// Whether a machine was added under this target (its target, name or host).
 pub fn added(world: &World, target: &str) -> bool {
     world.machines().any(|(_, m)| {
         m.status.as_ref().is_some_and(|v| {
@@ -412,19 +348,13 @@ pub fn added(world: &World, target: &str) -> bool {
     })
 }
 
-/// One row of the add dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddRow {
-    /// How ssh reaches it: what `machine.add` is given.
     pub target: String,
-    /// Typed into the field rather than read from the ssh config.
     pub typed: bool,
-    /// Beside its name: `user@host`, or its other names.
     pub sub: String,
 }
 
-/// The add dialog's rows: the ssh config's hosts not added yet that the field matches (Eli's
-/// matching, the alias first), then what is typed, when no host goes by that name.
 pub fn add_rows(world: &World, hosts: &[Host], query: &str) -> Vec<AddRow> {
     let open: Vec<&Host> = hosts.iter().filter(|h| !added(world, &h.alias)).collect();
     let mut rows: Vec<AddRow> = filter::rank(query, &open, |h| {
@@ -452,16 +382,12 @@ pub fn add_rows(world: &World, hosts: &[Host], query: &str) -> Vec<AddRow> {
     rows
 }
 
-/// What a failed `machine.add` tells the person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddFailure {
     pub message: String,
-    /// It needs answers only a terminal can take (a password, a new host key, installing
-    /// herdr-core there): this command, run in a terminal, does it.
     pub command: Option<String>,
 }
 
-/// A failed `machine.add`, as `machine-add/main.js` `add` explains it.
 pub fn add_failure(target: &str, error: &RpcError) -> AddFailure {
     let asks = matches!(
         error.kind,

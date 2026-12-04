@@ -1,26 +1,12 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Herdr's attention model (`herdr-core-protocol.md` §5; `app:src/model.rs` `status`, `alert`,
-//! `alert_for`, `priority`): what status an agent shows, how tabs and spaces roll it up, and when
-//! it raises an in-app toast. Attention shows in the app only: never a native notification, never
-//! a sound.
-
 use std::collections::BTreeMap;
 
 use herdr_proto::{StatusState, Terminal};
 
-/// The status the UI shows, ordered by Herdr's attention priority: blocked > done > working >
-/// idle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Displayed {
     Idle,
     Working,
-    /// Finished and not seen yet.
     Done,
-    /// Needs the person: blocked or error.
     Blocked,
 }
 
@@ -35,17 +21,13 @@ impl Displayed {
     }
 }
 
-/// The most urgent status among some terminals'. `None` when none is an agent.
 pub fn rollup(statuses: impl IntoIterator<Item = Option<Displayed>>) -> Option<Displayed> {
     statuses.into_iter().flatten().max()
 }
 
-/// Why an agent wants the person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alert {
-    /// It needs them (blocked or error).
     Blocked,
-    /// It finished while they weren't looking.
     Done,
 }
 
@@ -60,9 +42,6 @@ fn busy(word: Option<&StatusState>) -> bool {
     )
 }
 
-/// The rule for a change of status word: entering blocked or error always alerts; going from
-/// busy to any other word alerts only when the person isn't looking. Losing the status alerts
-/// nothing.
 pub fn alert(
     prev: Option<&StatusState>,
     new: Option<&StatusState>,
@@ -77,8 +56,6 @@ pub fn alert(
     }
 }
 
-/// [`alert`] for one terminal: only one in a pane of this screen's layout alerts. A sub-agent
-/// (`parent` set) never does; its root agent stands in for it.
 pub fn alert_for(
     in_pane: bool,
     sub_agent: bool,
@@ -92,15 +69,10 @@ pub fn alert_for(
     alert(prev, new, looking)
 }
 
-/// Whether an alert shows a toast: only when the person isn't looking at that agent. An alert
-/// always brings the root agent's settled tab back, toast or not.
 pub fn toast(looking: bool) -> bool {
     !looking
 }
 
-/// The top of a terminal's parent chain among the live terminals: the agent a sub-agent belongs
-/// to, whose pane its alerts point at. Follows at most 32 parents. `parent` must already be
-/// normalized to this core's addresses (`herdr-core-protocol.md` §5).
 pub fn root_agent<'a>(address: &'a str, parent: impl Fn(&str) -> Option<&'a str>) -> &'a str {
     let mut current = address;
     for _ in 0..32 {
@@ -112,23 +84,15 @@ pub fn root_agent<'a>(address: &'a str, parent: impl Fn(&str) -> Option<&'a str>
     current
 }
 
-/// What the status and this screen's attention say about one terminal (`app:src/model.rs`
-/// `Agent`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agent {
-    /// The program's status word, `None` when it doesn't report.
     pub word: Option<StatusState>,
-    /// Whether this screen saw it since it last stopped being busy: the fallback when no client
-    /// shares `herdr.seen`.
     pub seen: bool,
-    /// The core's turn: up each time it stops working.
     pub turn: u64,
-    /// The shared `herdr.seen`, or this screen's unechoed write ([`crate::SeenTracker`]).
     pub seen_turn: Option<u64>,
 }
 
 impl Default for Agent {
-    /// A terminal not seen before starts as seen: what it did before is no news.
     fn default() -> Self {
         Agent {
             word: None,
@@ -140,8 +104,6 @@ impl Default for Agent {
 }
 
 impl Agent {
-    /// A new status word. Going busy counts as seen; finishing while nobody looks makes it done
-    /// until seen. True when the word changed.
     pub fn set_word(&mut self, word: Option<StatusState>, looking: bool) -> bool {
         if self.word == word {
             return false;
@@ -156,21 +118,16 @@ impl Agent {
         true
     }
 
-    /// The core's turn and the shared seen turn. True when either changed.
     pub fn set_turn(&mut self, turn: u64, seen_turn: Option<u64>) -> bool {
         let changed = (self.turn, self.seen_turn) != (turn, seen_turn);
         (self.turn, self.seen_turn) = (turn, seen_turn);
         changed
     }
 
-    /// The person looked at it.
     pub fn mark_seen(&mut self) -> bool {
         !std::mem::replace(&mut self.seen, true)
     }
 
-    /// What the UI shows. `None`: not an agent. Any word other than working, blocked and error
-    /// is done when `turn > herdr.seen`, else idle; without the label, this screen's own `seen`
-    /// decides.
     pub fn displayed(&self) -> Option<Displayed> {
         Some(match self.word.as_ref()? {
             StatusState::Working => Displayed::Working,
@@ -181,28 +138,21 @@ impl Agent {
     }
 }
 
-/// One terminal, as the screen sees it this round.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen<'a> {
     pub terminal: &'a Terminal,
-    /// A pane of this screen's layout shows it.
     pub in_pane: bool,
-    /// It's drawn on screen and the window is in the foreground.
     pub looking: bool,
-    /// [`crate::SeenTracker::seen_turn`].
     pub seen_turn: Option<u64>,
 }
 
-/// An alert to raise.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Raise {
     pub terminal: String,
     pub alert: Alert,
-    /// Show an in-app toast (pointing at the root agent's pane).
     pub toast: bool,
 }
 
-/// Every live terminal's [`Agent`], and the alerts their changes raise.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Attention {
     agents: BTreeMap<String, Agent>,
@@ -222,13 +172,10 @@ impl Attention {
         self.agents.get(address)?.displayed()
     }
 
-    /// The tab's or space's status: the most urgent of its terminals'.
     pub fn rollup<'a>(&self, addresses: impl IntoIterator<Item = &'a str>) -> Option<Displayed> {
         rollup(addresses.into_iter().map(|a| self.displayed(a)))
     }
 
-    /// Takes the live terminals after a listing (or a batch of events) and returns the alerts to
-    /// raise. What changed before the first listing isn't news, so it raises nothing.
     pub fn update<'a>(&mut self, live: impl IntoIterator<Item = Seen<'a>>) -> Vec<Raise> {
         let mut raises = Vec::new();
         let mut present = Vec::new();
@@ -260,7 +207,6 @@ impl Attention {
         raises
     }
 
-    /// The person looks at these: their done ones are no longer news.
     pub fn mark_seen<'a>(&mut self, addresses: impl IntoIterator<Item = &'a str>) -> bool {
         let mut changed = false;
         for address in addresses {
@@ -334,7 +280,6 @@ mod tests {
         assert!(a.mark_seen());
         assert!(!a.mark_seen());
         assert_eq!(a.displayed(), Some(Displayed::Idle));
-        // Watching it finish: straight to idle.
         a.set_word(w(Working), true);
         a.set_word(w(Done), true);
         assert_eq!(a.displayed(), Some(Displayed::Idle));
@@ -351,19 +296,15 @@ mod tests {
         a.set_word(w(Working), true);
         a.set_word(w(Idle), true);
         assert_eq!(a.displayed(), Some(Displayed::Idle));
-        // Another client hasn't seen turn 3 (marked unread): done, though we watched.
         assert!(a.set_turn(3, Some(2)));
         assert_eq!(a.displayed(), Some(Displayed::Done));
         assert!(!a.set_turn(3, Some(2)));
-        // Seen elsewhere: idle, though we didn't watch.
         a.set_word(w(Working), false);
         a.set_word(w(Idle), false);
         a.set_turn(4, Some(4));
         assert_eq!(a.displayed(), Some(Displayed::Idle));
-        // Needing you or working beats seen.
         a.set_word(w(Blocked), false);
         assert_eq!(a.displayed(), Some(Displayed::Blocked));
-        // No label: this screen's own rule.
         a.set_word(w(Idle), false);
         a.set_turn(5, None);
         assert_eq!(a.displayed(), Some(Displayed::Done));
@@ -438,7 +379,6 @@ mod tests {
         assert_eq!(at.rollup(["t1", "t9"]), Some(Displayed::Done));
         assert!(at.mark_seen(["t1"]));
         assert_eq!(at.displayed("t1"), Some(Displayed::Idle));
-        // Blocked while looking: an alert, but no toast.
         assert_eq!(
             at.update([seen(&blocked, true)]),
             [Raise {
@@ -447,7 +387,6 @@ mod tests {
                 toast: false
             }]
         );
-        // Gone from the list: forgotten.
         at.update([]);
         assert!(at.get("t1").is_none());
     }

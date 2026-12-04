@@ -1,19 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The keys help (`cmd-/`, `feature-inventory.md` §10): a 640 × 520 dialog over the window
-//! listing every binding from the keymap ([`model::help::rows`]), grouped spaces, tabs, panes,
-//! agents, terminal, window (then popups and copy mode), with keys outside `global` and
-//! `layout:eli` labelled by their section. Typing filters it; Esc, `cmd-/` again or a click
-//! outside closes it.
-//!
-//! The dialog draws the model's list popup in the shared frame ([`crate::view::overlay`]): its
-//! query is the filter field's text, its cursor the highlighted row. Keys reach the model through
-//! the window's keymap first, so the field only types what the popup doesn't use. The wheel
-//! scrolls the list and leaves the cursor; a cursor moved out of view brings its row back.
-
 use model::help::{self, HelpRow};
 use model::mode::ListPopup;
 use rune::{El, ScrollSpec, col, row, text};
@@ -25,10 +9,8 @@ use crate::view::wheel::{self, Axis};
 pub const WIDTH: f32 = 640.0;
 pub const HEIGHT: f32 = 520.0;
 
-/// The list's scroll viewport.
 pub const ROWS: &str = "help-rows";
 
-/// Row `i`'s key: what the window reveals when the cursor moves to it.
 pub fn row_key(i: usize) -> String {
     format!("help-row-{i}")
 }
@@ -38,7 +20,6 @@ pub const PLACE: Place = Place::Dialog {
     height: Some(HEIGHT),
 };
 
-/// The rows the help shows for its query.
 pub fn shown(s: &State, list: &ListPopup) -> Vec<HelpRow> {
     let rows = help::rows(s.model.keymap());
     help::filtered(&rows, &list.query)
@@ -108,7 +89,6 @@ pub fn view(s: &State, list: &ListPopup) -> El {
                 .py(8.0),
         );
     }
-    // The help mod's header: "Keybinds" and Esc, then the filter field.
     col()
         .w_full()
         .h_full()

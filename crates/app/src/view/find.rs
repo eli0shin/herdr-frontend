@@ -1,29 +1,17 @@
-//! A terminal's find bar (`cmd-f`, `feature-inventory.md` §17), as Herdr app draws it
-//! (`app:src/terminal.rs` `find-bar`): at the pane's top right, at most 460 wide and 38 high, on
-//! the popover color with a border. Its field searches the screen and the scrollback as it's
-//! typed into; the label says how many hits there are and which one is selected; ↑ (or Enter)
-//! goes up into history, ↓ (or Shift+Enter) back down, and × (or Escape in the field) closes it.
-//!
-//! Clicking the terminal gives typing back to the program, while the bar and its hits stay.
-//! Each terminal keeps its own query, and `cmd-f` selects it again.
-
 use rune::{El, Key, KeyEvent, Tx, el, row, text, text_input};
 use terminal::Found;
 
 use crate::State;
 
-/// The bar's widest, its height and its gap from the pane's edges, in points.
 pub const WIDTH: f32 = 460.0;
 pub const HEIGHT: f32 = 38.0;
 pub const MARGIN: f32 = 8.0;
 const BUTTON: f32 = 26.0;
 
-/// The bar's field: its key, which the keyboard goes to on `cmd-f`.
 pub fn field_key(pane: &str) -> String {
     format!("find-{}", pane.replace('/', ":"))
 }
 
-/// What the bar says about the search, as Herdr app words it.
 pub fn label(query: &str, found: Option<Found>) -> String {
     let Some(found) = found.filter(|_| !query.is_empty()) else {
         return String::new();
@@ -42,7 +30,6 @@ pub fn label(query: &str, found: Option<Found>) -> String {
     }
 }
 
-/// The bar over pane `pane` (`pane_w` points wide) showing terminal `address`, while it's open.
 pub fn view(s: &State, pane: &str, address: &str, pane_w: f32) -> Option<El> {
     let viewer = s.viewers.get(address)?;
     let bar = viewer.find.as_ref().filter(|b| b.open)?;
@@ -87,7 +74,6 @@ pub fn view(s: &State, pane: &str, address: &str, pane_w: f32) -> Option<El> {
             .radius(6.0)
             .fill(c.popover)
             .border(1.0, c.border)
-            // A press on the bar stays on it: the terminal under it keeps its selection.
             .on_press(|_: &mut State| {})
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 bar_key(s, &keys, ev, tx)
@@ -118,8 +104,6 @@ pub fn view(s: &State, pane: &str, address: &str, pane_w: f32) -> Option<El> {
     )
 }
 
-/// Keys in the bar's field: Escape closes it, Shift+Enter goes back down (Enter is the
-/// field's submit), and `cmd-f` selects the query again.
 fn bar_key(s: &mut State, address: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Escape => {

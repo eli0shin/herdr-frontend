@@ -1,6 +1,3 @@
-//! Real `herdr-app` documents, read from the live core by `scripts/record_shared_fixtures.py`,
-//! each byte for byte as the core prints it (only names and folders replaced).
-
 use std::path::PathBuf;
 
 use herdr_proto::methods::DocGetResult;
@@ -145,7 +142,6 @@ fn a_pane_rename_writes_only_its_title_and_clearing_it_gives_the_document_back()
             "{name}"
         );
 
-        // Unnamed again, the bytes are the core's own.
         let mut doc = Document::from_value(set.value).unwrap();
         assert!(doc.apply(&Intent::RenamePane {
             pane,
@@ -159,7 +155,6 @@ fn a_pane_rename_writes_only_its_title_and_clearing_it_gives_the_document_back()
     }
 }
 
-/// Every layout node of a raw document.
 fn visit(value: &mut Value, f: &mut impl FnMut(&mut Value)) {
     for space in value["spaces"].as_array_mut().into_iter().flatten() {
         for tab in space["tabs"].as_array_mut().into_iter().flatten() {

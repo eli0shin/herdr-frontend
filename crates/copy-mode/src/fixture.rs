@@ -1,19 +1,13 @@
-//! A [`Buffer`] made from text, for tests: each line of text fills rows `cols` wide, soft
-//! wrapping onto the next row when it's longer, as a terminal shows it. Wide characters (CJK)
-//! take two cells.
-
 use crate::buffer::{Buffer, Pos, Row};
 
 #[derive(Clone, Debug)]
 pub struct Fixture {
     rows: Vec<Row>,
     cols: usize,
-    /// The view's first row and height.
     pub view: (usize, usize),
 }
 
 impl Fixture {
-    /// The lines, `cols` wide; the view shows them all.
     pub fn new(cols: usize, lines: &[&str]) -> Fixture {
         let mut rows = Vec::new();
         for line in lines {
@@ -22,7 +16,6 @@ impl Fixture {
                 let wide = is_wide(c);
                 let at = cells.len() % cols;
                 if wide && at == cols - 1 {
-                    // A wide character doesn't fit at the row's end: a spacer, then the next row.
                     cells.push(None);
                 }
                 cells.push(Some(c));
@@ -55,15 +48,11 @@ impl Fixture {
         }
     }
 
-    /// Shows `height` rows from `top`.
     pub fn with_view(mut self, top: usize, height: usize) -> Fixture {
         self.view = (top, height);
         self
     }
 
-    /// The text from `start` to `end`, both included, as Ghostty copies it (its formatter's
-    /// `TRIM`): rows joined with newlines unless soft-wrapped, and the blanks at the end of each
-    /// line taken, even a space the range ends on, left out.
     pub fn text(&self, start: Pos, end: Pos) -> String {
         let mut out = String::new();
         for y in start.row..=end.row {
@@ -87,7 +76,6 @@ impl Fixture {
     }
 }
 
-/// East Asian wide characters, roughly: enough for tests.
 fn is_wide(c: char) -> bool {
     matches!(c as u32, 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFF00..=0xFF60 | 0x1F300..=0x1FAFF)
 }
@@ -114,7 +102,6 @@ impl Buffer for Fixture {
         if needle.is_empty() {
             return Vec::new();
         }
-        // Each line's cells in order, joined across soft wraps, as the terminal's search reads.
         let mut hits = Vec::new();
         let mut y = 0;
         while y < self.rows.len() {
