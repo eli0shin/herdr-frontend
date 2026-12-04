@@ -50,6 +50,30 @@ launch that brings the window forward stay the same. Work herdr-core does itself
 terminal with `hc run`, the `herdr.space` and `herdr.tab` labels that place it, `hc send`,
 `hc get`) goes to `hc` directly, whichever app is selected.
 
+### Opening a tab
+
+A tool opens, names and focuses a tab with labels on the terminal it starts, not with `ls` and
+`do`. The labels live in herdr-core, so every Horde window on any machine sees them, while `ls`
+and `do` reach only the window on the tool's own machine.
+
+```sh
+hc run --bg --keep --no-parent --cwd <folder> \
+  --label herdr.space=<space> --label herdr.tab=<new id> \
+  --label herdr.tab_name=<name> --label herdr.focus_from="$HC_TERMINAL_ID" -- <program>
+```
+
+| Label | What it does |
+| --- | --- |
+| `herdr.space`, `herdr.tab` | Place the terminal: a fresh tab id makes a new tab after the selected one in that space ([`docs/research/feature-inventory.md`](research/feature-inventory.md) §0). |
+| `herdr.tab_name=<name>` | The new tab's name, written to the shared layout as a rename would, once, when the tab lands unnamed. A later rename wins. On a terminal joining a tab that's already there, it does nothing. |
+| `herdr.focus_from=<terminal id>` | A window whose shown tab holds that terminal when the new tab lands focuses the new tab. Any other window places the tab and leaves focus alone, so a window on another tab, or on a machine you're away from, doesn't move. The new tab then goes back to the tab it was opened from when it closes ([`review-and-peek.md`](review-and-peek.md#the-tabs-review-opens)). The id is bare, on the terminal's machine, as `HC_TERMINAL_ID` is. |
+
+The tab "lands" when a window first sees it in a layout it has already read, whichever client
+placed it (a Horde window or Herdr app). Tabs already there when a window reads a layout for the
+first time aren't landings, so a restart neither renames nor focuses. Herdr app ignores the two
+new labels: it places the tab unnamed, and a Horde window seeing it land names it. Code:
+`Model::landed` (`crates/model/src/model.rs`), `herdr_shared::labels`.
+
 ### What each tool calls
 
 Every call below is in `crates/app/tests/suite/tool_calls.rs`, made the way the tool makes it.
@@ -60,7 +84,7 @@ Every call below is in `crates/app/tests/suite/tool_calls.rs`, made the way the 
 | `spawn-worker` | `ls`; `hc run --bg --keep --no-parent --cwd <worktree> --label herdr.space=<new or found id> --label herdr.tab=<new id>`, then `ls` until the space appears; `do space.rename --id <space> --name <worker>` |
 | `agent-status` skill (`scripts/agent-status`, `ACTIONS.md`) | `ls` (spaces' `id`, `name`, `machine`; tabs' `id`, `name`; terminals' `terminal`, `pane`, `app`, `status`); `do agent.focus --terminal <t>`; `do pane.close --pane <p>`; resume with `hc run … --label herdr.space=<space> --label herdr.tab=<new id>`, then `do tab.rename --id <tab> --name <label>` |
 | Pi `auto-session-name.ts` | `ls` (the tab holding `HC_TERMINAL_ID`, its first terminal with `app: "pi"`); `do tab.rename '{"id", "name"}'` |
-| code-review-tui `review` (`src/tools/herdr-adapter.ts`) | `ls` (the local space holding `HC_TERMINAL_ID`); `hc run --bg --keep --no-parent --json --cwd <folder> --label herdr.space=<space> --label herdr.tab=<new id>`, then `ls` until that tab shows the terminal; `do tab.rename '{"id", "name"}'`; `do agent.focus '{"terminal"}'`. The tab's program ends with `do agent.focus '{"terminal": <Review Queue>}'`, and the tab leaves when its program exits. Closed from the window, the tab goes back to the Review Queue too ([`review-and-peek.md`](review-and-peek.md#the-tabs-review-opens)) |
+| code-review-tui `review` (`src/tools/herdr-adapter.ts`) | With Horde's tab labels ([Opening a tab](#opening-a-tab)): `hc run --bg --keep --no-parent --json --cwd <folder> --label herdr.space=<space> --label herdr.tab=<new id> --label herdr.tab_name=<name> --label herdr.focus_from=$HC_TERMINAL_ID`, and nothing else. The window showing the Review Queue focuses the tab; the tab's program just exits, and the window goes back to the Review Queue, as it does when the tab is closed from the window ([`review-and-peek.md`](review-and-peek.md#the-tabs-review-opens)). Releases before that: `ls` (the local space holding `HC_TERMINAL_ID`); the same `hc run` without the last two labels, then `ls` until that tab shows the terminal; `do tab.rename '{"id", "name"}'`; `do agent.focus '{"terminal"}'`; the tab's program ends with `do agent.focus '{"terminal": <Review Queue>}'` |
 
 Code: `crates/app/src/control.rs` (socket and client) and `crates/model/src/control.rs` (commands,
 `ls` and `status`).

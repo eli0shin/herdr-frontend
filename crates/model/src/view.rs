@@ -15,7 +15,7 @@
 //! (`View::preserve_unloaded`). The jump list lives in memory only and starts empty
 //! (`feature-inventory.md` §4).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use herdr_proto::StatusState;
 use herdr_shared::{Node, Space, Tab};
@@ -46,7 +46,8 @@ pub struct TabView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settled: Option<u64>,
     /// For a tab a program opened (a labeled terminal this screen placed in a new tab of the
-    /// shown space), the tab shown then: closing it while shown goes back there.
+    /// shown space, or one that took focus with `herdr.focus_from`), the tab shown then: closing
+    /// it while shown goes back there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opener: Option<String>,
 }
@@ -182,6 +183,9 @@ pub struct Before {
     pub agents: Vec<(String, String)>,
     /// Each tab a program opened, and the tab it was opened from ([`TabView::opener`]).
     pub openers: BTreeMap<String, String>,
+    /// The machines whose layouts were read (`None`: this one), so a tab that shows up in one of
+    /// them landed, rather than being read for the first time.
+    pub loaded: BTreeSet<Option<String>>,
 }
 
 impl Before {
@@ -201,6 +205,11 @@ impl Before {
                 .tabs
                 .iter()
                 .filter_map(|(tab, v)| Some((tab.clone(), v.opener.clone()?)))
+                .collect(),
+            loaded: world
+                .machines()
+                .filter(|(_, m)| m.shown().is_some())
+                .map(|(key, _)| key.clone())
                 .collect(),
         }
     }

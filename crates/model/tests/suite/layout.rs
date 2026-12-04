@@ -454,6 +454,198 @@ fn a_program_opened_tab_falls_back_to_the_left_rule_without_its_opener() {
     );
 }
 
+/// `terminal` labeled for a new tab `tab` of sp1, the way review opens its Diff tab: named
+/// `Diff` and focused from the Review Queue (`--label herdr.tab_name=Diff --label
+/// herdr.focus_from=r1`).
+fn diff_terminal(address: &str) -> herdr_proto::Terminal {
+    let mut t = shell(address, "/");
+    t.labels.insert("herdr.tab_name".into(), "Diff".into());
+    t.labels.insert("herdr.focus_from".into(), "r1".into());
+    t
+}
+
+/// Another client (Herdr app, another Horde) places `terminal` in a new tab `tab` of sp1, after
+/// tbq, unnamed; the event that tells `m` about the terminal and the layout write together.
+fn placed_elsewhere(core: &mut Core, mut terminal: herdr_proto::Terminal, tab_id: &str) -> Event {
+    terminal.labels.insert("herdr.space".into(), "sp1".into());
+    terminal.labels.insert("herdr.tab".into(), tab_id.into());
+    core.terminals
+        .insert(terminal.address.clone(), terminal.clone());
+    let mut value = core.docs[&None].0.clone();
+    let tabs = value["spaces"][0]["tabs"].as_array_mut().unwrap();
+    let at = tabs.iter().position(|t| t["id"] == "tbq").unwrap() + 1;
+    let pane_id = format!("p-{tab_id}");
+    tabs.insert(at, tab(tab_id, vec![pane(&pane_id, &terminal.address)]));
+    let Event::Terminals(mut update) = core.write_elsewhere(None, value) else {
+        unreachable!()
+    };
+    update.terminals.push(terminal);
+    Event::Terminals(update)
+}
+
+#[test]
+fn focus_from_focuses_the_new_tab_only_from_the_tab_holding_the_terminal_it_names() {
+    // On the Review Queue: the Diff tab takes focus, and closes back to the queue when its
+    // program quits, with nothing calling `agent.focus`.
+    let mut core = review_queue();
+    let mut m = connected(&mut core);
+    drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
+    opened_by_a_program(&mut m, &mut core, diff_terminal("d1"), "sp1", "tbD");
+    assert_eq!(shown(&m).as_deref(), Some("tbD"));
+    assert_eq!(m.focused_terminal(), Some("d1"));
+    assert_eq!(m.view().tabs["tbD"].opener.as_deref(), Some("tbq"));
+    core.terminals.get_mut("d1").unwrap().state = herdr_proto::TerminalState::Finished;
+    drive(
+        &mut m,
+        &mut core,
+        Event::StreamClosed {
+            address: "d1".into(),
+            reason: CloseReason {
+                reason: Some(Reason::Exited),
+                ..Default::default()
+            },
+        },
+    );
+    assert!(core.doc(None).tab("tbD").is_none(), "its tab goes");
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+
+    // On another tab of the same space: placed, focus stays.
+    drive(&mut m, &mut core, Action::ShowTab("tb1".into()));
+    opened_by_a_program(&mut m, &mut core, diff_terminal("d2"), "sp1", "tbE");
+    assert_eq!(shown(&m).as_deref(), Some("tb1"));
+    // On another space: the same.
+    drive(&mut m, &mut core, Action::ShowTab("tb9".into()));
+    opened_by_a_program(&mut m, &mut core, diff_terminal("d3"), "sp1", "tbF");
+    assert_eq!(shown(&m).as_deref(), Some("tb9"));
+    // Naming a terminal no pane shows, or none at all, takes no focus either.
+    drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
+    let mut gone = shell("d4", "/");
+    gone.labels.insert("herdr.focus_from".into(), "t404".into());
+    opened_by_a_program(&mut m, &mut core, gone, "sp1", "tbG");
+    assert_eq!(shown(&m).as_deref(), Some("tbq"));
+}
+
+#[test]
+fn focus_from_moves_only_the_windows_on_the_named_tab_whoever_places_it() {
+    let mut core = review_queue();
+    // Two windows on the Review Queue, one on tb1.
+    let mut on_queue = connected(&mut core);
+    drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
+    let mut also_on_queue = on_queue.clone();
+    let mut elsewhere = connected(&mut core);
+    drive(&mut elsewhere, &mut core, Action::ShowTab("tb1".into()));
+    // Herdr app places it: every Horde window learns of it from the layout.
+    let event = placed_elsewhere(&mut core, diff_terminal("d1"), "tbD");
+    for m in [&mut on_queue, &mut also_on_queue, &mut elsewhere] {
+        drive(m, &mut core, event.clone());
+    }
+    assert_eq!(shown(&on_queue).as_deref(), Some("tbD"));
+    assert_eq!(on_queue.view().tabs["tbD"].opener.as_deref(), Some("tbq"));
+    assert_eq!(shown(&also_on_queue).as_deref(), Some("tbD"));
+    assert_eq!(shown(&elsewhere).as_deref(), Some("tb1"));
+    assert!(!elsewhere.view().tabs.contains_key("tbD"), "no opener");
+
+    // One window places it; the other hears of it from the layout write.
+    let mut core = review_queue();
+    let mut placer = connected(&mut core);
+    drive(&mut placer, &mut core, Action::ShowTab("tb1".into()));
+    let mut watcher = connected(&mut core);
+    drive(&mut watcher, &mut core, Action::FocusAgent("r1".into()));
+    opened_by_a_program(&mut placer, &mut core, diff_terminal("d1"), "sp1", "tbD");
+    assert_eq!(shown(&placer).as_deref(), Some("tb1"));
+    let event = Event::Terminals(model::TerminalUpdate {
+        terminals: vec![core.terminals["d1"].clone()],
+        docs: vec![(None, core.version(None))],
+        ..Default::default()
+    });
+    drive(&mut watcher, &mut core, event);
+    assert_eq!(shown(&watcher).as_deref(), Some("tbD"));
+}
+
+#[test]
+fn tab_name_names_a_new_tab_once_and_a_persons_rename_wins() {
+    // Placed here: the tab is written with the name.
+    let mut core = review_queue();
+    let mut m = connected(&mut core);
+    opened_by_a_program(&mut m, &mut core, diff_terminal("d1"), "sp1", "tbD");
+    assert_eq!(core.doc(None).tab("tbD").unwrap().name, "Diff");
+
+    // Placed unnamed by Herdr app: this screen names it.
+    let event = placed_elsewhere(&mut core, diff_terminal("d2"), "tbE");
+    drive(&mut m, &mut core, event);
+    assert_eq!(core.doc(None).tab("tbE").unwrap().name, "Diff");
+    // A person renames it, then clears the name: neither is undone.
+    for name in ["mine", ""] {
+        let mut value = core.docs[&None].0.clone();
+        let tabs = value["spaces"][0]["tabs"].as_array_mut().unwrap();
+        let t = tabs.iter_mut().find(|t| t["id"] == "tbE").unwrap();
+        t["name"] = json!(name);
+        let event = core.write_elsewhere(None, value);
+        drive(&mut m, &mut core, event);
+        let snapshot = core.snapshot();
+        drive(&mut m, &mut core, snapshot);
+        assert_eq!(core.doc(None).tab("tbE").unwrap().name, name);
+    }
+
+    // A terminal that joins a tab that's there, or a tab already named, renames nothing.
+    let mut joins = diff_terminal("d3");
+    joins.labels.insert("herdr.tab_name".into(), "other".into());
+    let event = placed_elsewhere(&mut core, shell("d9", "/"), "tbN");
+    drive(&mut m, &mut core, event);
+    let mut value = core.docs[&None].0.clone();
+    let tabs = value["spaces"][0]["tabs"].as_array_mut().unwrap();
+    let t = tabs.iter_mut().find(|t| t["id"] == "tbN").unwrap();
+    t["root"]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(pane("p-d3", "d3"));
+    core.terminals.insert("d3".into(), joins.clone());
+    let Event::Terminals(mut update) = core.write_elsewhere(None, value) else {
+        unreachable!()
+    };
+    update.terminals.push(joins);
+    drive(&mut m, &mut core, Event::Terminals(update));
+    assert_eq!(core.doc(None).tab("tbN").unwrap().name, "");
+    let mut named = diff_terminal("d5");
+    named
+        .labels
+        .insert("herdr.tab_name".into(), "theirs".into());
+    let event = placed_elsewhere(&mut core, named, "tbM");
+    let mut value = core.docs[&None].0.clone();
+    let tabs = value["spaces"][0]["tabs"].as_array_mut().unwrap();
+    let t = tabs.iter_mut().find(|t| t["id"] == "tbM").unwrap();
+    t["name"] = json!("set by them");
+    core.docs.get_mut(&None).unwrap().0 = value;
+    drive(&mut m, &mut core, event);
+    assert_eq!(core.doc(None).tab("tbM").unwrap().name, "set by them");
+}
+
+#[test]
+fn labels_on_tabs_already_there_at_startup_change_nothing() {
+    // A Diff tab left unnamed from before, with the Review Queue shown: reading the layout isn't
+    // a landing.
+    let mut core = review_queue();
+    let mut m = connected(&mut core);
+    drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
+    // Placed while no Horde ran: unnamed, and the window never saw it land.
+    let _ = placed_elsewhere(&mut core, diff_terminal("d1"), "tbD");
+    // The terminals are known before the layout is read, as with a machine that connects late.
+    let mut fresh = model::Model::with_view(HOME, m.saved_view());
+    core.down.push(None);
+    drive(&mut fresh, &mut core, Event::Connected);
+    let snapshot = core.snapshot();
+    drive(&mut fresh, &mut core, snapshot);
+    core.down.clear();
+    core.now = model::RETRY + 0.1;
+    drive(&mut fresh, &mut core, Event::Tick);
+    assert_eq!(
+        *fresh.world().machine(None).unwrap().mirror.layout(),
+        Layout::Ready
+    );
+    assert_eq!(shown(&fresh).as_deref(), Some("tbq"));
+    assert_eq!(core.doc(None).tab("tbD").unwrap().name, "");
+}
+
 #[test]
 fn closing_a_spaces_last_tab_asks_and_confirming_closes_the_space() {
     let mut core = Core::new(

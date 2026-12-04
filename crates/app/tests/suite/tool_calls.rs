@@ -583,6 +583,100 @@ fn code_review_tui_calls() {
     );
 }
 
+/// code-review-tui's `review` with Horde's tab labels (`docs/cli.md` "Opening a tab"): no `ls`
+/// and no `do`. One `hc run --bg --keep --no-parent --json` labeled with its space, a fresh tab,
+/// `herdr.tab_name` and `herdr.focus_from=$HC_TERMINAL_ID`. The window places the tab named,
+/// focuses it because it shows the Review Queue, and when the tab's program exits, goes back to
+/// the queue.
+#[test]
+fn code_review_tui_label_calls() {
+    let Some(core) = IsolatedCore::new() else {
+        return;
+    };
+    let conn = connect(&core);
+    let (queue, build) = (run(&conn, &core), run(&conn, &core));
+    let folder = core.folder().display().to_string();
+    set_layout(
+        &conn,
+        json!({"spaces": [
+            {"id": "sp-1", "name": "work", "folder": folder, "tabs": [
+                tab("tb-1", "Review Queue", split("tb-1", "row", vec![pane("pn-q", &queue)])),
+                tab("tb-2", "build", split("tb-2", "row", vec![pane("pn-b", &build)])),
+            ]},
+        ]}),
+    );
+    let scratch = Scratch::new("review-labels");
+    let home = scratch.0.as_path();
+    let mut rt = open(&core, home);
+    ls_until(&mut rt, home, "the Review Queue's terminal", |l| {
+        local_spaces(l)
+            .iter()
+            .any(|s| terminals_of(s).contains(&queue.as_str()))
+            .then_some(())
+    });
+    assert_eq!(status(&mut rt, home)["tab"], "tb-1");
+
+    // The tab's program: the review command (here: wait for `go`), then it exits. No cleanup.
+    let go = home.join("go");
+    let script = format!("while [ ! -e '{}' ]; do sleep 0.05; done", go.display());
+    let tab_id = fresh("tb", 0x1a);
+    let review = hc_run(
+        &core,
+        &[
+            "--bg",
+            "--keep",
+            "--no-parent",
+            "--json",
+            "--cwd",
+            &folder,
+            "--label",
+            "herdr.space=sp-1",
+            "--label",
+            &format!("herdr.tab={tab_id}"),
+            "--label",
+            "herdr.tab_name=Review #97",
+            "--label",
+            &format!("herdr.focus_from={queue}"),
+            "--",
+            "/bin/sh",
+            "-c",
+            &script,
+        ],
+    );
+    until(&mut rt, "the review tab to take focus", |rt| {
+        rt.state.model.focused_terminal() == Some(review.as_str())
+    });
+    let shown = status(&mut rt, home);
+    assert_eq!(shown["tab"], tab_id.as_str());
+    let listed = ls(&mut rt, home);
+    let tabs: Vec<&Value> = local_spaces(&listed)[0]["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .collect();
+    assert_eq!(
+        tabs.iter().map(|t| &t["id"]).collect::<Vec<_>>(),
+        [&json!("tb-1"), &json!(tab_id), &json!("tb-2")],
+        "after the tab shown"
+    );
+    assert_eq!(tabs[1]["name"], "Review #97");
+    layout_until(&mut rt, &conn, "the name in the document", |doc| {
+        doc["spaces"][0]["tabs"][1]["name"] == "Review #97"
+    });
+
+    // The review command returns and the program exits: its tab leaves, back to the queue.
+    std::fs::write(&go, "").unwrap();
+    until(&mut rt, "the review tab to leave", |rt| {
+        !rt.state.model.ls().to_string().contains(tab_id.as_str())
+    });
+    assert!(!is_live(&conn, &review), "the review terminal ended");
+    let shown = status(&mut rt, home);
+    assert_eq!(
+        (&shown["tab"], &shown["focused_pane"]),
+        (&json!("tb-1"), &json!("pn-q"))
+    );
+}
+
 /// A tab review opened, closed from the window (`do pane.close`; the close-tab and close-pane keys
 /// do the same) while its program still runs: closing ends the whole program, so review's
 /// cleanup never focuses the Review Queue. The window goes back to the queue itself, though the

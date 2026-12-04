@@ -2003,6 +2003,7 @@ impl Model {
     fn settle(&mut self, before: &Before, fx: &mut Effects) {
         self.view.reconcile(&self.world, before);
         self.close_focus(before);
+        self.landed(before, fx);
         // The peek closes when its terminal ends.
         if self.peek.as_ref().is_some_and(|a| !self.world.is_live(a)) {
             self.peek = None;
@@ -2154,6 +2155,64 @@ impl Model {
             .cloned();
         if let Some(target) = target {
             self.view.select_tab(&self.world, &target);
+        }
+    }
+
+    /// Terminals that landed in a new tab since `before`, whichever client placed them: a tab a
+    /// read layout didn't have. [`labels::TAB_NAME`] names a tab that landed unnamed, once, as a
+    /// rename would. [`labels::FOCUS_FROM`] focuses the new tab when the tab shown before holds
+    /// the terminal it names, and the new tab goes back there when it closes
+    /// ([`crate::view::TabView::opener`]); shown anywhere else, focus stays.
+    fn landed(&mut self, before: &Before, fx: &mut Effects) {
+        let world = &self.world;
+        let known: BTreeSet<&str> = before
+            .spaces
+            .iter()
+            .flat_map(|(_, tabs)| tabs.iter().map(String::as_str))
+            .collect();
+        let shown = before
+            .active
+            .as_ref()
+            .and_then(|space| before.selected.get(space));
+        let mut renames = Vec::new();
+        let mut focus = None;
+        for tab in world.tabs() {
+            let machine = machine_of(&tab.id);
+            if known.contains(tab.id.as_str())
+                || !before.loaded.contains(&machine.map(str::to_owned))
+            {
+                continue;
+            }
+            for pane in tab.root.panes() {
+                let Some(terminal) = pane.terminal().and_then(|a| world.terminal(a)) else {
+                    continue;
+                };
+                if let Some(name) = labels::tab_name(&terminal.labels)
+                    && tab.name.is_empty()
+                {
+                    renames.push((tab.id.clone(), name.to_owned()));
+                }
+                let from = labels::focus_from(&terminal.labels)
+                    .map(|from| qualify(local(from, machine), machine));
+                if focus.is_none()
+                    && let Some(shown) = shown
+                    && from
+                        .and_then(|from| world.pane_of(&from))
+                        .and_then(|p| world.tab_of(&p))
+                        .is_some_and(|t| t.id == *shown)
+                {
+                    focus = Some((pane.id.clone(), shown.clone()));
+                }
+            }
+        }
+        for (tab, name) in renames {
+            self.edit(Intent::RenameTab { tab, name }, fx);
+        }
+        if let Some((pane, opener)) = focus
+            && self.view.focus_pane(&self.world, &pane)
+            && let Some(tab) = self.world.tab_of(&pane).map(|t| t.id.clone())
+        {
+            self.view.opened_from(&tab, &opener);
         }
     }
 
