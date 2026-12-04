@@ -2253,10 +2253,10 @@ impl Model {
     }
 
     /// Terminals that landed in a new tab since `before`, whichever client placed them: a tab a
-    /// read layout didn't have, the first tab of a new space included. [`labels::TAB_NAME`] names a tab that landed unnamed, once, as a
-    /// rename would. [`labels::FOCUS_FROM`] focuses the new tab when the tab shown before holds
-    /// the terminal it names, and the new tab goes back there when it closes
-    /// ([`crate::view::TabView::opener`]); shown anywhere else, focus stays.
+    /// read layout didn't have, the first tab of a new space included. [`labels::TAB_NAME`] names
+    /// a tab that landed unnamed, once, as a rename would. [`labels::FOCUS_FROM`] focuses the new
+    /// tab when the tab shown before holds the terminal it names, and the new tab goes back there
+    /// when it closes ([`crate::view::TabView::opener`]); shown anywhere else, focus stays.
     fn landed(&mut self, before: &Before, fx: &mut Effects) {
         let world = &self.world;
         let known: BTreeSet<&str> = before
