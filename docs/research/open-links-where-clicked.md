@@ -160,9 +160,8 @@ where that terminal was running."
 - **So the windows have to say so, through herdr-core**, as tickets 106 and 107 did for focus.
   A window labels the terminal `herdr.input_from=<its id>` when it sends input there and the
   label doesn't already name it. That's one write when the device in use changes, not one
-  per key. The window waits for that write's reply before it sends the input (below), so the
-  label always leads the input it describes. Every window on every device sees label changes
-  in its events. Herdr app ignores the label.
+  per key. Input goes out as it always did, never waiting on that write. Every window on every
+  device sees label changes in its events. Herdr app ignores the label.
 - **No window on that terminal:** the label is missing when no Horde window has ever typed in
   the terminal: a plain `hc run`, Ghostty with `hc attach`, or Herdr app. The opener then uses
   the machine's own opener, as today. When the label names a window that doesn't answer
@@ -198,16 +197,11 @@ the program saying "this is a link", and Pi's are all OSC 8.
    suffix, for reading in `hc get`. The iOS app has one per scene.
 2. **A window marks its input.** Before the first DATA it sends to a terminal (keys, paste, a
    mouse report, a tap's click), the window writes `herdr.input_from=<id>`, unless the label
-   already names it. This is the same input that makes its viewer active in the core.
-   Writing the label first isn't enough on its own. `terminal.label` is a call on channel 0,
-   and the core runs calls concurrently (`docs/research/herdr-core-protocol.md` "Framing"). So
-   DATA sent right after it on the terminal's channel could reach the program first. The
-   window therefore holds that input, and anything typed after it, until the `terminal.label`
-   reply comes back, then sends it in order. That costs one round trip, and only on the first
-   input after the device in use changes. Every later key goes out at once, because the label
-   already names this window. If the call fails, the held input is sent anyway: typing never
-   waits on a label. So by the time the program reacts and runs an opener, the label names
-   this window.
+   already names it. This is the same input that makes its viewer active in the core. The
+   input goes out at once, as it always did: typing never waits on the label. (An earlier draft
+   held the input until the `terminal.label` reply came back, because the core runs calls on
+   channel 0 concurrently with DATA (`docs/research/herdr-core-protocol.md` "Framing"); Eli
+   ruled that out.)
 3. **`horde-open <url>`** (`~/.dotfiles/home/.local/bin/horde-open`, beside `herdr-share`):
    - With `$HC_TERMINAL_ID` set and the terminal labelled `herdr.input_from`, it runs
      `hc label $HC_TERMINAL_ID herdr.open_url="<nonce> <url>"`. The nonce comes first, because
@@ -232,7 +226,7 @@ the program saying "this is a link", and Pi's are all OSC 8.
 | Where | Change |
 |---|---|
 | Horde, iOS host | C: open URL requests with `UIApplication`. |
-| Horde, app (`state/ios.rs`, `state.rs`, `crates/model`) | A and B. The window id. `herdr.input_from` before input, holding that input until the label call replies. Act on `herdr.open_url` and answer with `herdr.opened`. iOS treats its core as another machine for paths. Label constants in `crates/herdr-shared/src/labels.rs`, model tests, `docs/cli.md` (the labels), `docs/ios.md` "Touch", and a changeset. |
+| Horde, app (`state/ios.rs`, `state.rs`, `crates/model`) | A and B. The window id. `herdr.input_from` on input, never holding the input for it. Act on `herdr.open_url` and answer with `herdr.opened`. iOS treats its core as another machine for paths. Label constants in `crates/herdr-shared/src/labels.rs`, model tests, `docs/cli.md` (the labels), `docs/ios.md` "Touch", and a changeset. |
 | Eli's dotfiles | `horde-open`. The `vim.ui.open` override. `BROWSER` in fish for herdr-core terminals. |
 | Pi config | Nothing. Pi keeps its fullscreen mode and its own clicks. Horde takes the clicks that would open on the wrong device. |
 | herdr-core | Nothing. |

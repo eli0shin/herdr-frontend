@@ -1,6 +1,6 @@
 //! A program's links open on the device that owns its pane (`docs/cli.md` "Opening a link where
-//! you are"): the window that takes a terminal's size labels it `herdr.owner`, holding its typing
-//! until that write answers; the mouse moving over a desktop pane takes the size back; only the
+//! you are"): the window that takes a terminal's size labels it `herdr.owner`, never holding its
+//! input for that write; the mouse moving over a desktop pane takes the size back; only the
 //! owner opens a `herdr.open_url` request and answers `herdr.opened`; and `horde-open`
 //! (`assets/bin/horde-open`) asks for it, says when no window answered, and uses the machine's
 //! own opener outside a herdr-core terminal.
@@ -84,7 +84,7 @@ fn grid_middle(rt: &Runtime<State>, pane: &str) -> (f32, f32) {
 }
 
 #[test]
-fn the_window_names_itself_owner_and_typing_waits_for_the_label() {
+fn the_window_names_itself_owner_and_typing_never_waits() {
     let (mut rt, fake) = runtime();
     let id = rt.state.model.window_id().to_owned();
     assert!(!id.is_empty());
@@ -111,7 +111,8 @@ fn the_window_names_itself_owner_and_typing_waits_for_the_label() {
     frames(&mut rt, 2);
     assert_eq!(typed_since(&fake, from), b"a");
 
-    // The phone took the size. The next key writes the label first, and waits for its answer.
+    // The phone took the size. The next key labels the terminal again, and goes out at once,
+    // before the core has answered the label.
     label_elsewhere(&fake, "t1", OWNER, "iphone-1");
     frames(&mut rt, 2);
     fake.core().quiet = true;
@@ -124,14 +125,9 @@ fn the_window_names_itself_owner_and_typing_waits_for_the_label() {
         frames(&mut rt, 2);
     }
     assert_eq!(fake_label(&fake, "t1", OWNER).as_deref(), Some(id.as_str()));
-    assert_eq!(
-        typed_since(&fake, from),
-        b"",
-        "held until the label answers"
-    );
+    assert_eq!(typed_since(&fake, from), b"bc", "never held for the label");
     fake.core().quiet = false;
     frames(&mut rt, 3);
-    assert_eq!(typed_since(&fake, from), b"bc", "then sent, in order");
     let writes = fake
         .core()
         .calls

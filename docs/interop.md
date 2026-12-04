@@ -34,9 +34,10 @@ What Horde does (`crates/app/src/state.rs`):
 | The terminal engine answers the program's query | AUTOMATIC_INPUT when the stream confirmed it (`hello.features` and the attach reply). If the stream didn't, only a pane shown in the front window answers, as DATA, and only while no other viewer has moved its grid. Every other reply is dropped, because as DATA it would take the size. |
 
 Whenever Horde sends RESIZE, DATA or FOCUS(1), the terminal's size is this window's, and the
-window labels it `herdr.owner` with its id when the label names another window or none. Its
-typing for that terminal waits for the label's answer, so links a program opens go to the device
-that holds its pane ([`cli.md`](cli.md#opening-a-link-where-you-are)). Herdr app ignores the label.
+window labels it `herdr.owner` with its id when the label names another window or none, so links
+a program opens go to the device that holds its pane
+([`cli.md`](cli.md#opening-a-link-where-you-are)). Input never waits on that label. Herdr app
+ignores it.
 
 Every terminal is drawn at the core's grid, which the record's `cols` × `rows` keep current from
 `size` events. The pane's own grid isn't used. When another viewer holds the size, a pane bigger

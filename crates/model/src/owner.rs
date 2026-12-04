@@ -3,10 +3,8 @@
 //!
 //! - A window takes a terminal's size whenever it sends RESIZE, typing (DATA) or FOCUS(1) on the
 //!   terminal's stream (`docs/interop.md`). Then, when [`labels::OWNER`] names another window or
-//!   none, it labels the terminal with its own id ([`Model::claim`]). The app holds this window's
-//!   typing for that terminal until the write answers ([`Model::claiming`]): `terminal.label`
-//!   runs beside the stream's DATA in the core, and the label must lead the input that could make
-//!   the program open something.
+//!   none, it labels the terminal with its own id ([`Model::claim`]). Input never waits on that
+//!   write.
 //! - `horde-open <url>` labels its terminal [`labels::OPEN_URL`] `<nonce> <url>`. The window the
 //!   owner label names opens the URL on its device and, once the system took it, answers
 //!   [`labels::OPENED`] `<nonce>` ([`Model::link_opened`]). No other window acts, nor one that first sees the request in a resync: that request is from
@@ -39,7 +37,7 @@ pub(crate) struct Owner {
 /// An owner label write and where it stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Claim {
-    /// Under way: the window holds its typing for the terminal.
+    /// Under way: no second write goes out meanwhile.
     Pending(Token),
     /// The core wrote it.
     Answered,
@@ -79,8 +77,7 @@ impl Model {
     }
 
     /// This window takes `address`'s size (RESIZE, DATA or FOCUS(1) is going out on its
-    /// stream): the label write that names it the owner, when [`Model::owned_elsewhere`]. The
-    /// app holds its typing for `address` while [`Model::claiming`].
+    /// stream): the label write that names it the owner, when [`Model::owned_elsewhere`].
     pub fn claim(&mut self, address: &str) -> Option<Effect> {
         if !self.owned_elsewhere(address) {
             return None;
@@ -99,11 +96,6 @@ impl Model {
                 ..Default::default()
             }),
         })
-    }
-
-    /// Whether this window's owner label write to `address` is under way.
-    pub fn claiming(&self, address: &str) -> bool {
-        matches!(self.owner.claims.get(address), Some(Claim::Pending(_)))
     }
 
     /// The owner label write `token` to `address` answered.

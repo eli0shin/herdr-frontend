@@ -45,9 +45,7 @@ fn label<'c>(core: &'c Core, address: &str, key: &str) -> Option<&'c str> {
 /// `m` takes t1's size: its owner write, answered.
 fn take(m: &mut Model, core: &mut Core) {
     let claim = m.claim("t1").expect("an owner write");
-    assert!(m.claiming("t1"), "held until it answers");
     run_effects(m, core, vec![claim]);
-    assert!(!m.claiming("t1"));
 }
 
 /// The links `fx` opens. The app answers each once the system took it: `drive` answers them
@@ -116,13 +114,12 @@ fn the_owner_label_follows_the_window_that_takes_the_size() {
 }
 
 #[test]
-fn a_write_holds_once_and_a_failed_one_waits_for_news() {
+fn one_write_at_a_time_and_a_failed_one_waits_for_news() {
     let mut core = one_pane();
     let mut mac = window(&mut core, "mac-1");
     let Some(Effect::Call { token, .. }) = mac.claim("t1") else {
         panic!("an owner write");
     };
-    assert!(mac.claiming("t1"));
     assert_eq!(mac.claim("t1"), None, "one write at a time");
 
     let failed = Err(error(ErrorKind::Unavailable, "down"));
@@ -133,7 +130,6 @@ fn a_write_holds_once_and_a_failed_one_waits_for_news() {
             result: failed,
         },
     );
-    assert!(!mac.claiming("t1"), "typing never waits past a failure");
     assert_eq!(mac.claim("t1"), None, "not again on every key");
     hear(&mut mac, &mut core);
     assert!(
@@ -141,9 +137,13 @@ fn a_write_holds_once_and_a_failed_one_waits_for_news() {
         "tried again after the core's news"
     );
 
-    // A dropped connection answers nothing: the write is no longer under way.
+    // A dropped connection answers nothing: the next size taken writes again.
+    assert_eq!(mac.claim("t1"), None, "the retry is under way");
     mac.step(core.now, Event::Lost);
-    assert!(!mac.claiming("t1"));
+    assert!(
+        mac.claim("t1").is_some(),
+        "the write under way died with the connection"
+    );
 }
 
 #[test]

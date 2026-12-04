@@ -227,9 +227,6 @@ pub struct Viewer {
     pastes_due: usize,
     /// Those pastes' input, as encoded: sent once the stream is up again, in order.
     held: Vec<Vec<u8>>,
-    /// Input held while this window labels the terminal its owner (`herdr.owner`): sent, in
-    /// order, once that write answers ([`State::own`]).
-    owner_held: Vec<Vec<u8>>,
 }
 
 /// A terminal's find bar (`cmd-f`): its field's text is the query.
@@ -2617,7 +2614,6 @@ impl State {
             hovering_link: false,
             pastes_due: 0,
             held: Vec::new(),
-            owner_held: Vec::new(),
         }
     }
 
@@ -2807,31 +2803,11 @@ impl State {
 
     /// This window takes `address`'s size: RESIZE, typing or FOCUS(1) goes out on its stream.
     /// When the terminal's `herdr.owner` names another window, or none, it's labelled with this
-    /// one's ([`model::Model::claim`]), and this window's typing for it waits for that write to
-    /// answer ([`State::send_data`]), so a program that opens a link the typing asked for finds
-    /// this window named (`docs/cli.md` "Opening a link where you are").
+    /// one's ([`model::Model::claim`]), so links its program opens go to this window's device
+    /// (`docs/cli.md` "Opening a link where you are"). Input never waits on the label.
     fn own(&mut self, address: &str) {
         if let Some(claim) = self.model.claim(address) {
             self.carry_out(claim);
-        }
-    }
-
-    /// Sends the input held for each terminal whose `herdr.owner` write answered (or failed:
-    /// typing never waits on a label for longer than that).
-    fn send_owner_held(&mut self) {
-        let ready: Vec<(String, Vec<Vec<u8>>)> = self
-            .viewers
-            .iter_mut()
-            .filter(|(a, v)| !v.owner_held.is_empty() && !self.model.claiming(a))
-            .map(|(a, v)| (a.clone(), std::mem::take(&mut v.owner_held)))
-            .collect();
-        for (address, inputs) in ready {
-            for bytes in inputs {
-                self.link.send(&address, Out::Input(bytes));
-            }
-            if let Some(viewer) = self.viewers.get(&address) {
-                latency::mark(latency::Stage::Sent, viewer.terminal.id());
-            }
         }
     }
 
@@ -2872,7 +2848,6 @@ impl State {
     /// Sends what the terminals encoded (replies as AUTOMATIC_INPUT, typing as DATA) and shows
     /// the shown terminals' new snapshots.
     fn drain_terminals(&mut self) -> bool {
-        self.send_owner_held();
         let shown: Vec<String> = self.model.visible_terminals();
         let mut changed = false;
         let mut links = Vec::new();
@@ -3090,15 +3065,6 @@ impl State {
             }
         }
         self.own(address);
-        let viewer = self.viewers.get_mut(address);
-        // Held behind this window's owner write, and behind input held before it.
-        if let Some(viewer) = viewer
-            && (self.model.claiming(address) || !viewer.owner_held.is_empty())
-        {
-            viewer.owner_held.push(bytes);
-            viewer.moved = false;
-            return;
-        }
         self.link.send(address, Out::Input(bytes));
         if let Some(viewer) = self.viewers.get_mut(address) {
             latency::mark(latency::Stage::Sent, viewer.terminal.id());
