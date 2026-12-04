@@ -436,6 +436,9 @@ struct Ui {
     focus_key: Option<String>,
     /// URLs and paths for the system's opener.
     open: Vec<String>,
+    /// Links programs asked for on this device, as their URL, terminal and nonce
+    /// ([`Effect::OpenFor`]).
+    open_for: Vec<(String, String, String)>,
     /// A list row to scroll into view: the list's scroll viewport and the row's place in it.
     reveal: Option<(&'static str, String)>,
 }
@@ -717,6 +720,7 @@ impl State {
             .and_then(|text| View::from_json(&text).ok())
             .unwrap_or_default();
         let mut model = Model::with_view(user_home(), view);
+        model.set_window_id(crate::owner::window_id(None));
         model.set_shell(std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()));
         if let Some(every) = crate::e2e::dead_space_sweep() {
             model.set_dead_space_sweep(every);
@@ -1735,6 +1739,14 @@ impl State {
                 self.ui.open.push(target);
                 self.redraw = true;
             }
+            Effect::OpenFor {
+                url,
+                terminal,
+                nonce,
+            } => {
+                self.ui.open_for.push((url, terminal, nonce));
+                self.redraw = true;
+            }
             Effect::Terminal { address, command } => self.terminal_command(&address, command),
             // A `do` call's answer that came in a later step: `space.new`'s, once its terminal
             // runs.
@@ -2004,6 +2016,31 @@ impl State {
         }
     }
 
+    /// Opens a link a program asked for on this device (`herdr.open_url`), and answers
+    /// `herdr.opened` once the system took it ([`model::Model::link_opened`]). One the opener
+    /// refuses (a scheme it doesn't open) or fails to open gets no answer, so `horde-open` says
+    /// nothing opened it, and the window says why.
+    fn open_for(&mut self, url: &str, terminal: String, nonce: String, tx: &mut Tx) {
+        let asked = tx.open_url_then(url, move |s: &mut State, result, _| match result {
+            Ok(()) => {
+                let answer = s.model.link_opened(&terminal, &nonce);
+                s.carry_out(answer);
+            }
+            Err(why) => s.toast(Toast::new(
+                Level::Warning,
+                "Can't open the link",
+                why.to_string(),
+            )),
+        });
+        if let Err(why) = asked {
+            self.toast(Toast::new(
+                Level::Warning,
+                "Can't open the link",
+                why.to_string(),
+            ));
+        }
+    }
+
     /// Hands the focus, the window commands, the clipboard and the wakes asked for to Rune.
     fn apply_ui(&mut self, tx: &mut Tx) {
         self.ios_native_popups();
@@ -2020,6 +2057,9 @@ impl State {
         }
         for target in std::mem::take(&mut self.ui.open) {
             self.open_externally(&target, tx);
+        }
+        for (url, terminal, nonce) in std::mem::take(&mut self.ui.open_for) {
+            self.open_for(&url, terminal, nonce, tx);
         }
         for command in std::mem::take(&mut self.ui.window) {
             match command {
@@ -2700,6 +2740,8 @@ impl State {
             }
         }
         let display = self.display();
+        // The `herdr.owner` writes for the sizes this window takes ([`State::own`]).
+        let mut claims = Vec::new();
         for (address, grid) in shown {
             let viewer = self.viewers.get_mut(&address).expect("attached above");
             viewer.sized = true;
@@ -2725,6 +2767,7 @@ impl State {
                     // The terminal first, so it's at the new grid before any output for it.
                     let before = viewer.vt;
                     viewer.take(grid, cell);
+                    claims.extend(self.model.claim(&address));
                     self.link.send(
                         &address,
                         Out::Resize {
@@ -2743,6 +2786,9 @@ impl State {
                 }
             }
         }
+        for claim in claims {
+            self.carry_out(claim);
+        }
         if let Some(address) = self.in_use.clone()
             && let Some(viewer) = self.viewers.get_mut(&address)
             && !viewer.focus_sent
@@ -2750,8 +2796,19 @@ impl State {
         {
             self.link.send(&address, Out::Focus(true));
             viewer.focus_sent = true;
+            self.own(&address);
         }
         false
+    }
+
+    /// This window takes `address`'s size: RESIZE, typing or FOCUS(1) goes out on its stream.
+    /// When the terminal's `herdr.owner` names another window, or none, it's labelled with this
+    /// one's ([`model::Model::claim`]), so links its program opens go to this window's device
+    /// (`docs/cli.md` "Opening a link where you are"). Input never waits on the label.
+    fn own(&mut self, address: &str) {
+        if let Some(claim) = self.model.claim(address) {
+            self.carry_out(claim);
+        }
     }
 
     /// Puts each drawn grid's rows where the pane's own grid has them: the pixels the pane's
@@ -3007,6 +3064,7 @@ impl State {
                 viewer.told_grid = Some(grid);
             }
         }
+        self.own(address);
         self.link.send(address, Out::Input(bytes));
         if let Some(viewer) = self.viewers.get_mut(address) {
             latency::mark(latency::Stage::Sent, viewer.terminal.id());
@@ -3282,6 +3340,25 @@ impl State {
         {
             viewer.told_grid = None;
         }
+    }
+
+    /// The pointer moved over `address`'s pane on the desktop, in the window in front: when
+    /// another viewer moved its grid, or another window holds it (`herdr.owner`; the phone, say),
+    /// RESIZE again ([`State::fit`]), so moving the mouse over the window takes the terminal
+    /// back, and names this window its owner. True when it does.
+    fn take_back(&mut self, address: &str) -> bool {
+        let elsewhere = self.model.owned_elsewhere(address);
+        let Some(viewer) = self.viewers.get_mut(address) else {
+            return false;
+        };
+        let take = self.window_active
+            && viewer.sized
+            && viewer.told_grid.is_some()
+            && (viewer.moved || elsewhere);
+        if take {
+            viewer.told_grid = None;
+        }
+        take
     }
 
     /// A key pressed in pane `pane`: it goes to its terminal. False for keys it leaves (chords
@@ -3931,6 +4008,9 @@ impl State {
             self.hover_link(&was, None);
         }
         self.pointer = Some((address.clone(), p.x, p.y));
+        if self.ios.is_none() && self.take_back(&address) {
+            self.pump(tx.clock());
+        }
         // With Cmd held the link under the pointer is underlined, until Cmd or the pointer goes.
         if mods.cmd || self.viewers.get(&address).is_some_and(|v| v.hovering_link) {
             self.hover_link(&address, mods.cmd.then_some((p.x, p.y)));

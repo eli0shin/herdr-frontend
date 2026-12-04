@@ -27,10 +27,17 @@ What Horde does (`crates/app/src/state.rs`):
 | The pane stops being in use (another pane, the window to the background) | FOCUS(0). |
 | A pane stops being shown, or the window goes to the background | Nothing. It doesn't take the size again until it is shown in the front window again. |
 | A click in the pane in use after another viewer moved its grid | RESIZE, which takes the size back. Herdr app does the same on a mouse-down. |
+| On the desktop, the pointer moving over a shown pane, the window in front, after another viewer moved its grid or another Horde window labelled the terminal `herdr.owner` (the phone, say) | RESIZE, which takes the size back: moving the mouse over the window takes the terminal back from the phone (`State::take_back`). |
 | Typing in the pane in use | DATA. The core applies the grid told last. |
 | The wheel over any pane whose program hears it (wheel buttons while it tracks the mouse, arrows on the alternate screen), in use or not, the window in front or not | DATA, as typing. A pane shown in the front window told its grid already; in a window in the background, the row below. Scrolling a pane's scrollback sends nothing. |
 | DATA from a pane that isn't shown in the front window (a drop or paste into a window in the background, a file landing after `terminal.put`) | RESIZE first, with its pane's grid, or with the core's grid when no shown pane draws it. That way the core never applies a stale grid. |
 | The terminal engine answers the program's query | AUTOMATIC_INPUT when the stream confirmed it (`hello.features` and the attach reply). If the stream didn't, only a pane shown in the front window answers, as DATA, and only while no other viewer has moved its grid. Every other reply is dropped, because as DATA it would take the size. |
+
+Whenever Horde sends RESIZE, DATA or FOCUS(1), the terminal's size is this window's, and the
+window labels it `herdr.owner` with its id when the label names another window or none, so links
+a program opens go to the device that holds its pane
+([`cli.md`](cli.md#opening-a-link-where-you-are)). Input never waits on that label. Herdr app
+ignores it.
 
 Every terminal is drawn at the core's grid, which the record's `cols` × `rows` keep current from
 `size` events. The pane's own grid isn't used. When another viewer holds the size, a pane bigger
@@ -42,7 +49,8 @@ the divider. When the top panes' leftover is close to a whole row, the tab bar l
 padding for it (`crates/app/src/view/top_bar.rs`), so the grid told to the core is that row
 taller. Horde takes the size only for panes it shows while its window is in front,
 and takes it back from another viewer only on real use (focusing the pane, a click, typing, the
-wheel going to its program) or when the pane's grid changes. DATA from a pane in a window in the
+wheel going to its program, the mouse moving over it on the desktop) or when the pane's grid
+changes. DATA from a pane in a window in the
 background (a drop, a paste, the wheel) takes it too, after telling the core its pane's grid.
 
 The one exception is a grid that Horde itself makes the core apply: RESIZE, or DATA that
@@ -74,7 +82,7 @@ Choices made on purpose:
   refits hidden tabs about a second after its window settles, and reattaches without `resumed`
   after a core restart (`herdr-core-protocol.md` §4, items 1-3). Horde follows those
   sizes without fighting them, and takes the size back on its next real use: focusing the pane,
-  a click, typing, or the wheel going to its program.
+  a click, typing, the wheel going to its program, or the mouse moving over it on the desktop.
 
 ## Two viewers and in-band size reports
 

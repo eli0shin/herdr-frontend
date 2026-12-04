@@ -25,6 +25,7 @@ mod copy_mode;
 mod glyph_placement;
 mod harness_probes;
 mod hello_window;
+mod horde_open;
 mod input;
 mod install_script;
 mod install_script_linux;

@@ -37,6 +37,7 @@ use crate::folders::{self, NewSpace};
 use crate::geometry::{self, Geometry, Rect};
 use crate::keys::{Chord, Context, Key, Keymap, Lookup, Mods, Press};
 use crate::mode::{self, Mode};
+use crate::owner::Owner;
 use crate::view::{Before, SeenRecord, View};
 use crate::which_key::{self, WhichKey};
 use crate::world::{SpaceExt, World, tab_name};
@@ -284,6 +285,9 @@ pub(crate) enum Pending {
     },
     /// A `herdr.seen` write; one that fails is tried again after the core's next news.
     Seen(SeenWrite),
+    /// The `herdr.owner` write naming this window when it took the terminal's size
+    /// ([`Model::claim`]).
+    Owner(String),
     /// A Cmd-clicked path being looked up on its pane's machine ([`crate::links`]).
     Link {
         pane: String,
@@ -352,6 +356,9 @@ pub struct Model {
     pub(crate) local_name: Option<String>,
     /// Each live terminal's last [`NAVIGATOR_LABEL`], so a request is acted on once.
     pub(crate) navigator: BTreeMap<String, Option<String>>,
+    /// This window's id, its `herdr.owner` writes and the link requests it has seen
+    /// ([`crate::owner`]).
+    pub(crate) owner: Owner,
     next_token: u64,
     pub(crate) pending: BTreeMap<Token, Pending>,
     /// Terminals with an adoption or closed-pane lookup under way.
@@ -438,6 +445,7 @@ impl Model {
             shell: "/bin/sh".into(),
             local_name: None,
             navigator: BTreeMap::new(),
+            owner: Owner::default(),
             next_token: 0,
             pending: BTreeMap::new(),
             busy: BTreeSet::new(),
@@ -1067,6 +1075,7 @@ impl Model {
             Event::Lost => {
                 self.connected = false;
                 self.listed = false;
+                self.owners_lost();
                 self.drop_answers(fx);
             }
             Event::Terminals(update) => self.terminals(update, fx),
@@ -1167,6 +1176,13 @@ impl Model {
     }
 
     fn terminals(&mut self, update: TerminalUpdate, fx: &mut Effects) {
+        let heard: Vec<String> = update
+            .terminals
+            .iter()
+            .map(|t| t.address.clone())
+            .chain(update.removed.iter().cloned())
+            .collect();
+        self.owners_heard(&heard, update.resynced);
         if update.resynced {
             self.world.replace_terminals(update.terminals);
             self.not_closed.clear();
@@ -1192,6 +1208,7 @@ impl Model {
         self.seen_failed.clear();
         self.scan = true;
         self.navigator_requests(update.resynced);
+        self.open_requests(update.resynced, fx);
 
         // Attention: statuses and turns, what is on screen, and the alerts they raise.
         let visible: BTreeSet<String> = if self.window_active {
@@ -1415,6 +1432,7 @@ impl Model {
                 }
             }
             Pending::Keep(keep) => self.kept(keep, result, fx),
+            Pending::Owner(address) => self.claimed(token, &address, result.is_ok()),
             // Exec calls answer with `Event::Executed`.
             Pending::Navigate { .. }
             | Pending::Folders { .. }
@@ -1465,6 +1483,7 @@ impl Model {
             | Pending::Park { .. }
             | Pending::Seen(_)
             | Pending::Keep(_)
+            | Pending::Owner(_)
             | Pending::LaunchFailed { .. } => {}
         }
     }

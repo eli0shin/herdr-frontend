@@ -81,6 +81,40 @@ restart neither renames nor focuses. Herdr app ignores these labels: it places t
 and a Horde window seeing it land names it. Code: `Model::landed`, `Model::close_to` and
 `Model::focus_requests` (`crates/model/src/model.rs`), `herdr_shared::labels`.
 
+### Opening a link where you are
+
+A program that opens links itself (Neovim's `gx`, anything that honors `$BROWSER`) runs
+`horde-open <url>` instead of `open` or `xdg-open`. The link opens on the device whose Horde
+window owns the program's pane: the Mac, the Linux desktop, the iPad or the iPhone, wherever the
+program runs. Herdr app ignores these labels.
+
+| Label | Who writes it | What it does |
+| --- | --- | --- |
+| `herdr.owner=<window id>` | Each Horde window, on taking the terminal's size | Names the window that holds the terminal's size: the one that last sent it RESIZE, typing or FOCUS(1) (focusing the pane, a click, typing, the window coming to the front, a grid change, and on the desktop the mouse moving over the pane; [`interop.md`](interop.md)). A window writes it only when it names another window, or none. Input never waits on that write: it goes out as it always did. |
+| `herdr.open_url=<nonce> <url>` | `horde-open` | The window `herdr.owner` names opens the URL on its device, as Cmd-click does. No other window acts. The nonce makes the same link asked for again a change; a window acts only when the label changes, never on one it first sees when it connects. A path or `file:` URI gets no answer: it names a file on the terminal's machine. Nor does a link the system's opener refuses (only `http:`, `https:` and `mailto:` open) or fails to open; the window shows "Can't open the link". |
+| `herdr.opened=<nonce>` | The owner window | Its answer, once the system took the link with that nonce (`Tx::open_url_then`). On the desktop that's when the opener said it opened the link. On iOS it's when Rune handed the link to the host: the embedded host doesn't open links natively, so Rune queues the link and reports success, and the host opens it with `UIApplication openURL` on its next frame. iOS never reports whether that worked. |
+
+A window id is the device's name and 16 random hex digits (`mac-3f9a…`, `iphone-…`), made when
+the window opens (`crate::owner`), and kept for its life, across reconnects. The iOS app's
+window keeps its id through the background and back, and opens nothing while it's away.
+
+`horde-open` is a POSIX shell script, `assets/bin/horde-open`, for Eli's dotfiles to install
+on every machine programs run on (Horde itself isn't installed on a server):
+
+- Inside a herdr-core terminal (`$HC_TERMINAL_ID` set) that a Horde window owns, it runs
+  `hc label $HC_TERMINAL_ID herdr.open_url="<nonce> <url>"`, then reads `hc get` until
+  `herdr.opened` is its nonce. That's exit 0. After `$HORDE_OPEN_WAIT` seconds (2) with no
+  answer, it prints `horde-open: no Horde window opened it: <url>` to stderr and exits 1: the
+  owner window is closed, or an iPhone in the background. It never guesses another device.
+- Outside a herdr-core terminal, in one no Horde window has owned (no `herdr.owner`: a plain
+  `hc run`, Herdr app, Ghostty with `hc attach`), and for a path or `file:` URI, it runs the
+  machine's own opener: `open` on macOS, else `xdg-open`.
+- Usage errors exit 2.
+
+Code: `Model::claim` and `Model::open_requests` (`crates/model/src/owner.rs`), `State::own`
+and `State::take_back` (`crates/app/src/state.rs`). Tests: `crates/model/tests/suite/owner.rs`,
+`crates/app/tests/suite/open_links.rs` (the script against an isolated core and two windows).
+
 ### What each tool calls
 
 Every call below is in `crates/app/tests/suite/tool_calls.rs`, made the way the tool makes it.

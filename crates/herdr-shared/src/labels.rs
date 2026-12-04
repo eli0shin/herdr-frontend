@@ -33,6 +33,16 @@ pub const CLOSE_TO: &str = "herdr.close_to";
 /// On a terminal placed in a new tab: the tab's name, written to the layout once when it lands
 /// unnamed, as a rename would. Herdr app ignores it.
 pub const TAB_NAME: &str = "herdr.tab_name";
+/// The id of the Horde window that holds the terminal's size: the one that last sent it RESIZE,
+/// typing or FOCUS(1). Each window writes it when it takes the size and the label names another.
+/// Herdr app ignores it.
+pub const OWNER: &str = "herdr.owner";
+/// `<nonce> <url>`: a program asks for `url` to open on the device of the window
+/// [`OWNER`] names (`horde-open`). The nonce makes a repeated request a change. Herdr app
+/// ignores it.
+pub const OPEN_URL: &str = "herdr.open_url";
+/// The nonce of the [`OPEN_URL`] request the owner window opened: its answer.
+pub const OPENED: &str = "herdr.opened";
 /// `1`: pinned; pinned agents sort first. Unpin by writing it empty.
 pub const PINNED: &str = "herdr.pinned";
 /// `program`: right-clicks go to the program instead of the pane menu.
@@ -89,6 +99,22 @@ pub fn close_to(labels: &Labels) -> Option<&str> {
         .get(CLOSE_TO)
         .map(String::as_str)
         .filter(|s| !s.is_empty())
+}
+
+/// `herdr.owner`, when non-empty.
+pub fn owner(labels: &Labels) -> Option<&str> {
+    labels
+        .get(OWNER)
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+/// `herdr.open_url`'s nonce and URL, when both are there: the nonce is everything before the
+/// first space (URLs never hold a raw one).
+pub fn open_url(labels: &Labels) -> Option<(&str, &str)> {
+    let (nonce, url) = labels.get(OPEN_URL)?.split_once(' ')?;
+    let url = url.trim();
+    (!nonce.is_empty() && !url.is_empty()).then_some((nonce, url))
 }
 
 /// `herdr.tab_name`, trimmed, when that leaves something.
@@ -289,6 +315,17 @@ mod tests {
         assert_eq!(close_to(&l), None);
         l.insert(CLOSE_TO.into(), "t8".into());
         assert_eq!(close_to(&l), Some("t8"));
+        assert_eq!((owner(&l), open_url(&l)), (None, None));
+        l.insert(OWNER.into(), "".into());
+        assert_eq!(owner(&l), None);
+        l.insert(OWNER.into(), "mac-1a2b".into());
+        assert_eq!(owner(&l), Some("mac-1a2b"));
+        for bad in ["", "n1", "n1 ", " https://x.dev", "n1  "] {
+            l.insert(OPEN_URL.into(), bad.into());
+            assert_eq!(open_url(&l), None, "{bad:?}");
+        }
+        l.insert(OPEN_URL.into(), "n1 https://x.dev/a#b?c=d".into());
+        assert_eq!(open_url(&l), Some(("n1", "https://x.dev/a#b?c=d")));
     }
 
     #[test]
