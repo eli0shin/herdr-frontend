@@ -20,6 +20,13 @@ pub use herdr_proto::terminal_set::SEEN_LABEL as SEEN;
 pub const SPACE: &str = "herdr.space";
 /// Its tab in that space. Without it, adoption makes a new tab.
 pub const TAB: &str = "herdr.tab";
+/// On a terminal placed in a new tab: a terminal id on its machine. A screen whose shown tab holds
+/// that terminal when the new tab lands focuses the new tab; any other screen leaves focus alone.
+/// Herdr app ignores it.
+pub const FOCUS_FROM: &str = "herdr.focus_from";
+/// On a terminal placed in a new tab: the tab's name, written to the layout once when it lands
+/// unnamed, as a rename would. Herdr app ignores it.
+pub const TAB_NAME: &str = "herdr.tab_name";
 /// `1`: pinned; pinned agents sort first. Unpin by writing it empty.
 pub const PINNED: &str = "herdr.pinned";
 /// `program`: right-clicks go to the program instead of the pane menu.
@@ -59,6 +66,22 @@ pub fn tab(labels: &Labels) -> Option<&str> {
     labels
         .get(TAB)
         .map(String::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+/// `herdr.focus_from`, when non-empty.
+pub fn focus_from(labels: &Labels) -> Option<&str> {
+    labels
+        .get(FOCUS_FROM)
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+/// `herdr.tab_name`, trimmed, when that leaves something.
+pub fn tab_name(labels: &Labels) -> Option<&str> {
+    labels
+        .get(TAB_NAME)
+        .map(|s| s.trim())
         .filter(|s| !s.is_empty())
 }
 
@@ -236,6 +259,13 @@ mod tests {
         l.insert(SPACE.into(), "sp1".into());
         l.insert(TAB.into(), "tb1".into());
         assert_eq!((space(&l), tab(&l)), (Some("sp1"), Some("tb1")));
+        assert_eq!((focus_from(&l), tab_name(&l)), (None, None));
+        l.insert(FOCUS_FROM.into(), "".into());
+        l.insert(TAB_NAME.into(), "  ".into());
+        assert_eq!((focus_from(&l), tab_name(&l)), (None, None));
+        l.insert(FOCUS_FROM.into(), "t7".into());
+        l.insert(TAB_NAME.into(), " Diff ".into());
+        assert_eq!((focus_from(&l), tab_name(&l)), (Some("t7"), Some("Diff")));
     }
 
     #[test]

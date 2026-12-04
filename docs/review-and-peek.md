@@ -29,27 +29,36 @@ review TUI (`review`) as a view of the window.
 
 ### The tabs review opens
 
-Review opens its Diff and Review tabs with `hc run` labeled `herdr.space` and a new `herdr.tab`
-(`docs/cli.md`, "What each tool calls"). The window places the terminal in a new tab after the
-selected one. Closing one of these tabs while it is shown goes back to the Review Queue, however
-it closes:
+Review opens its Diff and Review tabs with one `hc run`, labeled with its space, a new
+`herdr.tab`, the tab's name (`herdr.tab_name`) and `herdr.focus_from=$HC_TERMINAL_ID`, the
+Review Queue's terminal (`docs/cli.md`, "Opening a tab"). The tab goes after the selected one,
+named.
 
-- **Its program quits** (`:qa` in Neovim, the review command ending). Review's own cleanup runs
-  `horde do agent.focus` on the queue first, and the tab then leaves in the background.
-- **It's closed from the window** (`cmd-w`, the close-pane key, `do pane.close`). Ending the
-  terminal sends SIGHUP to the whole tab program, review's cleanup included, so the cleanup never
-  runs. The window goes back to the queue itself.
+- **Focus follows the window, not the machine.** A window focuses the new tab only if, when it
+  lands, its shown tab is the one holding the Review Queue. Another window, on another tab or on
+  a machine you're away from, places the tab and stays where it is. This holds whichever window
+  or Herdr app placed the tab, on the desktop and on iOS.
+- **Closing goes back to the queue**, however it closes:
+  - **Its program quits** (`:qa` in Neovim, the review command ending). The tab leaves, and the
+    window goes back to the queue.
+  - **It's closed from the window** (`cmd-w`, the close-pane key, `do pane.close`). Ending the
+    terminal sends SIGHUP to the whole tab program, and the window goes back to the queue.
+
+Review releases from before these labels find their space with `ls`, then name and focus the tab
+with `do tab.rename` and `do agent.focus`, and their tab's program focuses the queue before it
+exits. Those calls still work, on the window of review's own machine only.
 
 The window doesn't know these tabs are review's. Any tab a program opens works this way:
 
 - When this screen places a labeled terminal in a new tab of the shown space, it remembers the
   tab shown then as the new tab's opener (`TabView::opener`, saved with the view, so it
-  survives a restart).
+  survives a restart). So does a window that focuses the new tab because its shown tab holds
+  the terminal `herdr.focus_from` names, whoever placed it.
 - Closing the new tab while it is shown goes back to its opener, ahead of the other close rules
   (the nearest tab to the left, the next agent). The opener can be hidden: the review's tab is.
   The review command is often an agent (Pi), and its tab still goes back to the queue.
 - With the opener closed or settled, the usual rules apply. So do they for a tab placed in a
-  space that wasn't shown, or one another screen placed.
+  space that wasn't shown, or one another screen placed without focusing it here.
 
 ## The peek
 
