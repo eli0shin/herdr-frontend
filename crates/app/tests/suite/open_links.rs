@@ -132,6 +132,26 @@ fn a_plain_click_on_a_link_on_another_machine_opens_it_here_and_the_program_hear
     frames(&mut rt, 2);
 }
 
+/// A link this computer's opener doesn't open (`ssh:`) stays the program's: it hears the click,
+/// and nothing opens here.
+#[test]
+fn a_plain_click_on_an_ssh_link_on_another_machine_reaches_the_program() {
+    let (mut rt, fake) = runtime(THERE);
+    fake.output(
+        THERE,
+        b"\x1bc\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b]8;;ssh://eli@devbox\x1b\\devbox\x1b]8;;\x1b\\",
+    );
+    frames(&mut rt, 3);
+    rt.state.settle();
+    frames(&mut rt, 2);
+    focus(&mut rt, THERE);
+    let from = fake.sent_to(THERE).len();
+    let at = cell(&rt, THERE, 2, 0);
+    click(&mut rt, at);
+    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(typed(&fake, THERE, from), "\x1b[<0;3;1M\x1b[<0;3;1m");
+}
+
 /// The second click of a double-click opens it no second time; on a link to a file, the program
 /// hears both, its double-click.
 #[test]

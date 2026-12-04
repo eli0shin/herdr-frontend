@@ -217,3 +217,19 @@ fn urls_are_links_with_a_scheme_other_than_file() {
     assert!(!links::is_url("src/main.rs:12"));
     assert!(!links::is_url("~/x"));
 }
+
+#[test]
+fn the_device_opens_web_and_mail_links_only() {
+    assert!(links::device_opens("https://example.com"));
+    assert!(links::device_opens("HTTP://example.com"));
+    assert!(links::device_opens("mailto:me@example.com"));
+    for other in [
+        "ssh://devbox",
+        "git://x/y",
+        "tel:123",
+        "file:///etc/hosts",
+        "src/main.rs",
+    ] {
+        assert!(!links::device_opens(other), "{other}");
+    }
+}

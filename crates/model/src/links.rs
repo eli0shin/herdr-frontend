@@ -103,6 +103,17 @@ pub fn is_url(link: &str) -> bool {
     has_scheme(link) && !is_file_uri(link)
 }
 
+/// Whether the device's opener opens `link`: an `http:`, `https:` or `mailto:` URL, the
+/// schemes Rune's `Tx::open_url` takes (it refuses others with a toast). Only these are taken
+/// from the program on a plain click or a tap; any other link stays the program's.
+pub fn device_opens(link: &str) -> bool {
+    link.split_once(':').is_some_and(|(scheme, _)| {
+        ["http", "https", "mailto"]
+            .iter()
+            .any(|s| scheme.eq_ignore_ascii_case(s))
+    })
+}
+
 /// Whether `link` is a `file:` URI (Pi's OSC 8 links to files).
 fn is_file_uri(link: &str) -> bool {
     link.get(..5)

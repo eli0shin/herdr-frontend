@@ -142,14 +142,17 @@ desktop. The tab shown scrolls into view in the frame it shows.
   message groups open on a tap). The app keeps only long presses (the touch selection), drags
   (scrolling) and taps on links for itself.
 - **A tap on a link opens it on the iPhone or iPad**, never on the machine the terminal runs on
-  (`docs/research/open-links-where-clicked.md`). On an OSC 8 link to a URL (Pi's links) the
-  program never hears the tap, whatever it does with the mouse, so Pi can't open it on the Mac.
+  (`docs/research/open-links-where-clicked.md`). The URLs it takes are the ones the device
+  opens: `http:`, `https:` and `mailto:` (`links::device_opens`). On an OSC 8 link to one (Pi's
+  links) the program never hears the tap, whatever it does with the mouse, so Pi can't open it
+  on the Mac.
   On a URL in the text, the same, but only when the program leaves the mouse: in Pi or Neovim a
   tap on plain text stays the program's click. The keyboard stays as it was, and the second tap
-  of a double tap opens nothing more. Paths and `file:` links name files on the machine, so a
-  tap there is a tap as anywhere else: the keyboard comes up once the terminal's worker says the
-  link isn't a URL (`Output::NoLink`). A long press on a link selects, as anywhere, which is how
-  to reach the text under it.
+  of a double tap opens nothing more. Paths and `file:` links name files on the machine, and the
+  device opens no other scheme (`ssh:`, `tel:`), so a tap there is a tap as anywhere else: the
+  keyboard comes up once the terminal's worker says the link isn't one it takes
+  (`Output::NoLink`). A long press on a link selects, as anywhere, which is how to reach the
+  text under it.
 - **Opening a link** goes through Rune's `Tx::open_url`, which queues it for the host off
   Rune's own windows: the host takes the queue every frame (`Runtime::take_url_requests`) and
   opens each with `UIApplication openURL:options:completionHandler:`. So Cmd-click from an iPad's

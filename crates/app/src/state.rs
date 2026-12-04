@@ -365,28 +365,30 @@ impl Viewer {
         cell.hyperlink.then_some((col, row))
     }
 
-    /// Whether the text at the pixel `(x, y)` from the grid's corner reads as a URL (not a path,
-    /// nor a `file:` URI).
+    /// Whether the text at the pixel `(x, y)` from the grid's corner reads as a URL this
+    /// device's opener opens ([`model::links::device_opens`]).
     fn url_text_at(&self, x: f32, y: f32) -> bool {
         let (Some(s), Some((col, row))) = (self.shown(), self.cell_at(x, y)) else {
             return false;
         };
         s.found_link(col, row)
-            .is_some_and(|link| model::links::is_url(&link.target))
+            .is_some_and(|link| model::links::device_opens(&link.target))
     }
 }
 
 /// What a plain click on a terminal on another machine, or a tap, opens on this device in a
-/// program tracking the mouse: an OSC 8 hyperlink to a URL. The program marked it a link, so
-/// Horde opens it here rather than let the program open it on its own machine.
+/// program tracking the mouse: an OSC 8 hyperlink to a URL this device's opener opens
+/// ([`model::links::device_opens`]). The program marked it a link, so Horde opens it here
+/// rather than let the program open it on its own machine. Any other (`file:`, `ssh:`) stays
+/// the program's.
 pub(crate) fn hyperlinked_url(link: &terminal::Link) -> bool {
-    link.hyperlink && model::links::is_url(&link.target)
+    link.hyperlink && model::links::device_opens(&link.target)
 }
 
-/// What a tap opens on this device in a program that leaves the mouse: any URL, marked with
-/// OSC 8 or found in the text.
+/// What a tap opens on this device in a program that leaves the mouse: any URL this device's
+/// opener opens, marked with OSC 8 or found in the text.
 pub(crate) fn any_url(link: &terminal::Link) -> bool {
-    model::links::is_url(&link.target)
+    model::links::device_opens(&link.target)
 }
 
 /// What a mouse button held over a terminal is doing.

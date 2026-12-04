@@ -670,9 +670,11 @@ Ghostty does. Install the selection with `OPT_SELECTION` so the render state rep
   in a program tracking the mouse, opens it on this computer: the program would open it on its
   own machine (Pi runs `open` on a click). The window holds the press (`Gesture::Link`, found
   with the snapshot's `Cell::hyperlink`, as its URI is the worker's). Let go on the same cell,
-  it asks the worker (`Terminal::click_link`): a URL comes back as `Output::Link`, and anything
-  else (a `file:` URI names a file there) goes to the program as the click it held, which
-  clears the selection, as any click the program takes does (`Output::NoLink`). The second click
+  it asks the worker (`Terminal::click_link`): an `http:`, `https:` or `mailto:` URL, the ones
+  Rune's opener opens (`links::device_opens`), comes back as `Output::Link`, and anything else
+  (a `file:` URI names a file there; an `ssh:` link has no opener here) goes to the program as
+  the click it held, which clears the selection, as any click the program takes does
+  (`Output::NoLink`). The second click
   of a double-click on a URL opens nothing more. Moved off the cell, the program hears the held
   press and the drag. A terminal on this computer keeps
   Ghostty's way: the program hears plain clicks. A tap in the iOS app works the same way, for
