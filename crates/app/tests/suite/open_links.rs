@@ -52,7 +52,8 @@ fn runtime(address: &str) -> (Runtime<State>, Fake) {
     (rt, fake)
 }
 
-/// Where cell `(col, row)` of `address`'s grid is in the window, a little inside its left half.
+/// Where cell `(col, row)` of `address`'s grid is in the window: its middle, which every
+/// platform's cell size rounds into that cell.
 fn cell(rt: &Runtime<State>, address: &str, col: u16, row: u16) -> (f32, f32) {
     let pane = rt
         .state
@@ -68,8 +69,8 @@ fn cell(rt: &Runtime<State>, address: &str, col: u16, row: u16) -> (f32, f32) {
         .unwrap_or_else(|| panic!("{address}'s grid"));
     let (w, h) = rt.state.face(2.0).cell_pt();
     (
-        grid.rect[0] + f32::from(col) * w + 1.0,
-        grid.rect[1] + f32::from(row) * h + h / 2.0,
+        grid.rect[0] + (f32::from(col) + 0.5) * w,
+        grid.rect[1] + (f32::from(row) + 0.5) * h,
     )
 }
 
@@ -179,7 +180,7 @@ fn a_press_on_a_link_that_moves_off_it_is_the_programs_drag() {
     rt.state.settle();
     assert_eq!(typed(&fake, THERE, from), "", "the press is held");
     // Within the cell, it's still held.
-    rt.pointer_move(x + 2.0, y);
+    rt.pointer_move(x + 1.0, y);
     frames(&mut rt, 2);
     rt.state.settle();
     assert_eq!(typed(&fake, THERE, from), "");
