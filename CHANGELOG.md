@@ -1,5 +1,13 @@
 # herdr-frontend
 
+## 0.7.0
+
+### Minor Changes
+
+- [#192](https://github.com/eli0shin/horde/pull/192) [`f6fd80b`](https://github.com/eli0shin/horde/commit/f6fd80ba163d783ee63b4ae66221bca069506fdb) Thanks [@eli0shin](https://github.com/eli0shin)! - Two more labels move a window for a program, so repos no longer calls `horde`. `herdr.focus_from=<terminal id>#<nonce>` set on a terminal that's already in a pane focuses that pane, its tab and its space, in a window whose shown tab holds the named terminal; a fresh nonce asks again. `herdr.close_to=<terminal id>` on a terminal in the shown tab sends the window to the named terminal when that tab closes or its space is removed, ahead of the usual close rules. `herdr.focus_from` on the shell of a new space shows the new space the same way. Only a window on the caller's terminal moves, on the desktop and on iPhone and iPad; windows elsewhere stay put.
+
+- [#189](https://github.com/eli0shin/horde/pull/189) [`2035430`](https://github.com/eli0shin/horde/commit/203543067a2eb23509c85b7e4740eb87fdd71130) Thanks [@eli0shin](https://github.com/eli0shin)! - Review on another machine. On the review, `ctrl-g /` opens a "Review on" dropdown, drawn like the machine filter: This computer, then each machine the core has, with its status dot. Pick one with ↑/↓ or J/K and Enter, or a click, and the window shows that machine's review, starting one there if none runs (in the space you last showed on that machine, else its first space, else a new space in its home folder). `cmd-r` now opens the review of the machine you reviewed last instead of the shown space's machine, and remembers it across a restart. Off the review, `ctrl-g /` is still the machine filter.
+
 ## 0.6.0
 
 ### Minor Changes
