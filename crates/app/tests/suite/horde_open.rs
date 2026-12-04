@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+use herdr_client::Transport;
 use herdr_frontend::fixtures::{demo_core, pane, split, tab};
 use herdr_frontend::link::{Fake, Out};
 use herdr_frontend::{SIZE, State, app};
@@ -224,10 +225,28 @@ fn horde_open(windows: &mut [&mut Window], url: &str, setup: impl FnOnce(&mut Co
     child.finish()
 }
 
-/// `horde-open` run from inside `terminal` on `core`.
+/// `horde-open` run from inside `terminal` on `core`, with `core`'s `hc` first on `PATH` under
+/// that name: the test's `hc` may be called something else (CI's is `herdr-core`).
 fn inside<'c>(core: &'c IsolatedCore, terminal: &'c str) -> impl FnOnce(&mut Command) + 'c {
     move |command| {
+        let Transport::Hc(hc) = core.transport() else {
+            panic!("an isolated core is reached through hc");
+        };
+        let bin = core.folder().join("bin");
+        let link = bin.join("hc");
+        if !link.exists() {
+            std::fs::create_dir_all(&bin).unwrap();
+            std::os::unix::fs::symlink(hc.program(), &link).unwrap();
+        }
         core.isolate(command).env("HC_TERMINAL_ID", terminal);
+        let path = command
+            .get_envs()
+            .find(|(k, _)| *k == "PATH")
+            .and_then(|(_, v)| v.map(ToOwned::to_owned))
+            .unwrap_or_default();
+        let mut dirs = vec![bin];
+        dirs.extend(std::env::split_paths(&path));
+        command.env("PATH", std::env::join_paths(dirs).unwrap());
     }
 }
 
