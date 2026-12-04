@@ -279,8 +279,8 @@ impl Model {
     }
 
     /// `tab.new`: a tab after the selected one of `space` (else the shown space), in the focused
-    /// terminal's folder, or the space's own when it isn't the shown one. With no space, a new
-    /// space on this machine.
+    /// terminal's folder, or the space's own when it isn't the shown one (with none, home here or
+    /// its core's default on another machine). With no space, a new space on this machine.
     fn new_tab(&mut self, space: Option<&str>, fx: &mut Effects) {
         self.new_tab_running(space, "", Vec::new(), fx);
     }
@@ -300,8 +300,16 @@ impl Model {
             Some(id) => self.world.space(id),
             None => self.active_space(),
         };
+        // A space that isn't shown: its own folder, else its machine's default (home here, the
+        // core's default on another machine), never a folder from the shown space's machine.
         let folder = match space {
-            Some(s) if Some(&s.id) != shown.as_ref() && !s.folder.is_empty() => s.folder.clone(),
+            Some(s) if Some(&s.id) != shown.as_ref() => {
+                match (s.folder.is_empty(), machine_of(&s.id)) {
+                    (false, _) => s.folder.clone(),
+                    (true, Some(_)) => String::new(),
+                    (true, None) => self.home.clone(),
+                }
+            }
             _ => self.new_folder(),
         };
         let Some(space) = space else {

@@ -28,7 +28,8 @@ review TUI (`review`) as a view of the window.
   3. else that machine's first space;
   4. else a new space in the machine's home folder (on another machine, its core's default).
 
-  In a space that isn't shown, the tab starts in the space's folder. It runs
+  In a space that isn't shown, the tab starts in the space's folder; with none, in the
+  machine's home folder (on another machine, its core's default). It runs
   `/bin/sh -c 'hc label "$HC_TERMINAL_ID" dotfiles.review=1 >/dev/null 2>&1; review; hc kill "$HC_TERMINAL_ID"'`:
   the terminal labels itself, and it ends when `review` quits. The next press then starts a
   fresh one, and no shell is left behind. As Herdr app's `tab.new` does with any program, the

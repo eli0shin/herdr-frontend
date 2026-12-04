@@ -449,3 +449,27 @@ fn cmd_r_before_the_machine_list_arrives_keeps_the_machine_last_reviewed() {
     let run = core.runs().pop().expect("a review started on devbox");
     assert_eq!(run.on.as_deref(), Some("devbox"));
 }
+
+#[test]
+fn a_review_in_another_machines_space_without_a_folder_takes_its_cores_default() {
+    let mut core = world();
+    let mut sp8 = space("sp8", vec![tab("tb8", vec![pane("p8", "t8")])]);
+    sp8["folder"] = "".into();
+    core.docs.insert(Some("devbox".into()), (doc(vec![sp8]), 1));
+    let mut m = connected_with_machines(&mut core);
+    key(&mut m, &mut core, "cmd-r", true);
+    assert_eq!(
+        m.active_space().unwrap().id,
+        "sp1",
+        "a local space is shown"
+    );
+    key(&mut m, &mut core, "ctrl-g /", true);
+    pick(&mut m, &mut core, Some("devbox"));
+    let run = core.runs().pop().expect("a review started");
+    assert_eq!(run.on.as_deref(), Some("devbox"));
+    assert_eq!(run.labels["herdr.space"], "sp8");
+    assert_eq!(
+        run.cwd, None,
+        "not this computer's folder: devbox's default"
+    );
+}
