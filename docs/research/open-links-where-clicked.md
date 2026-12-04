@@ -37,8 +37,9 @@ where that terminal was running."
 1. Pi runs fullscreen: `"tuiMode": "fullscreen"` (`~/.dotfiles/home/.pi/agent/settings.json:7`).
    Its fullscreen TUI turns on mouse reporting (`CSI ?1000h ?1002h ?1006h`,
    `pi-tui/dist/tui-alt-screen.js:16`).
-2. Pi marks links with OSC 8. Horde's terminals carry `TERM_PROGRAM=ghostty`, and Pi turns
-   hyperlinks on for Ghostty (`pi-tui/dist/terminal-image.js:72`).
+2. Pi marks links with OSC 8. Horde starts its terminals with `TERM_PROGRAM=herdr`
+   (`crates/model/src/model.rs:969`), and Pi turns hyperlinks on for herdr
+   (`pi-tui/dist/terminal-image.js:57`).
 3. A finger lifting where it landed is a tap (`crates/app/src/state/ios.rs:293`
    `finger_drag`). The tap brings up the keyboard. For a program that tracks the mouse,
    `tap_click` (`ios.rs:360`) sends a left press and release at that cell. Nothing checks for
@@ -48,8 +49,12 @@ where that terminal was running."
    click, and it called `openUrl` (`tui-alt-screen.js:1130-1136`). That's `openBrowser`
    (`pi-coding-agent/dist/utils/open-browser.js`): `spawn("open", [url])` on macOS,
    `xdg-open` elsewhere, detached and ignoring errors.
-5. Pi was running on the Mac, so the Mac's browser opened a tab. Each of the 15 taps opened
-   another one. The phone drew nothing because nothing was meant to happen there.
+5. Pi was running on the Mac, so the Mac's browser opened a tab. Each tap more than 500 ms
+   after the one before opened another one. Pi counts a tap on the same word within 500 ms as
+   a double or triple click (`DOUBLE_CLICK_INTERVAL_MS`, `tui-alt-screen.js:30`;
+   `getClickCount`, `:1037`). Those select the word or line and open nothing. So 15 tabs means
+   at least 15 taps spaced out. The phone drew nothing because nothing was meant to happen
+   there.
 
 ## How each case opens a link today
 
@@ -144,8 +149,9 @@ where that terminal was running."
 - **So the windows have to say so, through herdr-core**, as tickets 106 and 107 did for focus.
   A window labels the terminal `herdr.input_from=<its id>` when it sends input there and the
   label doesn't already name it. That's one write when the device in use changes, not one
-  per key. herdr-core orders label writes, and every window on every device sees them in its
-  events. Herdr app ignores the label.
+  per key. The window waits for that write's reply before it sends the input (below), so the
+  label always leads the input it describes. Every window on every device sees label changes
+  in its events. Herdr app ignores the label.
 - **No window on that terminal:** the label is missing when no Horde window has ever typed in
   the terminal: a plain `hc run`, Ghostty with `hc attach`, or Herdr app. The opener then uses
   the machine's own opener, as today. When the label names a window that doesn't answer
@@ -181,9 +187,16 @@ the program saying "this is a link", and Pi's are all OSC 8.
    suffix, for reading in `hc get`. The iOS app has one per scene.
 2. **A window marks its input.** Before the first DATA it sends to a terminal (keys, paste, a
    mouse report, a tap's click), the window writes `herdr.input_from=<id>`, unless the label
-   already names it. This is the same input that makes its viewer active in the core. The
-   label goes out on the same framed connection, ahead of the DATA. So by the time the program
-   reacts and runs an opener, the label names this window.
+   already names it. This is the same input that makes its viewer active in the core.
+   Writing the label first isn't enough on its own. `terminal.label` is a call on channel 0,
+   and the core runs calls concurrently (`docs/research/herdr-core-protocol.md` "Framing"). So
+   DATA sent right after it on the terminal's channel could reach the program first. The
+   window therefore holds that input, and anything typed after it, until the `terminal.label`
+   reply comes back, then sends it in order. That costs one round trip, and only on the first
+   input after the device in use changes. Every later key goes out at once, because the label
+   already names this window. If the call fails, the held input is sent anyway: typing never
+   waits on a label. So by the time the program reacts and runs an opener, the label names
+   this window.
 3. **`horde-open <url>`** (`~/.dotfiles/home/.local/bin/horde-open`, beside `herdr-share`):
    - With `$HC_TERMINAL_ID` set and the terminal labelled `herdr.input_from`, it runs
      `hc label $HC_TERMINAL_ID herdr.open_url="<nonce> <url>"`. The nonce comes first, because
@@ -208,7 +221,7 @@ the program saying "this is a link", and Pi's are all OSC 8.
 | Where | Change |
 |---|---|
 | Horde, iOS host | C: open URL requests with `UIApplication`. |
-| Horde, app (`state/ios.rs`, `state.rs`, `crates/model`) | A and B. The window id. `herdr.input_from` before input. Act on `herdr.open_url` and answer with `herdr.opened`. iOS treats its core as another machine for paths. Label constants in `crates/herdr-shared/src/labels.rs`, model tests, `docs/cli.md` (the labels), `docs/ios.md` "Touch", and a changeset. |
+| Horde, app (`state/ios.rs`, `state.rs`, `crates/model`) | A and B. The window id. `herdr.input_from` before input, holding that input until the label call replies. Act on `herdr.open_url` and answer with `herdr.opened`. iOS treats its core as another machine for paths. Label constants in `crates/herdr-shared/src/labels.rs`, model tests, `docs/cli.md` (the labels), `docs/ios.md` "Touch", and a changeset. |
 | Eli's dotfiles | `horde-open`. The `vim.ui.open` override. `BROWSER` in fish for herdr-core terminals. |
 | Pi config | Nothing. Pi keeps its fullscreen mode and its own clicks. Horde takes the clicks that would open on the wrong device. |
 | herdr-core | Nothing. |
