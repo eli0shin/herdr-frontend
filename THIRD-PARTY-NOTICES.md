@@ -31,7 +31,9 @@ Source files: ported from Herdr app at tag
 [v0.1.18](https://github.com/herdrdev/herdr-app/tree/9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c)
 (`9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c`; Herdr app paths below are at that revision) and
 modified for herdr-frontend: rewritten onto its own types and crates, split differently, and
-changed where its design differs.
+changed where its design differs. The files that hold code copied from it with few changes
+(`crates/terminal/src/links.rs`, `crates/herdr-shared/src/tree.rs`, `crates/app/src/control.rs`,
+`crates/model/src/control.rs` and `crates/herdr-client/src/transport.rs`) carry a notice saying so.
 
 | File | Ported from (Herdr app path, functions) |
 | ---- | --------------------------------------- |
