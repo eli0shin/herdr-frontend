@@ -1,15 +1,17 @@
 //! The UIKit pieces the app asks for: the clipboard (`UIPasteboard`, as Rune has no clipboard
-//! on iOS) and picking font files in Files (`UIDocumentPickerViewController`).
+//! on iOS), opening links (`UIApplication`, as Rune has no opener there) and picking font files
+//! in Files (`UIDocumentPickerViewController`).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, NSURL};
+use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_foundation::{NSArray, NSDictionary, NSObject, NSObjectProtocol, NSString, NSURL};
 use objc2_ui_kit::{
-    UIDocumentPickerDelegate, UIDocumentPickerViewController, UIPasteboard, UIView,
+    UIApplication, UIApplicationOpenExternalURLOptionsKey, UIDocumentPickerDelegate,
+    UIDocumentPickerViewController, UIPasteboard, UIView,
 };
 
 use herdr_frontend::config::fonts::files;
@@ -26,6 +28,21 @@ pub fn pasted() -> Option<String> {
     let board = UIPasteboard::generalPasteboard();
     // SAFETY: reads the general pasteboard's string on the main thread.
     unsafe { board.string() }.map(|s| s.to_string())
+}
+
+/// Opens `url` on this device, in Safari or the app that claims it (`Tx::open_url`'s links: Rune
+/// checked them, and leaves them to the host off its own windows).
+pub fn open_url(mtm: MainThreadMarker, url: &str) {
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+        eprintln!("horde: can't open {url}: not a URL");
+        return;
+    };
+    let options = NSDictionary::<UIApplicationOpenExternalURLOptionsKey, AnyObject>::new();
+    // SAFETY: no options, of the dictionary type the method takes, on the main thread.
+    unsafe {
+        UIApplication::sharedApplication(mtm)
+            .openURL_options_completionHandler(&url, &options, None);
+    }
 }
 
 thread_local! {

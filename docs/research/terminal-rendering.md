@@ -666,6 +666,19 @@ Ghostty does. Install the selection with `OPT_SELECTION` so the render state rep
   another machine. A failed lookup shows a toast. Cmd-clicking a terminal address peeks it,
   ahead of any link there, and Cmd-hover underlines it ahead of a link the same way: the window
   names the address word to the worker with the pointer (`docs/review-and-peek.md`).
+  **A plain click on a terminal on another machine** (`Model::runs_here` false) on an OSC 8 link,
+  in a program tracking the mouse, opens it on this computer: the program would open it on its
+  own machine (Pi runs `open` on a click). The window holds the press (`Gesture::Link`, found
+  with the snapshot's `Cell::hyperlink`, as its URI is the worker's). Let go on the same cell,
+  it asks the worker (`Terminal::click_link`): an `http:`, `https:` or `mailto:` URL, the ones
+  Rune's opener opens (`links::device_opens`), comes back as `Output::Link`, and anything else
+  (a `file:` URI names a file there; an `ssh:` link has no opener here) goes to the program as
+  the click it held, which clears the selection, as any click the program takes does
+  (`Output::NoLink`). The second click
+  of a double-click on a URL opens nothing more. Moved off the cell, the program hears the held
+  press and the drag. A terminal on this computer keeps
+  Ghostty's way: the program hears plain clicks. A tap in the iOS app works the same way, for
+  URLs in the text too while the program leaves the mouse (`docs/ios.md` "Touch").
 - **Select all** (`terminal.select_all`, palette only in Eli's keys) selects the scrollback and
   the screen; **copy on select** follows `copy_on_select`. The terminal right-click menu is ticket
   026's: a right-click steps `Action::TerminalMenu` unless the terminal sends right-clicks to its

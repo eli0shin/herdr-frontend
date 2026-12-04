@@ -147,6 +147,11 @@ impl Host {
 
     /// What the app asked for in the frame: true when it sent keys, which want another frame.
     fn serve(&mut self) -> bool {
+        // The links the app opened (a tap on one, Cmd-click from a hardware keyboard): Rune
+        // queues them for the host, which opens them on this device.
+        for url in self.layer.runtime_mut().take_url_requests() {
+            super::ui::open_url(MainThreadMarker::from(&*self.view), &url);
+        }
         let requests = self.layer.runtime_mut().state.take_ios_requests();
         let mut more = false;
         for request in requests {

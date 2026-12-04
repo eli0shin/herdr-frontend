@@ -464,6 +464,13 @@ impl Model {
         self.local_name = name;
     }
 
+    /// Whether terminal `address` runs on this device: on the core's own machine, and the core
+    /// on this device. In the iOS app ([`Model::set_local_name`]) nothing does: its core is
+    /// always another machine's.
+    pub fn runs_here(&self, address: &str) -> bool {
+        machine_of(address).is_none() && self.local_name.is_none()
+    }
+
     /// The core's own machine's name where machines are listed: "This computer" unless
     /// [`Model::set_local_name`] named it.
     pub fn local_name(&self) -> &str {

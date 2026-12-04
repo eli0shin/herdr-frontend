@@ -8,7 +8,7 @@ decisions from ticket 073 (`docs/research/ios.md`, `prototypes/ios/`).
 
 | Where | What |
 |---|---|
-| `crates/ios` (`herdr-frontend-ios`) | The UIKit host, in Rust with objc2: the app and scene delegates, a view whose layer is a `CAMetalLayer` that the app's Rune runtime draws into through `rune::embed::LayerHost` (as pinned), the `CADisplayLink`, touches, hardware and on-screen keys, the clipboard, the Files picker. Off iOS the binary only says it runs on iOS, so every target builds. `src/keys.rs` (UIKit keys as Rune's) is plain Rust and tested everywhere. |
+| `crates/ios` (`herdr-frontend-ios`) | The UIKit host, in Rust with objc2: the app and scene delegates, a view whose layer is a `CAMetalLayer` that the app's Rune runtime draws into through `rune::embed::LayerHost` (as pinned), the `CADisplayLink`, touches, hardware and on-screen keys, the clipboard, opening links, the Files picker. Off iOS the binary only says it runs on iOS, so every target builds. `src/keys.rs` (UIKit keys as Rune's) is plain Rust and tested everywhere. |
 | `crates/app/src/ios/` | The iOS app's state and rules, as plain Rust that every target builds and tests: the machines (`machines.rs`), the key bar's modifiers (`keybar.rs`), and what it draws until the screens are specified (`view.rs`). `State::ios` is `None` on the desktop. |
 | `crates/app/src/state/ios.rs` | What the host does to the state: connecting, the settings it writes, touch on terminals, the on-screen keyboard. |
 | `crates/herdr-client/src/ssh.rs` | `Transport::Ssh` (feature `ssh`): `hc connect` on a machine through a pure-Rust SSH client (russh). |
@@ -139,8 +139,25 @@ desktop. The tab shown scrolls into view in the frame it shows.
 
 - A tap presses (a row, a button, a pane, which it focuses). A short tap on a terminal brings
   up the keyboard, and a program tracking the mouse hears it as a left click at that cell (Pi's
-  message groups open on a tap). The app keeps only long presses (the touch selection) and drags
-  (scrolling) for itself.
+  message groups open on a tap). The app keeps only long presses (the touch selection), drags
+  (scrolling) and taps on links for itself.
+- **A tap on a link opens it on the iPhone or iPad**, never on the machine the terminal runs on
+  (`docs/research/open-links-where-clicked.md`). The URLs it takes are the ones the device
+  opens: `http:`, `https:` and `mailto:` (`links::device_opens`). On an OSC 8 link to one (Pi's
+  links) the program never hears the tap, whatever it does with the mouse, so Pi can't open it
+  on the Mac.
+  On a URL in the text, the same, but only when the program leaves the mouse: in Pi or Neovim a
+  tap on plain text stays the program's click. The keyboard stays as it was, and the second tap
+  of a double tap opens nothing more. Paths and `file:` links name files on the machine, and the
+  device opens no other scheme (`ssh:`, `tel:`), so a tap there is a tap as anywhere else: the
+  keyboard comes up once the terminal's worker says the link isn't one it takes
+  (`Output::NoLink`). A long press on a link selects, as anywhere, which is how to reach the
+  text under it.
+- **Opening a link** goes through Rune's `Tx::open_url`, which queues it for the host off
+  Rune's own windows: the host takes the queue every frame (`Runtime::take_url_requests`) and
+  opens each with `UIApplication openURL:options:completionHandler:`. So Cmd-click from an iPad's
+  keyboard and pointer opens too. The core is always another machine's here
+  (`Model::runs_here`): a path found there never goes to the device's opener.
 - **Scrolling is the desktop's**: a finger dragging on a terminal scrolls it as the trackpad does,
   pixel by pixel into its history, or the program's when it takes the wheel, and a flick coasts
   on with iOS's momentum (UIScrollView's normal deceleration, 0.998 a millisecond); a flick that
@@ -153,7 +170,9 @@ desktop. The tab shown scrolls into view in the frame it shows.
   so only the key bar's keyboard button does.
 - The iPad's pointer (trackpad or mouse) is a mouse, as on the desktop: a drag on a terminal
   selects, a right-click opens the terminal's menu, and the trackpad's two fingers and a mouse
-  wheel scroll (a pan recognizer with scroll types, as those come with no touches).
+  wheel scroll (a pan recognizer with scroll types, as those come with no touches). A plain
+  click on an OSC 8 link in a program tracking the mouse opens it on the device, as a desktop
+  does for a terminal on another machine.
 - A pinch changes the terminal font size.
 - On iOS the Agents list's machine filter and sort buttons are 44 points wide, a finger's
   target.

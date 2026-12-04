@@ -208,6 +208,9 @@ pub struct Ios {
     pub caught: Option<f32>,
     /// A flick coasting on.
     pub coast: Option<Coast>,
+    /// The terminal a tap on a link was sent to, until its worker answers: the keyboard comes
+    /// up then unless the link opened ([`crate::State::ios_tap_answered`]).
+    pub tapped_link: Option<String>,
     /// The pane a long press selected text in, with the edit menu over it.
     pub selection: Option<String>,
     /// A selection handle being dragged: which, and where its tip was when the drag began
@@ -365,6 +368,7 @@ impl Ios {
             moved_at: 0.0,
             caught: None,
             coast: None,
+            tapped_link: None,
             selection: None,
             handle: None,
             tab_touch: None,

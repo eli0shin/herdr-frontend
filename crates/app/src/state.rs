@@ -329,21 +329,66 @@ impl Viewer {
         self.shown().is_some_and(|s| s.modes.mouse_tracking)
     }
 
-    /// Whether the pixel at `(x, y)` from the grid's corner is on the link underlined while Cmd
-    /// is held.
-    fn link_at(&self, x: f32, y: f32) -> bool {
-        let Some(s) = self.shown() else {
-            return false;
-        };
+    /// The viewport cell `(col, row)` at the pixel `(x, y)` from the grid's corner, in the last
+    /// snapshot.
+    fn cell_at(&self, x: f32, y: f32) -> Option<(u16, u16)> {
+        let s = self.shown()?;
         if s.cell_width == 0 || s.cell_height == 0 || x < 0.0 || y < 0.0 {
-            return false;
+            return None;
         }
         let col = (x / s.cell_width as f32) as u16;
         let row = (y / s.cell_height as f32) as u16;
+        (col < s.cols && row < s.rows).then_some((col, row))
+    }
+
+    /// Whether the pixel at `(x, y)` from the grid's corner is on the link underlined while Cmd
+    /// is held.
+    fn link_at(&self, x: f32, y: f32) -> bool {
+        let (Some(s), Some((col, row))) = (self.shown(), self.cell_at(x, y)) else {
+            return false;
+        };
         s.link
             .iter()
             .any(|span| span.row == row && (span.start..=span.end).contains(&col))
     }
+
+    /// The cell at the pixel `(x, y)` from the grid's corner, if it's part of an OSC 8
+    /// hyperlink: the program marked a link there.
+    fn hyperlink_at(&self, x: f32, y: f32) -> Option<(u16, u16)> {
+        let (col, row) = self.cell_at(x, y)?;
+        let cell = self
+            .shown()?
+            .screen
+            .get(usize::from(row))?
+            .cells
+            .get(usize::from(col))?;
+        cell.hyperlink.then_some((col, row))
+    }
+
+    /// Whether the text at the pixel `(x, y)` from the grid's corner reads as a URL this
+    /// device's opener opens ([`model::links::device_opens`]).
+    fn url_text_at(&self, x: f32, y: f32) -> bool {
+        let (Some(s), Some((col, row))) = (self.shown(), self.cell_at(x, y)) else {
+            return false;
+        };
+        s.found_link(col, row)
+            .is_some_and(|link| model::links::device_opens(&link.target))
+    }
+}
+
+/// What a plain click on a terminal on another machine, or a tap, opens on this device in a
+/// program tracking the mouse: an OSC 8 hyperlink to a URL this device's opener opens
+/// ([`model::links::device_opens`]). The program marked it a link, so Horde opens it here
+/// rather than let the program open it on its own machine. Any other (`file:`, `ssh:`) stays
+/// the program's.
+pub(crate) fn hyperlinked_url(link: &terminal::Link) -> bool {
+    link.hyperlink && model::links::device_opens(&link.target)
+}
+
+/// What a tap opens on this device in a program that leaves the mouse: any URL this device's
+/// opener opens, marked with OSC 8 or found in the text.
+pub(crate) fn any_url(link: &terminal::Link) -> bool {
+    model::links::device_opens(&link.target)
 }
 
 /// What a mouse button held over a terminal is doing.
@@ -351,6 +396,16 @@ impl Viewer {
 enum Gesture {
     /// The program tracks the mouse: the press, motion and release are its.
     Report(MouseButton),
+    /// A plain click on an OSC 8 link, in a program tracking the mouse on a terminal on another
+    /// machine: the press, on cell `cell`, is held. Let go there, the link opens on this device
+    /// (the program hears the click if it isn't a URL); moved off it, the program hears the
+    /// press and the drag, as [`Gesture::Report`]. A `repeat` press (the second of a
+    /// double-click) opens nothing: the first opened the link.
+    Link {
+        cell: (u16, u16),
+        press: MouseEvent,
+        repeat: bool,
+    },
     /// Selecting text.
     Select,
 }
@@ -2739,6 +2794,8 @@ impl State {
         let shown: Vec<String> = self.model.visible_terminals();
         let mut changed = false;
         let mut links = Vec::new();
+        // Which terminals answered a click on a link, and whether they took it.
+        let mut tapped = Vec::new();
         let mut yanked = Vec::new();
         let mut reports_on = Vec::new();
         let mut typed_into = Vec::new();
@@ -2786,7 +2843,11 @@ impl State {
                             self.ui.copy = Some(text);
                             yanked.push(viewer.address.clone());
                         }
-                        Output::Link(link) => links.push((viewer.address.clone(), link.target)),
+                        Output::Link(link) => {
+                            tapped.push((viewer.address.clone(), true));
+                            links.push((viewer.address.clone(), link.target));
+                        }
+                        Output::NoLink => tapped.push((viewer.address.clone(), false)),
                         Output::Event(terminal::Event::SizeReportsOn) => {
                             reports_on.push(viewer.address.clone());
                         }
@@ -2874,6 +2935,9 @@ impl State {
                 viewer.reasserts = REASSERT_AFTER.iter().map(|after| now + after).collect();
                 self.wake_at(now + REASSERT_AFTER[0]);
             }
+        }
+        for (address, took) in tapped {
+            self.ios_tap_answered(&address, took);
         }
         // A Cmd-click found a link: the model decides what opens it.
         for (address, link) in links {
@@ -3700,6 +3764,17 @@ impl State {
             rectangle: mods.alt,
             ..SelectEvent::new(action, x, y)
         };
+        // A plain click on an OSC 8 link the program would hear, on another machine: the program
+        // would open it there, so the press waits to see whether it's a click on the link.
+        let plain = !(mods.cmd || mods.shift || mods.alt || mods.ctrl || mods.logo);
+        let link_cell = (d.phase == Phase::Down
+            && in_use
+            && plain
+            && button == MouseButton::Left
+            && viewer.tracks_mouse()
+            && !self.model.runs_here(&address))
+        .then(|| viewer.hyperlink_at(shown.0, shown.1))
+        .flatten();
         match d.phase {
             // Cmd-click on the underlined link opens it, whatever the program does with the
             // mouse; anywhere else Cmd-click is a click (Ghostty's `mouseButtonCallback`).
@@ -3708,6 +3783,16 @@ impl State {
             {
                 viewer.terminal.open_link(x, y);
                 self.press = None;
+            }
+            Phase::Down if let Some(cell) = link_cell => {
+                self.press = Some(Press {
+                    address: address.clone(),
+                    gesture: Gesture::Link {
+                        cell,
+                        press: report(MouseAction::Press, Some(button), false),
+                        repeat: d.clicks > 1,
+                    },
+                });
             }
             Phase::Down => {
                 let gesture = if in_use && viewer.tracks_mouse() && !mods.shift {
@@ -3734,6 +3819,21 @@ impl State {
                 });
             }
             Phase::Move => {
+                // Off the held link's cell, the click is a drag: the program's, from its press.
+                if let Some(Press {
+                    address: a,
+                    gesture: Gesture::Link { cell, press, .. },
+                }) = &self.press
+                    && *a == address
+                    && viewer.cell_at(shown.0, shown.1) != Some(*cell)
+                {
+                    viewer.terminal.clear_selection();
+                    viewer.terminal.mouse(*press);
+                    self.press = Some(Press {
+                        address: address.clone(),
+                        gesture: Gesture::Report(MouseButton::Left),
+                    });
+                }
                 match self.press.as_ref().map(|p| (&p.address, &p.gesture)) {
                     Some((a, Gesture::Report(held))) if *a == address => viewer
                         .terminal
@@ -3752,6 +3852,22 @@ impl State {
                     viewer
                         .terminal
                         .mouse(report(MouseAction::Release, Some(held), false));
+                    viewer.terminal.handled(ENCODE_WAIT);
+                }
+                // Let go on the held link's cell: it opens here if it's a URL; otherwise the
+                // program hears the click.
+                Some(Press {
+                    address: a,
+                    gesture: Gesture::Link { press, repeat, .. },
+                }) if a == address => {
+                    let release = report(MouseAction::Release, Some(MouseButton::Left), false);
+                    viewer.terminal.click_link(
+                        press.x,
+                        press.y,
+                        hyperlinked_url,
+                        repeat,
+                        vec![press, release],
+                    );
                     viewer.terminal.handled(ENCODE_WAIT);
                 }
                 Some(Press {
