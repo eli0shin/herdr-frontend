@@ -1,14 +1,5 @@
-//! Ghostty's sprite canvas (`ghostty:src/font/sprite/canvas.zig`): an alpha-only surface the
-//! cell's size plus a quarter cell of padding on every side, in device pixels with the origin at
-//! the cell's top left. Boxes set pixels; paths fill and stroke through [`super::raster`], z2d's
-//! rasterizer.
-//!
-//! A finished canvas becomes a [`Sprite`]: its pixels as boxes of one alpha each, which the row's
-//! vector layer fills in the cell's color.
-
 use super::raster::{Cap, FillRule, Join, Path, Polygon};
 
-/// Alpha-only pixels for one sprite.
 pub struct Canvas {
     width: i32,
     height: i32,
@@ -17,14 +8,11 @@ pub struct Canvas {
     buf: Vec<u8>,
 }
 
-/// A sprite's pixels as boxes in device pixels from the cell's top left, each at one alpha.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sprite {
     pub boxes: Vec<AlphaBox>,
 }
 
-/// Pixels `x0..x1` by `y0..y1` from the cell's top left, which may reach past the cell, at
-/// coverage `alpha`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AlphaBox {
     pub x0: i32,
@@ -35,7 +23,6 @@ pub struct AlphaBox {
 }
 
 impl Canvas {
-    /// A canvas for a cell `width` × `height`, padded by a quarter of each (`Face.renderGlyph`).
     pub fn new(width: u32, height: u32) -> Canvas {
         let (pad_x, pad_y) = ((width / 4) as i32, (height / 4) as i32);
         let (w, h) = (width as i32 + 2 * pad_x, height as i32 + 2 * pad_y);
@@ -48,7 +35,6 @@ impl Canvas {
         }
     }
 
-    /// Sets pixel (`x`, `y`) of the cell, as `Canvas.pixel` does; outside the canvas is dropped.
     pub fn pixel(&mut self, x: i32, y: i32, alpha: u8) {
         let (x, y) = (x + self.pad_x, y + self.pad_y);
         if x >= 0 && y >= 0 && x < self.width && y < self.height {
@@ -56,7 +42,6 @@ impl Canvas {
         }
     }
 
-    /// Sets the pixels `x..x + w` by `y..y + h` (`Canvas.rect`).
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, alpha: u8) {
         for py in y..y + h {
             for px in x..x + w {
@@ -65,14 +50,12 @@ impl Canvas {
         }
     }
 
-    /// Sets the pixels between two corners, in either order (`Canvas.box`).
     pub fn box_(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, alpha: u8) {
         let (l, r) = (x0.min(x1), x0.max(x1));
         let (t, b) = (y0.min(y1), y0.max(y1));
         self.rect(l, t, r - l, b - t, alpha);
     }
 
-    /// Fills `path` (in the cell's pixels) non-zero, fully on.
     pub fn fill(&mut self, path: &Path) {
         self.fill_with(path, FillRule::NonZero);
     }
@@ -82,7 +65,6 @@ impl Canvas {
         polygon.rasterize(rule, &mut self.buf, self.width, self.height);
     }
 
-    /// A filled triangle (`Canvas.triangle`).
     pub fn triangle(&mut self, p: [(f64, f64); 3]) {
         let path = Path::new()
             .move_to(p[0].0, p[0].1)
@@ -92,20 +74,16 @@ impl Canvas {
         self.fill(&path);
     }
 
-    /// Strokes `path` `width` wide with miter joins (z2d's default).
     pub fn stroke(&mut self, path: &Path, width: f64, cap: Cap) {
         let polygon = Polygon::from_stroke(&self.padded(path), width, cap, Join::Miter);
         polygon.rasterize(FillRule::NonZero, &mut self.buf, self.width, self.height);
     }
 
-    /// A straight line `width` wide with butt caps (`Canvas.line`).
     pub fn line(&mut self, from: (f64, f64), to: (f64, f64), width: f64) {
         let path = Path::new().move_to(from.0, from.1).line_to(to.0, to.1);
         self.stroke(&path, width, Cap::Butt);
     }
 
-    /// Mirrors the canvas left to right (`Canvas.flipHorizontal`). The padding is the same on
-    /// both sides, so the cell lands on itself.
     pub fn flip_horizontal(&mut self) {
         let w = self.width as usize;
         for row in self.buf.chunks_mut(w) {
@@ -113,13 +91,10 @@ impl Canvas {
         }
     }
 
-    /// `path` moved from the cell's pixels to the canvas's.
     fn padded(&self, path: &Path) -> Path {
         path.translated(f64::from(self.pad_x), f64::from(self.pad_y))
     }
 
-    /// The canvas's pixels as boxes: runs of one alpha along each row, merged down while the
-    /// next row has the same run.
     pub fn sprite(&self) -> Sprite {
         let w = self.width as usize;
         let mut open: Vec<AlphaBox> = Vec::new();
@@ -168,7 +143,6 @@ impl Canvas {
 }
 
 impl Sprite {
-    /// Whether the sprite fills pixel (`x`, `y`) of its cell fully.
     pub fn covers(&self, x: i32, y: i32) -> bool {
         self.boxes
             .iter()

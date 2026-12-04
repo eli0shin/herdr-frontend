@@ -1,8 +1,3 @@
-//! Machine line state, by polling `machine.list` (`herdr-core-protocol.md` §1 "Remote machines").
-//!
-//! The core sends no events for it. Like herdr-app, the watcher polls every 2.5 s, and at once
-//! on every new connection and whenever terminals come or go.
-
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -16,15 +11,11 @@ use crate::error::Error;
 use crate::supervisor::{Poke, SupervisorHandle};
 use crate::{Pending, Wake};
 
-/// How often herdr-app polls `machine.list`.
 pub const POLL_EVERY: Duration = Duration::from_millis(2500);
 
-/// One machine and whether this client can use it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MachineStatus {
     pub view: MachineView,
-    /// Rule 10 for a machine: its hc version (when last seen) must be at least the minimum, and it
-    /// must not need an update. Calls through it fail otherwise.
     pub compatible: Result<(), Mismatch>,
 }
 
@@ -40,7 +31,6 @@ impl MachineStatus {
         } else {
             match Version::parse(have) {
                 Some(version) if version >= min => Ok(()),
-                // A machine never reached has no version yet: nothing to hold against it.
                 None if have.is_empty() => Ok(()),
                 _ => Err(too_old()),
             }
@@ -49,21 +39,18 @@ impl MachineStatus {
     }
 }
 
-/// What a poll found, sent when it differs from the last one (and once per connection).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Machines {
     pub generation: u64,
     pub machines: Vec<MachineStatus>,
 }
 
-/// What a poll that failed said, when it failed for a reason other than a lost connection.
 #[derive(Clone, Debug)]
 pub enum MachineUpdate {
     Machines(Machines),
     Failed { generation: u64, error: Error },
 }
 
-/// Polls `machine.list` on its own thread over the supervisor's current connection.
 pub struct MachineWatcher {
     shared: Arc<Shared>,
     poke: Poke,
@@ -87,8 +74,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl MachineWatcher {
-    /// Starts polling every `every` (use [`POLL_EVERY`]). `wake` is called when an update is
-    /// ready.
     pub fn start(supervisor: SupervisorHandle, every: Duration, wake: Wake) -> MachineWatcher {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -121,7 +106,6 @@ impl MachineWatcher {
         }
     }
 
-    /// Polls now, as after `machine.add` or `machine.connect`.
     pub fn poke(&self) {
         (self.poke)();
     }
@@ -196,7 +180,6 @@ fn run(
                 last = Some(machines.clone());
                 MachineUpdate::Machines(machines)
             }
-            // The supervisor reports a lost connection; the next one polls again.
             Err(error) if error.is_lost() => continue,
             Err(error) => MachineUpdate::Failed { generation, error },
         };
@@ -205,11 +188,8 @@ fn run(
     }
 }
 
-/// How often a poll in flight checks whether the watcher is stopping.
 const STOP_TICK: Duration = Duration::from_millis(50);
 
-/// Waits for a call's answer; `None` if the watcher stopped meanwhile, so stopping never waits
-/// out a call's timeout.
 fn answer<R>(shared: &Shared, mut pending: Pending<R>) -> Option<Result<R, Error>> {
     loop {
         if let Some(answer) = pending.wait_timeout(STOP_TICK) {
@@ -252,7 +232,6 @@ mod tests {
                 &subscribe["id"],
                 serde_json::json!({"seq": 0, "terminals": [], "channel": 1}),
             );
-            // machine.list never gets an answer.
             peer.ignore();
         });
         let supervisor = Supervisor::start(SupervisorOptions::new(core.transport()), no_wake());

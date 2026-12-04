@@ -1,7 +1,3 @@
-//! Each terminal's git checkout through `Model::step` (`model::checkouts`): looked up on the
-//! terminal's machine, again only when the answer could have changed, and used for space names
-//! and the space picker's branch matching.
-
 use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
@@ -12,8 +8,6 @@ use support::*;
 
 const REPO: &str = "/home/me/code/repo";
 
-/// sp1: tb1 (t1 in `repo/crates/app`), tb2 (t2 at the top of `repo`); sp2: tb3 (t3 at home);
-/// sp3: tb4 (t4 in `/tmp/scratch`, no repo). All unnamed. `repo` is on `feature/x`.
 fn world() -> Core {
     let mut core = Core::new(
         doc(vec![
@@ -50,7 +44,6 @@ fn folders(core: &Core) -> Vec<&str> {
     core.git.iter().map(|(cwd, _)| cwd.as_str()).collect()
 }
 
-/// `address` now runs `program` in `cwd`; the event the core posts.
 fn in_front(core: &mut Core, address: &str, program: &str, cwd: &str) -> Event {
     let t = core.terminals.get_mut(address).expect("a terminal");
     t.foreground = Some(Foreground {
@@ -65,7 +58,6 @@ fn in_front(core: &mut Core, address: &str, program: &str, cwd: &str) -> Event {
     })
 }
 
-/// The shell in front is zsh; anything else is a program.
 fn zsh_front() -> Front {
     Front::new(|t: &Terminal| t.foreground.as_ref().is_none_or(|f| f.name == "zsh"))
 }
@@ -80,7 +72,6 @@ fn unnamed_spaces_are_called_after_their_first_terminals_checkout() {
     let mut core = world();
     let m = connected(&mut core);
     assert_eq!(names(&m), ["repo", "~", "scratch"]);
-    // Each folder on this machine once (in folder order), the home folder without asking.
     assert_eq!(
         folders(&core),
         [REPO, "/home/me/code/repo/crates/app", "/tmp/scratch"]
@@ -127,12 +118,10 @@ fn a_terminal_that_moves_is_looked_up_again_and_keeps_its_checkout_until_git_ans
     drive(&mut m, &mut core, back);
     let held = core.git_held.take().unwrap();
     assert_eq!(held.len(), 2);
-    // The answer for the folder it left changes nothing.
     let (token, cwd, on) = held[0].clone();
     let result = core.git_answer(&cwd, on.as_deref());
     drive(&mut m, &mut core, Event::Executed { token, result });
     assert_eq!(m.world().checkout("t1").map(|c| c.top.as_str()), Some(REPO));
-    // Out of the repo, the space takes the folder's own name.
     let gone = in_front(&mut core, "t1", "zsh", "/tmp/scratch");
     drive(&mut m, &mut core, gone);
     assert_eq!(names(&m)[0], "scratch");
@@ -172,7 +161,6 @@ fn a_repo_is_looked_up_again_after_a_minute_while_the_window_is_in_front() {
     let fx = drive(&mut m, &mut core, snapshot);
     assert!(fx.contains(&Effect::WakeAt(FALLBACK)), "{fx:?}");
     core.git.clear();
-    // An earlier wake (another deadline's) takes the app's one timer: the fallback asks again.
     let fx = tick(&mut m, &mut core, FALLBACK - 1.0);
     assert!(core.git.is_empty());
     assert!(fx.contains(&Effect::WakeAt(FALLBACK)), "{fx:?}");

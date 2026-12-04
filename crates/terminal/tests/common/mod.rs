@@ -1,16 +1,7 @@
-//! The fonts the metrics tests measure, and where to find them.
-//!
-//! The fonts whose licenses allow it are checked in (OFL): Geist Mono in `tests/fonts/`, and
-//! JetBrains Mono in the workspace's `assets/fonts/`, which the app draws terminals with too.
-//! Eli's Operator Mono is commercial, so it's read from where it's installed ([`eli_fonts`])
-//! and the tests that need it skip when it isn't there. System fonts are read from `/System/Library/Fonts` and skip
-//! the same way.
-
 #![allow(dead_code)]
 
 use std::path::PathBuf;
 
-/// A font file, and the face in it.
 #[derive(Debug, Clone)]
 pub struct FontFile {
     pub name: &'static str,
@@ -19,7 +10,6 @@ pub struct FontFile {
 }
 
 impl FontFile {
-    /// The font's bytes, or `None` (with a note on stderr) when it isn't on this machine.
     pub fn load(&self) -> Option<Vec<u8>> {
         match std::fs::read(&self.path) {
             Ok(data) => Some(data),
@@ -37,8 +27,6 @@ pub fn checked_in(file: &str) -> PathBuf {
         .join(file)
 }
 
-/// Where Eli's Operator Mono is installed: `~/Library/Fonts` on macOS,
-/// `~/.local/share/fonts/operator-mono` on his Linux machine.
 pub fn eli_fonts() -> PathBuf {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -50,7 +38,6 @@ pub fn eli_fonts() -> PathBuf {
     }
 }
 
-/// A font in the workspace's `assets/fonts/`.
 pub fn asset(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/fonts")
@@ -73,8 +60,6 @@ pub fn geist_mono() -> FontFile {
     }
 }
 
-/// One of the installed Operator Mono faces the terminal draws with: `Book`, `Bold`,
-/// `BookItalic` or `BoldItalic` (`OperatorMono-<style>.otf`).
 pub fn operator_mono(style: &'static str) -> FontFile {
     FontFile {
         name: "Operator Mono",
@@ -91,7 +76,6 @@ fn system(name: &'static str, path: &str) -> FontFile {
     }
 }
 
-/// Every font the tests know about, present or not.
 pub fn all_fonts() -> Vec<FontFile> {
     vec![
         jetbrains_mono(),
@@ -116,7 +100,5 @@ pub fn all_fonts() -> Vec<FontFile> {
     ]
 }
 
-/// The sizes and scales the cross-checks run at: Eli's 17 pt × zoom 1.1, herdr-app's default
-/// 14 pt, and a few more, at 1x, Retina 2x and a fractional scale.
 pub const POINTS: [f32; 6] = [17.0 * 1.1, 14.0, 13.0, 12.0, 15.5, 24.0];
 pub const SCALES: [f32; 3] = [1.0, 2.0, 1.5];

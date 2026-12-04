@@ -1,47 +1,17 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Where a tab's panes sit, from its tree alone, and which pane lies in a direction.
-//!
-//! Ported from herdr-app (`app:src/window/pane_size.rs` `shares`/`block_bounds`, and
-//! `app:src/window.rs` `nearest`) without frames, borders or padding: Eli's panes are bare, with a
-//! gap between split panes (`feature-inventory.md` §1). The renderer lays panes out with the same
-//! rules, so a direction picked here matches what is drawn.
-//!
-//! Given the terminal's cell ([`Geometry::cell`]), split panes are sized in whole cells, so a
-//! terminal's grid fills its pane to the edge beside each divider ([`snap`]). The panes at the
-//! tab area's right and top edges take what doesn't divide into cells: grids hug their pane's
-//! left and bottom edges, so that leftover sits at the window's right edge and under the tab bar.
-//! A child that is split again along the same axis is whole cells plus its own gaps, so the
-//! panes inside it are whole cells too ([`gaps_along`]). The one thing cells can't fix: beside
-//! such a child, in a split the other way, a pane spanning the same length keeps those gaps, a
-//! point each. Divider drags and keyboard resizes land on cell boundaries too.
-
 use herdr_shared::{Axis, Node, Size};
 use serde_json::Value;
 
 use crate::action::{Direction, Edge};
 
-/// How many cells a keyboard resize moves a divider: columns across a row, rows down a column
-/// ([`resize_step`]).
 pub const RESIZE_COLUMNS: f32 = 5.0;
 pub const RESIZE_ROWS: f32 = 2.0;
 
-/// How far a keyboard resize moves a divider when the cell isn't known, in points at zoom 1
-/// (`pane.resize`'s default, as in the TUI).
 pub const RESIZE_STEP: f32 = 40.0;
 
-/// The least a divider drag leaves either pane beside it, in points at zoom 1
-/// (`app:src/window.rs` `drag_to`).
 pub const DRAG_MIN: f32 = 24.0;
 
-/// The top strip of a pane that shows its drag grip on hover, in points at zoom 1
-/// (`app:src/window/pane_drag.rs` `STRIP`).
 pub const GRIP_ROW: f32 = 18.0;
 
-/// A rectangle in logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -68,17 +38,11 @@ impl Rect {
     }
 }
 
-/// How a tab's area is divided.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
-    /// The tab's area.
     pub area: Rect,
-    /// Between split panes (Eli's layout: 1).
     pub gap: f32,
-    /// The UI zoom: `px` sizes, `min` and `max` scale with it.
     pub zoom: f32,
-    /// One terminal cell, width and height, in the area's points: split panes are sized in
-    /// whole cells of it ([`snap`]). 0 lays out by the sizes alone.
     pub cell: (f32, f32),
 }
 
@@ -94,7 +58,6 @@ impl Default for Geometry {
 }
 
 impl Geometry {
-    /// The cell's length along `axis`: its width across a row, its height down a column.
     pub fn cell_along(&self, axis: Axis) -> f32 {
         match axis {
             Axis::Row => self.cell.0,
@@ -118,8 +81,6 @@ fn weight(node: &Node) -> f32 {
     }
 }
 
-/// Each child's length along the axis: fixed `px` children first, then the rest shared by
-/// weight, honoring `min` and `max` (`app:src/window/pane_size.rs` `shares`).
 pub fn shares(children: &[&Node], available: f32, zoom: f32) -> Vec<f32> {
     let min = |n: &Node| number(n, "min").unwrap_or(0.0) * zoom;
     let max = |n: &Node| number(n, "max").unwrap_or(f32::INFINITY) * zoom;
@@ -147,7 +108,6 @@ pub fn shares(children: &[&Node], available: f32, zoom: f32) -> Vec<f32> {
             .map(|&i| weight(children[i]))
             .sum::<f32>()
             .max(f32::EPSILON);
-        // Grow factors stay normalized to the original siblings after an item freezes.
         let free = left.max(0.0).min(initial_free * (total / total_weight));
         let mut violations = Vec::new();
         for &i in &pending {
@@ -173,14 +133,6 @@ pub fn shares(children: &[&Node], available: f32, zoom: f32) -> Vec<f32> {
     sizes
 }
 
-/// `spans` (each child's share along a split, from [`shares`]) in whole `cell`s, plus the gaps
-/// each child's own splits put along the axis (`inner`, from [`gaps_along`]), so the panes inside
-/// a child that is itself split end on cell edges too. Each child but one ends on the boundary
-/// nearest its own end, counted from where it starts, so rounding never adds up along the split.
-/// Across a row that runs from the left and the last child takes what's left; down a column
-/// (`from_start` false) it runs from the bottom and the first child takes it. If that leaves it
-/// less than a cell, it takes whole cells from the others, nearest first. With no cell, a single
-/// child, or no cell to spare, the spans stay as they are.
 pub fn snap(spans: &[f32], inner: &[usize], gap: f32, cell: f32, from_start: bool) -> Vec<f32> {
     let n = spans.len();
     if cell <= 0.0 || n < 2 {
@@ -193,7 +145,6 @@ pub fn snap(spans: &[f32], inner: &[usize], gap: f32, cell: f32, from_start: boo
         (0..n).rev().collect()
     };
     let mut out = spans.to_vec();
-    // From the edge the run starts at: where the children so far end as shared, and as snapped.
     let (mut shared, mut snapped) = (0.0, 0.0);
     for &i in &order[..n - 1] {
         shared += spans[i];
@@ -203,8 +154,6 @@ pub fn snap(spans: &[f32], inner: &[usize], gap: f32, cell: f32, from_start: boo
     }
     let last = order[n - 1];
     out[last] = total - snapped;
-    // Too little left for it (a divider dragged to its limit, a window shrunk): it takes whole
-    // cells from the children before it, nearest first, each keeping at least one.
     let need = cell.min(spans[last]);
     for &i in order[..n - 1].iter().rev() {
         let least = cell + inner_gaps(inner, i, gap);
@@ -219,7 +168,6 @@ pub fn snap(spans: &[f32], inner: &[usize], gap: f32, cell: f32, from_start: boo
     out
 }
 
-/// `len` as whole cells (at least one) plus `inner`, the gaps inside it.
 fn whole_cells(len: f32, inner: f32, cell: f32) -> f32 {
     ((len - inner) / cell).round().max(1.0) * cell + inner
 }
@@ -228,10 +176,6 @@ fn inner_gaps(inner: &[usize], i: usize, gap: f32) -> f32 {
     inner.get(i).copied().unwrap_or(0) as f32 * gap
 }
 
-/// The gaps `node`'s own splits put along `axis`, end to end: what [`snap`] adds to whole cells,
-/// so the panes inside it end on cell edges too. Across a split the other way each child spans
-/// the node's whole length, and the child with the most gaps decides: in the others, the pane
-/// that takes what's left keeps the difference, a gap or two.
 pub fn gaps_along(node: &Node, axis: Axis) -> usize {
     if node.hidden() || node.content().is_some() {
         return 0;
@@ -242,7 +186,6 @@ pub fn gaps_along(node: &Node, axis: Axis) -> usize {
             shown().count().saturating_sub(1) + shown().map(|c| gaps_along(c, axis)).sum::<usize>()
         }
         Some(_) => shown().map(|c| gaps_along(c, axis)).max().unwrap_or(0),
-        // A stack shows its active child, else its first, as [`blocks`] lays it out.
         None => {
             let children = node.children();
             node.active()
@@ -253,8 +196,6 @@ pub fn gaps_along(node: &Node, axis: Axis) -> usize {
     }
 }
 
-/// A split's children's spans along its axis, in its `rect`: their [`shares`] in whole cells
-/// ([`snap`]).
 fn spans(node: &Node, children: &[&Node], rect: Rect, g: &Geometry) -> Vec<f32> {
     let Some(axis) = node.axis() else {
         return Vec::new();
@@ -275,15 +216,12 @@ fn spans(node: &Node, children: &[&Node], rect: Rect, g: &Geometry) -> Vec<f32> 
     )
 }
 
-/// Every visible block under `node` and its rectangle, in tree order. Hidden nodes take no
-/// room; a stack shows its active child (else its first).
 pub fn blocks(node: &Node, geometry: &Geometry) -> Vec<(String, Rect)> {
     let mut out = Vec::new();
     place(node, geometry.area, geometry, &mut out, false);
     out
 }
 
-/// Every visible node under `node`, containers included, and its rectangle, in tree order.
 pub fn nodes(node: &Node, geometry: &Geometry) -> Vec<(String, Rect)> {
     let mut out = Vec::new();
     place(node, geometry.area, geometry, &mut out, true);
@@ -325,23 +263,18 @@ fn place(node: &Node, rect: Rect, g: &Geometry, out: &mut Vec<(String, Rect)>, a
     }
 }
 
-/// A split's divider: the gap between its `index`th and next shown children.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Divider {
     pub container: String,
     pub index: usize,
     pub axis: Axis,
-    /// The gap, in the tab area.
     pub rect: Rect,
 }
 
-/// The dividers of every resizable split under `node`, in tree order.
 pub fn dividers(node: &Node, geometry: &Geometry) -> Vec<Divider> {
     splits(node, geometry, true)
 }
 
-/// The gap between every two shown split panes under `node`, resizable or not, in tree order:
-/// what the split-gap color fills.
 pub fn gaps(node: &Node, geometry: &Geometry) -> Vec<Rect> {
     splits(node, geometry, false)
         .into_iter()
@@ -380,12 +313,6 @@ fn splits(node: &Node, geometry: &Geometry, resizable_only: bool) -> Vec<Divider
     out
 }
 
-/// The sizes a divider drag to `at` (the pointer along the split's axis, in the tab area) gives
-/// the two children beside it: either keeps [`DRAG_MIN`] and its own `min` and `max`, a `px`
-/// child stays `px`, two weighted ones share their weight (`app:src/window.rs` `drag_to`).
-/// With a cell, the divider lands on the cell boundary nearest `at`, so the child [`snap`] sizes
-/// beside it gets a whole number of cells. `None` when the split can't be dragged, or is too
-/// squeezed to.
 pub fn drag_sizes(
     root: &Node,
     container: &str,
@@ -403,8 +330,6 @@ pub fn drag_sizes(
     let rects = nodes(root, geometry);
     let rect_of = |id: &str| rects.iter().find(|(n, _)| n == id).map(|(_, r)| *r);
     let (own, ra, rb) = (rect_of(container)?, rect_of(&a.id)?, rect_of(&b.id)?);
-    // The weights give the children their shares; whole cells are made of those shares. So the
-    // new weights come from the shares in the split as it's laid out, not from the snapped spans.
     let (own_start, along, a_start, b_end) = match axis {
         Axis::Row => (own.x, own.w, ra.x, rb.right()),
         Axis::Column => (own.y, own.h, ra.y, rb.bottom()),
@@ -413,9 +338,6 @@ pub fn drag_sizes(
     let shared = shares(&shown, available, geometry.zoom);
     let start = own_start + shared[..index].iter().sum::<f32>() + geometry.gap * index as f32;
     let (la, lb) = (shared[index], shared[index + 1]);
-    // The divider where [`snap`] will draw it: across a row the child before it ends a whole
-    // number of cells (plus its own gaps) from its start; down a column, which [`snap`] runs
-    // from the bottom, the child after it starts that far from its end.
     let cell = geometry.cell_along(axis);
     let gaps = |n: &Node| gaps_along(n, axis) as f32 * geometry.gap;
     let at = if cell <= 0.0 {
@@ -427,7 +349,6 @@ pub fn drag_sizes(
         let len = ((b_end - at - geometry.gap - gaps(b)) / cell).round() * cell + gaps(b);
         b_end - len - geometry.gap
     };
-    // Measured on screen; sizes are stored as designed (unzoomed).
     let zoom = geometry.zoom.max(f32::EPSILON);
     let (la, lb, start, at) = (la / zoom, lb / zoom, start / zoom, at / zoom);
     let total = la + lb;
@@ -459,9 +380,6 @@ pub fn drag_sizes(
     })
 }
 
-/// How far a keyboard resize moves a divider along `axis`, in the area's points:
-/// [`RESIZE_COLUMNS`] cells across a row, [`RESIZE_ROWS`] down a column. Without a cell,
-/// [`RESIZE_STEP`] at the zoom.
 pub fn resize_step(geometry: &Geometry, axis: Axis) -> f32 {
     let cell = geometry.cell_along(axis);
     if cell <= 0.0 {
@@ -474,10 +392,6 @@ pub fn resize_step(geometry: &Geometry, axis: Axis) -> f32 {
     cells * cell
 }
 
-/// The divider a keyboard resize of `pane` toward `direction` moves: the nearest split along
-/// that axis above the pane, its divider after the pane (before it, for the last child). The
-/// divider moves in `direction` whichever side of it the pane is on, as tmux does
-/// (`app:src/window.rs` `resize_pane`). `None` when nothing is split that way.
 pub fn resize_divider(root: &Node, pane: &str, direction: Direction) -> Option<(String, usize)> {
     let (axis, forward) = match direction {
         Direction::Left => (Axis::Row, false),
@@ -510,9 +424,6 @@ pub fn resize_divider(root: &Node, pane: &str, direction: Direction) -> Option<(
     None
 }
 
-/// Where a pane dragged to `(x, y)` lands on a pane at `rect`: the outer quarter nearest an edge
-/// places it beside, the middle swaps. `None` outside (`app:src/window/pane_drag.rs`
-/// `drop_zone`).
 pub fn drop_zone(rect: Rect, x: f32, y: f32) -> Option<Edge> {
     if !rect.contains(x, y) || rect.w <= 0.0 || rect.h <= 0.0 {
         return None;
@@ -531,8 +442,6 @@ pub fn drop_zone(rect: Rect, x: f32, y: f32) -> Option<Edge> {
     Some(if distance < 0.25 { edge } else { Edge::Center })
 }
 
-/// What a drop on `rect` at `edge` covers: the half beside, or the whole pane for a swap. For
-/// the preview drawn under the pointer.
 pub fn drop_rect(rect: Rect, edge: Edge) -> Rect {
     let (hw, hh) = (rect.w / 2.0, rect.h / 2.0);
     match edge {
@@ -544,10 +453,6 @@ pub fn drop_rect(rect: Rect, edge: Edge) -> Rect {
     }
 }
 
-/// The candidate nearest `from` in `direction`: the smallest gap to the edge (within a pixel
-/// counts as equal), then the most recently focused (`history`, oldest first), then the most
-/// overlap, then layout order (`app:src/window.rs` `nearest`). Candidates must overlap `from`
-/// across the direction.
 pub fn nearest<'a>(
     from: Rect,
     direction: Direction,
@@ -596,7 +501,6 @@ pub fn nearest<'a>(
         .map(|(_, _, _, id)| id)
 }
 
-/// Remembers a focused pane for [`nearest`]: most recent last, each once.
 pub fn remember(history: &mut Vec<String>, id: &str) {
     if history.last().is_some_and(|last| last == id) {
         return;
@@ -701,8 +605,6 @@ mod tests {
         assert_eq!(rects(&stack, 10.0, 10.0, 1.0)[0].0, "b");
     }
 
-    /// a | b
-    ///   | c
     fn three() -> Vec<(String, Rect)> {
         let root = Node::container(
             "r",
@@ -739,7 +641,6 @@ mod tests {
     #[test]
     fn nearest_prefers_the_most_recently_focused_along_the_edge() {
         let l = three();
-        // Both b and c border a on the right; neither visited: layout order picks b.
         assert_eq!(go(&l, "a", Direction::Right, &[]).as_deref(), Some("b"));
         assert_eq!(go(&l, "a", Direction::Right, &["c"]).as_deref(), Some("c"));
         assert_eq!(
@@ -754,7 +655,6 @@ mod tests {
 
     #[test]
     fn nearest_prefers_more_overlap_among_unvisited_panes() {
-        // a spans the left; on the right, b is short and c tall.
         let layout = vec![
             ("a".to_string(), Rect::new(0.0, 0.0, 100.0, 300.0)),
             ("b".to_string(), Rect::new(101.0, 0.0, 100.0, 50.0)),
@@ -775,7 +675,6 @@ mod tests {
         }
     }
 
-    /// a | (b / c), 201 × 201: a and the column are 100 wide.
     fn three_tree() -> Node {
         Node::container(
             "r",
@@ -811,7 +710,6 @@ mod tests {
         let mut fixed = three_tree();
         fixed.extra.insert("resizable".into(), json!(false));
         assert_eq!(dividers(&fixed, &geometry(201.0, 201.0)).len(), 1);
-        // Its gap is still drawn.
         assert_eq!(
             gaps(&fixed, &geometry(201.0, 201.0)),
             [d[0].rect, d[1].rect]
@@ -822,7 +720,6 @@ mod tests {
     fn a_divider_drag_shares_weight_and_keeps_px_and_the_minimum() {
         let root = three_tree();
         let g = geometry(201.0, 201.0);
-        // To 150: a takes 150 of the 200 the two share.
         assert_eq!(
             drag_sizes(&root, "r", 0, 150.0, &g),
             Some(vec![
@@ -830,17 +727,14 @@ mod tests {
                 ("col".into(), Size::Weight(0.5)),
             ])
         );
-        // Past the end: each keeps 24.
         let sizes = drag_sizes(&root, "r", 0, 500.0, &g).unwrap();
         assert_eq!(sizes[1], ("col".into(), Size::Weight(2.0 * 24.0 / 200.0)));
-        // A px side stays px.
         let mut px = three_tree();
         px.find_mut("col").unwrap().set_size(Some(Size::Px(100.0)));
         assert_eq!(
             drag_sizes(&px, "r", 0, 60.0, &g),
             Some(vec![("col".into(), Size::Px(140.0))])
         );
-        // a's own max holds (laid out at its max, a and the column share 180).
         let mut max = three_tree();
         max.find_mut("a")
             .unwrap()
@@ -848,7 +742,6 @@ mod tests {
             .insert("max".into(), json!(80));
         let sizes = drag_sizes(&max, "r", 0, 150.0, &g).unwrap();
         assert_eq!(sizes[0], ("a".into(), Size::Weight(2.0 * 80.0 / 180.0)));
-        // Too squeezed, or not a split: nothing.
         assert_eq!(drag_sizes(&root, "r", 0, 20.0, &geometry(40.0, 40.0)), None);
         assert_eq!(drag_sizes(&root, "a", 0, 20.0, &g), None);
         assert_eq!(drag_sizes(&root, "r", 1, 20.0, &g), None);
@@ -864,7 +757,6 @@ mod tests {
         assert_eq!(sizes[0], ("a".into(), Size::Weight(1.5)));
     }
 
-    /// `three_tree` in a 204 × 205 area with 10 × 20 cells.
     fn celled() -> Geometry {
         Geometry {
             cell: (10.0, 20.0),
@@ -876,9 +768,6 @@ mod tests {
     fn split_panes_are_whole_cells_and_the_right_and_top_panes_take_the_rest() {
         let root = three_tree();
         let layout = blocks(&root, &celled());
-        // Across: a's 101.5 share rounds to 100; the column takes the other 103. Down: the
-        // column runs from the bottom, so c's 102 share rounds to 100 and b, at the top, takes
-        // the other 104.
         assert_eq!(
             layout,
             [
@@ -887,7 +776,6 @@ mod tests {
                 ("c".into(), Rect::new(101.0, 105.0, 103.0, 100.0)),
             ]
         );
-        // The dividers sit in the snapped gaps.
         let d = dividers(&root, &celled());
         assert_eq!(d[0].rect, Rect::new(100.0, 0.0, 1.0, 205.0));
         assert_eq!(d[1].rect, Rect::new(101.0, 104.0, 103.0, 1.0));
@@ -895,22 +783,16 @@ mod tests {
 
     #[test]
     fn snapping_never_adds_up_along_a_split() {
-        // Five 14.6 shares, gap 1, cell 10: each ends on the boundary nearest its own end.
-        // Rounding each span alone would give 10 four times and leave the last 33.
         let spans = snap(&[14.6; 5], &[], 1.0, 10.0, true);
         assert_eq!(spans[..4], [10.0, 20.0, 10.0, 20.0]);
         assert!((spans[4] - 13.0).abs() < 1e-4, "{spans:?}");
-        // From the end, the first takes the rest.
         let spans = snap(&[14.6; 5], &[], 1.0, 10.0, false);
         assert_eq!(spans[1..], [20.0, 10.0, 20.0, 10.0]);
         assert!((spans[0] - 13.0).abs() < 1e-4, "{spans:?}");
-        // No cell, one child, or no room left for the last: as shared.
         assert_eq!(snap(&[14.6, 15.0], &[], 1.0, 0.0, true), [14.6, 15.0]);
         assert_eq!(snap(&[14.6], &[], 1.0, 10.0, true), [14.6]);
         assert_eq!(snap(&[4.0, 4.0], &[], 1.0, 10.0, true), [4.0, 4.0]);
-        // Less than a cell left for the last: the one before it gives up a cell.
         assert_eq!(snap(&[18.0, 3.0], &[], 1.0, 10.0, true), [10.0, 11.0]);
-        // A child split twice along the axis: whole cells plus its two gaps.
         assert_eq!(snap(&[34.0, 30.0], &[2, 0], 1.0, 10.0, true)[0], 32.0);
     }
 
@@ -918,15 +800,12 @@ mod tests {
     fn a_divider_drag_lands_on_a_cell_boundary() {
         let root = three_tree();
         let g = celled();
-        // To 143 across: a gets 140, 14 cells, and keeps them laid out.
         let mut dragged = root.clone();
         for (id, size) in drag_sizes(&root, "r", 0, 143.0, &g).unwrap() {
             dragged.find_mut(&id).unwrap().set_size(Some(size));
         }
         let a = blocks(&dragged, &g)[0].1;
         assert_eq!(a.w, 140.0);
-        // Down at 147: c starts on the boundary nearest it counted from the bottom, 145, so it
-        // holds 3 cells (60) and b takes the rest above.
         let mut dragged = root.clone();
         for (id, size) in drag_sizes(&root, "col", 0, 147.0, &g).unwrap() {
             dragged.find_mut(&id).unwrap().set_size(Some(size));
@@ -935,9 +814,6 @@ mod tests {
         assert_eq!(laid[2].1, Rect::new(101.0, 145.0, 103.0, 60.0));
         assert_eq!(laid[1].1.bottom(), 144.0);
 
-        // A column's top divider dragged to its limit: the top pane, which takes what's left,
-        // would get less than a row, so the pane below it gives one up, and every pane under the
-        // top one stays whole rows.
         let column = Node::container("col", Axis::Column, vec![pane("a"), pane("b"), pane("x")]);
         let whole = |len: f32| ((len / 23.0).round() * 23.0 - len).abs() < 1e-3;
         for h in [805.0, 806.0, 810.0] {
@@ -955,8 +831,6 @@ mod tests {
         }
     }
 
-    /// Every pane in `layout` ends on a cell edge beside each divider: whole cells wide, except
-    /// at the area's right edge, and whole cells tall, except at its top.
     fn assert_whole(layout: &[(String, Rect)], g: &Geometry) {
         let whole = |len: f32, cell: f32| ((len / cell).round() * cell - len).abs() < 1e-3;
         for (id, r) in layout {
@@ -976,7 +850,6 @@ mod tests {
             cell: (10.0, 20.0),
             ..geometry(1203.0, 805.0)
         };
-        // Split right, then down, then right: row[col[row[a, b], c], d].
         let right_down_right = Node::container(
             "r",
             Axis::Row,
@@ -993,14 +866,11 @@ mod tests {
             ],
         );
         let layout = blocks(&right_down_right, &g);
-        // a and b split the column's width between them, both whole: c, beside nothing split
-        // that way, keeps the column's one gap.
         let rect = |id: &str| layout.iter().find(|(n, _)| n == id).unwrap().1;
         for id in ["a", "b"] {
             assert_eq!(rect(id).w % 10.0, 0.0, "{id} {:?}", rect(id));
         }
         assert_eq!(rect("c").w, rect("a").w + 1.0 + rect("b").w);
-        // Split down, then right, then down: col[x, row[col[a, b], y]].
         let down_right_down = Node::container(
             "c",
             Axis::Column,
@@ -1028,7 +898,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             &g,
         );
-        // A drag inside the nested split lands on a boundary snap draws: a stays whole.
         let mut dragged = right_down_right.clone();
         for (id, size) in drag_sizes(&right_down_right, "inner", 0, 263.0, &g).unwrap() {
             dragged.find_mut(&id).unwrap().set_size(Some(size));
@@ -1037,7 +906,6 @@ mod tests {
         let rect = |id: &str| laid.iter().find(|(n, _)| n == id).unwrap().1;
         assert_eq!(rect("a").w, 260.0);
         assert_eq!(rect("b").w % 10.0, 0.0, "{:?}", rect("b"));
-        // And one of the outer split, beside a child split inside: the column keeps its gap.
         let mut dragged = right_down_right.clone();
         for (id, size) in drag_sizes(&right_down_right, "r", 0, 704.0, &g).unwrap() {
             dragged.find_mut(&id).unwrap().set_size(Some(size));

@@ -1,21 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The prompt and confirm dialogs (Herdr app's `prompt` and `confirm` mods,
-//! `feature-inventory.md` §10), 380 wide over the dimmed window.
-//!
-//! - **Prompt** (`tab.rename`, `space.rename`, `pane.rename`): its title, a "Name" field holding
-//!   the current name, selected, a hint ("empty: its number" for a tab, "empty: named after its
-//!   folder" for a space, "empty: unnamed" for a pane), Cancel and Save. Enter saves, Esc
-//!   cancels.
-//! - **Confirm** (`space.close`, closing a space's last tab): its title, the detail, Cancel and
-//!   Confirm. Enter confirms, Esc cancels.
-//!
-//! Every [`model::mode::PopupState::Prompt`] and [`model::mode::PopupState::Confirm`] draws
-//! here, whichever feature opened it.
-
 use model::PopupAction;
 use model::mode::{Confirm, Prompt, Rename};
 use rune::{El, col, row, text};
@@ -28,7 +10,6 @@ pub const PLACE: Place = Place::Dialog {
     height: None,
 };
 
-/// A prompt's title and hint (`app/src/window.rs` `ask_name`).
 pub fn words(prompt: &Prompt) -> (&'static str, &'static str) {
     match prompt.rename {
         Rename::Tab(_) => ("Rename tab", "empty: its number"),

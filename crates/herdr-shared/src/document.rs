@@ -1,62 +1,36 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The `herdr-app` layout document, one per machine, under herdr-app's exact schema
-//! (`app:src/mirror.rs` `Document`, `app:src/layout.rs` `Node`; `herdr-core-protocol.md` §3).
-//!
-//! Lossless: each level types only what herdr-frontend reads and keeps every other field in
-//! `extra`, as read. Node kinds and block contents it doesn't know survive too, so a newer
-//! herdr-app's additions outlive herdr-frontend's writes. The fields herdr-app always writes
-//! (`spaces`; a space's `id`, `name`, `folder`, `tabs`; a tab's `id`, `name`, `root`; a node's
-//! `id`, `type`, and `children` or `content`) are always written, filled with herdr-app's defaults
-//! when a document left them out, so a document herdr-app wrote encodes back to the same JSON.
-
 use std::fmt;
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-/// Fields a level doesn't type, kept as read.
 pub type Extra = Map<String, Value>;
 
-/// The name of the layout document on each machine's core.
 pub const DOCUMENT: &str = "herdr-app";
 
-/// One machine's spaces, in their shared order. Ids and terminal addresses are unqualified.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     #[serde(default)]
     pub spaces: Vec<Space>,
-    /// herdr-app drops these on its own writes; herdr-frontend keeps them.
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// A place to work.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Space {
-    /// `sp<32 hex>`.
     pub id: String,
-    /// Empty: named after its first terminal's checkout, per screen, never written.
     pub name: String,
-    /// Where new terminals in the space start.
     pub folder: String,
     pub tabs: Vec<Tab>,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// A named piece of work in a space: its panes and how they are split.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tab {
-    /// `tb<32 hex>`, also the root node's id.
     pub id: String,
-    /// Empty: called by its position (1, 2, ...).
     pub name: String,
     pub root: Node,
     #[serde(flatten)]
@@ -64,7 +38,6 @@ pub struct Tab {
 }
 
 impl Default for Tab {
-    /// herdr-app's default for a tab without a root: an empty row with an empty id.
     fn default() -> Self {
         Tab {
             id: String::new(),
@@ -75,15 +48,12 @@ impl Default for Tab {
     }
 }
 
-/// A row or column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Axis {
     Row,
     Column,
 }
 
-/// A layout node: a block or a container. Its `size`, a stack's `active`, `floating`, looks and
-/// every other field stay in `extra` (read them with the accessors).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub id: String,
@@ -91,7 +61,6 @@ pub struct Node {
     pub extra: Extra,
 }
 
-/// A node's `type`, with what it holds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Block {
@@ -106,45 +75,35 @@ pub enum Kind {
     Stack {
         children: Vec<Node>,
     },
-    /// A `type` this crate doesn't know. Its `children`, when they read as nodes, are walked like
-    /// any container's (so a terminal inside is still found); everything else stays in `extra`.
     Other {
         kind: String,
         children: Option<Vec<Node>>,
     },
 }
 
-/// A block's `content`, kept whole. herdr-app's variants are untagged and tried in order:
-/// `{terminal}`, `{mod, props?}`, `{tab, pane?}` (or 0.1.0's `{context}`), `{agent}`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Content(pub Extra);
 
-/// What a block shows, as herdr-app reads its content.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shows<'a> {
     Terminal(&'a str),
-    /// A herdr-app JS mod: drawn as a placeholder, never dropped or rewritten.
     Mod {
         name: &'a str,
         props: Option<&'a Value>,
     },
-    /// A chrome layout's tab slot.
     Tab(&'a str),
     Agent(&'a str),
-    /// None of herdr-app's variants.
     Other,
 }
 
 impl Content {
-    /// A terminal block's content.
     pub fn terminal(address: impl Into<String>) -> Self {
         let mut map = Extra::new();
         map.insert("terminal".into(), Value::String(address.into()));
         Content(map)
     }
 
-    /// A mod block's content. `props` are stored as given.
     pub fn mod_block(name: impl Into<String>, props: Option<Value>) -> Self {
         let mut map = Extra::new();
         map.insert("mod".into(), Value::String(name.into()));
@@ -172,7 +131,6 @@ impl Content {
         }
     }
 
-    /// The terminal address, when this is a terminal block.
     pub fn address(&self) -> Option<&str> {
         match self.shows() {
             Shows::Terminal(address) => Some(address),
@@ -180,7 +138,6 @@ impl Content {
         }
     }
 
-    /// Rewrites the terminal address of a terminal block; other contents are left alone.
     pub(crate) fn map_address(&mut self, map: &impl Fn(&str) -> String) {
         if let Some(Value::String(address)) = self.0.get_mut("terminal") {
             *address = map(address);
@@ -188,7 +145,6 @@ impl Content {
     }
 }
 
-/// A node's `size`: herdr-app's untagged `{px}` (tried first) or `{weight}`, both `f32`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Size {
     Px(f32),
@@ -196,7 +152,6 @@ pub enum Size {
 }
 
 impl Size {
-    /// How herdr-app writes it: through `serde_json::to_value`, which widens the `f32` to `f64`.
     fn to_value(self) -> Value {
         let (key, n) = match self {
             Size::Px(px) => ("px", px),
@@ -228,7 +183,6 @@ impl Node {
         Node::new(id, Kind::Block { content })
     }
 
-    /// A terminal pane.
     pub fn pane(id: impl Into<String>, address: impl Into<String>) -> Node {
         Node::block(id, Content::terminal(address))
     }
@@ -243,7 +197,6 @@ impl Node {
         )
     }
 
-    /// The `type` word.
     pub fn type_name(&self) -> &str {
         match &self.kind {
             Kind::Block { .. } => "block",
@@ -265,13 +218,10 @@ impl Node {
         };
     }
 
-    /// `hidden`, as herdr-app reads it (absent is false).
     pub fn hidden(&self) -> bool {
         self.extra.get("hidden").and_then(Value::as_bool) == Some(true)
     }
 
-    /// `title`: the name someone gave a pane (herdr-app's `pane.rename`, `app:src/layout.rs`
-    /// `Node::title`, `app:src/window.rs` `pane.rename`). Absent or empty: no name.
     pub fn title(&self) -> Option<&str> {
         self.extra
             .get("title")
@@ -279,7 +229,6 @@ impl Node {
             .filter(|t| !t.is_empty())
     }
 
-    /// Names the node as herdr-app does: an empty name takes `title` away, never writes `""`.
     pub fn set_title(&mut self, title: &str) {
         if title.is_empty() {
             self.extra.remove("title");
@@ -289,18 +238,14 @@ impl Node {
         }
     }
 
-    /// `resizable`, as herdr-app reads it (absent is true): whether a split's dividers drag.
     pub fn resizable(&self) -> bool {
         self.extra.get("resizable").and_then(Value::as_bool) != Some(false)
     }
 
-    /// `movable`, when set: whether the panes below may be dragged to rearrange them. The
-    /// nearest node that sets it decides (see [`Node::movable_at`]).
     pub fn movable(&self) -> Option<bool> {
         self.extra.get("movable").and_then(Value::as_bool)
     }
 
-    /// A stack's selected child.
     pub fn active(&self) -> Option<&str> {
         match self.kind {
             Kind::Stack { .. } => self.extra.get("active").and_then(Value::as_str),
@@ -357,8 +302,6 @@ impl Node {
                 children: children(&mut map)?,
             },
             _ => {
-                // Walk an unknown container's children only when every one reads as a node;
-                // otherwise keep them as read.
                 let nodes = match map.get("children") {
                     Some(Value::Array(items)) => items
                         .iter()
@@ -428,8 +371,6 @@ impl<'de> Deserialize<'de> for Node {
     }
 }
 
-/// Why a document can't be read. herdr-app marks such a machine's layout unavailable and stops
-/// writing it; so does the `Mirror`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Undecodable(pub String);
 
@@ -442,7 +383,6 @@ impl fmt::Display for Undecodable {
 impl std::error::Error for Undecodable {}
 
 impl Document {
-    /// Reads a `doc.get` value. An unwritten document (`null`) is empty, as in herdr-app.
     pub fn from_value(value: Value) -> Result<Document, Undecodable> {
         if value.is_null() {
             return Ok(Document::default());
@@ -450,33 +390,25 @@ impl Document {
         serde_json::from_value(value).map_err(|e| Undecodable(e.to_string()))
     }
 
-    /// The value for `doc.set`.
     pub fn to_value(&self) -> Value {
         serde_json::to_value(self).expect("a document always encodes")
     }
 }
 
-/// Qualifies an id or address for a machine this core added: `devbox/sp…`. This machine's stay
-/// bare (`app:src/mirror.rs` `qualify`).
 pub fn qualify(id: &str, machine: Option<&str>) -> String {
     machine.map_or_else(|| id.to_owned(), |m| format!("{m}/{id}"))
 }
 
-/// The id on its own machine: `devbox/sp…` → `sp…`. An id without that machine's prefix is
-/// returned as it is (`app:src/mirror.rs` `local`).
 pub fn local<'a>(id: &'a str, machine: Option<&str>) -> &'a str {
     machine
         .and_then(|m| id.strip_prefix(m).and_then(|s| s.strip_prefix('/')))
         .unwrap_or(id)
 }
 
-/// The machine of a qualified address or id: `devbox/t4` → `devbox`, `t4` → this one.
 pub fn machine_of(id: &str) -> Option<&str> {
     id.split_once('/').map(|(m, _)| m)
 }
 
-/// A fresh id: the prefix (`sp`, `tb`, `p`, `s`) and 128 random bits in hex. Never a per-screen
-/// counter, since two screens make ids for the same document (`app:src/model.rs` `fresh_id`).
 pub fn fresh_id(prefix: &str) -> String {
     use std::hash::{BuildHasher, Hasher};
     let random = || {
@@ -487,14 +419,10 @@ pub fn fresh_id(prefix: &str) -> String {
     format!("{prefix}{:016x}{:016x}", random(), random())
 }
 
-/// A fresh id, qualified for its machine.
 pub fn fresh_id_on(prefix: &str, machine: Option<&str>) -> String {
     qualify(&fresh_id(prefix), machine)
 }
 
-/// Rewrites a node's identity: its id, a terminal block's address, a stack's `active`, and its
-/// floating blocks' ids and addresses. Mod props are stored as given (`app:src/mirror.rs`
-/// `map_node`).
 fn map_node(node: &mut Node, map: &impl Fn(&str) -> String) {
     node.id = map(&node.id);
     if let Kind::Block { content } = &mut node.kind {
@@ -535,7 +463,6 @@ impl Document {
         doc
     }
 
-    /// As the app holds it: ids and addresses qualified for `machine` (`None`: this one).
     pub fn qualified(&self, machine: Option<&str>) -> Document {
         if machine.is_none() {
             return self.clone();
@@ -543,7 +470,6 @@ impl Document {
         self.mapped(|id| qualify(id, machine))
     }
 
-    /// As the machine's core stores it: the `machine/` prefixes taken off again.
     pub fn localized(&self, machine: Option<&str>) -> Document {
         if machine.is_none() {
             return self.clone();
@@ -560,7 +486,6 @@ mod tests {
     fn round_trip(value: Value) {
         let doc = Document::from_value(value.clone()).unwrap();
         assert_eq!(doc.to_value(), value);
-        // The core stores documents with sorted keys, as `Value` prints them.
         assert_eq!(
             serde_json::to_string(&doc.to_value()).unwrap(),
             serde_json::to_string(&value).unwrap()
@@ -620,7 +545,6 @@ mod tests {
 
     #[test]
     fn numbers_keep_their_exact_text() {
-        // herdr-app writes f32 sizes widened to f64; integers stay integers.
         round_trip(
             json!({"spaces": [{"id": "s", "name": "", "folder": "", "tabs": [{"id": "t", "name": "", "root":
             {"id": "t", "type": "row", "children": [
@@ -644,7 +568,6 @@ mod tests {
         assert_eq!(doc.spaces[0].name, "");
         assert_eq!(doc.spaces[0].folder, "");
         assert!(doc.spaces[0].tabs[0].root.children().is_empty());
-        // Written as herdr-app writes it.
         assert_eq!(
             doc.to_value(),
             json!({"spaces": [{"id": "s", "name": "", "folder": "", "tabs": [{"id": "t", "name": "",
@@ -724,7 +647,6 @@ mod tests {
             .insert("size".into(), json!({"px": 260, "weight": 2}));
         assert_eq!(node.size(), Some(Size::Px(260.0)));
         node.set_size(Some(Size::Weight(1.0 / 3.0)));
-        // f32 → f64, as `serde_json::to_value` widens herdr-app's f32.
         assert_eq!(node.extra["size"], json!({"weight": 0.3333333432674408}));
         node.set_size(None);
         assert!(!node.extra.contains_key("size"));

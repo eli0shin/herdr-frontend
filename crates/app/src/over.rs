@@ -1,26 +1,3 @@
-//! What Rune draws over the shell, in a surface of its own above the working rings' layers
-//! (`docs/sidebar.md` "Spinners"). The rings turn in small layers over the window's own surface
-//! (`crate::spinners`), so anything drawn in that surface sits under them: the open popup, a
-//! menu or dialog, copy mode's bar, the peek, and the toasts and tooltip over them. Those draw
-//! in a second surface, the window's size, stacked over the rings' layers, and the rings stay in
-//! their layers whatever is open.
-//!
-//! One runtime still draws it all ([`Over`] is the window's `Compositor`): the views mark what
-//! goes over the shell ([`OVER`]), and a frame with any of it draws its instances up to the first
-//! marked one into the window's surface and the rest into the upper one. Input, focus, the IME,
-//! hit testing and the zoom are the window's as before: the upper surface is pixels and takes no
-//! input. Both land in one refresh: on macOS the upper layer presents in Core Animation's
-//! transaction, as the window's does (`spinners::frame_stage`), and on Linux its subsurface is
-//! synchronized, so its commit applies with the window's (`spinners::wayland`).
-//!
-//! A frame with nothing over the shell draws as a window with no compositor does
-//! (`Frame::draw_ui`), with Rune's partial redraws, and the upper surface is hidden: on macOS its
-//! layer, on Linux its subsurface shrunk to a pixel. One with something over the shell draws the
-//! window whole.
-//!
-//! Where the upper surface can't be made, [`State::over_layer`](crate::State) goes false and
-//! Rune draws the rings itself while something is over them, as it did before this existed.
-
 use rune::compose::{Compositor, DeviceKey, Frame};
 use rune::render::{Instance, Kind};
 
@@ -29,11 +6,8 @@ use crate::State;
 #[cfg(target_os = "macos")]
 mod mac;
 
-/// The `El::mark` of what's drawn over the shell, and everything after it in painter order.
 pub const OVER: u32 = 1;
 
-/// Where a frame's instances split: the first marked [`OVER`], when one is and no isolated layer
-/// is open there (a range that splits one can't be drawn on its own).
 pub fn split_at(instances: &[Instance], marks: &[u32]) -> Option<usize> {
     let at = marks.iter().position(|&m| m == OVER)?;
     let mut depth = 0i32;
@@ -47,16 +21,12 @@ pub fn split_at(instances: &[Instance], marks: &[u32]) -> Option<usize> {
     (depth == 0 && at < instances.len()).then_some(at)
 }
 
-/// The window's compositor: the shell into the window's surface, what's over it into
-/// the upper one.
 #[derive(Default)]
 pub struct Over {
     upper: Option<Upper>,
-    /// The last frame drew into the upper surface.
     drew: bool,
 }
 
-/// The upper surface on the device it was made on.
 struct Upper {
     surface: wgpu::Surface<'static>,
     key: DeviceKey,
@@ -94,11 +64,8 @@ impl Host {
     }
 }
 
-/// Why a frame drew everything into the window's surface.
 enum Missed {
-    /// This frame only (the drawable wasn't ready).
     Frame,
-    /// For good: the surface can't be made here.
     Never,
 }
 
@@ -120,7 +87,6 @@ impl Compositor<State> for Over {
                 f.draw_ui();
                 if let Missed::Never = missed {
                     self.upper = None;
-                    // Rune draws the rings while something is over them from the next frame.
                     f.rt.state.over_layer = false;
                     f.rt.state.redraw_soon();
                 }
@@ -135,7 +101,6 @@ impl Compositor<State> for Over {
     fn release_gpu(&mut self) {
         let shown = std::mem::take(&mut self.drew);
         if let Some(Upper { surface, host, .. }) = self.upper.take() {
-            // Its swapchain goes first; what it last showed would stay on the surface.
             drop(surface);
             if shown {
                 host.unmap();
@@ -145,7 +110,6 @@ impl Compositor<State> for Over {
 }
 
 impl Over {
-    /// Hides the upper surface with the frame `f` draws, if it shows.
     fn hide(&mut self, f: &mut Frame<'_, State>) {
         if !std::mem::take(&mut self.drew) {
             return;
@@ -158,7 +122,6 @@ impl Over {
         }
     }
 
-    /// `f`'s instances up to `at` into the window's surface, the rest into the upper one.
     fn draw_split(&mut self, f: &mut Frame<'_, State>, at: usize) -> Result<(), Missed> {
         let key = f.device_key();
         if self.upper.as_ref().is_some_and(|u| u.key != key) {
@@ -226,8 +189,6 @@ impl Over {
             at as u32..count,
             &mut |_, _| {},
         );
-        // What's recorded so far goes to the GPU now, so the upper surface presents ahead of the
-        // window's, in the same frame: Rune submits what it records after this and presents.
         let fresh = f
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -242,8 +203,6 @@ impl Over {
 }
 
 impl Upper {
-    /// Presents a frame cleared to transparent, ahead of `f`'s, so what the surface last showed
-    /// doesn't stay on it. Without a drawable, what the host changed lands on its own.
     fn clear(&mut self, f: &mut Frame<'_, State>) {
         let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
@@ -278,8 +237,6 @@ impl Upper {
         f.queue.present(texture);
     }
 
-    /// Configures the surface for `f`'s size, once per size: in the window's format where the
-    /// surface takes it. Returns the format.
     fn configure(&mut self, f: &Frame<'_, State>) -> Result<wgpu::TextureFormat, Missed> {
         let (width, height) = f.size;
         if let Some(c) = &self.config
@@ -312,8 +269,6 @@ impl Upper {
     }
 }
 
-/// `App::on_frame_drawn`: the upper layer's place and visibility land in the transaction the
-/// window's frame presented in (macOS).
 pub fn frame_drawn(rt: &rune::Runtime<State>) {
     #[cfg(target_os = "macos")]
     mac::frame_drawn(rt);
@@ -344,10 +299,8 @@ mod tests {
         let shell = [kind(Kind::Rect), kind(Kind::Glyph)];
         let over = [kind(Kind::Shadow), kind(Kind::Rect)];
         let all: Vec<_> = shell.iter().chain(&over).copied().collect();
-        // Nothing over the shell: no split.
         assert_eq!(split_at(&all, &[0, 0, 0, 0]), None);
         assert_eq!(split_at(&all, &[0, 0, OVER, OVER]), Some(2));
-        // What comes after it, marked or not (a toast, Rune's tooltip), goes over with it.
         assert_eq!(split_at(&all, &[0, 0, OVER, 0]), Some(2));
     }
 

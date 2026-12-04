@@ -1,9 +1,3 @@
-//! Files and images sent to the machine a terminal runs on (`docs/send-files.md`): a terminal on
-//! this device gets their paths pasted at once, as Ghostty pastes a dropped file; any other gets
-//! them copied beside it first ([`Link::put`]), then their paths there pasted. An upload that
-//! takes a while shows an in-app toast with how far it got, in plain numbers; a file that can't
-//! go says why in another.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -12,52 +6,37 @@ use model::{Level, Toast};
 use super::{State, quote_paths};
 use crate::link::{PutFailed, Upload};
 
-/// How long an upload goes before its toast shows, in seconds: a small one is pasted before
-/// that, and no toast comes and goes.
 pub const SHOW_AFTER: f64 = 0.5;
 
-/// The uploads under way, by batch.
 #[derive(Debug, Default)]
 pub struct Sends {
     next: u64,
     batches: BTreeMap<u64, Batch>,
-    /// Batches ended with no answer, their failures for the next pump to show: the app may not
-    /// draw again until it's back in front, and a toast shown before then would have run out.
     ended: Vec<(String, Vec<PutFailed>)>,
 }
 
-/// One [`Link::put`] under way.
 #[derive(Debug)]
 struct Batch {
     address: String,
-    /// The file's name, or "3 files".
     what: String,
-    /// Each file's name, for the toasts if the batch never ends.
     names: Vec<String>,
     started: f64,
     sent: u64,
     total: u64,
-    /// Its held toast, once it shows.
     toast: Option<u64>,
 }
 
 impl State {
-    /// Whether `address`'s terminal runs on this device, so a path here is a path there: on the
-    /// desktop, one on the core's own machine. On iOS nothing does: the core is another
-    /// machine's, reached over SSH.
     pub fn on_this_device(&self, address: &str) -> bool {
         self.ios.is_none() && !address.contains('/')
     }
 
-    /// The machine `address`'s terminal runs on, as a toast names it.
     fn machine_name(&self, address: &str) -> String {
         herdr_shared::machine_of(address)
             .map(str::to_owned)
             .unwrap_or_else(|| self.model.local_name().to_owned())
     }
 
-    /// Files for a terminal: their paths, quoted, as a paste. One on another machine gets each
-    /// file copied beside it first, and its path there.
     pub(super) fn drop_files(&mut self, address: &str, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
@@ -73,7 +52,6 @@ impl State {
         }
     }
 
-    /// Sends `uploads` beside `address`'s terminal; their paths are pasted once they land.
     pub fn send(&mut self, address: &str, uploads: Vec<Upload>) {
         if uploads.is_empty() {
             return;
@@ -104,7 +82,6 @@ impl State {
         self.wake_at(self.now + SHOW_AFTER);
     }
 
-    /// How far batch `id` got: its toast, if it shows, says so.
     pub(super) fn sending(&mut self, id: u64, sent: u64, total: u64) {
         let Some(batch) = self.sends.batches.get_mut(&id) else {
             return;
@@ -112,15 +89,12 @@ impl State {
         (batch.sent, batch.total) = (sent, total);
         if let Some(held) = batch.toast {
             let toast = self.sending_toast(id);
-            // A toast clicked away stays away.
             if self.toasts.update(held, toast) {
                 self.redraw = true;
             }
         }
     }
 
-    /// Batch `id` is over: its paths are pasted, in order, and what failed says why.
-    /// An answer for a batch already ended ([`State::end_sends`]) is dropped.
     pub(super) fn sent(&mut self, id: u64, address: &str, paths: &[String], failed: &[PutFailed]) {
         let Some(batch) = self.sends.batches.remove(&id) else {
             return;
@@ -135,8 +109,6 @@ impl State {
         self.sent_failures(address, failed);
     }
 
-    /// Ends every batch under way, as failed for `why`: the core they went to was let go (the
-    /// iOS app went to the background), so no answer will come, and their toasts would stay.
     pub(super) fn end_sends(&mut self, why: &str) {
         for (_, batch) in std::mem::take(&mut self.sends.batches) {
             if let Some(toast) = batch.toast {
@@ -155,7 +127,6 @@ impl State {
         }
     }
 
-    /// One error toast for each file that couldn't be sent to `address`'s machine.
     fn sent_failures(&mut self, address: &str, failed: &[PutFailed]) {
         let machine = self.machine_name(address);
         for failure in failed {
@@ -163,8 +134,6 @@ impl State {
         }
     }
 
-    /// Shows the toast of each upload that has gone on for [`SHOW_AFTER`]; on each pump.
-    /// The failures of batches that ended with no answer show now, for their full time.
     pub(super) fn show_sends(&mut self) {
         for (address, failed) in std::mem::take(&mut self.sends.ended) {
             self.sent_failures(&address, &failed);
@@ -186,7 +155,6 @@ impl State {
         }
     }
 
-    /// "Sending shot.png to devbox", and how far it got.
     fn sending_toast(&self, id: u64) -> Toast {
         let batch = &self.sends.batches[&id];
         Toast::new(
@@ -201,7 +169,6 @@ impl State {
     }
 }
 
-/// How far an upload got, in plain numbers: "1.5 of 6.4 MB", or KB under one megabyte.
 pub fn progress(sent: u64, total: u64) -> String {
     const MB: u64 = 1 << 20;
     if total < MB {
@@ -212,7 +179,6 @@ pub fn progress(sent: u64, total: u64) -> String {
     }
 }
 
-/// The toast for a file that couldn't be sent: one each, as a toast shows one line of its body.
 fn failed_toast(failed: &PutFailed, machine: &str) -> Toast {
     Toast::new(
         Level::Error,

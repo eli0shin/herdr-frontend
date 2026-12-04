@@ -1,19 +1,8 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The keys help (`cmd-/`, `feature-inventory.md` §10): every binding that can run, grouped as
-//! Herdr app's help groups them (spaces, tabs, panes, agents, terminal, window), with the keys
-//! of non-global sections labelled, and filtered by typing. Built from the [`Keymap`], so a key
-//! file's changes show at once.
-
 use crate::action::{
     Action, AppCommand, CopyAction, Direction, Popup, PopupAction, Split, TerminalAction,
 };
 use crate::keys::{Chord, Context, Keymap};
 
-/// The help's groups, in the order they show.
 pub const GROUPS: [&str; 8] = [
     "spaces",
     "tabs",
@@ -25,28 +14,18 @@ pub const GROUPS: [&str; 8] = [
     "copy mode",
 ];
 
-/// The keys help's label for keys that do something else on the review: the machine filter's
-/// open "Review on" there.
 pub const REVIEW_SECTION: &str = "on the review";
 
-/// One action and the keys that run it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelpRow {
-    /// One of [`GROUPS`].
     pub group: &'static str,
-    /// The key file section, for keys outside `global` and `layout:eli`: `terminal`, `popup`,
-    /// `copy`; or [`REVIEW_SECTION`] for the keys that do something else on the review.
     pub section: Option<&'static str>,
     pub title: String,
-    /// The command name ([`Action::name`]).
     pub name: String,
-    /// Each sequence, in Eli's syntax.
     pub keys: Vec<String>,
 }
 
 impl HelpRow {
-    /// Whether the row shows for a typed filter: it is in the title, the command name, the
-    /// group, the section or one of the keys (any case), as Herdr app's help filters.
     pub fn matches(&self, query: &str) -> bool {
         let query = query.trim().to_lowercase();
         let has = |field: &str| field.to_lowercase().contains(&query);
@@ -58,8 +37,6 @@ impl HelpRow {
     }
 }
 
-/// The rows for every action a binding runs, in [`GROUPS`] order. Bindings to `"terminal"` and
-/// `global` keys `layout:eli` overrides are left out.
 pub fn rows(keymap: &Keymap) -> Vec<HelpRow> {
     let mut rows: Vec<HelpRow> = Vec::new();
     for b in keymap.effective() {
@@ -88,7 +65,6 @@ pub fn rows(keymap: &Keymap) -> Vec<HelpRow> {
             }),
         }
     }
-    // On the review, the machine filter's keys open "Review on" ([`crate::review`]).
     let filter = Action::Open(Popup::AgentMachines);
     let mut on_review: Vec<String> = Vec::new();
     for b in keymap.effective() {
@@ -118,14 +94,10 @@ pub fn rows(keymap: &Keymap) -> Vec<HelpRow> {
     rows
 }
 
-/// The rows a filter leaves.
 pub fn filtered<'a>(rows: &'a [HelpRow], query: &str) -> Vec<&'a HelpRow> {
     rows.iter().filter(|r| r.matches(query)).collect()
 }
 
-/// The key shown beside a command that runs `action` (a context menu's items; the palette's
-/// rows take the same key from [`rows`]): its first `global` or `layout:eli` key in
-/// [`key_order`], so its prefix sequence when it has one (`ctrl-g t`, not `cmd-t`).
 pub fn hint(keymap: &Keymap, action: &Action) -> Option<String> {
     keymap
         .effective()
@@ -135,14 +107,10 @@ pub fn hint(keymap: &Keymap, action: &Action) -> Option<String> {
         .min_by_key(|k| key_order(k))
 }
 
-/// The order a command's keys show in, wherever keys are shown (the keys help, the palette,
-/// menus): sequences first, as Eli drives almost everything by his prefix (`ctrl-g t` before
-/// `cmd-t`), then single keys; alphabetically within each.
 fn key_order(keys: &str) -> (bool, String) {
     (!keys.contains(' '), keys.to_owned())
 }
 
-/// A sequence in Eli's syntax: `ctrl-g s`.
 pub fn sequence(keys: &[Chord]) -> String {
     keys.iter()
         .map(Chord::to_string)
@@ -150,8 +118,6 @@ pub fn sequence(keys: &[Chord]) -> String {
         .join(" ")
 }
 
-/// Rows sort by group, section, then command name with its number read as a number
-/// (`tab.select:2` before `tab.select:10`).
 fn order(row: &HelpRow) -> (usize, Option<&'static str>, String, u32) {
     let group = GROUPS.iter().position(|g| *g == row.group).unwrap_or(0);
     let split = row.name.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -159,7 +125,6 @@ fn order(row: &HelpRow) -> (usize, Option<&'static str>, String, u32) {
     (group, row.section, split.to_owned(), number)
 }
 
-/// Which help group an action is in.
 fn group(action: &Action, context: Context) -> &'static str {
     match context {
         Context::Popup => return "popups",
@@ -209,7 +174,6 @@ fn group(action: &Action, context: Context) -> &'static str {
     }
 }
 
-/// What an action does, in a few words (§22's "What" column).
 pub fn title(action: &Action) -> String {
     let dir = |d: &Direction| d.as_str();
     match action {
@@ -327,8 +291,6 @@ pub fn title(action: &Action) -> String {
     }
 }
 
-/// A `send:<text>` binding's title: what Eli's sequences do in the shell, else "Send" and the
-/// keys that type the text ([`typed_keys`]).
 fn send_title(text: &str) -> String {
     match text {
         "\u{c}" => "Clear screen".into(),
@@ -342,8 +304,6 @@ fn send_title(text: &str) -> String {
     }
 }
 
-/// The keys that type `text`, in the key hints' style: a control byte as its key (`ctrl-l`,
-/// `esc`, `tab`, `enter`, `backspace`), a run of printable text as itself, each apart.
 fn typed_keys(text: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut run = String::new();
@@ -390,22 +350,18 @@ mod tests {
         assert_eq!(hint(Action::TabRename).as_deref(), Some("ctrl-g r"));
         assert_eq!(hint(Action::TabNew).as_deref(), Some("ctrl-g t"));
         assert_eq!(hint(Action::TabClose).as_deref(), Some("ctrl-g shift-q"));
-        // `layout:eli` binds ctrl-g n and ctrl-g p to the next and previous tab.
         assert_eq!(hint(Action::TabNext).as_deref(), Some("ctrl-g n"));
         assert_eq!(hint(Action::TabPrev).as_deref(), Some("ctrl-g p"));
         assert_eq!(
             hint(Action::Open(Popup::NewSpace)).as_deref(),
             Some("ctrl-g ctrl-s")
         );
-        // No prefix key: the other one.
         assert_eq!(hint(Action::SpaceRename).as_deref(), Some("shift-f2"));
         assert_eq!(hint(Action::PaneZoom).as_deref(), Some("cmd-shift-enter"));
-        // Keys outside `global` and `layout:eli` aren't hints.
         assert_eq!(hint(Action::Terminal(TerminalAction::Copy)), None);
         assert_eq!(hint(Action::RenameTabOf("tb1".into())), None);
     }
 
-    /// Eli's macOS keys, whatever this platform's default is: the rows below are its table's.
     fn mac() -> Keymap {
         Keymap::from_json(crate::keys::ELI_MAC_KEYS).unwrap()
     }
@@ -417,7 +373,6 @@ mod tests {
         assert_eq!(new_tab.keys, ["ctrl-g t", "cmd-t"], "the prefix key first");
         assert_eq!(new_tab.group, "tabs");
         assert_eq!(new_tab.title, "New tab");
-        // `global` and `layout:eli` both bind ctrl-tab to the next tab: one row, one key.
         let next = row(&rows, "tab.next", None);
         assert_eq!(next.keys, ["ctrl-g n", "cmd-shift-]", "ctrl-tab"]);
         let help = row(&rows, "popup.help", None);
@@ -452,7 +407,6 @@ mod tests {
         assert_eq!(review_on.title, "Review on");
         assert_eq!(review_on.group, "agents");
         assert_eq!(row(&rows, "popup.agent-machines", None).keys, ["ctrl-g /"]);
-        // A key file without the machine filter has no "Review on" row either.
         let k = Keymap::from_json(r#"{"global": {"cmd-k": "tab.new"}}"#).unwrap();
         assert!(super::rows(&k).iter().all(|r| r.name != "popup.review-on"));
     }
@@ -526,7 +480,6 @@ mod tests {
         );
         assert_eq!(names("Space PICKER"), ["popup.space-picker"]);
         assert_eq!(names("split:right"), ["pane.split:right"]);
-        // A key's start finds every key it begins.
         let prefix = names("ctrl-g s");
         assert!(prefix.contains(&"popup.space-picker".to_owned()));
         assert!(prefix.contains(&"tab.close".to_owned()), "ctrl-g shift-q");
@@ -543,7 +496,6 @@ mod tests {
         .unwrap();
         let rows = rows(&k);
         assert_eq!(row(&rows, "tab.new", None).keys, ["cmd-k"]);
-        // The built-in escape hatch is listed; the pass-through isn't.
         assert_eq!(
             row(&rows, "app.reset", None).keys,
             ["ctrl-alt-shift-escape"]

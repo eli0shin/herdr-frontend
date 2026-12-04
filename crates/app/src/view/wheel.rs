@@ -1,16 +1,3 @@
-//! A mouse wheel's notches move Rune's own scroll viewports (the Agents list, the popup lists,
-//! the keys help, the tab strip's pills, sideways for a vertical notch too) in the frame they come (no animations, `AGENTS.md`).
-//! Rune eases each notch there over 100 to 200 ms, as Chromium does, and the one switch for
-//! that, `Runtime::set_wheel_glide`, is out of an `App`'s reach at the pinned rev
-//! (`docs/research/rune.md` "No animations"). So each viewport takes its notches itself, before
-//! Rune would, and moves by the same distance with an instant scroll, from where it last
-//! reported being. A trackpad's precise deltas and their momentum go on to Rune, which follows
-//! them 1:1; the terminal panes take the wheel in their own handler.
-//!
-//! Each viewport's scrolls also say when one last moved ([`Offsets::moving`]): a frame that
-//! scrolls the Agents list or the tab strip draws its working rings in Rune
-//! (`State::spinners_native`), since the rings' own layers would land a frame after their rows
-//! (`crate::spinners`).
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,14 +7,12 @@ use rune::{El, ScrollPos, Tx, WheelEvent};
 
 use crate::State;
 
-/// The way a viewport scrolls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
     X,
     Y,
 }
 
-/// Where each viewport is scrolled to, by key, as it last reported it, and when one last moved.
 #[derive(Clone, Default)]
 pub struct Offsets {
     at: Rc<RefCell<HashMap<&'static str, ScrollPos>>>,
@@ -35,7 +20,6 @@ pub struct Offsets {
 }
 
 impl Offsets {
-    /// Whether a viewport moved, or a wheel or trackpad turned one, within `hold`.
     pub fn moving(&self, hold: Duration) -> bool {
         self.moved.get().is_some_and(|at| at.elapsed() < hold)
     }
@@ -44,7 +28,6 @@ impl Offsets {
         self.moved.set(Some(Instant::now()));
     }
 
-    /// `at` reported for `key`: a move when it was somewhere else.
     fn reported(&self, key: &'static str, at: ScrollPos) {
         if self
             .at
@@ -56,34 +39,26 @@ impl Offsets {
         }
     }
 
-    /// A wheel event over the viewport keyed `key`, which scrolls along `axis`: a notch along
-    /// it scrolls it there now, and is taken. Anything else is left to whoever is next.
     pub fn wheel(&self, key: &'static str, axis: Axis, e: &WheelEvent, tx: &mut Tx) -> bool {
         let delta = match axis {
             Axis::X => e.dx,
             Axis::Y => e.dy,
         };
-        // Whoever scrolls it, a notch here or a trackpad in Rune, it moves this frame.
         if delta != 0.0 {
             self.moves();
         }
         if !e.notch || e.precise || e.touch || delta == 0.0 {
             return false;
         }
-        // A positive delta moves the content right or down: towards the start.
         self.offset(key, axis)
             .is_some_and(|at| self.scroll_to(key, axis, at - delta, tx))
     }
 
-    /// Where the viewport keyed `key` last reported being scrolled to along `axis`.
     pub fn offset(&self, key: &'static str, axis: Axis) -> Option<f32> {
         let i = usize::from(axis == Axis::Y);
         self.at.borrow().get(key).map(|at| at.offset[i])
     }
 
-    /// Scrolls the viewport keyed `key` to `offset` along `axis` now, within its ends: a notch,
-    /// or a drag the app follows itself (a finger on a tab pill). False until it has reported
-    /// where it is.
     pub fn scroll_to(&self, key: &'static str, axis: Axis, offset: f32, tx: &mut Tx) -> bool {
         let mut offsets = self.at.borrow_mut();
         let Some(at) = offsets.get_mut(key) else {
@@ -98,7 +73,6 @@ impl Offsets {
     }
 }
 
-/// `viewport`, keyed `key` and scrolling along `axis`, moved at once by a wheel's notches.
 pub fn notches_at_once(viewport: El, key: &'static str, axis: Axis, s: &State) -> El {
     let seen = s.wheel.clone();
     viewport
@@ -171,8 +145,6 @@ mod tests {
         assert_eq!(offsets.at.borrow()["list"].offset, [0.0, 100.0], "unmoved");
     }
 
-    /// A notch, a trackpad's delta or a reported offset elsewhere all count as moving; a first
-    /// report, the same offset again or a turn along the other axis don't.
     #[test]
     fn a_viewport_moves_on_any_scroll_and_on_a_new_offset() {
         let hold = Duration::from_secs(60);

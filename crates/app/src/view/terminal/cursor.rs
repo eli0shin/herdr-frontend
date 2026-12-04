@@ -1,6 +1,3 @@
-//! The cursor, drawn over the grid in Ghostty's shapes (`ghostty:src/font/sprite/draw/special.zig`
-//! `cursor_*`), with the glyph under a block cursor drawn again in the cursor-text color.
-
 use rune::{El, Shape, Transition, canvas, el, text};
 use terminal::{CursorStyle, Snapshot, Width};
 
@@ -8,19 +5,14 @@ use super::font::Face;
 use super::look::{Look, color};
 use super::sprite::{self, PxRect, alpha_box_pt, rect_pt};
 
-/// What the cursor looks like this frame: its cell, how many columns it covers, and its shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorPlace {
     pub col: u16,
     pub row: u16,
-    /// 2 on a wide character.
     pub width: u16,
     pub style: CursorStyle,
 }
 
-/// Where the cursor draws, if it shows: the program's style while the pane is focused, a hollow
-/// block otherwise, as Ghostty draws an unfocused surface's cursor. On the spacer half of a wide
-/// character it covers the whole character.
 pub fn place(snapshot: &Snapshot, focused: bool) -> Option<CursorPlace> {
     let cursor = &snapshot.cursor;
     let (mut col, row) = cursor.position?;
@@ -47,7 +39,6 @@ pub fn place(snapshot: &Snapshot, focused: bool) -> Option<CursorPlace> {
     })
 }
 
-/// The cursor's boxes in device pixels from its cell's top left.
 pub fn boxes(place: &CursorPlace, face: &Face) -> Vec<PxRect> {
     let m = &face.metrics;
     let width = m.cell_width * u32::from(place.width);
@@ -90,8 +81,6 @@ pub fn boxes(place: &CursorPlace, face: &Face) -> Vec<PxRect> {
                 },
             ]
         }
-        // Ghostty centers the bar on the cell's left edge, half its thickness (rounded up) to the
-        // left. The overlay can't draw left of its cell, so it starts at the edge.
         CursorStyle::Bar => vec![PxRect {
             x0: 0,
             y0: 0,
@@ -113,7 +102,6 @@ pub fn boxes(place: &CursorPlace, face: &Face) -> Vec<PxRect> {
     }
 }
 
-/// The cursor overlay, positioned in the grid's points, or `None` while it's hidden.
 pub fn overlay(snapshot: &Snapshot, focused: bool, face: &Face, look: &Look) -> Option<El> {
     let place = place(snapshot, focused)?;
     let s = face.scale;
@@ -147,8 +135,6 @@ pub fn overlay(snapshot: &Snapshot, focused: bool, face: &Face, look: &Look) -> 
     Some(cursor_el)
 }
 
-/// The character under a block cursor, in the cursor-text color: the block covers the grid's
-/// own glyph.
 fn under_block(snapshot: &Snapshot, place: &CursorPlace, face: &Face, look: &Look) -> Option<El> {
     let row = snapshot.screen.get(usize::from(place.row))?;
     let cell = row.cells.get(usize::from(place.col))?;

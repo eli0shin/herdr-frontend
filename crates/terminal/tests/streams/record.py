@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""Record what a program writes to its terminal, for the replay tests in ../replay.rs.
-
-    python3 -I record.py OUT.bin COLS ROWS -- PROGRAM [ARGS...] < SCRIPT
-
-The program runs on a fresh pty of COLS x ROWS with TERM=xterm-256color, in a scratch HOME and
-working directory, so no user config or path ends up in the recording. SCRIPT is one step per
-line: `sleep SECONDS`, or `send TEXT` where TEXT is a Python string literal (escapes allowed).
-Every byte the program writes is saved to OUT.bin. The few startup queries in ANSWERS get a
-canned answer, as a dark terminal would give, so a program doesn't stall or warn waiting for
-one; the replay tests check what our own terminal answers to the same queries. The mode
-queries get our terminal's answers, so Neovim turns on what it turns on with us (synchronized
-output, left and right margins, in-band size reports).
-
-Each recording's command line is in ../replay.rs (or ../images.rs) next to the test that replays it.
-"""
 
 import ast
 import fcntl
@@ -28,7 +13,6 @@ import termios
 import time
 
 
-# Query -> canned answer. Only the ones programs wait on at startup.
 ANSWERS = {
     b"\x1b[c": b"\x1b[?62;22c",
     b"\x1b[5n": b"\x1b[0n",

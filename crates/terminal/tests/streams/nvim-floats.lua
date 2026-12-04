@@ -1,6 +1,3 @@
--- Neovim for the repaint replay test (../repaint.rs): line numbers, a cursorline, a sign column
--- and a status line in every window, and `Float()`, which opens a bordered float over the
--- middle of the screen as plugins' pickers and file trees do.
 vim.o.termguicolors = true
 vim.o.number = true
 vim.o.cursorline = true

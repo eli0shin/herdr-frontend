@@ -1,14 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! In-app toasts (`feature-inventory.md` §8, Eli's `eli-toast`): 340 × 72 cards at the window's
-//! bottom right, 16 pt in, stacked upward with 8 pt gaps, the oldest at the bottom as Herdr app
-//! stacks them. Each shows a level dot, a 13 pt semibold title and a 12 pt muted body, one line
-//! each, and goes after 5 s (8 s for errors and warnings). A click runs its action (an agent's
-//! alert goes to the agent) and dismisses it. Never a native notification, never a sound.
-
 use std::collections::BTreeSet;
 
 use model::{Action, Level, Toast};
@@ -21,10 +10,8 @@ pub const HEIGHT: f32 = 72.0;
 pub const INSET: f32 = 16.0;
 pub const GAP: f32 = 8.0;
 
-/// How many show at once; older ones go first.
 pub const MOST: usize = 4;
 
-/// How long a toast shows, in seconds.
 pub fn timeout(level: Level) -> f64 {
     match level {
         Level::Error | Level::Warning => 8.0,
@@ -32,7 +19,6 @@ pub fn timeout(level: Level) -> f64 {
     }
 }
 
-/// The toast for an action that isn't built yet.
 pub fn not_yet(action: &Action) -> Toast {
     let what = action
         .name()
@@ -40,17 +26,14 @@ pub fn not_yet(action: &Action) -> Toast {
     Toast::new(Level::Info, "Not yet", format!("{what} isn't built yet"))
 }
 
-/// A toast on screen, until `due` (app clock, seconds).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     pub id: u64,
     pub toast: Toast,
     pub due: f64,
-    /// Its Copy button was pressed: it reads "Copied".
     pub copied: bool,
 }
 
-/// The toasts on screen, oldest first.
 #[derive(Debug, Default)]
 pub struct Toasts {
     pub shown: Vec<Shown>,
@@ -58,7 +41,6 @@ pub struct Toasts {
 }
 
 impl Toasts {
-    /// Shows a toast from `now`; when it goes.
     pub fn push(&mut self, toast: Toast, now: f64) -> f64 {
         let due = now + timeout(toast.level);
         self.next += 1;
@@ -69,7 +51,6 @@ impl Toasts {
             copied: false,
         });
         if self.shown.len() > MOST {
-            // The oldest goes, but a held one (a file on its way) stays while another can go.
             let older = &self.shown[..self.shown.len() - 1];
             let at = older.iter().position(|t| t.due.is_finite()).unwrap_or(0);
             self.shown.remove(at);
@@ -77,13 +58,11 @@ impl Toasts {
         due
     }
 
-    /// Shows a toast until it's [released](Toasts::release) (a file on its way); its id.
     pub fn hold(&mut self, toast: Toast) -> u64 {
         self.push(toast, f64::INFINITY);
         self.next
     }
 
-    /// Changes what a toast says, in place; false when it's gone (it was clicked away).
     pub fn update(&mut self, id: u64, toast: Toast) -> bool {
         match self.shown.iter_mut().find(|t| t.id == id) {
             Some(shown) => {
@@ -94,19 +73,16 @@ impl Toasts {
         }
     }
 
-    /// Takes away a held toast.
     pub fn release(&mut self, id: u64) {
         self.shown.retain(|t| t.id != id);
     }
 
-    /// Takes away the toasts due by `now`; true when one went.
     pub fn expire(&mut self, now: f64) -> bool {
         let before = self.shown.len();
         self.shown.retain(|t| t.due > now);
         self.shown.len() != before
     }
 
-    /// When the next one goes.
     pub fn next_due(&self) -> Option<f64> {
         self.shown
             .iter()
@@ -115,30 +91,24 @@ impl Toasts {
             .reduce(f64::min)
     }
 
-    /// Its Copy button was pressed: the command it copies, which the button now says it did.
     pub fn copied(&mut self, id: u64) -> Option<String> {
         let shown = self.shown.iter_mut().find(|t| t.id == id)?;
         shown.copied = true;
         shown.toast.copy.clone()
     }
 
-    /// Takes one away now (it was clicked); what it was.
     pub fn dismiss(&mut self, id: u64) -> Option<Toast> {
         let at = self.shown.iter().position(|t| t.id == id)?;
         Some(self.shown.remove(at).toast)
     }
 }
 
-/// Whether a toast is about an agent on a machine the Agents list hides: its click goes to a
-/// terminal there (`""` is this computer).
 pub fn about_hidden_machine(toast: &Toast, hidden: &BTreeSet<String>) -> bool {
     toast
         .terminal()
         .is_some_and(|t| hidden.contains(herdr_shared::machine_of(t).unwrap_or("")))
 }
 
-/// A level's color, from the theme: error is `blocked`, warning `working`, success `done`,
-/// info `accent`.
 fn dot(level: Level, chrome: &Chrome) -> rune::Color {
     match level {
         Level::Error => chrome.blocked,
@@ -148,8 +118,6 @@ fn dot(level: Level, chrome: &Chrome) -> rune::Color {
     }
 }
 
-/// The stack over the window's bottom right, the oldest at the bottom, `lift` (right, bottom)
-/// further in from those edges (iOS's safe area and key bar); `None` with no toasts.
 pub fn view(s: &crate::State, (right, bottom): (f32, f32)) -> Option<El> {
     let (toasts, chrome) = (&s.toasts, &s.chrome);
     if toasts.shown.is_empty() {
@@ -166,7 +134,6 @@ pub fn view(s: &crate::State, (right, bottom): (f32, f32)) -> Option<El> {
                 .min_w(0.0)
                 .truncate()
         });
-        // A command to run, with Copy beside it (eli-toast's login card).
         let copy = t.toast.copy.as_ref().map(|_| {
             el().key(format!("toast-{id}-copy"))
                 .px(6.0)

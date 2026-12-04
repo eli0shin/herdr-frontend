@@ -1,7 +1,3 @@
-//! `horde migrate` from the command line (`docs/cli.md` "migrate"), on a scratch home: it moves
-//! the old folders where the app then finds them, through the `herdr-frontend` link as well.
-//! `src/migrate.rs` tests each rule.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -17,7 +13,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// `binary migrate <args>` with `home` as `HOME` and nothing else naming a place.
 fn migrate(binary: &Path, home: &Path, args: &[&str]) -> Output {
     let mut command = Command::new(binary);
     command.arg("migrate").args(args).env("HOME", home);
@@ -48,7 +43,6 @@ fn migrate_moves_the_old_folders_to_hordes() {
     std::fs::create_dir_all(state.join("herdr-frontend")).unwrap();
     std::fs::write(state.join("herdr-frontend/view.json"), "{}").unwrap();
 
-    // Eli's tools call `herdr-frontend`: the link runs the same command.
     let link = home.join("herdr-frontend");
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_horde"), &link).unwrap();
     let out = migrate(&link, &home, &[]);
@@ -67,7 +61,6 @@ fn migrate_moves_the_old_folders_to_hordes() {
     assert!(!config.join("herdr-frontend").exists());
     assert!(!state.join("herdr-frontend").exists());
 
-    // An old folder again, into a full new one: refused, with the reason.
     std::fs::create_dir_all(state.join("herdr-frontend")).unwrap();
     let out = migrate(Path::new(env!("CARGO_BIN_EXE_horde")), &home, &[]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");

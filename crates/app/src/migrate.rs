@@ -1,34 +1,13 @@
-//! `horde migrate`: moves what the app left under its old name, herdr-frontend, to Horde's
-//! places, once, run by hand on each machine (`docs/cli.md` "migrate"). Neither the app nor its
-//! updates ever do it on their own.
-//!
-//! - The config folder `${XDG_CONFIG_HOME:-~/.config}/herdr-frontend` moves to
-//!   [`crate::control::config_home`]'s `horde`, unless it's a link: then it's the dotfiles', which
-//!   move it themselves, and it stays where it is.
-//! - The state folder `${XDG_STATE_HOME:-~/.local/state}/herdr-frontend` moves to `horde`, less
-//!   the old window's dead control socket.
-//! - Once Horde is installed beside it, the old app goes: `~/Applications/herdr-frontend.app`
-//!   on macOS, and on Linux `~/.local/share/herdr-frontend` with its desktop entry and icon.
-//!   A `herdr-frontend` command link that pointed into it then points at Horde's binary.
-//!
-//! Nothing is overwritten: a new folder that already holds files stops it before anything
-//! moves, and so does a window of either app still open on the folders.
-
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::update::Layout;
 
-/// The app's old name: its folders, its app and its command.
 pub const OLD_NAME: &str = "herdr-frontend";
-/// The old window's control socket, in the old state folder (and, for 0.1.1 and older, in the
-/// old config folder).
 pub const OLD_SOCKET: &str = "herdr-frontend.sock";
-/// The old app id on Linux: the desktop entry's and the icon's file names.
 pub const OLD_APP_ID: &str = "dev.herdr.frontend";
 
-/// Where the old and the new things are.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Places {
     pub old_config: PathBuf,
@@ -36,24 +15,17 @@ pub struct Places {
     pub old_state: PathBuf,
     pub new_state: PathBuf,
     pub layout: Layout,
-    /// The old installed app: `herdr-frontend.app` on macOS, the `herdr-frontend` folder on Linux.
     pub old_app: PathBuf,
-    /// The installed Horde, beside it ([`Layout::name`]).
     pub new_app: PathBuf,
-    /// Linux: the old app's desktop entry and icon in `$XDG_DATA_HOME`. None on macOS.
     pub old_desktop: Vec<PathBuf>,
-    /// Where the commands are linked: `$HORDE_BIN_DIR`, else `~/.local/bin`.
     pub bin: PathBuf,
 }
 
 impl Places {
-    /// This machine's, from the environment, as the app and `install.sh` find them.
     pub fn from_env() -> Result<Places, String> {
         Places::from_vars(|name| std::env::var_os(name), Layout::HERE)
     }
 
-    /// From the variables `var` gives, empty ones counting as unset, for `layout`. `$HORDE_HOME`
-    /// fails: the app then uses that folder, not the ones this would move into.
     pub fn from_vars(
         var: impl Fn(&str) -> Option<OsString>,
         layout: Layout,
@@ -101,8 +73,6 @@ impl Places {
     }
 }
 
-/// `horde migrate`: 0 when everything that could move did (or there was nothing), 1 with the
-/// reason on stderr when it refused or failed, 2 for a usage error.
 pub fn cli(args: &[String]) -> i32 {
     if args != ["migrate"] {
         eprintln!("horde: usage: horde migrate");
@@ -118,10 +88,8 @@ pub fn cli(args: &[String]) -> i32 {
     }
 }
 
-/// What's at an old folder's place.
 enum Old {
     Missing,
-    /// A link, to where it points: left for the dotfiles.
     Link(PathBuf),
     Folder,
 }
@@ -138,8 +106,6 @@ impl Old {
     }
 }
 
-/// Moves what `places` names, saying each step on `out`. Every check comes first: an error
-/// before anything moved means nothing did.
 pub fn migrate(places: &Places, out: &mut dyn Write) -> Result<(), String> {
     for socket in [
         places.old_state.join(OLD_SOCKET),
@@ -162,7 +128,6 @@ pub fn migrate(places: &Places, out: &mut dyn Write) -> Result<(), String> {
     }
     let config = Old::at(&places.old_config);
     let state = Old::at(&places.old_state);
-    // The config folder's link is left alone; a state folder's link moves as it is.
     let config_moves = matches!(config, Old::Folder);
     let state_moves = !matches!(state, Old::Missing);
     for (moves, from, to) in [
@@ -203,7 +168,6 @@ pub fn migrate(places: &Places, out: &mut dyn Write) -> Result<(), String> {
         Old::Missing => say(format!("No {} to move.", places.old_state.display())),
         Old::Link(_) | Old::Folder => {
             move_folder(&places.old_state, &places.new_state)?;
-            // Nobody answers on it (checked above): the old window's, left when it closed.
             let _ = std::fs::remove_file(places.new_state.join(OLD_SOCKET));
             say(format!(
                 "Moved {} to {}.",
@@ -215,7 +179,6 @@ pub fn migrate(places: &Places, out: &mut dyn Write) -> Result<(), String> {
     remove_old_app(places, &mut say)
 }
 
-/// Whether `path` can take a folder: nothing is there, or an empty folder (not a link to one).
 fn free(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Err(_) => true,
@@ -224,15 +187,12 @@ fn free(path: &Path) -> bool {
     }
 }
 
-/// Moves the folder (or link) `from` to `to`, which [`free`] says can take it: a rename, or a
-/// copy and a removal across volumes. A copy that fails is taken away again, and `from` stays.
 fn move_folder(from: &Path, to: &Path) -> Result<(), String> {
     let failed =
         |e: std::io::Error| format!("can't move {} to {}: {e}", from.display(), to.display());
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent).map_err(failed)?;
     }
-    // An empty folder in the way goes; `free` checked it's empty.
     if std::fs::symlink_metadata(to).is_ok() {
         std::fs::remove_dir(to).map_err(failed)?;
     }
@@ -246,7 +206,6 @@ fn move_folder(from: &Path, to: &Path) -> Result<(), String> {
     remove(from).map_err(failed)
 }
 
-/// Copies `from` to `to`: folders, files and links (as links). Sockets are left out.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::FileTypeExt;
     let kind = std::fs::symlink_metadata(from)?.file_type();
@@ -266,7 +225,6 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Removes a folder with all it holds, or a file or link.
 fn remove(path: &Path) -> std::io::Result<()> {
     if std::fs::symlink_metadata(path)?.is_dir() {
         std::fs::remove_dir_all(path)
@@ -275,9 +233,6 @@ fn remove(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Removes the old app once Horde's binary is installed beside it, renamed aside first so a
-/// removal that stops partway leaves no broken app at the old name. A `herdr-frontend` command
-/// link into it is pointed at Horde's binary.
 fn remove_old_app(places: &Places, say: &mut dyn FnMut(String)) -> Result<(), String> {
     let old_there = std::fs::symlink_metadata(&places.old_app).is_ok();
     let leftovers: Vec<&PathBuf> = places
@@ -335,7 +290,6 @@ mod tests {
     use herdr_client::process::{unanswered, without_children};
     use std::collections::HashMap;
 
-    /// A scratch folder under `/tmp`, where a socket's path stays short.
     fn scratch(name: &str) -> PathBuf {
         let dir = PathBuf::from(format!("/tmp/horde-migrate-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -363,7 +317,6 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
-    /// An installed app of `layout` at `app` whose binary says `says`.
     fn install(layout: Layout, app: &Path, says: &str) {
         write(&layout.binary(app), says);
     }
@@ -418,7 +371,6 @@ mod tests {
         write(&p.old_config.join("frontend"), "herdr-frontend\n");
         write(&p.old_state.join("view.json"), "{}");
         write(&p.old_state.join(OLD_SOCKET), "");
-        // An empty folder Horde made is no obstacle.
         std::fs::create_dir_all(&p.new_state).unwrap();
         install(Layout::Bundle, &p.old_app, "old");
         install(Layout::Bundle, &p.new_app, "new");
@@ -455,7 +407,6 @@ mod tests {
             assert!(out.contains(&line), "{line:?} not in:\n{out}");
         }
 
-        // Again: nothing left to move.
         let (result, out) = run(&p);
         assert_eq!(result, Ok(()));
         assert!(
@@ -478,7 +429,6 @@ mod tests {
         write(&dotfiles.join("settings.json"), "{}");
         std::fs::create_dir_all(p.old_config.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&dotfiles, &p.old_config).unwrap();
-        // The dotfiles may have made the new one already: it isn't in the way of a link.
         write(&p.new_config.join("settings.json"), "{\"new\": true}");
         write(&p.old_state.join("view.json"), "{}");
 
@@ -510,7 +460,6 @@ mod tests {
         let p = places(&dir, Layout::Bundle);
         write(&p.old_config.join("keys.json"), "old keys");
         write(&p.old_state.join("view.json"), "old view");
-        // Horde ran before the migration and wrote its state.
         write(&p.new_state.join("view.json"), "new view");
         install(Layout::Bundle, &p.old_app, "old");
         install(Layout::Bundle, &p.new_app, "new");
@@ -531,7 +480,6 @@ mod tests {
         assert_eq!(read(&p.new_state.join("view.json")), "new view");
         assert!(p.old_app.exists(), "the old app stays too");
 
-        // A file where the config folder would go stops it too.
         std::fs::remove_dir_all(&p.new_state).unwrap();
         write(&p.new_config, "a file");
         assert!(run(&p).0.unwrap_err().contains("isn't an empty folder"));
@@ -601,7 +549,6 @@ mod tests {
         for file in &p.old_desktop {
             write(file, "old");
         }
-        // A link install.sh made elsewhere is left alone.
         std::fs::create_dir_all(&p.bin).unwrap();
         std::os::unix::fs::symlink("/elsewhere/herdr-frontend", p.bin.join(OLD_NAME)).unwrap();
 

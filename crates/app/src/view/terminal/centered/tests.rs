@@ -5,7 +5,6 @@ use skrifa::MetadataProvider;
 use super::*;
 use crate::view::terminal::font::Font;
 
-/// Source Code Pro's regular face (CFF), as an installed family of one face.
 fn family() -> Family {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../font-shift/tests/fonts/SourceCodePro-Regular.otf");
@@ -13,7 +12,6 @@ fn family() -> Family {
     Family::from_faces("Source Code Pro", [Some((path, data, 0)), None, None, None]).unwrap()
 }
 
-/// A folder of its own for one test, empty.
 fn state(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "herdr-frontend-centered-{name}-{}",
@@ -35,16 +33,11 @@ fn files(state: &Path) -> Vec<String> {
     names
 }
 
-/// The shift the face wants at its size, in its font units.
 fn units(face: &Face) -> i32 {
     let dx = super::shift(f64::from(face.metrics.cell_width), face.metrics.face_width);
     (dx * 1000.0 / face.pixels()).round() as i32
 }
 
-/// Source Code Pro at 17 pt, off center at `scale`. Under CoreText its own cell does it, by a
-/// fraction of a pixel. FreeType moves glyphs only by whole pixels and only into room, which a
-/// monospace face's own rounded cell never leaves, so there the cell is made 20% wider, as
-/// `terminal_cell_width` would.
 fn off_center(scale: f32) -> Face {
     let font = Font::from_family(&family(), 17.0).unwrap();
     let font = if terminal::face::FREETYPE {
@@ -55,7 +48,6 @@ fn off_center(scale: f32) -> Face {
     font.at(scale).unwrap()
 }
 
-/// The left edge of `o`'s outline in a font file, in font units.
 fn o_left(data: &[u8]) -> f32 {
     use skrifa::instance::{LocationRef, Size};
     use skrifa::outline::{DrawSettings, OutlinePen};
@@ -98,7 +90,6 @@ fn an_installed_family_draws_from_faces_centered_once_and_kept() {
 
     let centered = Centered::new(Some(&dir), true).face(face.clone());
     assert_ne!(centered.style().family, face.style().family);
-    // The JetBrains Mono backup stays behind the centered family, as behind the installed one.
     let backup = format!(
         ", \"{}\"",
         crate::view::terminal::font::JETBRAINS_MONO_FAMILY
@@ -115,7 +106,6 @@ fn an_installed_family_draws_from_faces_centered_once_and_kept() {
         a.0, b.0,
         "rows built for the faces as they are are built again"
     );
-    // The cell and what the atlas reads are the face's own.
     assert_eq!(centered.metrics, face.metrics);
     assert!(Arc::ptr_eq(centered.regular_data(), face.regular_data()));
 
@@ -127,7 +117,6 @@ fn an_installed_family_draws_from_faces_centered_once_and_kept() {
     let original = &family.regular().bytes;
     assert_eq!(o_left(&bytes), o_left(original) + moved as f32);
 
-    // A later run reads it back rather than making it again.
     let modified = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap();
     let at = dir.join("fonts/centered").join(&saved[0]);
     let before = modified(&at);
@@ -147,7 +136,6 @@ fn the_bundled_font_and_a_size_with_nothing_to_move_draw_as_they_are() {
         centered.face(bundled.clone()).style().family,
         bundled.style().family
     );
-    // 17.5 pt at 2x is 35 px an em: Source Code Pro's 0.6 em advance is 21 px, the cell exactly.
     let still = Font::from_family(&family(), 17.5).unwrap().at(2.0).unwrap();
     assert_eq!(units(&still), 0);
     assert_eq!(
@@ -169,14 +157,12 @@ fn a_thread_makes_them_and_the_face_draws_from_them_once_taken() {
         let _ = woke.lock().unwrap().send(());
     });
     let mut centered = Centered::new(Some(&dir), false);
-    // Asked for before there's a waker, it draws as it is and nothing is built yet.
     let first = centered.face(face.clone());
     assert_eq!(first.style().family, face.style().family);
     let wait = |ms| wakes.recv_timeout(std::time::Duration::from_millis(ms));
     assert!(wait(200).is_err());
     assert!(!centered.take_built());
     assert!(files(&dir).is_empty());
-    // With one, the build that waited for it starts.
     centered.start(wake);
     wait(10_000).unwrap();
     assert!(centered.take_built());
@@ -206,7 +192,6 @@ fn a_face_with_new_bytes_replaces_its_old_files() {
         b"i",
     )
     .unwrap();
-    // Another shift of the same bytes stays; the same face's files for other bytes go.
     save(
         &dir,
         "Mono_Book",
@@ -231,8 +216,6 @@ fn a_face_with_new_bytes_replaces_its_old_files() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Operator Mono 18.7 pt × 2 in a cell 20% wider (32 px): FreeType's face is its rounded 27 px
-/// advance, so Ghostty moves it 2.5 px rounded, 3; CoreText moves the exact fraction.
 #[test]
 fn the_shift_is_ghosttys_for_this_platforms_face() {
     let exact = super::shift(32.0, 27.43);

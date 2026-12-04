@@ -1,39 +1,17 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! A Rune key event as a terminal key event: the physical key, every modifier, the modifiers
-//! the layout used up making the text, the unshifted character, and press, repeat or release
-//! (`docs/research/terminal-rendering.md` §3, "Keys"). The terminal's worker encodes it for the
-//! program's modes (legacy, application cursor keys, the kitty keyboard protocol), so a key sends
-//! what the program asked for.
-//!
-//! Chords with Cmd are the app's, and are left alone. Every other key goes to the terminal;
-//! keys reach here only after the keymap passed on them (`docs/keys.md`).
-
 use ghostty_vt_sys::*;
 use rune::{Key, KeyEvent, PhysicalKeyCode, Tx};
 use terminal::{KeyAction, KeyEvent as TermKey, Mods, OptionAsAlt};
 
-/// What a key handler knows about a key beyond its [`KeyEvent`]: Rune's reads of it, and how
-/// the terminal treats Option.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyInfo {
-    /// Where the key sits ([`Tx::physical_key`]); `None` for a key with no physical origin.
     pub physical: Option<PhysicalKeyCode>,
-    /// The character the key types with no modifiers ([`Tx::key_base`]).
     pub base: Option<char>,
     pub action: KeyAction,
-    /// An input method is composing: the key is part of it.
     pub composing: bool,
-    /// Which Option keys are Alt. Rune hands those over as the key they're on, so their text
-    /// is never the layout's.
     pub option_as_alt: OptionAsAlt,
 }
 
 impl KeyInfo {
-    /// The key a handler is seeing: a press or a repeat in `on_key`.
     pub fn pressed(tx: &Tx, option_as_alt: OptionAsAlt) -> KeyInfo {
         KeyInfo {
             physical: tx.physical_key(),
@@ -48,7 +26,6 @@ impl KeyInfo {
         }
     }
 
-    /// The key an `on_key_up` handler is seeing.
     pub fn released(tx: &Tx, option_as_alt: OptionAsAlt) -> KeyInfo {
         KeyInfo {
             action: KeyAction::Release,
@@ -57,8 +34,6 @@ impl KeyInfo {
     }
 }
 
-/// Rune's modifiers as a mouse report's: Cmd is Super, and off macOS Ctrl is only Ctrl
-/// ([`command`](crate::chord::command)).
 pub fn term_mods(m: rune::Mods) -> Mods {
     let mut mods = Mods::NONE;
     for (held, bit) in [
@@ -74,8 +49,6 @@ pub fn term_mods(m: rune::Mods) -> Mods {
     mods
 }
 
-/// What `ev` is to a terminal, or `None` for a key the terminal doesn't take: chords with Cmd,
-/// and keys with nothing to encode.
 pub fn encode(ev: &KeyEvent, info: KeyInfo) -> Option<TermKey> {
     let m = ev.mods;
     if crate::chord::command(m) || m.logo {
@@ -93,7 +66,6 @@ pub fn encode(ev: &KeyEvent, info: KeyInfo) -> Option<TermKey> {
     }
     let (logical, text) = match &ev.key {
         Key::Text(text) if !text.is_empty() => (char_key(text), Some(text.clone())),
-        // A Ctrl chord off macOS: the key, with no text of its own.
         Key::Command(c) => (char_key(&c.to_string()), None),
         key => (named_key(key)?, None),
     };
@@ -120,8 +92,6 @@ pub fn encode(ev: &KeyEvent, info: KeyInfo) -> Option<TermKey> {
     })
 }
 
-/// The modifiers the layout spent making `text`, as Ghostty reports them: Shift whenever it's
-/// held, and Option when it typed the layout's character rather than acting as Alt.
 fn consumed(text: &str, mods: Mods, unshifted: Option<char>, info: KeyInfo) -> Mods {
     let mut used = Mods::NONE;
     if mods.contains(Mods::SHIFT) {
@@ -131,8 +101,6 @@ fn consumed(text: &str, mods: Mods, unshifted: Option<char>, info: KeyInfo) -> M
         let layouts = match info.option_as_alt {
             OptionAsAlt::Both => false,
             OptionAsAlt::No => true,
-            // Rune hands an Alt Option key over as the key it's on: text that isn't that key's
-            // came from the other Option key, which types the layout's characters.
             OptionAsAlt::Left | OptionAsAlt::Right => {
                 let mut chars = text.chars();
                 match (chars.next(), chars.next(), unshifted) {
@@ -148,7 +116,6 @@ fn consumed(text: &str, mods: Mods, unshifted: Option<char>, info: KeyInfo) -> M
     used
 }
 
-/// A key that types no text, by its logical name.
 fn named_key(key: &Key) -> Option<terminal::Key> {
     Some(match key {
         Key::Enter => GHOSTTY_KEY_ENTER,
@@ -174,7 +141,6 @@ fn named_key(key: &Key) -> Option<terminal::Key> {
     })
 }
 
-/// US-layout punctuation typed with Shift, and the key it's on.
 const SHIFTED: &[(char, char)] = &[
     ('~', '`'),
     ('!', '1'),
@@ -199,8 +165,6 @@ const SHIFTED: &[(char, char)] = &[
     ('?', '/'),
 ];
 
-/// The character a key's text comes from with no modifiers, on a US layout: `;` for `:`, `a`
-/// for `A`. Only for a key with no physical origin, whose layout Rune didn't read.
 fn unshifted(text: &str) -> Option<char> {
     let mut chars = text.chars();
     let (Some(c), None) = (chars.next(), chars.next()) else {
@@ -210,9 +174,6 @@ fn unshifted(text: &str) -> Option<char> {
     base.to_lowercase().next()
 }
 
-/// The key a typed character sits on, on a US layout, for a key with no physical origin (a
-/// script's key, a test's). The encoder needs it only under the kitty keyboard protocol, and
-/// text it can't place still types.
 fn char_key(text: &str) -> terminal::Key {
     match unshifted(text) {
         Some(c @ 'a'..='z') => GHOSTTY_KEY_A + (c as u32 - 'a' as u32),
@@ -233,7 +194,6 @@ fn char_key(text: &str) -> terminal::Key {
     }
 }
 
-/// Rune's physical key (W3C `code` names) as libghostty-vt's, which uses the same names.
 fn physical_key(code: PhysicalKeyCode) -> terminal::Key {
     use PhysicalKeyCode as P;
     let letter = |c: u8| GHOSTTY_KEY_A + terminal::Key::from(c - b'a');
@@ -402,7 +362,6 @@ mod tests {
         cmd: false,
         logo: false,
     };
-    /// Ctrl as Rune reports it from the keyboard: off macOS with `cmd` beside it.
     const CTRL: RuneMods = RuneMods {
         ctrl: true,
         cmd: !cfg!(target_os = "macos"),
@@ -414,7 +373,6 @@ mod tests {
         ..NONE
     };
 
-    /// What a key sends to a program, after `modes` (the program's output) on a new terminal.
     fn sent(modes: &[u8], ev: &KeyEvent, info: KeyInfo) -> Option<Vec<u8>> {
         let mut vt = Vt::new(&Config::default());
         vt.write(modes);
@@ -452,7 +410,6 @@ mod tests {
     fn ctrl_chords_send_their_control_characters() {
         assert_eq!(bytes(&with("c", CTRL)), Some(vec![0x03]));
         assert_eq!(bytes(&with("d", CTRL)), Some(vec![0x04]));
-        // xterm's legacy aliases, which libghostty-vt leaves to fixterms.
         assert_eq!(bytes(&with("[", CTRL)), Some(vec![0x1b]));
         assert_eq!(bytes(&with("i", CTRL)), Some(b"\t".to_vec()));
         assert_eq!(bytes(&with("m", CTRL)), Some(b"\r".to_vec()));
@@ -461,17 +418,14 @@ mod tests {
         assert_eq!(bytes(&with("/", CTRL)), Some(vec![0x1f]));
         assert_eq!(bytes(&with(" ", CTRL)), Some(vec![0x00]));
         assert_eq!(bytes(&with("\\", CTRL)), Some(vec![0x1c]));
-        // Off macOS Rune hands a Ctrl chord over as `Key::Command`, with no text.
         assert_eq!(bytes(&key(Key::Command('c'), CTRL)), Some(vec![0x03]));
         assert_eq!(bytes(&key(Key::Command('g'), CTRL)), Some(vec![0x07]));
-        // Modified named keys get xterm's modifier parameter.
         assert_eq!(bytes(&key(Key::Left, CTRL)), Some(b"\x1b[1;5D".to_vec()));
         assert_eq!(bytes(&key(Key::Up, SHIFT)), Some(b"\x1b[1;2A".to_vec()));
     }
 
     #[test]
     fn option_as_alt_sends_escape_and_the_key() {
-        // Rune hands an Alt Option key over as the key it's on.
         let info = KeyInfo {
             base: Some('b'),
             ..KeyInfo::default()
@@ -479,7 +433,6 @@ mod tests {
         assert_eq!(sent(b"", &with("b", ALT), info), Some(b"\x1bb".to_vec()));
         assert_eq!(bytes(&key(Key::Backspace, ALT)), Some(b"\x1b\x7f".to_vec()));
         assert_eq!(bytes(&key(Key::Right, ALT)), Some(b"\x1b[1;3C".to_vec()));
-        // With Option typing the layout's characters, the character is the text.
         let layout = KeyInfo {
             base: Some('b'),
             option_as_alt: OptionAsAlt::No,
@@ -496,7 +449,6 @@ mod tests {
 
     #[test]
     fn the_kitty_protocol_sees_the_physical_key_consumed_mods_and_releases() {
-        // Shift used up making `:`: Neovim sees `:`, not shift+;.
         let colon = KeyInfo {
             physical: Some(PhysicalKeyCode::Semicolon),
             base: Some(';'),
@@ -511,18 +463,14 @@ mod tests {
             sent(b"\x1b[>1u", &with(":", SHIFT), colon),
             Some(b":".to_vec())
         );
-        // Every key as an escape code (flags 1|8): the key's code, with shift.
         assert_eq!(
             sent(b"\x1b[>11u", &with(":", SHIFT), colon),
             Some(b"\x1b[59;2u".to_vec())
         );
-        // Ctrl+letter is unambiguous under flag 1.
         assert_eq!(
             sent(b"\x1b[>1u", &with("c", CTRL), KeyInfo::default()),
             Some(b"\x1b[99;5u".to_vec())
         );
-        // Releases are heard only with the event types flag (2), and a text key's only when
-        // every key is an escape code (8).
         let up = KeyInfo {
             physical: Some(PhysicalKeyCode::KeyA),
             base: Some('a'),
@@ -550,13 +498,10 @@ mod tests {
             sent(b"\x1b[>11u", &text("a"), repeat),
             Some(b"\x1b[97;1:2u".to_vec())
         );
-        // Under the kitty protocol the aliases are the chord again.
         assert_eq!(
             sent(b"\x1b[>1u", &with("[", CTRL), KeyInfo::default()),
             Some(b"\x1b[91;5u".to_vec())
         );
-        // A layout that types another letter on the key: the physical key is what's reported
-        // with the text.
         let azerty = KeyInfo {
             physical: Some(PhysicalKeyCode::KeyQ),
             base: Some('a'),
@@ -586,7 +531,6 @@ mod tests {
         );
         assert_eq!(encode(&with("t", cmd), KeyInfo::default()), None);
         assert_eq!(encode(&key(Key::Backspace, cmd), KeyInfo::default()), None);
-        // The logo key: ⌘ on macOS, Super elsewhere, which isn't the terminal's either.
         let logo = RuneMods {
             logo: true,
             cmd: cfg!(target_os = "macos"),

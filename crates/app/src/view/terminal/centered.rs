@@ -1,26 +1,3 @@
-//! The terminal font's faces centered in their cells as Ghostty centers glyphs: copies of an
-//! installed family's faces with every outline moved `(cell − face width) / 2` ([`font_shift`]),
-//! which Rune draws the row's line from (`docs/research/native-panes.md` "Cheaper routes").
-//!
-//! The shift is a fraction of a pixel that depends on the pixel size, so each size has faces of
-//! its own: zoom 1.1 at 2x wants +0.24 px, 1.2 wants −0.23. The first time a face is drawn at a
-//! size, a thread builds its four styles from the installed faces into the state folder
-//! (`fonts/centered/`), or reads them back from an earlier run; until they're registered, the line
-//! draws from the faces as they are. No frame waits on one, and nothing is built before the app
-//! has a waker to hear back with ([`Centered::start`]): a face asked for before that waits for
-//! it. A headless snap, which draws one frame, builds them at once instead. A face that can't be centered (a font
-//! [`font_shift`] doesn't rewrite, an unwritable folder) is logged once and keeps its faces.
-//!
-//! A file is named by its face's PostScript name, a hash of the face's bytes and the shift in
-//! font units: the same face at another size with the same shift shares it, a changed font file
-//! (other bytes) makes a new one, and the face's files for its old bytes are removed then.
-//!
-//! Only the faces the line draws from change. The cell, the character map and the glyph atlas
-//! (`super::glyph`, which centers its own glyphs) keep reading the installed faces.
-//!
-//! On Linux the shift is Ghostty's FreeType one ([`shift`]): a whole number of pixels, and only
-//! for a face narrower than its cell, so the hinted outlines stay on the pixel grid.
-
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -32,40 +9,27 @@ use skrifa::raw::{FontRef, TableProvider};
 use super::font::Face;
 use crate::config::fonts::{self, Family, Slot};
 
-/// Bumped when [`font_shift`] writes other bytes for the same face and shift, so files an older
-/// version wrote are made again.
 const VERSION: u32 = 1;
 
-/// One size of one family: the family's private name, the pixel size and the cell.
 type Key = (String, u64, u32);
 
 enum Entry {
     Building,
-    /// The families a style names to draw from the centered faces.
     Ready(&'static str),
-    /// Nothing to center (the shift rounds to no font unit), or it failed: the faces as they are.
     Plain,
 }
 
-/// The centered faces made so far, and those being made.
 pub struct Centered {
-    /// `fonts/centered/` in the state folder, or `None` to keep them in memory only.
     dir: Option<PathBuf>,
-    /// Build where they're asked for (a headless snap) rather than on a thread.
     inline: bool,
-    /// What a thread calls when its faces are done; `None` until the app has one.
     wake: Option<rune::Waker>,
-    /// Builds asked for before there was a waker.
     waiting: Vec<Job>,
     entries: HashMap<Key, Entry>,
     done: (Sender<Built>, Receiver<Built>),
 }
 
-/// The centered faces' private family and their files, or `None` when nothing moves.
 type Faces = Option<(String, Vec<Arc<[u8]>>)>;
 
-/// A build's outcome: the centered faces, or why there are none, and the families a style names
-/// to draw from them.
 struct Built {
     key: Key,
     families: String,
@@ -73,8 +37,6 @@ struct Built {
 }
 
 impl Centered {
-    /// Centered faces kept in `state`'s `fonts/centered/` (none: in memory only), built on
-    /// threads, or where they're asked for when `inline`.
     pub fn new(state: Option<&Path>, inline: bool) -> Centered {
         Centered {
             dir: state.map(|s| s.join("fonts").join("centered")),
@@ -86,7 +48,6 @@ impl Centered {
         }
     }
 
-    /// Builds go on threads that call `wake` when they're done, those asked for already first.
     pub fn start(&mut self, wake: rune::Waker) {
         self.wake = Some(wake);
         for job in std::mem::take(&mut self.waiting) {
@@ -94,8 +55,6 @@ impl Centered {
         }
     }
 
-    /// `face`, drawn from its centered faces once they're made. The first ask at a size starts
-    /// making them.
     pub fn face(&mut self, face: Face) -> Face {
         let Some(family) = face.installed().cloned() else {
             return face;
@@ -153,8 +112,6 @@ impl Centered {
         }
     }
 
-    /// Registers the faces the threads finished with Rune. True when any became ready, so faces
-    /// made before them are made again.
     pub fn take_built(&mut self) -> bool {
         let mut ready = false;
         while let Ok(built) = self.done.1.try_recv() {
@@ -188,14 +145,11 @@ impl Centered {
     }
 }
 
-/// What a thread makes: one family's centered faces at one size.
 struct Job {
     key: Key,
-    /// The centered faces' private family, and the families a style names to draw from it.
     name: String,
     families: String,
     family: Arc<Family>,
-    /// Ghostty's shift in device pixels, at `ppem` pixels an em.
     dx_px: f64,
     ppem: f64,
     dir: Option<PathBuf>,
@@ -211,8 +165,6 @@ impl Job {
         }
     }
 
-    /// The centered faces in a private family of their own, or `None` when the shift is less than
-    /// a font unit in every face.
     fn faces(&self) -> Result<Faces, String> {
         let name = &self.name;
         let mut out = Vec::new();
@@ -235,8 +187,6 @@ impl Job {
         Ok(moved.then(|| (name.clone(), out)))
     }
 
-    /// `face` moved `units` font units: from the folder when an earlier run made it, else made
-    /// and saved there, its files for other bytes removed.
     fn shifted(&self, face: &fonts::FaceFile, units: i32) -> Result<Vec<u8>, String> {
         if units == 0 {
             return Ok(face.bytes.to_vec());
@@ -257,24 +207,21 @@ impl Job {
         }
         let shifted = font_shift::shift(&face.bytes, 0, f64::from(units))
             .map_err(|e| format!("{}: {e}", face.postscript))?;
-        if let Some(dir) = &self.dir {
-            // A failed save only costs making it again next time.
-            if let Err(e) = save(
+        if let Some(dir) = &self.dir
+            && let Err(e) = save(
                 dir,
                 &stem,
                 &format!("{stem}-{source:016x}-"),
                 &file,
                 &shifted,
-            ) {
-                eprintln!("horde: centered faces: saving {file}: {e}");
-            }
+            )
+        {
+            eprintln!("horde: centered faces: saving {file}: {e}");
         }
         Ok(shifted)
     }
 }
 
-/// Writes `bytes` to `dir/file` whole (a temporary name renamed into place), and removes the
-/// face's files for other bytes: those of `stem` not starting with `keep`.
 fn save(dir: &Path, stem: &str, keep: &str, file: &str, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let partial = dir.join(format!(".{file}.{}", std::process::id()));
@@ -290,11 +237,6 @@ fn save(dir: &Path, stem: &str, keep: &str, file: &str, bytes: &[u8]) -> std::io
     Ok(())
 }
 
-/// Ghostty's shift for a face `face_width` pixels wide in a cell `cell_width` wide: CoreText's
-/// fraction of a pixel on macOS, FreeType's whole pixels on Linux (`terminal::face::FREETYPE`).
-/// FreeType's face is as wide as its hinted advance, which it rounds to a whole pixel
-/// (`FT_PIX_ROUND`), so the face is rounded here; the cell's own `face_width` stays exact, for the
-/// line's glyphs to step a cell apart.
 fn shift(cell_width: f64, face_width: f64) -> f64 {
     if terminal::face::FREETYPE {
         font_shift::freetype_dx(cell_width, face_width.round())
@@ -303,7 +245,6 @@ fn shift(cell_width: f64, face_width: f64) -> f64 {
     }
 }
 
-/// A PostScript name as a file name: letters and digits, anything else `_`.
 fn file_stem(postscript: &str) -> String {
     let stem: String = postscript
         .chars()

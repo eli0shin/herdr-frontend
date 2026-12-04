@@ -1,6 +1,3 @@
-//! The pickers, the palette, the prompt, the confirm dialog and the menus through `Model::step`
-//! and `model::popups` (`feature-inventory.md` §3, §10).
-
 use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
@@ -14,8 +11,6 @@ use model::{
 use serde_json::json;
 use support::*;
 
-/// sp1 "one" (folder ~/code/one): tb1 (t1, a shell), tb2 (agent a2, working, with sub-agent k2);
-/// sp2 "two": tb3 (agent a3, blocked); sp3 (unnamed, folder ~/code/quiet): tb4 (t4, a shell).
 fn world() -> Core {
     let named = |id: &str, name: &str, folder: &str, tabs| json!({"id": id, "name": name, "folder": folder, "tabs": tabs});
     let mut kid = agent("k2", StatusState::Working);
@@ -92,7 +87,6 @@ fn the_space_picker_numbers_spaces_and_ranks_names_above_folders() {
     assert_eq!(popups::glyph(None), "·");
     assert_eq!(popups::space_cursor(&rows, ""), 0);
 
-    // "o" is in every folder (~/code/…), but a name match counts first.
     let ranked: Vec<String> = popups::space_rows(&m, "o")
         .into_iter()
         .map(|r| r.name)
@@ -103,7 +97,6 @@ fn the_space_picker_numbers_spaces_and_ranks_names_above_folders() {
         .map(|r| r.name)
         .collect();
     assert_eq!(ranked, ["two"]);
-    // The folder counts too, with `~` for home.
     let ranked: Vec<String> = popups::space_rows(&m, "~/code/qu")
         .into_iter()
         .map(|r| r.name)
@@ -120,7 +113,6 @@ fn going_to_a_space_shows_a_terminal_tab_when_its_selected_one_is_an_agents() {
     drive(&mut m, &mut core, Action::ShowTab("tb4".into()));
     drive(&mut m, &mut core, Action::ShowSpace("sp1".into()));
     assert_eq!(m.shown_tab().unwrap().id, "tb1", "tb2 is an agent's");
-    // A space with only agents' tabs shows as it was.
     drive(&mut m, &mut core, Action::ShowSpace("sp2".into()));
     assert_eq!(m.active_space().unwrap().id, "sp2");
     assert_eq!(m.shown_tab().unwrap().id, "tb3");
@@ -170,7 +162,6 @@ fn the_picker_puts_busy_spaces_first_and_folds_quiet_ones() {
     };
     assert_eq!((who.as_str(), *team), ("pi", 1));
     assert_eq!(*status, Some(Displayed::Working));
-    // Opens on the tab on screen: sp1's tb1, the third pickable row.
     assert_eq!(popups::picker_cursor(&rows, ""), 1);
     let open = popups::picker_rows(&m, "", true, &program);
     assert!(
@@ -182,7 +173,6 @@ fn the_picker_puts_busy_spaces_first_and_folds_quiet_ones() {
         open: true
     }));
 
-    // A filter keeps matching tabs by space, tab or program, and shows quiet spaces too.
     let pi = popups::picker_rows(&m, "pi", false, &program);
     let tabs: Vec<&str> = pi
         .iter()
@@ -204,7 +194,6 @@ fn the_picker_puts_busy_spaces_first_and_folds_quiet_ones() {
         "the first tab, past earlier"
     );
 
-    // What picking runs.
     assert_eq!(rows[1].action(), Some(Action::ShowTab("tb3".into())));
     assert_eq!(rows[1].close_item(), Some(Action::CloseTabOf("tb3".into())));
     assert_eq!(rows[6].action(), Some(Action::TabNew));
@@ -244,7 +233,6 @@ fn the_palette_lists_recent_commands_first_then_every_group() {
     let rows = popups::palette_rows(&m, "");
     assert_eq!(rows[0].title, "New tab");
     assert_eq!(rows[0].head, "Tab");
-    // Eli's prefix key, not cmd-t; with none, another (zoom has only cmd-shift-enter).
     assert_eq!(rows[0].key.as_deref(), Some("ctrl-g t"));
     let key_of = |title: &str| {
         rows.iter()
@@ -258,7 +246,6 @@ fn the_palette_lists_recent_commands_first_then_every_group() {
     assert_eq!(key_of("Close tab").as_deref(), Some("ctrl-g shift-q"));
     assert_eq!(key_of("Rename tab").as_deref(), Some("ctrl-g r"));
     assert_eq!(key_of("Zoom pane").as_deref(), Some("cmd-shift-enter"));
-    // There are no defaults to reset to, only Eli's keys.
     assert!(
         rows.iter()
             .all(|r| r.action != Action::App(AppCommand::Reset))
@@ -273,7 +260,6 @@ fn the_palette_lists_recent_commands_first_then_every_group() {
         ]
     );
 
-    // Running one from the palette remembers it first.
     drive(
         &mut m,
         &mut core,
@@ -298,14 +284,11 @@ fn the_palette_lists_recent_commands_first_then_every_group() {
         "a recent one isn't listed twice"
     );
 
-    // Typing ranks by Eli's matching: the title first.
     let typed = popups::palette_rows(&m, "split r");
     assert_eq!(typed[0].action, Action::PaneSplit(Split::Right));
-    // Every term matches somewhere: "r" in "Split down"'s keyword "horizontal".
     assert_eq!(typed[1].action, Action::PaneSplit(Split::Down));
     let typed = popups::palette_rows(&m, "kill");
     let titles: Vec<&str> = typed.iter().map(|r| r.title.as_str()).collect();
-    // In the keywords: a whole field ("kill") beats a word in a longer one.
     assert_eq!(titles, ["Close pane", "Close tab", "Close space"]);
     assert!(popups::palette_rows(&m, "nothing like this").is_empty());
 }
@@ -316,7 +299,6 @@ fn a_palette_command_that_needs_a_name_asks_for_it() {
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::Open(Popup::Palette));
     assert!(!list(&m).wrap, "the palette stops at its ends");
-    // The window picks, closes the palette, then runs the row.
     drive(&mut m, &mut core, Action::Popup(PopupAction::Close));
     drive(
         &mut m,
@@ -349,7 +331,6 @@ fn the_palette_cursor_stops_at_the_ends_and_pages_by_ten() {
     assert_eq!(list(&m).cursor, 3);
     m.step(m.now(), Event::PopupCursor(99));
     assert_eq!(list(&m).cursor, 24, "clamped to the rows");
-    // Other lists wrap.
     press(&mut m, "escape");
     press(&mut m, "ctrl-g s");
     press(&mut m, "up");
@@ -375,7 +356,6 @@ fn the_prompt_saves_trimmed_names_and_the_confirm_closes_the_space() {
     assert_eq!(*m.mode(), Mode::Normal);
     assert_eq!(core.doc(None).space("sp1").unwrap().tabs[0].name, "mine");
 
-    // Escape cancels.
     press(&mut m, "shift-f2");
     m.step(m.now(), Action::Popup(PopupAction::Query("x".into())));
     press(&mut m, "escape");
@@ -411,26 +391,21 @@ fn the_tab_menu_renames_makes_and_closes_tabs() {
         model::help::hint(m.keymap(), menu.items[1].hint.as_ref().unwrap()).as_deref(),
         Some("ctrl-g t")
     );
-    // ↑ wraps to Close; Enter runs it (tb1 isn't the space's last tab).
     press(&mut m, "up");
     let fx = key(&mut m, &mut core, "enter", false);
     assert!(fx.iter().all(|e| !matches!(e, Effect::NotYet(_))));
     assert_eq!(*m.mode(), Mode::Normal);
     assert_eq!(tab_ids(&core.doc(None), "sp1"), ["tb2"]);
-    // A tab that isn't there opens nothing.
     drive(&mut m, &mut core, Action::TabMenu("gone".into()));
     assert_eq!(*m.mode(), Mode::Normal);
 }
 
-/// A pane's name is its block's `title`, as Herdr app's `pane.rename` writes it: trimmed, shown
-/// back in the prompt, and taken away by an empty name (`app:src/window.rs` `pane.rename`).
 #[test]
 fn the_terminal_menus_rename_names_the_pane_in_the_layout() {
     let mut core = world();
     let mut m = connected(&mut core);
     let rename = |m: &mut model::Model, core: &mut Core, name: &str| {
         drive(m, core, Action::TerminalMenu("p2".into()));
-        // Rename is the menu's first item.
         key(m, core, "enter", false);
         let Mode::Popup(PopupState::Prompt(prompt)) = m.mode().clone() else {
             panic!("{:?}", m.mode())
@@ -462,7 +437,6 @@ fn the_terminal_menus_rename_names_the_pane_in_the_layout() {
             .title(),
         Some("server")
     );
-    // The prompt starts with the name; an empty one takes it away.
     assert_eq!(rename(&mut m, &mut core, " "), "server");
     assert_eq!(title(&core), None);
     assert_eq!(
@@ -470,7 +444,6 @@ fn the_terminal_menus_rename_names_the_pane_in_the_layout() {
         Document::from_value(world().docs[&None].0.clone()).unwrap()
     );
 
-    // A second rename while the prompt is open closes it; a pane that's gone opens nothing.
     drive(&mut m, &mut core, Action::RenamePaneOf("p2".into()));
     drive(&mut m, &mut core, Action::RenamePaneOf("p2".into()));
     assert_eq!(*m.mode(), Mode::Normal);
@@ -481,7 +454,6 @@ fn the_terminal_menus_rename_names_the_pane_in_the_layout() {
 #[test]
 fn the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back() {
     let mut core = world();
-    // k2, a2's sub-agent, kept in a pane of its own.
     let mut d = core.docs[&None].0.clone();
     d["spaces"][0]["tabs"][1]["root"]["children"]
         .as_array_mut()
@@ -514,7 +486,6 @@ fn the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back(
             Action::PaneSplit(Split::Right)
         ]
     );
-    // Rename asks for the pane's name in the prompt.
     let fx = m.step(m.now(), Action::Popup(PopupAction::Choose));
     assert!(fx.list.iter().all(|e| !matches!(e, Effect::NotYet(_))));
     let Mode::Popup(PopupState::Prompt(prompt)) = m.mode() else {
@@ -523,7 +494,6 @@ fn the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back(
     assert_eq!(prompt.rename, Rename::Pane("pk".into()));
     press(&mut m, "escape");
 
-    // Right-clicks to the program, then back to the menu.
     drive(&mut m, &mut core, Action::TerminalMenu("pk".into()));
     m.step(m.now(), Event::PopupCursor(4));
     key(&mut m, &mut core, "enter", false);
@@ -543,7 +513,6 @@ fn the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back(
             .contains_key("herdr.right-click")
     );
 
-    // Send back: labels cleared, keep off, then the pane goes; the terminal keeps running.
     let fx = drive(&mut m, &mut core, Action::Park("k2".into()));
     assert!(fx.iter().all(|e| !matches!(e, Effect::Toast(_))), "{fx:?}");
     let k2 = &core.terminals["k2"];
@@ -558,10 +527,8 @@ fn the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back(
         .collect();
     assert!(matches!(parks.last(), Some(Request::Keep(k)) if !k.keep));
 
-    // A shell's menu has no "Send back".
     let menu = popups::terminal_menu(&m, "p1").unwrap();
     assert!(menu.items.iter().all(|i| !i.label.starts_with("Send back")));
-    // Split right from the menu splits that pane.
     drive(&mut m, &mut core, Action::TerminalMenu("p1".into()));
     m.step(m.now(), Event::PopupCursor(1));
     key(&mut m, &mut core, "enter", false);
@@ -569,8 +536,6 @@ fn the_terminal_menu_splits_zooms_routes_right_clicks_and_sends_sub_agents_back(
     assert_eq!(tb1.root.panes().len(), 2);
 }
 
-/// A right-click in the peek: the terminal menu for the peeked terminal, without the pane items,
-/// over the peek (`menu/main.js` `items`, a terminal outside a tab).
 #[test]
 fn the_peeks_terminal_menu_leaves_the_pane_items_out() {
     let mut core = world();
@@ -578,7 +543,6 @@ fn the_peeks_terminal_menu_leaves_the_pane_items_out() {
     assert_eq!(popups::peek_menu(&m), None, "no peek, no menu");
     drive(&mut m, &mut core, Action::PeekMenu);
     assert_eq!(*m.mode(), Mode::Normal);
-    // k2, a2's sub-agent, has no pane.
     drive(&mut m, &mut core, Action::Peek("k2".into()));
     drive(&mut m, &mut core, Action::PeekMenu);
     let Mode::Popup(PopupState::Menu(menu)) = m.mode().clone() else {
@@ -593,8 +557,6 @@ fn the_peeks_terminal_menu_leaves_the_pane_items_out() {
     assert_eq!(*m.mode(), Mode::Normal);
     assert_eq!(m.peeked(), Some("k2"));
 
-    // Send back, with no pane to take away: its place labels and its keep go, as Herdr app's
-    // `terminal.park` does, and it keeps running.
     let before = core.calls.len();
     let fx = drive(&mut m, &mut core, Action::Park("k2".into()));
     assert!(fx.iter().all(|e| !matches!(e, Effect::Toast(_))), "{fx:?}");
@@ -623,9 +585,6 @@ fn menu_cursor(m: &model::Model) -> usize {
     }
 }
 
-/// The settings (`cmd-,`), the Machines dialog, the machine filter and the sort menu have no text
-/// field, so J and K move the cursor as ↓ and ↑ do, wrapping; H and L do what ← and → do
-/// there: nothing. The key is held (no letter reaches a field or a terminal).
 #[test]
 fn lists_without_a_field_move_with_j_and_k() {
     let mut core = world();
@@ -664,7 +623,6 @@ fn lists_without_a_field_move_with_j_and_k() {
     }
 }
 
-/// The tab, terminal and machine menus have no field either: J and K move as ↓ and ↑ do.
 #[test]
 fn menus_move_with_j_and_k() {
     let mut core = world();
@@ -733,8 +691,6 @@ fn settings_files_open_in_a_new_tab_running_the_editor() {
     );
 }
 
-// ---- The new-space folder picker (`cmd-n`, §11) ----------------------------------------------
-
 fn argv(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| (*w).to_owned()).collect()
 }
@@ -745,7 +701,6 @@ fn repos_argv() -> Vec<String> {
     argv(&["sh", "-c", model::folders::REPOS_CONFIG])
 }
 
-/// The picker's folders, as shown: `~/…` paths and tags.
 fn folder_rows(m: &model::Model, query: &str) -> Vec<String> {
     popups::new_space_rows(m, query)
         .iter()
@@ -759,7 +714,6 @@ fn folder_rows(m: &model::Model, query: &str) -> Vec<String> {
         .collect()
 }
 
-/// `world()` whose zoxide knows two folders and whose repos config lists two more.
 fn world_with_folders() -> Core {
     let mut core = world();
     core.exec_by.insert(
@@ -807,7 +761,6 @@ fn the_folder_picker_offers_where_you_are_then_zoxide_then_repos() {
         ["~/code/new (path)"],
         "a typed path is offered even where nothing matches"
     );
-    // `ctrl-g ctrl-s` opens it too.
     drive(&mut m, &mut core, Action::Popup(PopupAction::Close));
     key(&mut m, &mut core, "ctrl-g ctrl-s", false);
     assert_eq!(list(&m).popup, Popup::NewSpace);
@@ -843,7 +796,6 @@ fn enter_while_the_folders_are_loading_waits_when_nothing_matches() {
     let fx = drive(&mut m, &mut core, Action::Popup(PopupAction::Choose));
     assert!(fx.iter().all(|e| !matches!(e, Effect::Pick { .. })));
     assert_eq!(list(&m).popup, Popup::NewSpace, "still open");
-    // Matching where you are, Enter goes at once.
     drive(
         &mut m,
         &mut core,
@@ -884,7 +836,6 @@ fn picking_a_folder_makes_the_space_there_and_shows_it() {
     assert_eq!(space.name, "", "named after its folder");
     assert_eq!(m.active_space().unwrap().id, space.id, "shown");
 
-    // Nothing matched: where plain `space.new` starts, the focused terminal's folder.
     drive(&mut m, &mut core, Action::ShowTab("tb1".into()));
     drive(&mut m, &mut core, Action::Open(Popup::NewSpace));
     let none = popups::new_space_pick(&m, "zzz", 0).unwrap();
@@ -991,7 +942,6 @@ fn a_late_answer_for_an_earlier_opening_is_dropped() {
     let picker = m.folder_picker().unwrap();
     assert!(picker.loading(), "the new opening still waits");
     assert_eq!(folder_rows(&m, ""), ["~/code/one (here)"]);
-    // A dropped connection stops the waiting.
     drive(&mut m, &mut core, Event::Lost);
     assert!(!m.folder_picker().unwrap().loading());
 }

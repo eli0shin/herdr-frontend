@@ -1,10 +1,3 @@
-//! The app the host runs: Horde's spec and state in the app's container, connected to
-//! the machine picked last (`docs/ios.md` "Machines").
-//!
-//! The container holds Horde's home (`Library/Application Support/horde`,
-//! `config/` and `state/`), the app's SSH key (`state/ssh/id_ed25519`), and the font files
-//! picked in Files (`config/fonts/`).
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -17,10 +10,8 @@ use herdr_frontend::ios::{AppKey, Device, Ios, Machine, Machines, machines};
 use herdr_frontend::link::{Link, Live, Offline};
 use rune::{AppSpec, Runtime};
 
-/// The private key's file in the state folder.
 const KEY_FILE: &str = "ssh/id_ed25519";
 
-/// Where the app keeps Horde's home: in its container.
 pub fn home() -> Home {
     let base = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -32,12 +23,10 @@ pub fn home() -> Home {
     home
 }
 
-/// The folder font files picked in Files are copied to.
 pub fn fonts(home: &Home) -> PathBuf {
     home.config().join("fonts")
 }
 
-/// The app's SSH key: the saved one, else a new one, saved.
 pub fn identity(home: &Home, device_name: &str) -> Identity {
     let path = home.state().join(KEY_FILE);
     if let Some(identity) = std::fs::read_to_string(&path)
@@ -69,8 +58,6 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     file.write_all(text.as_bytes())
 }
 
-/// The first launch's settings: SF Mono at a size for the device, no zoom. The person changes
-/// them in the settings screen, which writes this file.
 fn seed_settings(home: &Home, device: Device) {
     let path = home.config().join(herdr_frontend::config::SETTINGS);
     if path.exists() {
@@ -91,8 +78,6 @@ fn seed_settings(home: &Home, device: Device) {
     );
 }
 
-/// What the host needs to know about the connection it made: the machine, and where its host
-/// key lands once the first connect pins it.
 pub struct Connection {
     pub machine: Machine,
     pub host_key: Arc<Mutex<Option<String>>>,
@@ -100,13 +85,11 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// A link to the machine's core, anew (after the app comes back from the background).
     pub fn link(&self) -> Box<dyn Link> {
         Box::new(Live::new(Transport::Ssh(self.target.clone())))
     }
 }
 
-/// The app's pieces that outlive a connection.
 pub struct Boot {
     pub home: Home,
     pub identity: Identity,
@@ -127,15 +110,11 @@ impl Boot {
         }
     }
 
-    /// The spec and a state connected to `machine` (the last one, at launch), keeping `ios`
-    /// (the screens, the key bar) from the state it replaces.
     pub fn state(
         &self,
         machine: Option<Machine>,
         ios: Option<Ios>,
     ) -> (AppSpec<State>, State, Option<Connection>) {
-        // The screens' list is the newest (its saves go to disk on their own thread); the file's
-        // at launch.
         let machines = match &ios {
             Some(ios) => ios.machines.clone(),
             None => Machines::from_json(&self.home.read(machines::FILE).unwrap_or_default()),
@@ -184,7 +163,6 @@ impl Boot {
     }
 }
 
-/// The runtime is mounted: what `App` would set on a desktop window.
 pub fn started(rt: &mut Runtime<State>) {
     herdr_frontend::embedded_runtime(rt);
 }

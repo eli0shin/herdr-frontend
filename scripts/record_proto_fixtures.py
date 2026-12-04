@@ -1,22 +1,4 @@
 #!/usr/bin/env python3
-"""Record real herdr-core messages for herdr-proto's tests (crates/herdr-proto/tests/fixtures).
-
-It starts its own isolated core (HC_SESSION=test-*, scratch XDG dirs, every inherited HC_* variable
-removed), drives one scripted session against it, and stops that core with `hc server stop` under
-the same environment. It never talks to the user's core. Run it as `python3 -I
-scripts/record_proto_fixtures.py`, then review the diff: the fixtures must not hold personal data.
-The core's name is this machine's host name, so it is written as `fixture-host`.
-
-Fixtures written:
-- calls.jsonl: one object per call, `{"request": ..., "reply": ...}`, exactly as sent and received.
-- events.jsonl: every line of the events stream, in order, after the subscribe reply (first line).
-- missed.jsonl: a second subscriber's stream that fell behind and got `missed`.
-- frames.bin: the raw framed bytes the core sent on the first connection, after the hello line,
-  until the final `terminal.list`.
-- frames.jsonl: the same frames, one `{channel, kind, len}` per frame, to check the decoder against.
-- close.jsonl: the JSON reasons on the CLOSE frames that ended attach streams.
-- schema.json: `rpc.discover`, the core's OpenRPC schema.
-"""
 
 import base64
 import json
@@ -38,7 +20,6 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crates", "
 def isolated_env(scratch):
     env = {k: v for k, v in os.environ.items() if not k.startswith("HC_")}
     env["HC_SESSION"] = "test-hfr6"
-    # A kept terminal's replacement shell is the core's $SHELL: keep it plain.
     env["SHELL"] = "/bin/sh"
     for var in ("XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
         path = os.path.join(scratch, var.split("_")[1].lower())
@@ -121,7 +102,6 @@ class Conn:
 
 
 class Lines:
-    """Event lines from one subscription, split across DATA frames."""
 
     def __init__(self, conn, channel):
         self.conn, self.channel, self.pending, self.lines = conn, channel, b"", []
@@ -156,7 +136,6 @@ def typed(conn, channel, text):
 
 
 def main():
-    # Short: the core's socket lives under it, and macOS caps socket paths at 103 bytes.
     scratch = tempfile.mkdtemp(prefix="hfr6-", dir="/tmp")
     env = isolated_env(scratch)
     work = os.path.join(scratch, "work")
@@ -183,7 +162,6 @@ def record(env, work, calls):
     a.call("terminal.list", {}, calls)
     schema = a.call("rpc.discover", {})
 
-    # t1: a kept shell, attached, driven through status, title, size, foreground, labels and keep.
     t1 = a.call("terminal.run", {
         "argv": ["sh"], "cwd": work, "keep": True, "size": {"cols": 80, "rows": 24},
         "env": {"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr", "PS1": "$ "},
@@ -232,21 +210,18 @@ def record(env, work, calls):
     a.call("terminal.put", {"terminal": t1, "name": "note.txt", "data": base64.b64encode(b"fixture\n").decode()}, calls)
     events.pump(1)
 
-    # Loss: a kept terminal whose program dies by a signal stays live, then gets a new shell.
     pid = a.call("terminal.get", {"terminal": t1})["pid"]
     os.kill(pid, signal.SIGKILL)
     events.wait_for(event("lost", t1), 10, "lost")
     events.wait_for(event("restarted", t1), 30, "restarted")
     lost_close = [p for k, p in a.drain(ch1, 0.5) if k == CLOSE]
 
-    # t2: exits with a code, then its record is removed.
     t2 = a.call("terminal.run", {"argv": ["sh", "-c", "exit 3"], "cwd": work}, calls)["address"]
     events.wait_for(event("finished", t2), 10, "finished t2")
     a.call("terminal.wait", {"terminal": t2, "timeout": 2.0}, calls)
     a.call("terminal.rm", {"terminal": t2}, calls)
     events.wait_for(event("removed", t2), 5, "removed t2")
 
-    # t3: killed while attached.
     t3 = a.call("terminal.run", {"argv": ["sh", "-c", "sleep 600"], "cwd": work, "name": "fixture-sleeper"}, calls)["address"]
     v3 = a.call("terminal.attach", {"terminal": t3, "cols": 80, "rows": 24, "resumed": True}, calls)
     a.credit_channels.add(v3["channel"])
@@ -277,11 +252,9 @@ def record(env, work, calls):
     events.pump(1.5)
     a.call("terminal.list", {"all": True}, calls)
     raw, frames = a.stop_recording()
-    # Heartbeats come every 15 s on a quiet stream.
     events.wait_for(lambda e: e.get("method") == "heartbeat", 20, "heartbeat")
     event_lines = list(events.lines)
 
-    # A second subscriber that never credits falls behind and gets `missed`.
     c = Conn(env)
     sub_c = c.call("events.subscribe", {})
     big = "x" * 60_000
@@ -299,7 +272,6 @@ def record(env, work, calls):
 
 
 def shrink(value):
-    """The `missed` test only needs the shape: cut the 60 kB label values down to their counter."""
     if isinstance(value, dict):
         return {k: shrink(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -310,7 +282,6 @@ def shrink(value):
 
 
 def scrub(text, host):
-    """This machine's name is the core's name: don't commit it."""
     return text.replace(json.dumps(host), json.dumps("fixture-host"))
 
 
@@ -333,7 +304,6 @@ def write(host, calls, event_lines, sub, missed, sub_c, raw, frames, closes, sch
         f.write(dump({"subscribe": shrink(sub_c)}, host))
         for line in missed.lines:
             f.write(dump(shrink(line), host))
-    # Raw bytes keep their lengths: pad the name to the same length instead of replacing it.
     name = json.dumps(host).encode()
     padded = json.dumps("fixture-host"[: len(host)].ljust(len(host), "x")).encode()
     with open(os.path.join(OUT, "frames.bin"), "wb") as f:

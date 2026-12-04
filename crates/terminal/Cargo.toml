@@ -7,22 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# It has no doc tests, so `cargo test` skips rustdoc's pass (docs/ci.md).
 [lib]
 doctest = false
 
 [dependencies]
 copy-mode = { path = "../copy-mode" }
-# Ghostty's link pattern (`src/links.rs`) needs look-around, which `regex` lacks.
 fancy-regex = "0.20.2"
 ghostty-vt-sys = { path = "../ghostty-vt-sys" }
-# Decodes the PNGs kitty graphics send (libghostty-vt leaves it to the embedder). The version the
-# app's pixel diff and Rune's tree already use.
 png = "0.18.1"
-# Reads the font tables for the cell metrics. The version Rune's text stack already uses.
 skrifa = "0.44.0"
 
-# The CoreText cross-check in tests/suite/coretext.rs: the same calls Ghostty's macOS face makes.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFArray", "CFCGTypes"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontDescriptor", "CTFontManager", "objc2-core-graphics"] }

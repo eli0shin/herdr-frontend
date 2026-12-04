@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Copy package.json's version into Cargo.toml and Cargo.lock.
-
-Changesets keeps the release version in the root package.json (docs/release.md). `bun run
-version-packages` runs `changeset version` and then this, so the version PR also sets
-`[workspace.package] version` in Cargo.toml, which every crate inherits, and the workspace crates'
-versions in Cargo.lock. The app's `--version`, `CARGO_PKG_VERSION` and the bundle's Info.plist
-(scripts/bundle-macos) all read that one value.
-
-Cargo.lock is edited as text rather than with `cargo update`, which would need the toolchain and
-every git dependency fetched. The workspace crates are the lock's packages with no `source`; all of
-them inherit the workspace version. `--check` changes nothing and fails when the files disagree.
-"""
 
 import json
 import re
@@ -34,7 +22,6 @@ def package_version():
 
 
 def workspace_crates():
-    """The lock's workspace crates (no `source`), checked against Cargo.toml's members."""
     lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
     crates = {p["name"] for p in lock["package"] if "source" not in p}
     manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
@@ -50,7 +37,6 @@ def workspace_crates():
 
 
 def set_manifest(text, version):
-    """Set `version` in the `[workspace.package]` table, keeping the rest of the file as it is."""
     section = re.search(r"(?ms)^\[workspace\.package\]\n(.*?)(?=^\[|\Z)", text)
     if section is None:
         fail("Cargo.toml has no [workspace.package] table")
@@ -61,8 +47,6 @@ def set_manifest(text, version):
 
 
 def set_lock(text, version, crates):
-    """Set the version of each workspace crate's `[[package]]` block, and any `name version`
-    dependency entry naming one (cargo writes those only when a name is ambiguous)."""
     old = {}
 
     def package(block):
@@ -102,7 +86,6 @@ def main():
                 path.write_text(synced)
     if check and stale:
         fail(f"{' and '.join(stale)} aren't at package.json's {version}; run scripts/sync-version")
-    # Read back what cargo will see.
     manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
     lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
     if manifest["workspace"]["package"]["version"] != version or any(

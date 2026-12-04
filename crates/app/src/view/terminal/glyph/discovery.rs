@@ -1,17 +1,3 @@
-//! Ghostty's CoreText discovery (`ghostty:src/font/discovery.zig`, at `v1.4.0`, `83fb9562`):
-//! [`discover`] finds the installed faces a [`Descriptor`] matches, best first by Ghostty's
-//! `Score`. The terminal font's faces are found with it (`config::fonts`), and so is a fallback
-//! face for a character (`CoreText.discoverFallback`):
-//!
-//! - **Han ideographs** (U+4E00 to U+9FFF) take CoreText's own fallback from the terminal font
-//!   (`CTFontCreateForString`), which follows the system's language.
-//! - **Everything else** takes the fonts CoreText matches for a descriptor holding just the
-//!   character, best first by Ghostty's score. Only when none match does it take CoreText's
-//!   fallback.
-//!
-//! The two pick different faces: for kana CoreText's fallback is Hiragino Sans, while Ghostty's
-//! score picks the face with the most glyphs (Arial Unicode MS on a stock macOS).
-
 use objc2_core_foundation::{
     CFArray, CFCharacterSet, CFData, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType,
 };
@@ -24,31 +10,20 @@ use objc2_core_text::{
     kCTFontVariationAxisNameKey,
 };
 
-/// What a discovery asks for: Ghostty's `Descriptor`, less its variations, which herdr-frontend
-/// doesn't set.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Descriptor<'a> {
-    /// A family name, which CoreText also matches against a face's legacy family name
-    /// ("Operator Mono Book").
     pub family: Option<&'a str>,
-    /// A style name ("Book", "Bold Italic"): filters the faces, and scores an exact match first.
     pub style: Option<&'a str>,
-    /// A character the face must have.
     pub codepoint: Option<char>,
-    /// Points, rounded to whole ones as Ghostty does; 0 leaves the size out.
     pub size: f64,
     pub bold: bool,
     pub italic: bool,
 }
 
-/// Ghostty asks CoreText's own fallback for these (`discoverFallback`): the CJK Unified
-/// Ideographs block.
 fn is_han(c: char) -> bool {
     ('\u{4E00}'..='\u{9FFF}').contains(&c)
 }
 
-/// The faces to try for `c`, best first, at an arbitrary size: Ghostty's `discoverFallback` for a
-/// regular-style codepoint. The caller still checks each for the glyph and its presentation.
 pub(super) fn candidates(primary: &CTFont, c: char, points: f64) -> Vec<CFRetained<CTFont>> {
     if !is_han(c) {
         let matched = matching(c, points);
@@ -59,19 +34,14 @@ pub(super) fn candidates(primary: &CTFont, c: char, points: f64) -> Vec<CFRetain
     for_string(primary, c).into_iter().collect()
 }
 
-/// `discoverCodepoint`: CoreText's fallback for `c` from `primary`, but never its LastResort face.
 fn for_string(primary: &CTFont, c: char) -> Option<CFRetained<CTFont>> {
     let text = CFString::from_str(&c.to_string());
     let len = c.len_utf16() as isize;
-    // SAFETY: CoreText calls on live objects; the range is the whole string.
     let found = unsafe { primary.for_string(&text, CFRange::new(0, len)) };
-    // SAFETY: a CoreText getter on a live font.
     let name = unsafe { found.post_script_name() }.to_string();
     (name != "LastResort").then_some(found)
 }
 
-/// `CoreText.discover` for a descriptor of just `c` at `points`: every font CoreText matches,
-/// best first.
 fn matching(c: char, points: f64) -> Vec<CFRetained<CTFont>> {
     let want = Descriptor {
         codepoint: Some(c),
@@ -81,13 +51,7 @@ fn matching(c: char, points: f64) -> Vec<CFRetained<CTFont>> {
     discover(&want).into_iter().map(|(_, f)| f).collect()
 }
 
-/// `CoreText.discover`: every installed face CoreText matches for `want`
-/// (`Descriptor.toCoreTextDescriptor`, then `CTFontCollectionCreateMatchingFontDescriptors`),
-/// sorted by Ghostty's [`score`], best first. Each comes with the face loaded at 12 pt, as the
-/// score loads it.
 pub fn discover(want: &Descriptor) -> Vec<(CFRetained<CTFontDescriptor>, CFRetained<CTFont>)> {
-    // SAFETY: CoreFoundation and CoreText constructors and getters on live objects, with the
-    // attribute keys their documentation gives and values of the types it gives.
     unsafe {
         let mut keys: Vec<&CFString> = Vec::new();
         let mut values: Vec<CFRetained<CFType>> = Vec::new();
@@ -109,7 +73,6 @@ pub fn discover(want: &Descriptor) -> Vec<(CFRetained<CTFontDescriptor>, CFRetai
             values.push(set.into());
         }
         if want.size > 0.0 {
-            // Ghostty rounds the size to a whole number of points.
             keys.push(kCTFontSizeAttribute);
             values.push(CFNumber::new_i32(want.size.round() as i32).into());
         }
@@ -145,14 +108,11 @@ pub fn discover(want: &Descriptor) -> Vec<(CFRetained<CTFontDescriptor>, CFRetai
                 (score(want, &d, &font), d, font)
             })
             .collect();
-        // Ghostty's sort isn't stable; a stable one keeps CoreText's order among equals.
         scored.sort_by_key(|(score, _, _)| std::cmp::Reverse(*score));
         scored.into_iter().map(|(_, d, f)| (d, f)).collect()
     }
 }
 
-/// The style names a request without one is scored against, the first for an exact match
-/// (`Score.score` `desired_styles`).
 fn desired_styles(want: &Descriptor) -> Vec<String> {
     if let Some(style) = want.style {
         return vec![style.to_lowercase()];
@@ -166,12 +126,7 @@ fn desired_styles(want: &Descriptor) -> Vec<String> {
     names.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// `Score` as one integer, most significant first: whether the font has the character asked for,
-/// whether it's monospace, whether its style name is the one asked for, whether its italic and
-/// its bold are as asked, how closely its style name matches, and how many glyphs it has
-/// (`discovery.zig` `Score`).
 fn score(want: &Descriptor, descriptor: &CTFontDescriptor, font: &CTFont) -> u32 {
-    // SAFETY: CoreText getters on live objects.
     let (glyphs, traits, style) = unsafe {
         (
             font.glyph_count(),
@@ -186,7 +141,6 @@ fn score(want: &Descriptor, descriptor: &CTFontDescriptor, font: &CTFont) -> u32
     let symbolic = traits
         .and_then(|t| t.downcast::<CFDictionary>().ok())
         .and_then(|t| {
-            // SAFETY: the traits attribute is a dictionary of CFString keys.
             let t = unsafe { CFRetained::cast_unchecked::<CFDictionary<CFString, CFType>>(t) };
             t.get(unsafe { kCTFontSymbolicTrait })
         })
@@ -201,7 +155,6 @@ fn score(want: &Descriptor, descriptor: &CTFontDescriptor, font: &CTFont) -> u32
         .unwrap_or_default();
     let desired = desired_styles(want);
     let exact = style == desired[0];
-    // Fewer characters outside the desired style names score higher.
     let mut fuzzy = style.len();
     for s in &desired {
         if style.contains(s.as_str()) {
@@ -218,25 +171,19 @@ fn score(want: &Descriptor, descriptor: &CTFontDescriptor, font: &CTFont) -> u32
         | u32::from(has) << 28
 }
 
-/// Whether `font` is bold and italic, from its symbolic traits, its `head` and `OS/2` tables and
-/// its `wght`, `ital` and `slnt` variation axes, as Ghostty's `Score.score` derives them.
 fn bold_italic(font: &CTFont, symbolic: CTFontSymbolicTraits) -> (bool, bool) {
     let mut bold = symbolic.contains(CTFontSymbolicTraits::TraitBold);
     let mut italic = symbolic.contains(CTFontSymbolicTraits::TraitItalic);
-    // SAFETY: a CoreText getter on a live font.
     let table = |tag| unsafe { font.table(tag, CTFontTableOptions(0)) }.map(|d| CFData::to_vec(&d));
     let be16 = |t: &[u8], at: usize| t.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
-    // `head.macStyle`: bit 0 bold, bit 1 italic.
     if let Some(mac_style) = table(kCTFontTableHead).and_then(|t| be16(&t, 44)) {
         bold |= mac_style & 1 != 0;
         italic |= mac_style & 2 != 0;
     }
-    // `OS/2.fsSelection`: bit 0 italic, bit 5 bold.
     if let Some(selection) = table(kCTFontTableOS2).and_then(|t| be16(&t, 62)) {
         italic |= selection & 1 != 0;
         bold |= selection & (1 << 5) != 0;
     }
-    // SAFETY: CoreText getters on a live font; the values are of the types CoreText documents.
     unsafe {
         let axes = font
             .attribute(kCTFontVariationAxesAttribute)
@@ -284,7 +231,6 @@ mod tests {
 
     fn primary() -> CFRetained<CTFont> {
         let name = CFString::from_static_str("Menlo-Regular");
-        // SAFETY: a CoreText constructor.
         unsafe { CTFont::with_name(&name, 14.0, std::ptr::null()) }
     }
 
@@ -306,7 +252,6 @@ mod tests {
     fn a_regular_face_outscores_a_bold_one_of_the_same_font() {
         let regular = CFString::from_static_str("Menlo-Regular");
         let bold = CFString::from_static_str("Menlo-Bold");
-        // SAFETY: CoreText constructors and getters.
         let want = Descriptor {
             codepoint: Some('a'),
             ..Descriptor::default()
@@ -325,14 +270,12 @@ mod tests {
     fn names(want: &Descriptor) -> Vec<String> {
         discover(want)
             .iter()
-            // SAFETY: a CoreText getter on a live font.
             .map(|(_, f)| unsafe { f.post_script_name() }.to_string())
             .collect()
     }
 
     #[test]
     fn a_family_is_found_by_traits_or_by_style_name() {
-        // Menlo ships with every macOS: regular, bold, italic and bold italic in one file.
         let menlo = |style, bold, italic| Descriptor {
             family: Some("Menlo"),
             style,

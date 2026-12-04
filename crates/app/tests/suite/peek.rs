@@ -1,9 +1,3 @@
-//! The peek (`feature-inventory.md` §15) in the window: a sub-agent's row or a Cmd-click on a
-//! terminal address opens it over the window; its terminal takes the keyboard (Esc too) and
-//! the size; ✕, a click outside and `cmd-w` close it; "↗ keep" gives it a tab. In it, `cmd-f`
-//! opens the find bar, a right-click the terminal menu without pane items, and Cmd-hover
-//! underlines terminal addresses as it does in a pane.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::agents_core;
 use herdr_frontend::link::{Fake, Out};
@@ -11,7 +5,6 @@ use herdr_frontend::state::PEEK_KEY;
 use herdr_frontend::{SIZE, State, app};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 
-/// A runtime on the agents core, settled and laid out. `t1` shows `see t22 now`.
 fn runtime() -> (Runtime<State>, Fake) {
     let fake = agents_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
@@ -112,7 +105,6 @@ fn a_sub_agents_row_opens_the_peek_with_its_bar_and_terminal() {
     assert!(element(&rt, "peek-spinner").is_some());
     assert_eq!(text_of(&rt, "peek-keep"), "↗ keep");
     assert!(element(&rt, "peek-close").is_some());
-    // Its terminal has the keyboard, and takes the size, as the pane in use does.
     assert_eq!(focused(&rt).as_deref(), Some(PEEK_KEY));
     let sent = fake.sent_to("t20");
     assert!(
@@ -135,20 +127,15 @@ fn keys_go_to_the_peeked_terminal_and_esc_too() {
         "nothing reaches the pane behind"
     );
     assert_eq!(rt.state.model.peeked(), Some("t20"), "Esc doesn't close it");
-    // Closing a tab by key closes the peek instead; the keyboard goes back to the pane.
     key(&mut rt, Key::Command('w'), CMD);
     assert_eq!(rt.state.model.peeked(), None);
     assert!(element(&rt, "peek").is_none());
     assert_eq!(rt.state.model.shown_tab().unwrap().id, "tb-work");
     assert_eq!(focused(&rt).as_deref(), Some("pane-pn-1"));
-    // Its viewer goes with it (a terminal with no pane has nothing to show), and the pane
-    // takes the size back.
     assert!(!rt.state.viewers.contains_key("t20"));
     assert_eq!(rt.state.in_use(), Some("t1"));
 }
 
-/// `cmd-f` in the peek opens the peeked terminal's find bar over the peek, with the keyboard in
-/// its field; Escape closes it and gives the keyboard back to the peek, which stays open.
 #[test]
 fn cmd_f_in_the_peek_opens_its_find_bar() {
     let (mut rt, fake) = runtime();
@@ -193,8 +180,6 @@ fn cmd_f_in_the_peek_opens_its_find_bar() {
     assert_eq!(focused(&rt).as_deref(), Some(PEEK_KEY));
 }
 
-/// A peeked terminal with a pane on screen behind the peek shows its find bar over the peek
-/// only.
 #[test]
 fn a_peeked_terminals_find_bar_is_over_the_peek_not_its_pane() {
     let (mut rt, _) = runtime();
@@ -208,9 +193,6 @@ fn a_peeked_terminals_find_bar_is_over_the_peek_not_its_pane() {
     assert!(element(&rt, "find-bar-pn-1").is_none(), "not behind it too");
 }
 
-/// A right-click in the peek opens the terminal menu for the peeked terminal, without the pane
-/// items (it has no pane to split, zoom or close); closing it gives the keyboard back to the
-/// peek.
 #[test]
 fn a_right_click_in_the_peek_opens_the_terminal_menu_without_pane_items() {
     let (mut rt, fake) = runtime();
@@ -241,7 +223,6 @@ fn a_right_click_in_the_peek_opens_the_terminal_menu_without_pane_items() {
         typed(&fake, "t20").is_empty(),
         "Escape closed the menu only"
     );
-    // Its first item sends the peeked terminal's right-clicks to its program.
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     rt.state.settle();
@@ -255,7 +236,6 @@ fn a_right_click_in_the_peek_opens_the_terminal_menu_without_pane_items() {
     assert_eq!(rt.state.model.peeked(), Some("t20"));
 }
 
-/// The columns of row 0 of `address`'s snapshot underlined as the hovered link.
 fn underlined(rt: &Runtime<State>, address: &str) -> Option<(u16, u16)> {
     rt.state.viewers[address]
         .pane
@@ -272,8 +252,6 @@ fn hold(rt: &mut Runtime<State>, mods: Mods) {
     frames(rt, 2);
 }
 
-/// Cmd-hover underlines a live terminal's address, as it does a URL or path, in a pane and in
-/// the peek; a name that isn't a live terminal's address isn't underlined.
 #[test]
 fn cmd_hover_underlines_a_live_terminals_address() {
     let (mut rt, fake) = runtime();
@@ -284,7 +262,6 @@ fn cmd_hover_underlines_a_live_terminals_address() {
         .expect("t1's grid");
     let (w, h) = rt.state.face(2.0).cell_pt();
     let at = |col: f32| (grid.rect[0] + (col + 0.5) * w, grid.rect[1] + h / 2.0);
-    // `see t22 now`: t22 is live.
     let (x, y) = at(5.0);
     rt.pointer_move(x, y);
     frames(&mut rt, 2);
@@ -293,7 +270,6 @@ fn cmd_hover_underlines_a_live_terminals_address() {
     assert_eq!(underlined(&rt, "t1"), Some((4, 6)));
     hold(&mut rt, Mods::default());
     assert_eq!(underlined(&rt, "t1"), None, "gone with Cmd");
-    // Moving onto it with Cmd held underlines it too; "see" isn't a terminal.
     hold(&mut rt, CMD);
     let (x, y) = at(1.0);
     rt.pointer_move(x, y);
@@ -305,7 +281,6 @@ fn cmd_hover_underlines_a_live_terminals_address() {
     rt.state.settle();
     frames(&mut rt, 2);
     assert_eq!(underlined(&rt, "t1"), Some((4, 6)));
-    // A name is no address once its terminal is gone.
     fake.output("t1", b"\x1bcsee t99 now");
     rt.state.settle();
     frames(&mut rt, 2);
@@ -315,7 +290,6 @@ fn cmd_hover_underlines_a_live_terminals_address() {
     assert_eq!(underlined(&rt, "t1"), None, "t99 isn't live");
     hold(&mut rt, Mods::default());
 
-    // In the peek, the same.
     click(&mut rt, "sub-t20");
     fake.output("t20", b"\x1bcfrom t10 ok");
     rt.state.settle();
@@ -329,7 +303,6 @@ fn cmd_hover_underlines_a_live_terminals_address() {
     rt.pointer_move(x, y);
     hold(&mut rt, CMD);
     assert_eq!(underlined(&rt, "t20"), Some((5, 7)));
-    // Cmd-click there still peeks it.
     click_at(&mut rt, x, y);
     assert_eq!(rt.state.model.peeked(), Some("t10"));
 }
@@ -343,7 +316,6 @@ fn the_close_button_or_a_click_outside_closes_it() {
     click(&mut rt, "sub-t20");
     click_at(&mut rt, 4.0, SIZE.1 - 4.0);
     assert_eq!(rt.state.model.peeked(), None);
-    // A click inside stays inside.
     click(&mut rt, "sub-t20");
     click(&mut rt, "peek-bar");
     assert_eq!(rt.state.model.peeked(), Some("t20"));
@@ -387,12 +359,10 @@ fn cmd_click_on_a_live_terminals_address_peeks_it() {
         .expect("t1's grid");
     let (w, h) = rt.state.face(2.0).cell_pt();
     let at = |col: f32| (grid.rect[0] + (col + 0.5) * w, grid.rect[1] + h / 2.0);
-    // A plain click on it selects, as ever.
     let (x, y) = at(5.0);
     click_at(&mut rt, x, y);
     assert_eq!(rt.state.model.peeked(), None);
     rt.physical_input(PhysicalInput::Modifiers(CMD));
-    // "see" isn't a terminal.
     let (x, y) = at(1.0);
     click_at(&mut rt, x, y);
     assert_eq!(rt.state.model.peeked(), None);
@@ -405,8 +375,6 @@ fn cmd_click_on_a_live_terminals_address_peeks_it() {
     );
 }
 
-/// Copy mode follows the keyboard: with the peek open, it runs in the peeked terminal, its
-/// bar over the peek, and leaving gives the keyboard back to the peek.
 #[test]
 fn copy_mode_in_the_peek_runs_in_the_peeked_terminal() {
     let (mut rt, fake) = runtime();

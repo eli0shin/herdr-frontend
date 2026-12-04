@@ -1,26 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The Agents list, as Eli's `eli-agents` mod builds it (`feature-inventory.md` §6;
-//! `cfg/mods/eli-agents/main.js`, `watch.js`, `names.js`, `colors.js`), as pure logic: what rows
-//! the sidebar shows, in what order, and what each says. The app draws [`List`] and publishes its
-//! order ([`List::rows_order`], [`List::nav`]) to the model as [`crate::Event::AgentOrder`].
-//!
-//! - Agents are terminals in a pane of the layout that report a status (herdr-app's `agents()`),
-//!   in space, tab, pane order. Agents on hidden machines leave the list but are still tracked.
-//! - A Pi orchestrator's workers (`dotfiles.pi_pr_watch`) nest under it; sub-agents (core
-//!   `parent`) nest under their agent with tree lines.
-//! - Priority view: Pinned, then Needs you, Done, Working, Idle, each agent at its most urgent
-//!   sub-agent's or worker's rank, ties by the last state change, then the change sequence.
-//!   Grouped view: Pinned, then space-name headers in model order.
-//! - Section headers never fold (Eli folds them by accident, `docs/plan.md`); sub-agents do.
-//!
-//! [`Tracker`] keeps what outlives one build: each agent's last state change (saved by the app,
-//! so times survive restarts), the done agent being looked at (`hold`), the folded sub-agent
-//! lists and the change sequence.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use herdr_proto::{StatusState, Terminal};
@@ -31,19 +8,14 @@ use serde_json::Value;
 use crate::model::Model;
 use crate::world::World;
 
-/// Eli's Pi label: a session's orchestration role, ticket and watched PRs (JSON).
 pub const WATCH_LABEL: &str = "dotfiles.pi_pr_watch";
-/// Shared keys the list reads and writes, by the names Eli's mods gave them.
 pub const SORT_KEY: &str = "agents.sort";
 pub const ORDER_KEY: &str = "dotfiles.agents.order";
 pub const HIDDEN_MACHINES_KEY: &str = "dotfiles.agents.hidden-machines";
 pub const SPACE_COLORS_KEY: &str = "space.colors";
-/// Gone agents' times are forgotten after this long (ms).
 pub const FORGET_AFTER_MS: u64 = 30 * 86_400_000;
-/// How often the times on screen refresh, in seconds.
 pub const REFRESH_EVERY: f64 = 30.0;
 
-/// How the list is sorted (shared `agents.sort`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
     #[default]
@@ -54,7 +26,6 @@ pub enum Sort {
 impl Sort {
     pub const ALL: [Sort; 2] = [Sort::Priority, Sort::Grouped];
 
-    /// The shared value; anything else is priority.
     pub fn parse(value: Option<&str>) -> Sort {
         match value {
             Some("grouped") => Sort::Grouped,
@@ -69,7 +40,6 @@ impl Sort {
         }
     }
 
-    /// The sort menu's label.
     pub fn label(self) -> &'static str {
         match self {
             Sort::Priority => "Priority",
@@ -78,35 +48,23 @@ impl Sort {
     }
 }
 
-/// What the list needs of a terminal's program (the app's program table).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Program {
-    /// The table's key: `pi`, `claude`, `shell`, …
     pub key: String,
-    /// For people: "Pi", "Claude Code", …
     pub name: String,
-    /// Named by the agent's own status report.
     pub agent: bool,
 }
 
-/// What a build reads besides the model.
 pub struct Input<'a> {
     pub sort: Sort,
-    /// The raw shared `agents.sort` (for the order's signature, as herdr-app writes it).
     pub sort_value: Option<&'a str>,
-    /// Machines whose agents leave the list (`""` is this computer).
     pub hidden_machines: &'a BTreeSet<String>,
-    /// Shared `space.colors`, by space id.
     pub space_colors: &'a BTreeMap<String, String>,
-    /// Wall clock, ms since the epoch.
     pub now_ms: u64,
-    /// A terminal's program.
     pub program: &'a dyn Fn(&Terminal) -> Program,
-    /// The terminal a peek shows, if any: its sub-agent row is raised.
     pub peeked: Option<&'a str>,
 }
 
-/// A tree line in front of a sub-agent: nothing, `│`, `├` or `└`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tree {
     Blank,
@@ -115,14 +73,12 @@ pub enum Tree {
     Last,
 }
 
-/// A worker's elbow under its orchestrator: `├` (more follow) or `└`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Branch {
     Middle,
     Last,
 }
 
-/// A row's sub-agent fold control. Folded, it says how many and the most urgent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fold {
     pub open: bool,
@@ -130,76 +86,53 @@ pub struct Fold {
     pub top: Option<Displayed>,
 }
 
-/// The PRs a Pi session watches, as one chip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prs {
     pub first: String,
-    /// How many more ("+N").
     pub more: usize,
-    /// The whole list, `· paused` when paused.
     pub tooltip: String,
     pub paused: bool,
 }
 
-/// A section header: Pinned, a priority section or a space. Not clickable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
     pub id: String,
     pub label: String,
-    /// Colors the label (Needs you, Done, Working); `None` is dim.
     pub status: Option<Displayed>,
-    /// How many agents, in the priority view.
     pub count: Option<usize>,
-    /// The first header sits right under the top row.
     pub first: bool,
 }
 
-/// An agent's two-line row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentRow {
     pub address: String,
     pub pane: String,
     pub title: String,
     pub status: Displayed,
-    /// The status its left border shows, `None` for none: its own while live; an
-    /// orchestrator's is the section its workers lift it to; a worker under one has none.
     pub edge: Option<Displayed>,
     pub focused: bool,
     pub pinned: bool,
-    /// Under a priority header, blocked shows a compact "!".
     pub compact: bool,
-    /// Its jump label (1–9, 0, then letters).
     pub label: String,
-    /// The space's name on line 2, and its text color (`#rrggbb`).
     pub space: Option<String>,
     pub space_color: Option<String>,
-    /// An orchestrator's Jira ticket.
     pub ticket: Option<String>,
-    /// How many workers nest under it.
     pub workers: usize,
     pub prs: Option<Prs>,
-    /// The machine of a remote agent.
     pub machine: Option<String>,
-    /// Since its last state change (`<1m`, `5m`, `2h`, `3d`).
     pub ago: Option<String>,
-    /// A worker's elbow under its orchestrator.
     pub line: Option<Branch>,
-    /// Its sub-agents' fold control, when it has sub-agents and no workers.
     pub fold: Option<Fold>,
 }
 
-/// A sub-agent's one-line row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubRow {
     pub address: String,
     pub name: String,
     pub lines: Vec<Tree>,
-    /// Under a worker: whether its orchestrator's line goes on past it.
     pub lead: Option<bool>,
-    /// Its status word as the list shows it (never done; `None` draws nothing).
     pub status: Option<Displayed>,
     pub compact: bool,
-    /// The peeked terminal.
     pub on: bool,
 }
 
@@ -210,12 +143,9 @@ pub enum Row {
     Sub(SubRow),
 }
 
-/// Why the list is empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Empty {
-    /// No agent reports a status.
     NoAgents,
-    /// Every agent is on a hidden machine.
     AllHidden,
 }
 
@@ -233,74 +163,50 @@ impl Empty {
     }
 }
 
-/// One build of the list.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct List {
     pub sort: Sort,
     pub rows: Vec<Row>,
-    /// The agents on rows, in order: the row numbers and jump labels.
     pub rows_order: Vec<String>,
-    /// Navigation order: every listed agent and all its workers, folded or not.
     pub nav: Vec<String>,
-    /// The published order (shared `dotfiles.agents.order`).
     pub published: Value,
-    /// Labels have two letters, so their column is wider.
     pub wide_labels: bool,
     pub empty: Option<Empty>,
-    /// The space colors to keep, when they differ from what was stored.
     pub space_colors: Option<BTreeMap<String, String>>,
-    /// Every agent in a pane, hidden machines' too, counted by machine (`""` is this
-    /// computer): the machine filter's counts.
     pub machines: BTreeMap<String, usize>,
-    /// Every listed agent, workers too, in layout order, as the PR finder shows it.
     pub cards: Vec<Card>,
 }
 
-/// One listed agent as the PR finder shows it (`cfg/mods/pr-finder/main.js` `rows`, `row`): an
-/// Agents row without its status mark, jump label and time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub address: String,
-    /// Its tab's label, as the Agents list names tabs.
     pub title: String,
     pub status: Displayed,
     pub focused: bool,
     pub space_name: String,
-    /// The space's color as text (`#rrggbb`), when it has one.
     pub space_color: Option<String>,
     pub machine: Option<String>,
-    /// How many workers nest under it, for an orchestrator.
     pub workers: usize,
-    /// Its Pi watch label, when it runs Pi.
     pub watch: Option<Watch>,
 }
 
-/// An agent's last state change, as `eli-agents` keeps it (`{s, at}`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Changed {
     pub s: String,
     pub at: u64,
 }
 
-/// What outlives one build.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tracker {
-    /// Each agent's last state change, done and idle counting as one.
     pub changed: BTreeMap<String, Changed>,
-    /// `changed` moved since it was last saved.
     pub dirty: bool,
-    /// The focused agent and its rank when focus arrived (`hold`).
     held: Option<(String, u8)>,
-    /// Agents whose sub-agents are folded away.
     pub folded: BTreeSet<String>,
-    /// Each agent's last status word and its change sequence.
     seqs: BTreeMap<String, (Option<StatusState>, u64)>,
-    /// Each agent's status in the last build.
     last: BTreeMap<String, Displayed>,
     next_seq: u64,
 }
 
-/// herdr-app's attention rank: blocked 4, done 3, working 2, idle 1, nothing 0.
 pub fn rank(status: Option<Displayed>) -> u8 {
     match status {
         Some(Displayed::Blocked) => 4,
@@ -320,7 +226,6 @@ fn section(rank: u8) -> (&'static str, Option<Displayed>) {
     }
 }
 
-/// How long ago, as the list says it.
 pub fn duration(ms: u64) -> String {
     let m = ms / 60_000;
     if m < 1 {
@@ -337,7 +242,6 @@ pub fn duration(ms: u64) -> String {
     }
 }
 
-/// The fixed colors the space color names stand for (not the theme's ANSI palette).
 const MARKS: [(&str, &str); 6] = [
     ("ansi6", "#22a99a"),
     ("ansi3", "#e3814f"),
@@ -347,11 +251,6 @@ const MARKS: [(&str, &str); 6] = [
     ("ansi1", "#d9649a"),
 ];
 
-/// The colors to keep for `spaces` (`(id, name)`, in order), as the shipped picker assigns them
-/// (`cfg/mods/eli-agents/colors.js`): a space without one gets the color fewest spaces use, once;
-/// home (`~`) gets none. Stored colors of spaces that are gone go, except on machines whose
-/// layout isn't read yet (`loaded`), so a slow machine keeps its colors. `None` when nothing
-/// changed.
 pub fn assign_space_colors(
     spaces: &[(String, String)],
     stored: &BTreeMap<String, String>,
@@ -381,8 +280,6 @@ pub fn assign_space_colors(
     changed.then_some(kept)
 }
 
-/// A stored space color as `#rrggbb`: a color name's fixed mark, or a picked color as is. `None`
-/// when it is neither (home's empty one).
 pub fn space_mark(value: &str) -> Option<&str> {
     MARKS
         .iter()
@@ -396,7 +293,6 @@ pub fn space_mark(value: &str) -> Option<&str> {
         })
 }
 
-/// A space color as text: its mark lifted 28% toward `#e8e8e8`. `None` when it has none.
 pub fn space_text_color(value: &str) -> Option<String> {
     let hex = space_mark(value)?;
     let channel = |i: usize| {
@@ -411,22 +307,18 @@ pub fn space_text_color(value: &str) -> Option<String> {
     ))
 }
 
-/// A Pi session's watch label, trusted only while the terminal runs Pi.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Watch {
     pub role: Option<String>,
     pub orchestration: Option<String>,
     pub ticket: Option<String>,
     pub prs: Vec<String>,
-    /// Each PR in full (`owner/repo#N`), by place in `prs`; Pi sessions from before `refs` have
-    /// none.
     pub refs: Vec<Option<String>>,
     pub sha: Option<String>,
     pub paused: bool,
 }
 
 impl Watch {
-    /// The label of a terminal whose program is `program`.
     pub fn of(terminal: &Terminal, program: &Program) -> Option<Watch> {
         if program.key != "pi" {
             return None;
@@ -469,12 +361,10 @@ impl Watch {
         })
     }
 
-    /// Everything watched: the PRs, then the sha.
     fn watched(&self) -> Vec<String> {
         self.prs.iter().cloned().chain(self.sha.clone()).collect()
     }
 
-    /// "#1901, tool#7 · paused", or `None` when nothing is watched.
     pub fn text(&self) -> Option<String> {
         let watched = self.watched();
         if watched.is_empty() {
@@ -495,8 +385,6 @@ impl Watch {
     }
 }
 
-/// A Pi session's name from its terminal title (`π - <name> - <folder>`), for an unnamed tab
-/// (`cfg/mods/eli-agents/names.js` `piSessionName`).
 pub fn pi_session_name(title: &str, cwd: Option<&str>) -> Option<String> {
     let rest = title.strip_prefix("π - ")?;
     let folder = cwd
@@ -518,7 +406,6 @@ pub fn pi_session_name(title: &str, cwd: Option<&str>) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Leading characters that are neither letters nor digits go, then outer spaces.
 fn clean(s: &str) -> &str {
     s.trim_start_matches(|c: char| !c.is_alphanumeric()).trim()
 }
@@ -527,7 +414,6 @@ fn numeric(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
 }
 
-/// One pane as `panes()` describes it.
 struct PaneInfo<'a> {
     tab: &'a str,
     title: &'a str,
@@ -537,7 +423,6 @@ struct PaneInfo<'a> {
     focused: bool,
 }
 
-/// One agent as `agents()` describes it.
 #[derive(Clone)]
 struct Agent<'a> {
     address: &'a str,
@@ -553,18 +438,13 @@ struct Agent<'a> {
     focused: bool,
 }
 
-/// One tab as `spaces()` describes it.
 struct TabInfo<'a> {
     id: &'a str,
     index: usize,
-    /// Its name, or its position when nobody named it.
     name: String,
     named: bool,
 }
 
-/// The terminal that started `t`, among the terminals: its address normalized to this core's
-/// names for machines ([`World::normalize`]), else the same id on `t`'s own machine (a bare id on
-/// a remote record).
 pub(crate) fn parent_of<'a>(world: &'a World, t: &'a Terminal) -> Option<&'a str> {
     let parent = t.parent.as_deref().filter(|p| !p.is_empty())?;
     if world.terminal(parent).is_some() {
@@ -585,7 +465,6 @@ pub(crate) fn parent_of<'a>(world: &'a World, t: &'a Terminal) -> Option<&'a str
 }
 
 impl Tracker {
-    /// A tracker with saved times (`{address: {s, at}}`, as `eli-agents` stores them).
     pub fn with_times(changed: BTreeMap<String, Changed>) -> Tracker {
         Tracker {
             changed,
@@ -593,14 +472,12 @@ impl Tracker {
         }
     }
 
-    /// Folds or unfolds an agent's sub-agents.
     pub fn toggle_fold(&mut self, address: &str) {
         if !self.folded.remove(address) {
             self.folded.insert(address.to_owned());
         }
     }
 
-    /// Stamps agents whose state changed; done and idle count as one. Gone agents' old times go.
     fn track(&mut self, everyone: &[Agent], now: u64) {
         let mut dirty = false;
         for a in everyone {
@@ -631,7 +508,6 @@ impl Tracker {
         self.dirty = true;
     }
 
-    /// Bumps an agent's sequence each time its status word changes.
     fn seq(&mut self, address: &str, word: Option<&StatusState>) -> u64 {
         match self.seqs.get(address) {
             Some((w, seq)) if w.as_ref() == word => *seq,
@@ -644,9 +520,6 @@ impl Tracker {
         }
     }
 
-    /// Looking at a done agent makes it idle; it stays with Done until you leave it. Arriving,
-    /// or any change but done turning idle, sets what it was. Focusing marks it seen in the
-    /// same step, so arriving on an agent that was done in the last build holds it as done.
     fn hold(&mut self, list: &[Agent]) {
         let cur = list.iter().find(|a| a.focused);
         let same = cur.is_some_and(|c| self.held.as_ref().is_some_and(|(h, _)| h == c.address));
@@ -681,7 +554,6 @@ impl Tracker {
         self.changed.get(address).map_or(0, |c| c.at)
     }
 
-    /// Builds the list.
     pub fn build(&mut self, model: &Model, input: &Input) -> List {
         let world = model.world();
         let attention = model.attention();
@@ -690,7 +562,6 @@ impl Tracker {
         let active = model.active_space().map(|s| s.id.clone());
         let program = input.program;
 
-        // panes(), agents() and spaces() as herdr-app gives them to mods.
         let mut panes: Vec<PaneInfo> = Vec::new();
         let mut everyone: Vec<Agent> = Vec::new();
         let mut spaces: Vec<(String, String)> = Vec::new();
@@ -756,14 +627,12 @@ impl Tracker {
             .filter(|a| !hidden.contains(&machine_key(a.address)))
             .cloned()
             .collect();
-        // Every agent's status (sub-agents' and workers' ranks read it).
         let listed: BTreeMap<&str, Displayed> =
             everyone.iter().map(|a| (a.address, a.status)).collect();
         self.track(&everyone, input.now_ms);
         self.hold(&visible);
         let by_priority = input.sort == Sort::Priority;
 
-        // Every terminal, in the order they were made, for the sub-agent trees.
         let mut all: Vec<&Terminal> = world.terminals().collect();
         all.sort_by(|a, b| {
             (a.created_ms, a.address.len(), &a.address).cmp(&(
@@ -781,7 +650,6 @@ impl Tracker {
                 kids.entry(parent).or_default().push(t);
             }
         }
-        // A sub-agent's word as the list counts it: error is blocked, done is idle.
         let kid_status = |t: &Terminal| -> Option<Displayed> {
             let status = listed.get(t.address.as_str()).copied().or_else(|| {
                 t.status.as_ref().and_then(|s| match &s.state {
@@ -806,7 +674,6 @@ impl Tracker {
                 .unwrap_or(0)
         };
 
-        // Pi orchestrations: workers nest under their orchestrator, in list order.
         let watches: BTreeMap<&str, Watch> = visible
             .iter()
             .filter_map(|a| {
@@ -847,8 +714,6 @@ impl Tracker {
         }
         let workers_of = |a: &str| workers.get(a).cloned().unwrap_or_default();
 
-        // A worker moves its orchestrator like a sub-agent: needing you or working lifts it, a
-        // done worker doesn't.
         let urgency: BTreeMap<&str, u8> = visible
             .iter()
             .map(|a| {
@@ -879,7 +744,6 @@ impl Tracker {
         let (pinned, rest): (Vec<Agent>, Vec<Agent>) = list.into_iter().partition(|a| a.pinned);
         let list: Vec<Agent> = pinned.iter().chain(&rest).cloned().collect();
 
-        // An orchestrator opens only while it or a worker is focused; other rows fold by hand.
         let open = |a: &Agent| {
             let ws = workers_of(a.address);
             if ws.is_empty() {
@@ -933,15 +797,12 @@ impl Tracker {
             .map(|(a, l)| (a.address, l.as_str()))
             .collect();
 
-        // Space colors.
         let space_colors =
             assign_space_colors(&spaces, input.space_colors, |id| world.loaded_for(id));
         let colors = space_colors.as_ref().unwrap_or(input.space_colors);
         let space_color =
             |space: &str| colors.get(space).and_then(|v| space_text_color(v.as_str()));
 
-        // Titles: a named tab, else the agent's own title; never an automatic tab number unless
-        // two rows in a space would otherwise read the same.
         let mut leads: BTreeMap<&str, &PaneInfo> = BTreeMap::new();
         for p in &panes {
             let replace = match leads.get(p.tab) {
@@ -1054,8 +915,6 @@ impl Tracker {
                 let watch = watches.get(a.address);
                 let space = (line.is_none() && full).then(|| a.space_name.clone());
                 let when = self.since(a.address);
-                // An orchestrator's border is its section's, so an idle one a worker lifts to
-                // Working reads blue; its workers have none, so the open tree reads as one.
                 let edge = if line.is_some() {
                     None
                 } else if ws > 0 {
@@ -1107,8 +966,6 @@ impl Tracker {
             out
         };
 
-        // Groups in list order: Pinned, then spaces (grouped) or priority sections. Agents of a
-        // space are next to each other, so neighbours make a group.
         let mut groups: Vec<(Header, Vec<&Agent>)> = Vec::new();
         if !pinned.is_empty() {
             groups.push((
@@ -1190,8 +1047,6 @@ impl Tracker {
     }
 }
 
-/// A sub-agent's or worker's status as it counts for its parent: its done is idle, since it
-/// reports to the parent and the parent's done is the news.
 fn reported(status: Displayed) -> Displayed {
     match status {
         Displayed::Done => Displayed::Idle,
@@ -1199,8 +1054,6 @@ fn reported(status: Displayed) -> Displayed {
     }
 }
 
-/// Live sub-agents of `address`, depth first, each with the tree lines in front of it. At most
-/// 32 deep, so a parent cycle ends.
 fn walk<'t>(
     kids: &BTreeMap<&str, Vec<&'t Terminal>>,
     address: &str,
@@ -1224,16 +1077,12 @@ fn walk<'t>(
     }
 }
 
-/// A tab's title from its lead pane: the program's live title when the tab is unnamed or named
-/// after its program, and the title says something (`main.js` `title`).
 fn title(tab: &TabInfo, lead: Option<&PaneInfo>) -> String {
     let Some(l) = lead else {
         return tab.name.clone();
     };
     let prog = l.program.name.as_str();
     let live = clean(l.title);
-    // A path says nothing. (The mod tests the cleaned title, whose leading `/` or `~` is already
-    // gone, so its test missed Unix paths; the raw title is tested too.)
     let is_path = |s: &str| {
         s.starts_with(['~', '/'])
             || (s.len() > 2
@@ -1253,8 +1102,6 @@ fn title(tab: &TabInfo, lead: Option<&PaneInfo>) -> String {
     }
 }
 
-/// Each tab's name, with Pi session names for unnamed tabs, numbered apart when they collide
-/// (`names.js` `tabNames`).
 fn tab_names<'a>(tabs: &'a [TabInfo], panes: &[PaneInfo]) -> BTreeMap<&'a str, String> {
     let mut automatic: BTreeSet<&str> = BTreeSet::new();
     let mut names: BTreeMap<&str, String> = BTreeMap::new();
@@ -1330,13 +1177,11 @@ mod tests {
         assert_eq!(kept.get("b"), None, "home gets none");
         assert_eq!(kept.get("d").map(String::as_str), Some("ansi4"));
         assert_eq!(assign_space_colors(&spaces, &kept, |_| true), None);
-        // A gone space's color goes, unless its machine isn't read yet.
         let mut more = kept.clone();
         more.insert("devbox/sp9".into(), "ansi5".into());
         more.insert("gone".into(), "ansi5".into());
         let pruned = assign_space_colors(&spaces, &more, |id| !id.starts_with("devbox/")).unwrap();
         assert!(pruned.contains_key("devbox/sp9") && !pruned.contains_key("gone"));
-        // Picked colors stay as they are.
         assert_eq!(space_text_color("#000000").as_deref(), Some("#414141"));
         assert_eq!(space_text_color("ansi6").as_deref(), Some("#59bbb0"));
         assert_eq!(space_text_color("nope"), None);

@@ -1,30 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The machine popups (`feature-inventory.md` §9, `docs/machines.md`):
-//!
-//! - **The machine filter** (`ctrl-g /`, the Agents header's monitor button; Eli's
-//!   `agent-machines` mod): 340 wide, 40 from the top, at most half the window. "Agents from",
-//!   then "All machines", this computer and each machine, with a checkbox, "offline", the
-//!   agent count and "⏎ only" on the cursor's row. ↑/↓ or J/K move, Space or a click shows or
-//!   hides a machine, Enter shows only it and closes, Esc or Q closes.
-//! - **Review on** (`ctrl-g /` on the review, `docs/review-and-peek.md`): drawn like the machine
-//!   filter. "Review on", then this computer and each machine with its status dot, a check on
-//!   the machine whose review shows and "⏎ review" on the cursor's row. ↑/↓ or J/K move, Enter
-//!   or a click shows that machine's review (starting one there if none runs), Esc or Q closes.
-//! - **Machines** (the palette's "Machines", the settings dialog's Machines row; Herdr app's
-//!   Settings → Machines): a 520-wide dialog listing this computer and every machine with its
-//!   line, hc version and what it needs run, then "Add a machine". Enter or a click opens a
-//!   machine's menu: Connect now, a copy of each command it needs, Rename, Remove.
-//! - **Add a machine** (the shipped `machine-add` mod): a 560-wide dialog. The field takes how
-//!   ssh reaches it (`user@host`) and filters the ssh config's hosts; Enter adds the row's
-//!   machine. A row says when it is connecting, and what went wrong; when the machine needs
-//!   answers only a terminal can take, Enter copies the `hc machine add` command instead.
-//!
-//! Rows and rules are [`model::machines`]; the calls are the window's ([`crate::machines`]).
-
 use herdr_proto::types::MachineView;
 use model::machines::{self, AddRow, FilterRow, Line};
 use model::mode::ListPopup;
@@ -51,22 +24,15 @@ pub const ADD_PLACE: Place = Place::Dialog {
     height: None,
 };
 
-/// The Machines dialog's list height: about eight rows; more scroll.
 pub const MACHINES_H: f32 = 8.0 * 50.0;
-/// The add dialog's list height: eight 36-point hosts; more scroll.
 pub const ADD_H: f32 = 8.0 * 36.0;
 
-/// "Review on" hangs where the machine filter does.
 pub const REVIEW_PLACE: Place = FILTER_PLACE;
 
-/// The lists' scroll viewports: the machine filter's, "Review on"'s, the Machines dialog's, the
-/// add dialog's.
 pub const FILTER_ROWS: &str = "am-rows";
 pub const REVIEW_ROWS: &str = "review-on-rows";
 pub const MACHINES_ROWS: &str = "machines-rows";
 pub const ADD_ROWS: &str = "add-rows";
-
-// ---- The machine filter -------------------------------------------------------------------------
 
 pub fn filter_rows(s: &State) -> Vec<FilterRow> {
     machines::filter_rows(
@@ -145,8 +111,6 @@ pub fn filter_view(s: &State, list: &ListPopup) -> El {
         .child(list::view(s, FILTER_ROWS, items, None))
 }
 
-// ---- Review on ----------------------------------------------------------------------------------
-
 pub fn review_view(s: &State, list: &ListPopup) -> El {
     let c = &s.chrome;
     let small = |t: &str| text(t.to_owned()).font(s.ui_font(11.0, 400.0)).color(c.dim);
@@ -202,7 +166,6 @@ pub fn review_view(s: &State, list: &ListPopup) -> El {
         .child(list::view(s, REVIEW_ROWS, items, None))
 }
 
-/// A machine's status dot: up, on its way, or not working.
 fn line_color(s: &State, line: Line) -> Color {
     let c = &s.chrome;
     match line {
@@ -212,9 +175,6 @@ fn line_color(s: &State, line: Line) -> Color {
     }
 }
 
-// ---- Machines -----------------------------------------------------------------------------------
-
-/// One Machines dialog row.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MachinesRow {
     ThisComputer,
@@ -222,8 +182,6 @@ pub enum MachinesRow {
     Add,
 }
 
-/// This computer, every machine `machine.list` has (temporary ones left out), then "Add a
-/// machine".
 pub fn machines_rows(s: &State) -> Vec<MachinesRow> {
     let mut out = vec![MachinesRow::ThisComputer];
     out.extend(
@@ -237,7 +195,6 @@ pub fn machines_rows(s: &State) -> Vec<MachinesRow> {
     out
 }
 
-/// Where the dialog's cursor starts: on the machine whose menu it last opened.
 pub fn start(s: &State, rows: &[MachinesRow]) -> usize {
     let Some(picked) = &s.machines.picked else {
         return 0;
@@ -391,8 +348,6 @@ pub fn machines_view(s: &State, list: &ListPopup) -> El {
                 .px(14.0)
         }))
 }
-
-// ---- Add a machine ------------------------------------------------------------------------------
 
 pub fn add_rows(s: &State, list: &ListPopup) -> Vec<AddRow> {
     let hosts = s.machines.hosts.as_deref().unwrap_or_default();

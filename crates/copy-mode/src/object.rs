@@ -1,12 +1,7 @@
-//! Text objects (`:help text-objects`): where `iw`, `aW`, `ip`, `i"`, `a(` and the rest start
-//! and end around the cursor, both ends included.
-
 use crate::buffer::{Buffer, Pos, Spot, Text, class};
 use crate::command::Object;
 use crate::motion::pair;
 
-/// The object around `c`, `count` deep: its first and last cells. `None` where there's none
-/// (no quotes on the line, no brackets around the cursor, the cursor past a line's text).
 pub(crate) fn find<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     c: Pos,
@@ -23,8 +18,6 @@ pub(crate) fn find<B: Buffer + ?Sized>(
     }
 }
 
-/// `iw` and `aw` on the cursor's line: runs of one class; a run of blanks counts as a word for
-/// `iw`, and `aw` takes the blanks after the word (or, with none after, before it).
 fn word<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     c: Pos,
@@ -64,13 +57,11 @@ fn word<B: Buffer + ?Sized>(
         if i > 0 {
             end = run_end(end + 1);
         }
-        // A word takes the blanks after it; blanks take the word after them.
         if end + 1 < line.len() {
             let next = run_end(end + 1);
             if on_blank || cls(end + 1) == 0 {
                 end = next;
             } else if i == 0 && !on_blank {
-                // No blanks after the word: `aw` takes the ones before instead.
                 while start > 0 && cls(start - 1) == 0 {
                     start -= 1;
                 }
@@ -84,8 +75,6 @@ fn word<B: Buffer + ?Sized>(
     Some((line[start].0, line[end].0))
 }
 
-/// `ip`: the run of lines with text (or of empty lines) the cursor is in; `ap` adds the empty
-/// lines after it (or, with none after, before it).
 fn paragraph<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     c: Pos,
@@ -95,7 +84,6 @@ fn paragraph<B: Buffer + ?Sized>(
     let last = t.last_row();
     let (mut start, mut end) = t.line_rows(c.row);
     let empty = t.line_empty(start);
-    // Lines above and below while they're the same kind as `kind`.
     let grow_down = |t: &mut Text<B>, mut end: usize, kind: bool| {
         while end < last && t.line_empty(end + 1) == kind {
             end = t.line_rows(end + 1).1;
@@ -116,7 +104,6 @@ fn paragraph<B: Buffer + ?Sized>(
         taken += 1;
     }
     if !inner && taken < runs && !empty {
-        // No empty lines after the paragraph: take the ones before it.
         while start > 0 && t.line_empty(start - 1) {
             start = t.line_rows(start - 1).0;
         }
@@ -124,8 +111,6 @@ fn paragraph<B: Buffer + ?Sized>(
     Some((Pos::new(start, 0), Pos::new(end, t.cols - 1)))
 }
 
-/// `i"` and `a"` on the cursor's line: the quotes around the cursor, or the next pair after
-/// it. `a` takes the quotes and the blanks after them (or, with none, before them).
 fn quote<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos, q: char, inner: bool) -> Option<(Pos, Pos)> {
     let line = t.line(c.row);
     let at = line.partition_point(|(p, _)| *p < c);
@@ -134,7 +119,6 @@ fn quote<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos, q: char, inner: bool) -> O
         .collect();
     let before = quotes.iter().filter(|&&i| i < at).count();
     let on = quotes.contains(&at);
-    // An odd count before the cursor means it's inside a pair (or on its closing quote).
     let (open, close) = if before % 2 == 1 {
         (quotes[before - 1], *quotes.get(before)?)
     } else if on {
@@ -163,8 +147,6 @@ fn quote<B: Buffer + ?Sized>(t: &mut Text<B>, c: Pos, q: char, inner: bool) -> O
     Some((line[start].0, line[end].0))
 }
 
-/// `i(` and `a(` (and `[`, `{`, `<`): the brackets around the cursor, `count` levels out, over
-/// as many lines as they span. `i` leaves out a line break right inside either bracket.
 fn bracket<B: Buffer + ?Sized>(
     t: &mut Text<B>,
     c: Pos,
@@ -181,9 +163,6 @@ fn bracket<B: Buffer + ?Sized>(
     };
     let start = t.spot(c);
     let here = t.char_at(start);
-    // On an opening bracket, that's the first level. Elsewhere, the unmatched one before the
-    // cursor is (a closing bracket under the cursor counts from the cell before it, so it finds
-    // its own pair).
     let mut from = if here == open {
         start
     } else {

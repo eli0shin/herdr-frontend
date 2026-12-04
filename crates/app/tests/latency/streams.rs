@@ -1,15 +1,7 @@
-//! The streams `just latency --idle <seconds> --stream <name>` measures the GPU under
-//! (`docs/latency.md` "While streaming"): programs that print until they're interrupted, so a
-//! phase lasts as long as it's measured. Three are the floods ([`FLOODS`](crate::FLOODS)) made
-//! endless; two print at a person's pace, as an agent and a build do.
-
 use std::path::Path;
 
-/// The streams, in the order they run.
 pub const STREAMS: [&str; 5] = ["yes", "cat", "tui", "agent", "cargo"];
 
-/// What's typed into the shell to run `name` until Ctrl-C, with the files it needs written under
-/// `dir`.
 pub fn command(name: &str, dir: &Path) -> Result<String, String> {
     let write = |file: &str, body: &[u8]| -> Result<String, String> {
         let path = dir.join(file);
@@ -17,14 +9,11 @@ pub fn command(name: &str, dir: &Path) -> Result<String, String> {
         Ok(format!("'{}'", path.display()))
     };
     Ok(match name {
-        // One line over and over, as fast as the pipe goes.
         "yes" => "yes 0123456789abcdefghijklmnopqrstuvwxyz".to_owned(),
-        // The `cat` flood's numbered, colored lines, read over and over.
         "cat" => {
             let file = write("stream.txt", &crate::numbered_lines())?;
             format!("while :; do cat {file}; done")
         }
-        // The `tui` flood's repaints, until interrupted.
         "tui" => format!(
             "perl {} 100000",
             write("repaint.pl", crate::REPAINT.as_bytes())?
@@ -40,10 +29,6 @@ pub fn command(name: &str, dir: &Path) -> Result<String, String> {
     })
 }
 
-/// An agent answering, as Pi and Claude Code draw it: prose streamed a couple of words every
-/// 30 ms (about 65 words a second), under it a status block of three lines whose spinner turns
-/// every 80 ms. Each update repaints the partial line and the block inside synchronized output
-/// (mode 2026); a finished line stays above, so the screen scrolls a line at a time.
 const AGENT: &str = r#"$| = 1;
 use Time::HiRes qw(time sleep);
 my ($rows, $cols) = split ' ', `stty size`;
@@ -85,8 +70,6 @@ while ($run) {
 print "\e[0m\e[?25h\n";
 "#;
 
-/// `cargo build` of a big workspace: a `Compiling` line every 30 to 200 ms (about nine a
-/// second), each with the progress bar under it drawn again, as Cargo does.
 const CARGO: &str = r#"$| = 1;
 use Time::HiRes qw(sleep);
 my ($rows, $cols) = split ' ', `stty size`;

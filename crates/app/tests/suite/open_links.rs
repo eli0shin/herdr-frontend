@@ -1,21 +1,11 @@
-//! Plain clicks on links the program would open itself (`docs/research/open-links-where-clicked.md`
-//! option B): on a terminal on another machine, a plain click on an OSC 8 link in a program
-//! tracking the mouse opens it on this computer, and the program hears nothing; a press that
-//! moves is the program's drag. A terminal on this computer keeps Ghostty's way: the program
-//! hears the click.
-
 use herdr_frontend::fixtures::machines_core;
 use herdr_frontend::link::{Fake, Out};
 use herdr_frontend::{SIZE, State, app};
 use rune::{Env, Mods, PhysicalInput, Runtime};
 
-/// Devbox's shell, in devbox's space.
 const THERE: &str = "devbox/t2";
-/// The shell on this computer, in the first space.
 const HERE: &str = "t1";
 
-/// Pi's way: the mouse tracked with SGR reports, an OSC 8 link to a URL on the first row from
-/// column 4, and one to a file from column 20.
 const PI: &[u8] = b"\x1bc\x1b[?1000h\x1b[?1002h\x1b[?1006hsee \x1b]8;;https://example.com/pr\x1b\\the PR\x1b]8;;\x1b\\ and \x1b]8;;file:///srv/notes.md\x1b\\notes\x1b]8;;\x1b\\";
 
 fn frames(rt: &mut Runtime<State>, n: usize) {
@@ -25,7 +15,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// The machines core, showing the space with terminal `address`, which runs [`PI`].
 fn runtime(address: &str) -> (Runtime<State>, Fake) {
     let fake = machines_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
@@ -52,8 +41,6 @@ fn runtime(address: &str) -> (Runtime<State>, Fake) {
     (rt, fake)
 }
 
-/// Where cell `(col, row)` of `address`'s grid is in the window: its middle, which every
-/// platform's cell size rounds into that cell.
 fn cell(rt: &Runtime<State>, address: &str, col: u16, row: u16) -> (f32, f32) {
     let pane = rt
         .state
@@ -74,7 +61,6 @@ fn cell(rt: &Runtime<State>, address: &str, col: u16, row: u16) -> (f32, f32) {
     )
 }
 
-/// What `address` was typed since `from`, as text.
 fn typed(fake: &Fake, address: &str, from: usize) -> String {
     let bytes: Vec<u8> = fake.sent_to(address)[from..]
         .iter()
@@ -87,7 +73,6 @@ fn typed(fake: &Fake, address: &str, from: usize) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
-/// A click at `at`, after one that makes the pane the one in use (on an empty row).
 fn click(rt: &mut Runtime<State>, at: (f32, f32)) {
     rt.pointer_down(at.0, at.1);
     rt.frame(1.0 / 60.0);
@@ -97,7 +82,6 @@ fn click(rt: &mut Runtime<State>, at: (f32, f32)) {
     frames(rt, 2);
 }
 
-/// Focuses `address`'s pane with a click on its empty last row, and forgets what that sent.
 fn focus(rt: &mut Runtime<State>, address: &str) {
     let at = cell(rt, address, 0, 10);
     click(rt, at);
@@ -114,14 +98,12 @@ fn a_plain_click_on_a_link_on_another_machine_opens_it_here_and_the_program_hear
     assert_eq!(rt.take_url_requests(), ["https://example.com/pr"]);
     assert_eq!(typed(&fake, THERE, from), "");
 
-    // A link to a file names one there: the program hears the click, as before.
     let from = fake.sent_to(THERE).len();
     let at = cell(&rt, THERE, 21, 0);
     click(&mut rt, at);
     assert!(rt.take_url_requests().is_empty());
     assert_eq!(typed(&fake, THERE, from), "\x1b[<0;22;1M\x1b[<0;22;1m");
 
-    // Off a link, the program hears a click at once.
     let from = fake.sent_to(THERE).len();
     let at = cell(&rt, THERE, 1, 0);
     rt.pointer_down(at.0, at.1);
@@ -132,8 +114,6 @@ fn a_plain_click_on_a_link_on_another_machine_opens_it_here_and_the_program_hear
     frames(&mut rt, 2);
 }
 
-/// A link this computer's opener doesn't open (`ssh:`) stays the program's: it hears the click,
-/// and nothing opens here.
 #[test]
 fn a_plain_click_on_an_ssh_link_on_another_machine_reaches_the_program() {
     let (mut rt, fake) = runtime(THERE);
@@ -152,8 +132,6 @@ fn a_plain_click_on_an_ssh_link_on_another_machine_reaches_the_program() {
     assert_eq!(typed(&fake, THERE, from), "\x1b[<0;3;1M\x1b[<0;3;1m");
 }
 
-/// The second click of a double-click opens it no second time; on a link to a file, the program
-/// hears both, its double-click.
 #[test]
 fn a_double_click_on_a_link_on_another_machine_opens_it_once() {
     let (mut rt, fake) = runtime(THERE);
@@ -199,7 +177,6 @@ fn a_press_on_a_link_that_moves_off_it_is_the_programs_drag() {
     frames(&mut rt, 2);
     rt.state.settle();
     assert_eq!(typed(&fake, THERE, from), "", "the press is held");
-    // Within the cell, it's still held.
     rt.pointer_move(x + 1.0, y);
     frames(&mut rt, 2);
     rt.state.settle();
@@ -222,7 +199,6 @@ fn a_press_on_a_link_that_moves_off_it_is_the_programs_drag() {
 fn a_modified_click_on_a_link_on_another_machine_is_as_before() {
     let (mut rt, fake) = runtime(THERE);
     focus(&mut rt, THERE);
-    // Shift selects, whatever the program does with the mouse.
     rt.physical_input(PhysicalInput::Modifiers(Mods {
         shift: true,
         ..Mods::default()

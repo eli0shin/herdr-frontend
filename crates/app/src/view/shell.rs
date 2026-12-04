@@ -1,39 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! The window, outside in, as Eli's `eli` layout has it (`feature-inventory.md` §1):
-//!
-//! ```text
-//! root row
-//! ├─ sidebar   366 pt by default (200 to 600): its top row, the tab strip's height, drags the
-//! │            window, the Agents list below (`view::sidebar`)
-//! └─ work column
-//!    ├─ tabs   38 pt, less the padding it lends the panes for a row ([`top_bar`]): drags the
-//!    │         window; the shown space's tab pills ([`super::tabs`])
-//!    └─ main   the shown tab's panes, bare, with a 1 pt gap in the border color between split
-//!              panes; over them each divider's 6 pt handle, each pane's top-edge grip while
-//!              the pointer is on that edge, and a dragged pane's drop preview
-//! ```
-//!
-//! No title bar, no status row: terminals reach the window's bottom edge. A pane is its
-//! terminal's grid at the core's size, at the pane's left under what the pane's height leaves
-//! under whole rows, so at the pane's size it sits on the bottom edge; until its first snapshot
-//! it is the terminal's background. Only the gaps are the border color: the rest of the tab
-//! area is the terminal's background. When what's left above the top panes' rows is close to a
-//! row, the top bar lends them the pixels it's missing (`view::top_bar`): rows round to the
-//! nearest count. The panes reach the tab area's new edges in the frame it changes size
-//! ([`laid`]): a resize, a zoom step, the sidebar shown or hidden, the bar lending.
-//!
-//! Colors are the theme's ([`crate::config::theme::Chrome`]), labels are in the settings'
-//! `ui_font`, and every size here is at zoom 1: Rune's zoom scales the whole view.
-//!
-//! A pane takes the terminal's input: keys and their releases, the mouse (buttons, drags, hover,
-//! the wheel, right-clicks) and dropped files ([`State`]'s pane handlers). The window's root
-//! (`crate::view`) takes pastes Rune delivers and releases with nothing focused, for the focused
-//! pane.
-
 use model::geometry::{self, GRIP_ROW};
 use rune::{Color, Cursor, Cx, Drag, El, PointerButton, TextStyle, col, el, row, text};
 
@@ -45,19 +9,11 @@ use crate::state::{Status, pane_key};
 use crate::view::terminal::look::color;
 use crate::view::top_bar::TopBar;
 
-/// A divider's handle: wider than the 1 pt gap it sits on, to be easy to grab
-/// (`app:src/window.rs` `HANDLE`).
 pub const HANDLE: f32 = 6.0;
-/// A pane's grip: two rows of three dots in a rounded box, centered on its top edge.
 const GRIP: (f32, f32) = (28.0, 18.0);
 
-/// The work column's key: the tab strip over the tab area.
 const WORK: &str = "work";
 
-/// The sidebar's top row and the tab strip in this frame: 38 pt, 6 above the 29 pt tabs and 3
-/// below, less what they lend the panes under them ([`TopBar`]). It goes by the work column's
-/// height as this frame lays it out (the window's before the first layout), which the bar
-/// doesn't change, so it lands in the frame that column, the zoom, the font or the splits do.
 pub fn top_bar(s: &State, cx: &Cx<State>) -> TopBar {
     let column = cx
         .layout_size(WORK)
@@ -65,7 +21,6 @@ pub fn top_bar(s: &State, cx: &Cx<State>) -> TopBar {
     s.top_bar(column, cx.env().scale)
 }
 
-/// The chrome's labels.
 pub fn label(s: &State) -> TextStyle {
     s.ui_font(UI_FONT_SIZE, 400.0)
 }
@@ -78,10 +33,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_layout_tx(|s: &mut State, rect, tx| s.laid_out(rect, tx))
         .child(super::tabs::view(s, cx))
         .child(main(s, cx));
-    // No fill: the sidebar and the tab area cover it whole, so one would be drawn and hidden in
-    // every frame, a layer of the window's pixels for the GPU each time.
-    // On iPhone and in iPad portrait the sidebar is a drawer over the terminal, which keeps its
-    // size (`crate::ios::view::drawer`).
     if s.ios_drawer() {
         let drawer = s
             .sidebar
@@ -106,10 +57,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(work)
 }
 
-/// A program's icon at `size` points: a one-color glyph in the program's color (else `ink`), or
-/// a picture in its own colors, as the tab bar draws it (`eli-tabs`), and the Agents list, the
-/// PR finder and the peek with it (Pi purple wherever it shows). `None` when it has none, or
-/// before the images can be made.
 pub fn program_icon(
     s: &State,
     program: &Program,
@@ -125,7 +72,6 @@ pub fn program_icon(
     icon_in(s, program, size, tint, cx)
 }
 
-/// [`program_icon`] with a one-color glyph in `ink`.
 fn icon_in(
     s: &State,
     program: &Program,
@@ -147,24 +93,16 @@ fn icon_in(
     })
 }
 
-/// The shown tab's panes, gaps and dividers in the tab area as this frame lays it out.
 struct Laid {
     panes: Vec<(String, model::Rect)>,
     gaps: Vec<model::Rect>,
     dividers: Vec<geometry::Divider>,
 }
 
-/// [`Laid`]: where the model's geometry puts them, in the tab area's size as this frame lays it
-/// out: the work column's, under the top bar. The model hears of a new size only after a frame
-/// draws it ([`State::laid_out`]), so the frame a resize or the zoom changes the area lays the
-/// panes out in it here, as the model will once it hears: they reach the area's new edges in
-/// that frame. A view that reads the column's size runs again in the commit that changes it,
-/// before the frame draws.
 fn laid(s: &State, cx: &Cx<State>) -> Laid {
     let scale = cx.env().scale;
     let geometry = match cx.layout_size(WORK) {
         Some(column) => s.tab_geometry(s.tab_area(column, scale), scale),
-        // The first frame: the area from the window's size (`State::window_sized`).
         None => *s.model.geometry(),
     };
     Laid {
@@ -174,11 +112,8 @@ fn laid(s: &State, cx: &Cx<State>) -> Laid {
     }
 }
 
-/// The tab area's key.
 const MAIN: &str = "main";
 
-/// The shown tab's panes where the model's geometry puts them ([`laid`]), or what the core is
-/// doing.
 fn main(s: &State, cx: &mut Cx<State>) -> El {
     let c = &s.chrome;
     let area = el().key(MAIN).grow(1.0).w_full().clip_soft(0.0);
@@ -218,15 +153,12 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
         };
         let bars = address.as_deref().map(|a| {
             let scrollbar = viewer.and_then(|v| scrollbar(s, v, a, rect, &face));
-            // A peeked terminal's find bar is over the peek.
             let find = (s.model.peeked() != Some(a))
                 .then(|| crate::view::find::view(s, &pane, a, rect.w))
                 .flatten();
             (scrollbar, find)
         });
         let (scrollbar, find) = bars.unwrap_or((None, None));
-        // Keyed by its pane, so a pane another tab shows in its place is a new slot rather than
-        // this one moved to the new rect.
         el().key(format!("slot-{}", pane.replace('/', ":")))
             .absolute(rect.x, rect.y)
             .size(rect.w, rect.h)
@@ -258,11 +190,6 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
                     .border(2.0, c.accent),
             )
         });
-    // Pointer input comes in view points, the panes' own (Rune's `zoom.rs`): drags need no
-    // conversion at any zoom.
-    // The tab area follows the pointer for the grips: as the panes' parent it covers none of
-    // them. Only a grip, drawn while the pointer is on its pane's top edge, covers a terminal's
-    // top row; presses anywhere else on that row reach the terminal.
     let gaps = laid.gaps.into_iter().enumerate().map(|(i, r)| {
         el().key(format!("gap-{i}"))
             .absolute(r.x, r.y)
@@ -270,7 +197,6 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
             .fill(c.border)
             .inert()
     });
-    // No fill: the window clears to `background` ([`crate::view`]).
     area.on_pointer_move_local(|s: &mut State, p, tx| s.tab_area_pointer(Some((p.x, p.y)), tx))
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside {
@@ -284,7 +210,6 @@ fn main(s: &State, cx: &mut Cx<State>) -> El {
         .children(preview)
 }
 
-/// A divider's handle, centered on its gap: dragging it resizes the panes beside it.
 fn divider(d: geometry::Divider) -> El {
     let row = d.axis == herdr_shared::Axis::Row;
     let r = d.rect;
@@ -295,8 +220,6 @@ fn divider(d: geometry::Divider) -> El {
         let h = HANDLE.max(r.h);
         (r.x, r.y + (r.h - h) / 2.0, r.w, h)
     };
-    // The divider's place along the axis when pressed; the pointer's travel moves it from there,
-    // so it doesn't jump to where in the handle the press was.
     let start = if row { r.x } else { r.y };
     let container = d.container.clone();
     let index = d.index;
@@ -317,9 +240,6 @@ fn divider(d: geometry::Divider) -> El {
         })
 }
 
-/// A movable pane's grip, at the center of its top edge, while the pointer is on that edge (its
-/// top [`GRIP_ROW`] points) or the grip is held: dragging it rearranges the panes
-/// (`app:src/window/pane_drag.rs`).
 fn grip(s: &State, pane: &str, rect: model::Rect) -> Option<El> {
     let c = &s.chrome;
     let held = s.grip_drag.as_ref().is_some_and(|d| d.pane == pane);
@@ -364,9 +284,6 @@ fn grip(s: &State, pane: &str, rect: model::Rect) -> Option<El> {
     Some(grip)
 }
 
-/// The pane's scrollbar, with `pane_scrollbars` on (`view::terminal::scrollbar`): over the
-/// lane right of the grid, the height of the grid, in a pane at `rect`. Pressing or dragging
-/// scrolls there.
 fn scrollbar(
     s: &State,
     viewer: &crate::state::Viewer,
@@ -389,7 +306,6 @@ fn scrollbar(
     let sb = snap.scrollbar;
     let (top, len) = thumb(sb.total, sb.offset, sb.len, track, cell_h)?;
     let pane_w = rect.w;
-    // On the grid, where the pane draws it ([`TerminalPane::view_in`]).
     let grid_top = crate::view::terminal::top_padding(rect.h, face) as f32 / scale;
     let grid_right = pane.padding.left as f32 / scale + f32::from(snap.cols) * cell_w;
     let left = grid_right.min(pane_w - LANE).max(0.0);
@@ -419,8 +335,6 @@ fn scrollbar(
     )
 }
 
-/// A pane's body with the handlers that give its terminal the keyboard and the mouse. `pane`
-/// is [`crate::state::PEEK`] for the peek's terminal.
 pub fn pane_input(body: El, pane: &str) -> El {
     let p = || pane.to_owned();
     let (focus, typing, releasing, dragging, hovering, wheeling, menu, dropping) =

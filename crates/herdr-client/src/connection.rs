@@ -1,10 +1,3 @@
-//! One framed connection to a core (`herdr-core-protocol.md` §1 and §7 "Threading").
-//!
-//! Each connection runs a reader thread (it decodes frames, answers calls by id and routes stream
-//! frames by channel, and never blocks), a writer thread (it drains a queue, so a core that stops
-//! reading never blocks the caller), a timer thread (call timeouts and `$/cancelRequest`), and, for
-//! `hc connect`, a stderr thread that keeps the startup error.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -27,21 +20,14 @@ use crate::stream::{AttachStream, EventStream, StreamItem};
 use crate::transport::{Closer, Opened, StderrLog, Transport};
 use crate::{Wake, no_wake};
 
-/// How long a call waits for its reply by default, as in herdr-app.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Extra credit granted to an events stream at subscribe, on top of the core's 256 KiB window, as
-/// herdr-app does: a burst of events (a `missed` snapshot) shouldn't stall on the first round trip.
 pub const EVENTS_EXTRA_CREDIT: u32 = 1 << 20;
 
-/// Stream frames kept for channels with no route yet, across all channels.
 const EARLY_LIMIT: usize = 8 << 20;
 
-/// Bytes read from the transport at a time.
 const READ_CHUNK: usize = 64 * 1024;
 
-/// The methods herdr-frontend calls: herdr-app's minimum set (`app:src/hc.rs` `USES`) plus
-/// `machine.list`. A core without one of them needs an update.
 pub const USES: &[&str] = &[
     "terminal.run",
     "terminal.list",
@@ -55,26 +41,16 @@ pub const USES: &[&str] = &[
     "machine.list",
 ];
 
-/// The `hello.features` this client can't work without.
 pub const NEEDS: &[&str] = &[feature::FRAMED, feature::ATTACH, feature::EVENTS];
 
-/// What a connection checks at the handshake, and how it behaves.
 #[derive(Clone)]
 pub struct ConnectOptions {
-    /// The oldest core accepted (rule 10).
     pub min_version: Version,
-    /// Methods the core must have.
     pub uses: Vec<String>,
-    /// Features the core must have.
     pub needs: Vec<String>,
-    /// How long the transport may take to answer `hello` (`hc connect` may start a core first).
     pub handshake_timeout: Duration,
-    /// A call's timeout unless it asks for another.
     pub call_timeout: Duration,
-    /// The supervisor's connection generation, carried by every handle.
     pub generation: u64,
-    /// Called (from a connection thread) whenever a call is answered, a stream has something
-    /// new, or the connection is lost. Rune's `Waker` fits.
     pub wake: Wake,
 }
 
@@ -105,14 +81,11 @@ impl std::fmt::Debug for ConnectOptions {
     }
 }
 
-/// A framed connection to a core. Cloning shares it; it closes when the last clone drops (or on
-/// [`Connection::close`]). Streams opened on it end with `Lost` when it goes.
 #[derive(Clone)]
 pub struct Connection {
     handle: Arc<Handle>,
 }
 
-/// Closes the transport when the last `Connection` goes.
 struct Handle {
     inner: Arc<Inner>,
 }
@@ -123,7 +96,6 @@ impl Drop for Handle {
     }
 }
 
-/// What the connection's threads and its handles share.
 pub(crate) struct Inner {
     generation: u64,
     wake: Wake,
@@ -144,16 +116,12 @@ pub(crate) struct Inner {
 
 #[derive(Default)]
 struct Routes {
-    /// Why the connection ended; `None` while it is up.
     dead: Option<Error>,
     calls: HashMap<Id, CallRoute>,
     streams: HashMap<u32, StreamRoute>,
-    /// Frames for channels with no route yet, delivered when the route comes.
     early: HashMap<u32, Vec<StreamItem>>,
     early_bytes: usize,
-    /// Channels this side CLOSEd: their frames are dropped until the core's CLOSE.
     detached: HashSet<u32>,
-    /// Attach or subscribe calls that timed out: a late reply's channel is CLOSEd.
     abandoned: HashSet<Id>,
 }
 
@@ -165,7 +133,6 @@ struct CallRoute {
     complete: Box<dyn FnOnce(Result<Reply, Error>) + Send>,
 }
 
-/// A successful reply, and the stream it opened, if it opened one.
 struct Reply {
     value: Value,
     stream: Option<mpsc::Receiver<StreamItem>>,
@@ -187,17 +154,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Connection {
-    /// Opens `transport`, says `hello {framed: true, generation: 1}` and checks the reply against
-    /// `options` (rule 10). Blocks until the core answers or `options.handshake_timeout` passes,
-    /// so never call it on the UI thread.
     pub fn open(transport: &Transport, options: &ConnectOptions) -> Result<Connection, Error> {
         Connection::open_with(transport.open()?, options, &|_| true)
     }
 
-    /// `open`, handing `opening` a [`Canceller`] before the handshake starts, so another thread
-    /// can end a connect that is stuck waiting for `hello`. If `opening` returns false, the
-    /// connect is abandoned at once with `Closed`. Before that, while the transport opens (an SSH
-    /// dial, which can take its whole timeout), `stopped` saying true abandons it too.
     pub(crate) fn open_cancellable(
         transport: &Transport,
         options: &ConnectOptions,
@@ -248,7 +208,6 @@ impl Connection {
             return Err(Error::Closed);
         }
 
-        // Plain mode until the hello reply: the request goes out before the writer starts.
         if let Err(e) = write.write_all(&hello_line()).and_then(|()| write.flush()) {
             return Err(inner.startup_error().unwrap_or(e.into()));
         }
@@ -305,7 +264,6 @@ impl Connection {
         &self.handle.inner
     }
 
-    /// The core's `hello` reply.
     pub fn hello(&self) -> &Hello {
         self.inner().hello()
     }
@@ -314,7 +272,6 @@ impl Connection {
         self.inner().capabilities()
     }
 
-    /// The supervisor's generation for this connection. Answers from an older one are stale.
     pub fn generation(&self) -> u64 {
         self.inner().generation
     }
@@ -323,12 +280,10 @@ impl Connection {
         lock(&self.inner().routes).dead.is_none()
     }
 
-    /// Why the connection ended, once it has.
     pub fn lost(&self) -> Option<Error> {
         lock(&self.inner().routes).dead.clone()
     }
 
-    /// Blocks until the connection ends or `timeout` passes; true if it ended.
     pub fn wait_lost(&self, timeout: Duration) -> bool {
         let routes = lock(&self.inner().routes);
         let (routes, _) = self
@@ -339,13 +294,10 @@ impl Connection {
         routes.dead.is_some()
     }
 
-    /// This device's address the connection leaves from, for one over the network (SSH): it
-    /// can't carry on once the device no longer has that address.
     pub fn local_ip(&self) -> Option<std::net::IpAddr> {
         self.inner().local
     }
 
-    /// What `hc connect` wrote on stderr so far.
     pub fn stderr(&self) -> String {
         self.inner()
             .stderr
@@ -354,12 +306,10 @@ impl Connection {
             .unwrap_or_default()
     }
 
-    /// Ends the connection now: pending calls fail with `Closed` and streams get `Lost`.
     pub fn close(&self) {
         self.inner().shutdown();
     }
 
-    /// Calls a method, with the default timeout (10 s).
     pub fn call<C: Call>(&self, params: C) -> Pending<C::Result>
     where
         C::Result: Send + 'static,
@@ -367,8 +317,6 @@ impl Connection {
         self.call_timeout(params, Some(self.inner().call_timeout))
     }
 
-    /// Calls a method. `None` waits as long as the core takes (`terminal.wait`, `machine.exec`):
-    /// only a lost connection ends it.
     pub fn call_timeout<C: Call>(&self, params: C, timeout: Option<Duration>) -> Pending<C::Result>
     where
         C::Result: Send + 'static,
@@ -380,13 +328,10 @@ impl Connection {
         pending
     }
 
-    /// `terminal.attach`. The stream wakes the connection's wake hook; see [`Connection::attach_with`].
     pub fn attach(&self, params: TerminalAttach) -> Pending<AttachStream> {
         self.attach_with(params, self.inner().wake.clone())
     }
 
-    /// `terminal.attach`, with the stream waking `wake` when it has something new: a no-op for a
-    /// worker thread that blocks on it.
     pub fn attach_with(&self, params: TerminalAttach, wake: Wake) -> Pending<AttachStream> {
         let (pending, completer): (_, Completer<AttachStream>) = pending();
         let inner = self.inner().clone();
@@ -403,13 +348,10 @@ impl Connection {
         pending
     }
 
-    /// `events.subscribe`: the snapshot and the events after it. The stream wakes the connection's
-    /// wake hook; see [`Connection::subscribe_with`].
     pub fn subscribe(&self, params: EventsSubscribe) -> Pending<(Snapshot, EventStream)> {
         self.subscribe_with(params, self.inner().wake.clone())
     }
 
-    /// `events.subscribe`, with the stream waking `wake` when it has something new.
     pub fn subscribe_with(
         &self,
         params: EventsSubscribe,
@@ -437,8 +379,6 @@ impl Connection {
     }
 }
 
-/// Ends a connection from another thread, including one still in its handshake: whatever waits
-/// on it (the hello, a call) fails with `Closed`.
 #[derive(Clone)]
 pub(crate) struct Canceller(Arc<Inner>);
 
@@ -487,7 +427,6 @@ impl Inner {
             .map(Error::Startup)
     }
 
-    /// Queues a frame for the writer. A dead connection drops it.
     pub(crate) fn send(&self, frame: Frame) {
         match frame.encode() {
             Ok(bytes) => self.send_bytes(bytes),
@@ -501,7 +440,6 @@ impl Inner {
         }
     }
 
-    /// Sends `payload` as frames of `kind`, split to fit the largest frame.
     pub(crate) fn send_split(&self, channel: u32, kind: Kind, payload: &[u8]) {
         for chunk in payload.chunks(MAX_PAYLOAD) {
             self.send(Frame::new(channel, kind, chunk));
@@ -560,7 +498,6 @@ impl Inner {
         self.send_bytes(frame);
     }
 
-    /// Detaches a stream this side is done with: drops its route and CLOSEs its channel.
     pub(crate) fn detach(&self, channel: u32) {
         let mut routes = lock(&self.routes);
         if routes.dead.is_some() {
@@ -573,7 +510,6 @@ impl Inner {
         self.send(Frame::close(channel));
     }
 
-    /// Ends the transport. The reader then sees the end and fails everything still waiting.
     fn shutdown(&self) {
         self.closing.store(true, Ordering::SeqCst);
         if let Some(mut closer) = lock(&self.closer).take() {
@@ -581,7 +517,6 @@ impl Inner {
         }
     }
 
-    /// The connection ended: fail every call, give every stream `Lost`, stop the writer and timer.
     fn die(&self, why: Error) {
         let why = if self.closing.load(Ordering::SeqCst) {
             Error::Closed
@@ -625,7 +560,6 @@ impl Inner {
         let Some(id) = response.id else { return };
         let mut routes = lock(&self.routes);
         let Some(route) = routes.calls.remove(&id) else {
-            // A late reply to an attach or subscribe that timed out: its stream is unwanted.
             if routes.abandoned.remove(&id)
                 && let Ok(value) = &response.outcome
                 && let Some(channel) = stream_channel(value)
@@ -644,7 +578,6 @@ impl Inner {
                 stream: None,
             }),
             (Ok(value), Some(wake)) => match stream_channel(&value) {
-                // Register the route before reading on, so no frame of the stream is missed.
                 Some(channel) => {
                     let (tx, rx) = mpsc::channel();
                     for item in routes.early.remove(&channel).unwrap_or_default() {
@@ -676,7 +609,6 @@ impl Inner {
                 None => return,
             },
             Kind::Close => StreamItem::Closed(frame.close_reason().unwrap_or_default()),
-            // The core never sends the others to a viewer; skip what isn't known, as it does.
             _ => return,
         };
         let channel = frame.channel;
@@ -697,7 +629,6 @@ impl Inner {
             wake();
             return;
         }
-        // No route yet: keep it for the reply that opens the channel.
         if routes.early_bytes + item.len() <= EARLY_LIMIT {
             routes.early_bytes += item.len();
             routes.early.entry(channel).or_default().push(item);
@@ -740,7 +671,6 @@ fn write_frames(mut write: Box<dyn Write + Send>, frames: mpsc::Receiver<Vec<u8>
             break;
         }
     }
-    // Ending stdin (or the socket's write half) tells the core this side is gone.
     drop(write);
 }
 
@@ -797,7 +727,6 @@ fn read_frames(
     inner.die(why);
 }
 
-/// Reads the plain-mode hello reply line. Returns it and the framed bytes read after it.
 fn read_hello(
     inner: &Inner,
     read: &mut Box<dyn Read + Send>,
@@ -875,7 +804,6 @@ mod tests {
     use serde_json::json;
     use std::io::{PipeReader, PipeWriter};
 
-    /// The core's end of an in-memory connection, driven by the test.
     struct FakeCore {
         read: PipeReader,
         decoder: Decoder,
@@ -917,7 +845,6 @@ mod tests {
         (opened, core)
     }
 
-    /// Opens a connection to a fake core that answers hello with `reply` (a whole message).
     fn open_fake(reply: Value, options: ConnectOptions) -> (Result<Connection, Error>, FakeCore) {
         let (opened, mut core) = fake_transport();
         let opening =
@@ -964,7 +891,6 @@ mod tests {
             self.send(Frame::data(0, serde_json::to_vec(&message).unwrap()));
         }
 
-        /// The next frame the client sent.
         fn frame(&mut self) -> Frame {
             let mut buf = [0u8; 4096];
             loop {
@@ -977,7 +903,6 @@ mod tests {
             }
         }
 
-        /// The next JSON-RPC message the client sent.
         fn message(&mut self) -> Value {
             let frame = self.frame();
             assert_eq!((frame.channel, frame.kind), (0, Kind::Data), "{frame:?}");
@@ -1156,7 +1081,6 @@ mod tests {
         });
         stream.credit(1234);
         assert_eq!(core.frame(), Frame::data(5, b"ls\r".to_vec()));
-        // The attach reply didn't confirm automatic input: engine replies go as DATA.
         assert_eq!(core.frame(), Frame::data(5, b"\x1b[1;1R".to_vec()));
         assert_eq!(core.frame(), Frame::resize(5, 100, 30));
         assert_eq!(core.frame(), Frame::focus(5, true));
@@ -1205,7 +1129,6 @@ mod tests {
         assert!(stream.is_ended());
         assert_eq!(stream.recv_timeout(Duration::from_millis(10)), None);
         drop(stream);
-        // The next thing the core hears is the next call, not a CLOSE.
         let _next = conn.call(get("t1"));
         assert_eq!(core.message()["method"], "terminal.get");
     }
@@ -1233,7 +1156,6 @@ mod tests {
             cancel,
             json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": request["id"]}})
         );
-        // A late reply is dropped, and the connection goes on.
         core.reply(&request["id"], json!({}));
         let next = conn.call(get("t1"));
         let request = core.message();
@@ -1315,8 +1237,6 @@ mod tests {
         let request = core.message();
         core.reply(&request["id"], json!({"address": "t1"}));
         assert!(call.wait_timeout(WAIT).unwrap().is_ok());
-        // The reader completes the call before it wakes, so a woken UI finds the reply: the wake
-        // can land just after the wait returns.
         let deadline = std::time::Instant::now() + WAIT;
         while wakes.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));

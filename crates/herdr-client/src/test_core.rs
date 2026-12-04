@@ -1,6 +1,3 @@
-//! A scripted fake core behind a real Unix socket, for supervisor and watcher tests: they reach it
-//! through `Transport::Socket` like any core.
-
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -14,7 +11,6 @@ use crate::connection::USES;
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// A listening socket; each accepted connection runs `script` on its own thread.
 pub(crate) struct FakeCore {
     path: PathBuf,
 }
@@ -24,8 +20,6 @@ impl FakeCore {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = PathBuf::from(format!("/tmp/hfc-fake-{}-{id}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        // Made, and its connections accepted, while no child starts: a child that inherited a
-        // connection would keep it open after the script ends it (`crate::process`).
         let listener = crate::process::without_children(|| UnixListener::bind(&path)).unwrap();
         let script = std::sync::Arc::new(script);
         std::thread::spawn(move || {
@@ -61,14 +55,12 @@ impl Drop for FakeCore {
     }
 }
 
-/// The core's end of one connection.
 pub(crate) struct Peer {
     stream: UnixStream,
     decoder: Decoder,
 }
 
 impl Peer {
-    /// Reads the plain-mode hello line and answers it as a compatible 0.1.22 core.
     pub fn answer_hello(&mut self) -> Option<()> {
         let mut byte = [0u8];
         loop {
@@ -86,7 +78,6 @@ impl Peer {
         self.stream.write_all(&line).ok()
     }
 
-    /// The next JSON-RPC message the client sent; `None` once it hangs up.
     pub fn message(&mut self) -> Option<Value> {
         let mut buf = [0u8; 4096];
         loop {
@@ -112,13 +103,11 @@ impl Peer {
         self.stream.write_all(&frame.encode().unwrap()).ok()
     }
 
-    /// Never answers, not even hello: reads raw bytes until the client hangs up.
     pub fn hold(mut self) {
         let mut buf = [0u8; 4096];
         while self.stream.read(&mut buf).is_ok_and(|n| n > 0) {}
     }
 
-    /// Reads until the client hangs up, answering nothing.
     pub fn ignore(mut self) {
         while self.message().is_some() {}
     }

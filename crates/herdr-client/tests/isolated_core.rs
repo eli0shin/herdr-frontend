@@ -1,6 +1,3 @@
-//! herdr-client against a real, isolated herdr-core: handshake, run/attach/write/read-back,
-//! events, reconnect after the core restarts, and credit backpressure.
-
 mod support;
 
 use std::time::{Duration, Instant};
@@ -49,7 +46,6 @@ fn attach(conn: &Connection, terminal: &str, resumed: bool) -> AttachStream {
     .expect("terminal.attach")
 }
 
-/// Reads (and credits) a stream until its output so far contains `needle`.
 fn read_until(stream: &mut AttachStream, needle: &str) -> String {
     let deadline = Instant::now() + WAIT;
     let mut seen = Vec::new();
@@ -75,7 +71,6 @@ fn read_until(stream: &mut AttachStream, needle: &str) -> String {
     }
 }
 
-/// The stream's end, skipping (and crediting) output before it.
 fn end_of(stream: &mut AttachStream) -> StreamItem {
     let deadline = Instant::now() + WAIT;
     loop {
@@ -128,7 +123,6 @@ fn run_attach_write_and_read_back() {
     assert_eq!(stream.generation(), 1);
 
     stream.input(b"hello-hfc\r");
-    // The tty echoes the line, then cat prints it again.
     let text = read_until(&mut stream, "hello-hfc\r\nhello-hfc");
     assert!(text.contains("hello-hfc"));
 
@@ -253,7 +247,6 @@ fn credit_holds_a_stream_back_without_blocking_calls() {
         return;
     };
     let conn = connect(&core);
-    // Output starts only once the stream is attached: then all of it goes through the window.
     let terminal = run(
         &conn,
         &core,
@@ -267,7 +260,6 @@ fn credit_holds_a_stream_back_without_blocking_calls() {
     let mut stream = attach(&conn, &terminal, false);
     stream.input(b"\r");
 
-    // Read without crediting: the core stops at the window.
     let mut received = 0usize;
     let mut quiet_since = Instant::now();
     let deadline = Instant::now() + WAIT;
@@ -287,11 +279,9 @@ fn credit_holds_a_stream_back_without_blocking_calls() {
         "only {received} bytes arrived before the window ran out"
     );
 
-    // A stalled stream never holds up channel 0.
     let list = conn.call(TerminalList::default()).wait().unwrap();
     assert!(list.terminals.iter().any(|t| t.address == terminal));
 
-    // Credit what was consumed, and more comes.
     stream.credit(received);
     let mut more = 0usize;
     eventually(WAIT, "output after credit", || {
@@ -343,7 +333,6 @@ fn the_supervisor_reconnects_after_the_core_restarts() {
 
     core.restart();
 
-    // Every view gets Lost, not Closed: the pane stays and waits.
     assert_eq!(end_of(&mut stream), StreamItem::Lost);
     let mut lost = false;
     let hello = loop {
@@ -371,7 +360,6 @@ fn the_supervisor_reconnects_after_the_core_restarts() {
             .is_lost()
     );
 
-    // The fresh snapshot still has the kept terminal; reattach without taking the size.
     assert!(supervisor.with_terminals(|set| set.get(&terminal).is_some_and(|t| t.is_live())));
     let second = supervisor.connection().unwrap();
     assert_eq!(second.generation(), 2);
@@ -380,7 +368,6 @@ fn the_supervisor_reconnects_after_the_core_restarts() {
     stream.input(b"after\r");
     read_until(&mut stream, "after\r\nafter");
 
-    // The new connection's events reach the pump.
     second
         .call(TerminalLabel {
             terminal: terminal.clone(),
@@ -418,7 +405,6 @@ fn the_machine_watcher_reports_the_machine_list() {
         }
         other => panic!("{other:?}"),
     }
-    // Nothing changed, so a poke posts nothing new.
     watcher.poke();
     assert!(watcher.recv_timeout(Duration::from_millis(500)).is_none());
     watcher.stop();

@@ -1,14 +1,3 @@
-//! A program's links open on the device that owns its pane (`docs/cli.md` "Opening a link where
-//! you are"): the window that takes a terminal's size labels it `herdr.owner`, never holding its
-//! input for that write; the mouse moving over a desktop pane takes the size back; only the
-//! owner opens a `herdr.open_url` request and answers `herdr.opened`; and `horde-open`
-//! (`assets/bin/horde-open`) asks for it, says when no window answered, and uses the machine's
-//! own opener outside a herdr-core terminal.
-//!
-//! The first tests run on a fake core. The `horde-open` ones run the script against an isolated
-//! core (a `test-*` session with scratch dirs under `/tmp`, never the person's) and real windows;
-//! without an `hc` they skip, except under CI.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -28,7 +17,6 @@ use crate::window::{Scratch, WAIT, Window, connect, open, run, set_layout, until
 
 const URL: &str = "https://example.com/a?b=c#d";
 
-/// A runtime on the demo core, settled and laid out. `pn-1` (`t1`) has the keyboard.
 fn runtime() -> (Runtime<State>, Fake) {
     let fake = demo_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
@@ -49,7 +37,6 @@ fn fake_label(fake: &Fake, address: &str, key: &str) -> Option<String> {
     fake.core().terminals[address].label(key).map(str::to_owned)
 }
 
-/// Another client sets `address`'s label `key` (another window, or `horde-open`).
 fn label_elsewhere(fake: &Fake, address: &str, key: &str, value: &str) {
     let mut t = fake.core().terminals[address].clone();
     t.labels.insert(key.into(), value.into());
@@ -71,7 +58,6 @@ fn typed_since(fake: &Fake, from: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The middle of `pane`'s grid, in window points.
 fn grid_middle(rt: &Runtime<State>, pane: &str) -> (f32, f32) {
     let grid = rt
         .elements()
@@ -89,7 +75,6 @@ fn the_window_names_itself_owner_and_typing_never_waits() {
     let (mut rt, fake) = runtime();
     let id = rt.state.model.window_id().to_owned();
     assert!(!id.is_empty());
-    // Every pane it shows took its size, and names it.
     for t in ["t1", "t2", "t3"] {
         assert_eq!(
             fake_label(&fake, t, OWNER).as_deref(),
@@ -103,7 +88,6 @@ fn the_window_names_itself_owner_and_typing_never_waits() {
         "a hidden tab's isn't taken"
     );
 
-    // Typing goes out at once while the label names this window.
     let from = fake.sent_to("t1").len();
     rt.key(KeyEvent {
         key: Key::Text("a".into()),
@@ -112,8 +96,6 @@ fn the_window_names_itself_owner_and_typing_never_waits() {
     frames(&mut rt, 2);
     assert_eq!(typed_since(&fake, from), b"a");
 
-    // The phone took the size. The next key labels the terminal again, and goes out at once,
-    // before the core has answered the label.
     label_elsewhere(&fake, "t1", OWNER, "iphone-1");
     frames(&mut rt, 2);
     fake.core().quiet = true;
@@ -149,13 +131,11 @@ fn the_mouse_over_a_pane_takes_it_back() {
     rt.pointer_move(x, y);
     frames(&mut rt, 2);
 
-    // Nothing to take back: the pointer moving sends nothing.
     let from = fake.sent_to("t2").len();
     rt.pointer_move(x + 8.0, y);
     frames(&mut rt, 2);
     assert_eq!(fake.sent_to("t2").len(), from);
 
-    // The phone has it: moving the mouse over the pane takes it back.
     label_elsewhere(&fake, "t2", OWNER, "iphone-1");
     frames(&mut rt, 2);
     rt.pointer_move(x, y + 8.0);
@@ -177,20 +157,16 @@ fn only_the_owner_opens_a_link() {
     assert_eq!(rt.take_url_requests(), [URL]);
     assert_eq!(fake_label(&fake, "t1", OPENED).as_deref(), Some("n1"));
 
-    // The same link again, with a fresh nonce.
     label_elsewhere(&fake, "t1", OPEN_URL, &format!("n2 {URL}"));
     frames(&mut rt, 3);
     assert_eq!(rt.take_url_requests(), [URL]);
     assert_eq!(fake_label(&fake, "t1", OPENED).as_deref(), Some("n2"));
 
-    // A link the system's opener refuses (only http, https and mailto open) gets no answer, so
-    // `horde-open` says nothing opened it.
     label_elsewhere(&fake, "t1", OPEN_URL, "n3 slack://open");
     frames(&mut rt, 3);
     assert!(rt.take_url_requests().is_empty());
     assert_eq!(fake_label(&fake, "t1", OPENED).as_deref(), Some("n2"));
 
-    // Owned by another window: that one opens it, not this one.
     label_elsewhere(&fake, "t1", OWNER, "iphone-1");
     label_elsewhere(&fake, "t1", OPEN_URL, &format!("n4 {URL}"));
     frames(&mut rt, 3);
@@ -198,13 +174,10 @@ fn only_the_owner_opens_a_link() {
     assert_eq!(fake_label(&fake, "t1", OPENED).as_deref(), Some("n2"));
 }
 
-/// The script, as Eli's dotfiles install it.
 fn script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/bin/horde-open")
 }
 
-/// `horde-open <url>`, with `setup` making its environment, the windows drawing frames until it
-/// exits.
 fn horde_open(windows: &mut [&mut Window], url: &str, setup: impl FnOnce(&mut Command)) -> Output {
     let mut command = Command::new(script());
     command.env_remove("HC_TERMINAL_ID").arg(url);
@@ -225,8 +198,6 @@ fn horde_open(windows: &mut [&mut Window], url: &str, setup: impl FnOnce(&mut Co
     child.finish()
 }
 
-/// `horde-open` run from inside `terminal` on `core`, with `core`'s `hc` first on `PATH` under
-/// that name: the test's `hc` may be called something else (CI's is `herdr-core`).
 fn inside<'c>(core: &'c IsolatedCore, terminal: &'c str) -> impl FnOnce(&mut Command) + 'c {
     move |command| {
         let Transport::Hc(hc) = core.transport() else {
@@ -262,8 +233,6 @@ fn owner(conn: &herdr_client::Connection, terminal: &str) -> Option<String> {
     .cloned()
 }
 
-/// Two windows on one core showing the same terminal. The one that took its size last opens the
-/// link, wherever the program runs; the mouse moving over the other takes it back.
 #[test]
 fn horde_open_opens_on_the_window_that_owns_the_pane() {
     let Some(core) = IsolatedCore::new() else {
@@ -288,7 +257,6 @@ fn horde_open_opens_on_the_window_that_owns_the_pane() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(mac.take_url_requests(), [URL]);
 
-    // The other desktop shows it, and takes its size.
     let mut linux = open(&core, &home_linux.0);
     let linux_id = linux.state.model.window_id().to_owned();
     assert_ne!(linux_id, mac_id);
@@ -303,7 +271,6 @@ fn horde_open_opens_on_the_window_that_owns_the_pane() {
         "only the owner opens it"
     );
 
-    // The mouse over the Mac's pane takes it back.
     until(&mut mac, "the Mac to hear it lost the pane", |rt| {
         rt.state.model.owned_elsewhere(&t)
     });
@@ -321,8 +288,6 @@ fn horde_open_opens_on_the_window_that_owns_the_pane() {
     assert!(linux.take_url_requests().is_empty());
 }
 
-/// The owner window is gone (closed, or an iPhone in the background): nothing opens anywhere,
-/// and `horde-open` says so.
 #[test]
 fn horde_open_says_when_no_window_answers() {
     let Some(core) = IsolatedCore::new() else {
@@ -368,8 +333,6 @@ fn horde_open_says_when_no_window_answers() {
     );
 }
 
-/// Outside a herdr-core terminal, in one no Horde window has used, and for paths, the machine's
-/// own opener runs.
 #[test]
 fn horde_open_uses_the_machines_opener_otherwise() {
     let opener = Opener::new("outside");
@@ -396,7 +359,6 @@ fn horde_open_uses_the_machines_opener_otherwise() {
     }
 }
 
-/// `open` and `xdg-open` that write what they were asked to open to a file.
 struct Opener(Scratch);
 
 impl Opener {
@@ -415,7 +377,6 @@ impl Opener {
         Opener(dir)
     }
 
-    /// Puts the openers first on the command's `PATH` (after [`IsolatedCore::isolate`]).
     fn first_on_path(&self, command: &mut Command) {
         let path = command
             .get_envs()

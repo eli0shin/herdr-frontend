@@ -1,8 +1,3 @@
-//! `herdr-frontend ls | do | status` end to end: the real binary as the client, a [`Control`]
-//! serving an isolated home, and a model on the model crate's fake core behind it, pumped as the
-//! window's frame loop does (`State::pump`): drain the socket, carry out the effects, send the
-//! answers. `window_control.rs` runs the same CLI against the whole app.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -18,7 +13,6 @@ fn listen(path: &Path) -> std::io::Result<Control> {
     Control::listen(path, || {})
 }
 
-/// A scratch home under `/tmp` (socket paths must stay short), removed when dropped.
 struct Home(PathBuf);
 
 impl Home {
@@ -36,7 +30,6 @@ impl Drop for Home {
     }
 }
 
-/// A window: the control socket and the model behind it.
 struct Window {
     control: Control,
     model: Model,
@@ -75,7 +68,6 @@ impl Window {
         }
     }
 
-    /// One frame: requests in, effects carried out, answers out.
     fn pump(&mut self) {
         let Some(fx) = self
             .control
@@ -90,7 +82,6 @@ impl Window {
         }
     }
 
-    /// Runs `herdr-frontend <args>` against this window's home, pumping until it exits.
     fn run(&mut self, home: &Home, args: &[&str]) -> Output {
         run_in(home, args, || self.pump())
     }
@@ -100,9 +91,6 @@ fn run_in(home: &Home, args: &[&str], pump: impl FnMut()) -> Output {
     run_env(&[(HOME_VAR, Some(&home.0))], args, pump)
 }
 
-/// Runs `herdr-frontend <args>` with these variables set (`None`: unset), pumping until it
-/// exits. Its output goes to files (`child`); one still running after 20 s fails the test with
-/// what it printed and its processes still alive, and is killed.
 fn run_env(vars: &[(&str, Option<&Path>)], args: &[&str], mut pump: impl FnMut()) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_horde"));
     for (name, value) in vars {
@@ -294,8 +282,6 @@ fn one_window_serves_a_home_and_leaves_no_socket_behind() {
     );
     drop(first);
     assert!(!socket.exists(), "the socket goes with its window");
-    // A socket left by a window that died is taken over. Made while no child starts, which would
-    // keep it listening, and gone once a child that was starting lets go (`herdr_client::process`).
     drop(without_children(|| std::os::unix::net::UnixListener::bind(&socket)).unwrap());
     assert!(unanswered(&socket, Duration::from_secs(5)));
     assert!(socket.exists());
@@ -312,7 +298,6 @@ fn a_request_wakes_the_window_and_a_late_answer_times_out_politely() {
         count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     })
     .unwrap();
-    // Nobody drains: the connection gives up after the answer timeout.
     let out = run_in(&home, &["ls"], || {});
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert_eq!(json_of(&out), json!({"error": "the window did not answer"}));
@@ -325,9 +310,6 @@ fn the_cli_finds_the_socket_in_the_state_folder() {
     let xdg = scratch.0.join("xdg");
     let config = scratch.0.join("config");
     let user = scratch.0.join("user");
-    // `$HORDE_HOME` (empty: unset), then `$XDG_STATE_HOME/horde`, then
-    // `~/.local/state/horde`; the config folder only for a window of 0.1.1 or older,
-    // which serves there until it's quit.
     let empty = Path::new("");
     for (vars, home) in [
         (
@@ -356,7 +338,6 @@ fn the_cli_finds_the_socket_in_the_state_folder() {
             config.join("horde"),
         ),
     ] {
-        // Inside the scratch home, so it goes with it; the window closes first.
         let home = Home(home);
         let mut window = Window::open(&home);
         let out = run_env(&vars, &["ls"], || window.pump());

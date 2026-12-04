@@ -1,24 +1,15 @@
-//! What the iOS app draws until its screens are specified (`docs/ios.md` "Screens"): the
-//! desktop's shell, inside the safe area and above the on-screen keyboard, so the keyboard
-//! resizes the terminal as in any app; and the key bar over the keyboard.
-
 use rune::{Cx, El, col, el};
 
 use crate::State;
 use crate::ios::Ios;
 
-/// `shell` inside the safe area, above the keyboard.
 pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
     let keyboard = cx.keyboard_inset();
-    // On iPhone and iPad alike the key bar stays under a terminal, its keyboard button bringing
-    // the keyboard up or putting it away, unless a hardware keyboard is connected.
     let bar = s
         .ios()
         .filter(|_| bar_shown(s))
         .map(|ios| keybar(s, ios))
-        // With the keyboard down, the bar's tray runs into the bottom inset and its keys stay
-        // above the home indicator.
         .map(|bar| {
             col()
                 .key("keybar-tray")
@@ -28,9 +19,6 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
                 .child(bar)
         });
     let root = col().key("ios-root").w_full().h_full();
-    // A swipe in from the screen's left edge opens the Agents sidebar. Only while it's closed and
-    // no touch selection is up: an edge swipe wins over what's under the finger, and a
-    // selection's start handle at the left edge drags with the finger.
     let edge = s.sidebar.shown().is_none() && s.ios().is_some_and(|i| i.selection.is_none());
     let root = if edge {
         root.on_edge_drag(rune::SwipeEdge::Left, 24.0, |s: &mut State, d, tx| {
@@ -45,8 +33,6 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
         .pt(top)
         .pl(left)
         .pr(right)
-        // The keyboard's top, or with it down the screen's bottom edge: the terminal runs into
-        // the rounded corners' inset rather than stopping above it.
         .pb(if keyboard > 0.0 {
             keyboard.max(bottom)
         } else {
@@ -62,14 +48,10 @@ pub fn view(s: &State, shell: impl FnOnce(&State, &mut Cx<State>) -> El, cx: &mu
         .children(bar)
 }
 
-/// Whether the key bar shows: under a terminal, with the on-screen keyboard up or down, and no
-/// hardware keyboard connected (its keys are the bar's, and the terminal gets the rows).
 pub(crate) fn bar_shown(s: &State) -> bool {
     s.ios().is_some_and(|ios| !ios.hardware_keyboard) && s.keyboard_surface().is_some()
 }
 
-/// How far in from the window's right and bottom edges the toasts stand on iOS: clear of the
-/// safe area, the keyboard and the key bar, so they never cover a key. Nothing on the desktop.
 pub fn toast_lift(s: &State, cx: &Cx<State>) -> (f32, f32) {
     if s.ios().is_none() {
         return (0.0, 0.0);
@@ -80,9 +62,6 @@ pub fn toast_lift(s: &State, cx: &Cx<State>) -> (f32, f32) {
     (right, bottom.max(keyboard) + bar)
 }
 
-/// How far in from the window's top and right edges the which-key popup stands on iOS, clear of
-/// the safe area, and how much of the bottom the keyboard and key bar take. Nothing on the
-/// desktop.
 pub fn which_key_lift(s: &State, cx: &Cx<State>) -> (f32, f32, f32) {
     if s.ios().is_none() {
         return (0.0, 0.0, 0.0);
@@ -92,11 +71,8 @@ pub fn which_key_lift(s: &State, cx: &Cx<State>) -> (f32, f32, f32) {
     (top, right, bottom)
 }
 
-/// The key bar's height.
 pub const KEYBAR: f32 = 44.0;
 
-/// iOS's dark keyboard: its tray, its keys, and the system blue a pending or latched modifier
-/// lights in (`UIColor.systemBlue`, dark).
 fn tray() -> rune::Color {
     crate::view::sidebar::hex("#262628")
 }
@@ -107,13 +83,6 @@ fn blue() -> rune::Color {
     crate::view::sidebar::hex("#0A84FF")
 }
 
-/// The key bar over the on-screen keyboard while it's up for a terminal: esc, the
-/// modifiers, tab, shift, end, the arrows and paste, in the keyboard's own look. A modifier tapped once is lit
-/// until the key it goes with is sent; a latched one is filled until it's tapped again.
-///
-/// The same on iPhone and iPad: the keys, paste and share scroll across with a swipe where they
-/// don't fit, and a keyboard button pinned on the right, outside the scroll, brings the keyboard
-/// up or puts it away; the bar stays either way.
 pub fn keybar(s: &State, ios: &Ios) -> El {
     use rune::{Key, row, text};
 
@@ -158,7 +127,6 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
             .child(named("keybar-esc", "esc", Key::Escape))
             .children([ctrl, opt, cmd, prefix])
             .child(named("keybar-tab", "tab", Key::Tab))
-            // Shift and End right before the arrows, for Shift+arrows and Shift+End.
             .child(shift)
             .child(named("keybar-end", "end", Key::End))
             .child(named("keybar-left", "←", Key::Left))
@@ -175,9 +143,6 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
         icon("keybar-share", "send a photo or file", &icons::SHARE)
             .on_press(|s: &mut State| s.ios_share())
     };
-    // What the person asked for, not the keyboard's height: with a hardware keyboard there is
-    // none to show, and the button still says what a tap does. A down arrow puts it away; the
-    // keyboard brings it up.
     let up = ios.keyboard;
     let toggle = if up {
         icon("keybar-keyboard", "hide keyboard", &icons::CHEVRON_DOWN)
@@ -209,10 +174,6 @@ pub fn keybar(s: &State, ios: &Ios) -> El {
         )
 }
 
-/// The touch selection's handles and edit menu over pane `pane` (`w` points wide), while a long
-/// press's selection is there, drawn as iOS draws them: a system-blue bar at each end with a
-/// knob above the start and below the end, and the dark edit menu above the selection (below
-/// it when there's no room). A handle follows the finger from where it lands.
 pub fn selection(s: &State, pane: &str, w: f32) -> Option<El> {
     use rune::{row, text};
 
@@ -243,7 +204,6 @@ pub fn selection(s: &State, pane: &str, w: f32) -> Option<El> {
         el().key(format!("ios-handle-{name}"))
             .absolute(x - HIT / 2.0, top)
             .size(HIT, h + KNOB)
-            // Centered across: the bar stands on the edge `x`, in the middle of the touch target.
             .center()
             .touch_drags_at_once()
             .on_drag(move |s: &mut State, d, tx| s.ios_handle_drag(&pane, which, d, tx))
@@ -292,7 +252,6 @@ pub fn selection(s: &State, pane: &str, w: f32) -> Option<El> {
         .radius(9.0)
         .fill(menu_fill)
         .shadow(4.0, 16.0, rune::Color::BLACK.alpha(0.4))
-        // A press on the menu stays on it.
         .on_press(|_: &mut State| {})
         .child(item("ios-edit-copy", "Copy", Edit::Copy))
         .child(sep())
@@ -314,9 +273,6 @@ pub fn selection(s: &State, pane: &str, w: f32) -> Option<El> {
     Some(layer.child(menu))
 }
 
-/// The sidebar button at the tab strip's start: opens and closes the Agents sidebar, as ctrl-b
-/// does. Terminal-style, in the theme's blue: three lines, the top one longest and the bottom
-/// one shortest. A finger's target (44 pt wide, the strip's height).
 pub fn sidebar_button(s: &State) -> El {
     use rune::col;
     let blue = s.chrome.working;
@@ -339,21 +295,13 @@ pub fn sidebar_button(s: &State) -> El {
         )
 }
 
-/// The drawer's width: the sidebar's, but leaving a strip of the terminal beside it to tap.
 pub fn drawer_width(s: &State, w: f32) -> f32 {
     let (vw, _) = s.view_size();
     w.min((vw - 56.0).max(200.0))
 }
 
-/// How far a swipe goes before it opens or closes the sidebar (points).
 pub const SWIPE: f32 = 40.0;
 
-/// The Agents sidebar as a drawer over the terminal (iPhone, iPad portrait): the desktop's
-/// sidebar, `w` wide (no wider than leaves a strip of the terminal to tap), and beside it the
-/// rest of the screen, where a tap or a swipe to the left closes it. A swipe to the left across
-/// the drawer itself closes it too: the host's swipe recognizer (`State::ios_swiped_left`), as
-/// the list under the finger takes the touch's drags for its scrolling. It opens and closes in one
-/// frame, as everything in the app does.
 pub fn drawer(s: &State, w: f32, cx: &mut Cx<State>) -> El {
     use rune::row;
     let w = drawer_width(s, w);
@@ -380,9 +328,6 @@ pub fn drawer(s: &State, w: f32, cx: &mut Cx<State>) -> El {
         )
 }
 
-/// The Agents sidebar's top row on iOS: no "Agents" title, the desktop's machine filter and sort
-/// buttons, then Spaces and Settings, each a finger's target (44 pt wide) in the desktop's
-/// terminal icon style.
 pub fn sidebar_header(
     s: &State,
     bar: crate::view::top_bar::TopBar,
@@ -421,10 +366,6 @@ pub fn sidebar_header(
         )
 }
 
-/// Where a window-like popup (Spaces) goes on iOS: floating in the middle on iPad; on iPhone,
-/// across the screen inside the safe area (`[top, right, bottom, left]`), from its top down to
-/// the keyboard at most.
-/// `None` on the desktop, where it keeps its own place.
 pub fn window_place(
     s: &State,
     [top, right, bottom, left]: [f32; 4],
@@ -438,8 +379,6 @@ pub fn window_place(
             width: 560.0,
             height: Some(0.7),
         },
-        // From the top of the safe area down to the keyboard (or the home indicator), across
-        // the safe area: never behind the keyboard, in landscape too.
         super::Device::Phone => Place::Fill {
             x: left,
             y: top,
@@ -449,8 +388,6 @@ pub fn window_place(
     })
 }
 
-/// A window-like popup's close button on iOS (Spaces), where there may be no keyboard for Esc
-/// and nothing outside it to tap: Done, in the theme's blue, a finger's target.
 pub fn close_button(s: &State) -> El {
     use rune::text;
     el().key("popup-done")

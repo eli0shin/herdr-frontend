@@ -1,11 +1,3 @@
-//! Font files the app finds by reading them, not through the system's font list: the files the
-//! iOS app copied in from Files, and SF Mono's files on iOS, which CoreText doesn't list by
-//! family (`docs/ios.md` "Fonts").
-//!
-//! Each file's name table says its family and style. A style named in the settings picks the face
-//! by that style name; with none, the face whose bold and italic match the style, nearest to a
-//! regular weight (400) or a bold one (700).
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -15,21 +7,16 @@ use skrifa::{FontRef, MetadataProvider};
 
 use super::{Slot, Source};
 
-/// Folders [`find`] reads every font file in, besides the built-in files.
 static FOLDERS: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 
-/// SF Mono on iOS: the system's monospaced font, in files of its own that CoreText knows by
-/// a hidden name. Regular and italic, each with every weight.
 #[cfg(target_os = "ios")]
 const SF_MONO: &[&str] = &[
     "/System/Library/Fonts/Core/SFUIMono.ttf",
     "/System/Library/Fonts/Core/SFUIMonoItalic.ttf",
 ];
 
-/// What the settings call SF Mono.
 pub const SF_MONO_NAME: &str = "SF Mono";
 
-/// Reads the font files in `folder` too, from now on (the iOS app's imported fonts).
 pub fn add_folder(folder: impl Into<PathBuf>) {
     let folder = folder.into();
     let mut folders = FOLDERS.write().unwrap_or_else(PoisonError::into_inner);
@@ -38,22 +25,18 @@ pub fn add_folder(folder: impl Into<PathBuf>) {
     }
 }
 
-/// One face in a file.
 #[derive(Clone, Debug)]
 pub struct Face {
     pub path: PathBuf,
     pub data: Arc<[u8]>,
     pub index: u32,
-    /// The typographic family ("Operator Mono"), else the legacy one.
     pub family: String,
-    /// The typographic style ("Book Italic"), else the legacy one.
     pub style: String,
     pub weight: u16,
     pub bold: bool,
     pub italic: bool,
 }
 
-/// The faces in the file at `path`, or none if it isn't a font.
 pub fn faces(path: &Path) -> Vec<Face> {
     let Ok(bytes) = std::fs::read(path) else {
         return Vec::new();
@@ -102,7 +85,6 @@ fn faces_in(path: &Path, data: Arc<[u8]>) -> Vec<Face> {
         .collect()
 }
 
-/// Every face in the folders [`add_folder`] named, and SF Mono's on iOS.
 fn known() -> Vec<Face> {
     let folders = FOLDERS
         .read()
@@ -128,7 +110,6 @@ fn known() -> Vec<Face> {
     found
 }
 
-/// A file name a font has: `.ttf`, `.otf`, `.ttc` or `.otc`.
 pub fn is_font_file(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
         matches!(
@@ -138,8 +119,6 @@ pub fn is_font_file(path: &Path) -> bool {
     })
 }
 
-/// The face `family` draws `slot` with, among the known files: by `style` name when one is
-/// given, else by its bold and italic.
 pub fn find(family: &str, style: Option<&str>, slot: Slot) -> Option<Source> {
     pick(&known(), family, style, slot)
 }
@@ -161,8 +140,6 @@ fn pick(faces: &[Face], family: &str, style: Option<&str>, slot: Slot) -> Option
     Some((face.path.clone(), face.data.clone(), face.index))
 }
 
-/// The families of the known font files ([`add_folder`]'s, and SF Mono's on iOS), sorted, each
-/// once: what the iOS settings offer.
 pub fn families() -> Vec<String> {
     let mut families: Vec<String> = known().into_iter().map(|f| f.family).collect();
     families.sort_by_key(|f| f.to_lowercase());
@@ -170,7 +147,6 @@ pub fn families() -> Vec<String> {
     families
 }
 
-/// The family of the font file at `path`: what the settings name once it's picked.
 pub fn family_of(path: &Path) -> Option<String> {
     faces(path).into_iter().next().map(|f| f.family)
 }
@@ -218,7 +194,6 @@ mod tests {
             path(Slot::Italic, None),
             Some(PathBuf::from("/f/JetBrainsMono-Italic-Variable.ttf"))
         );
-        // No bold file: bold is drawn from the regular face.
         assert_eq!(path(Slot::Bold, None), None);
         assert_eq!(path(Slot::Regular, Some("Nope")), None);
         assert_eq!(pick(&faces, "Other", None, Slot::Regular), None);

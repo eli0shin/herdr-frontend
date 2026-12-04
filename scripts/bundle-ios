@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# bundle-ios sim|device [--release]: builds Horde.app for the iOS simulator or for an
-# iPhone or iPad, into target/ios/<sim|device>-<debug|release>/Horde.app, and prints its
-# path. A simulator build is signed ad hoc; a device build is left for scripts/ios-install to sign
-# with the team's provisioning profile (docs/ios.md "Building and installing").
-# bundle-ios deployment-target: prints the deployment target, for `just ios-check`'s clippy.
 set -euo pipefail
 
-# The deployment target: the oldest iOS the app runs on, for rustc's link and the plist.
 export IPHONEOS_DEPLOYMENT_TARGET=18.0
 
 usage() { echo 'usage: scripts/bundle-ios sim|device [--release] | deployment-target' >&2; exit 2; }
@@ -38,7 +32,6 @@ bin=target/$target/$profile/herdr-frontend-ios
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [[ -n $version ]] || { echo 'bundle-ios: no version in Cargo.toml' >&2; exit 1; }
-# Each build installs over the last: the build number counts up with the time.
 build=$(date -u +%Y%m%d.%H%M%S)
 sdk_version=$(xcrun --sdk "$platform" --show-sdk-version)
 sdk_build=$(xcrun --sdk "$platform" --show-sdk-build-version)
@@ -50,9 +43,6 @@ mkdir -p "$app"
 cp "$bin" "$app/horde"
 cp LICENSE THIRD-PARTY-NOTICES.md "$app/"
 
-# One window scene, full screen (no Split View or Stage Manager), every orientation, iPhone and
-# iPad. The scene manifest names the host's scene delegate (crates/ios/src/host/mod.rs). No
-# notifications and no background modes: the app connects only while it's on screen.
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -115,9 +105,6 @@ cat > "$app/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# The desktop's icon, the Icon Composer file, compiled for iPhone and iPad: Assets.car and the
-# flattened sizes beside it, and the keys that name them (CFBundleIconName, CFBundleIcons)
-# merged into the plist.
 icon=target/ios/icon-$kind
 rm -rf "$icon"
 mkdir -p "$icon/out"

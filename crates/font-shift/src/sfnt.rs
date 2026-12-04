@@ -1,5 +1,3 @@
-//! The tables that record where outlines sit, moved with them, and the font file written again.
-
 use skrifa::Tag;
 use skrifa::raw::{FontRef, TableProvider};
 
@@ -9,15 +7,12 @@ fn too_short(table: &str) -> Error {
     Error::Read(format!("the {table} table is too short"))
 }
 
-/// Adds `by` to the big-endian `i16` at `at`.
 pub(crate) fn add_i16(bytes: &mut [u8], at: usize, by: i32) {
     let v = i32::from(i16::from_be_bytes([bytes[at], bytes[at + 1]])) + by;
     let v = v.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
     bytes[at..at + 2].copy_from_slice(&v.to_be_bytes());
 }
 
-/// `head` with its bounding box `dx` to the right, and checkSumAdjustment cleared for the file to
-/// set.
 pub(crate) fn shift_head(bytes: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
     if bytes.len() < 54 {
         return Err(too_short("head"));
@@ -29,7 +24,6 @@ pub(crate) fn shift_head(bytes: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// `hhea` with its side bearing extremes and widest extent moved with the outlines.
 pub(crate) fn shift_hhea(bytes: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
     if bytes.len() < 36 {
         return Err(too_short("hhea"));
@@ -41,7 +35,6 @@ pub(crate) fn shift_hhea(bytes: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// `hmtx` with every left side bearing `dx` more; the advances stay.
 pub(crate) fn shift_hmtx(font: &FontRef, bytes: &[u8], dx: i32) -> Result<Vec<u8>, Error> {
     let metrics = usize::from(font.hhea()?.number_of_h_metrics());
     let glyphs = usize::from(font.maxp()?.num_glyphs());
@@ -58,7 +51,6 @@ pub(crate) fn shift_hmtx(font: &FontRef, bytes: &[u8], dx: i32) -> Result<Vec<u8
     Ok(out)
 }
 
-/// The sum of `data` as big-endian 32-bit words, zero-padded to a whole word.
 fn checksum(data: &[u8]) -> u32 {
     data.chunks(4).fold(0u32, |sum, word| {
         let mut w = [0u8; 4];
@@ -67,8 +59,6 @@ fn checksum(data: &[u8]) -> u32 {
     })
 }
 
-/// An sfnt file of `tables`: the table directory sorted by tag, each table on a 4-byte boundary,
-/// with its checksum, and `head`'s checkSumAdjustment for the whole file.
 pub(crate) fn write(sfnt_version: u32, mut tables: Vec<(Tag, Vec<u8>)>) -> Vec<u8> {
     tables.sort_by_key(|(tag, _)| *tag);
     let n = tables.len() as u16;

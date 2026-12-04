@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# ios-install [device]: builds the release Horde.app for iPhone and iPad, signs it for
-# development under the team (scripts/ios-profile), and installs and opens it on the paired
-# devices this Mac can reach now, over the network or USB (`xcrun devicectl`). `device` names one:
-# its name ("Eli's iPad mini") or its identifier, as `xcrun devicectl list devices` shows them.
-# See docs/ios.md "Building and installing".
 set -euo pipefail
 
 [[ $(uname -s) == Darwin ]] || { echo 'ios-install needs macOS with Xcode.' >&2; exit 1; }
@@ -15,7 +10,6 @@ work=target/ios/install
 rm -rf "$work"
 mkdir -p "$work"
 
-# The physical iPhones and iPads devicectl knows, reachable now: `udid<TAB>name` per line.
 xcrun devicectl list devices --json-output "$work/devices.json" >/dev/null
 devices=$(python3 -I - "$work/devices.json" "$want" <<'PY'
 import json, sys
@@ -45,13 +39,11 @@ app=$(scripts/bundle-ios device --release)
 
 while IFS=$'\t' read -r udid name; do
     profile=$(scripts/ios-profile "$udid")
-    # The profile's entitlements, for this app's identifier.
     security cms -D -i "$profile" >"$work/profile.plist"
     plutil -extract Entitlements xml1 -o "$work/entitlements.plist" "$work/profile.plist"
     team=$(plutil -extract Entitlements.com\\.apple\\.developer\\.team-identifier raw -o - "$work/profile.plist")
     plutil -replace application-identifier -string "$team.$bundle_id" "$work/entitlements.plist"
     plutil -remove keychain-access-groups "$work/entitlements.plist" 2>/dev/null || true
-    # The signing identity: the profile's certificate that's in this Mac's keychain.
     identity=$(python3 -I - "$work/profile.plist" <<'PY'
 import hashlib, plistlib, subprocess, sys
 profile = plistlib.load(open(sys.argv[1], "rb"))

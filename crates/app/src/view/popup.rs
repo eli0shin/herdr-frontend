@@ -1,25 +1,3 @@
-//! The open popup, whichever it is: what draws it, how many rows it lists and where its cursor
-//! starts, where the keyboard goes, and what a pick runs. Each popup's own module draws its
-//! body in the shared frame ([`crate::view::overlay`]) and list ([`crate::view::list`]).
-//!
-//! | Popup | Module | Frame |
-//! | --- | --- | --- |
-//! | Keys help (`cmd-/`) | [`help`] | dialog 640 × 520 |
-//! | Command palette (`cmd-shift-p`) | [`palette`] | 620 wide, 60 from the top |
-//! | Tab and agent picker (`cmd-p`) | [`picker`] | 640 wide, 40 from the top |
-//! | Space picker (`ctrl-g s`) | [`space_picker`] | 520 wide, 40 from the top |
-//! | New-space folder picker (`cmd-n`) | [`new_space`] | 640 wide, 40 from the top |
-//! | PR finder (`ctrl-g f`) | [`pr_finder`] | 620 wide, 40 from the top |
-//! | Settings (`cmd-,`) | [`settings`] | dialog 520 wide |
-//! | Prompt, confirm | [`dialog`] | dialog 380 wide |
-//! | Menus | [`menu`] | at the pointer |
-//! | Sort menu | [`crate::view::sidebar`] | under the sidebar's sort button |
-//! | Agent-jump bar (`ctrl-;`) | [`jump`] | 360 × 32, 6 from the top (8 window points at least) |
-//! | Copy mode's bar (`ctrl-g [`) | [`crate::view::copy`] | 420 × 32, as the jump bar hangs |
-//! | Machine filter (`ctrl-g /`) | [`machines`] | 340 wide, 40 from the top |
-//! | Review on (`ctrl-g /` on the review) | [`machines`] | 340 wide, 40 from the top |
-//! | Machines, Add a machine | [`machines`] | dialogs 520 and 560 wide |
-
 use model::mode::{ListPopup, PopupState};
 use model::{Mode, Popup};
 use rune::{Cx, El};
@@ -31,9 +9,6 @@ use crate::view::{
     space_picker,
 };
 
-/// What a list popup lists now: per item whether (and as which row) the cursor can reach it,
-/// where the cursor starts for its query, and where its rows are: the scroll viewport's key and
-/// the key of a row's place in it, which the window reveals when the cursor moves.
 pub struct Listing {
     pub picks: Vec<Option<usize>>,
     pub start: usize,
@@ -46,7 +21,6 @@ impl Listing {
         self.picks.iter().filter(|p| p.is_some()).count()
     }
 
-    /// Rows only, no titles, in [`crate::view::list`] under `key`.
     fn flat(rows: usize, start: usize, key: &'static str) -> Listing {
         Listing {
             picks: (0..rows).map(Some).collect(),
@@ -57,7 +31,6 @@ impl Listing {
     }
 }
 
-/// The list popups the window draws.
 pub fn drawn(popup: Popup) -> bool {
     matches!(
         popup,
@@ -75,7 +48,6 @@ pub fn drawn(popup: Popup) -> bool {
     )
 }
 
-/// What a drawn list popup lists; `None` for one the window doesn't draw.
 pub fn listing(s: &State, list: &ListPopup) -> Option<Listing> {
     Some(match list.popup {
         Popup::Help => Listing {
@@ -138,8 +110,6 @@ pub fn listing(s: &State, list: &ListPopup) -> Option<Listing> {
     })
 }
 
-/// The element the open popup's keyboard goes to: its field ([`overlay::FIELD`], when
-/// [`PopupState::has_field`]), else its box.
 pub fn focus_key(mode: &Mode) -> &'static str {
     match mode {
         Mode::Popup(state) if state.has_field() => overlay::FIELD,
@@ -173,12 +143,10 @@ fn box_key(state: &PopupState) -> &'static str {
     }
 }
 
-/// The open popup in its frame, when the window draws it.
 pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     let Mode::Popup(state) = s.model.mode() else {
         return None;
     };
-    // The sort menu hangs under the sidebar's sort button, in its own frame (`view::sidebar`).
     if let PopupState::List(list) = state
         && list.popup == Popup::SortMenu
     {

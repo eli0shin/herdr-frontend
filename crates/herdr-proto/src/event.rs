@@ -1,8 +1,3 @@
-//! Event-stream notifications (`herdr-core-protocol.md` §2 "Events") and the line splitter.
-//!
-//! In framed mode the events channel carries newline-delimited JSON-RPC notifications, and DATA
-//! frame boundaries can fall anywhere inside a line.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -10,7 +5,6 @@ use crate::types::{Extra, Foreground, Labels, Reason, Status, StatusState, Termi
 use crate::words::string_enum;
 
 string_enum! {
-    /// An event's `type`.
     pub enum EventKind {
         Created = "created",
         Lost = "lost",
@@ -28,24 +22,14 @@ string_enum! {
     }
 }
 
-/// One notification on an events stream.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Notification {
     Event(Event),
-    /// Every 15 s on a quiet stream, with the current `seq`.
-    Heartbeat {
-        seq: u64,
-    },
-    /// The subscriber fell behind: a fresh snapshot replaces everything. Read the documents again.
+    Heartbeat { seq: u64 },
     Missed(Snapshot),
-    /// A method this crate doesn't know.
-    Other {
-        method: String,
-        params: Value,
-    },
+    Other { method: String, params: Value },
 }
 
-/// The terminals at a `seq`: the subscribe reply, or a `missed` notification.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Snapshot {
@@ -55,49 +39,32 @@ pub struct Snapshot {
     pub extra: Extra,
 }
 
-/// `event {seq, type, terminal?, machine?, data}`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
-    /// Rises by one per event and restarts with each core process. Filtered subscribers see gaps.
     pub seq: u64,
-    /// The terminal's address; `None` for `doc`.
     pub terminal: Option<String>,
-    /// For a `doc` event from a machine this core added.
     pub machine: Option<String>,
     pub data: EventData,
 }
 
-/// An event's typed `data`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventData {
-    /// The whole record: add it, or replace it (a machine reconnected).
     Created(Box<Terminal>),
-    /// A kept program was lost. The terminal stays live; its attach stream has closed.
     Lost(Ended),
-    /// The whole record: replace it and reattach.
     Restarted(Box<Terminal>),
     Keep(KeepData),
     Finished(Ended),
     Removed,
     Status(Box<StatusData>),
-    /// A turn ended. Seen and done decisions happen here.
     Turn(TurnData),
     Title(TitleData),
     Labels(LabelsData),
-    /// The terminal's grid changed: the only size news a non-observe viewer gets.
     Size(SizeData),
-    /// What runs in it now; `None` when nothing does.
     Foreground(Option<Box<Foreground>>),
-    /// A document changed: read it when the version is newer than yours.
     Doc(DocData),
-    /// A type this crate doesn't know.
-    Other {
-        kind: String,
-        data: Value,
-    },
+    Other { kind: String, data: Value },
 }
 
-/// `lost` and `finished`: `{reason, exit_code, signal, finished_ms}`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ended {
@@ -117,7 +84,6 @@ pub struct KeepData {
     pub extra: Extra,
 }
 
-/// `{status, records, reported}`: replace all three.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StatusData {
@@ -128,7 +94,6 @@ pub struct StatusData {
     pub extra: Extra,
 }
 
-/// `{turn, state}`: the turn counter after a turn ended, and the word it ended on.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnData {
@@ -146,7 +111,6 @@ pub struct TitleData {
     pub extra: Extra,
 }
 
-/// `{labels, record?}`: all labels now; `record` when the terminal newly matches a label filter.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LabelsData {
@@ -195,7 +159,6 @@ impl Event {
         }
     }
 
-    /// The `data` as JSON again.
     pub fn data_value(&self) -> Value {
         let value = match &self.data {
             EventData::Created(t) | EventData::Restarted(t) => serde_json::to_value(t),
@@ -241,7 +204,6 @@ struct RawHeartbeat {
 }
 
 impl Notification {
-    /// Parses one line (without its `\n`).
     pub fn parse(line: &[u8]) -> Result<Notification, serde_json::Error> {
         let raw: RawMessage = serde_json::from_slice(line)?;
         Notification::from_parts(raw.method, raw.params)
@@ -290,13 +252,10 @@ impl Event {
     }
 }
 
-/// Splits a byte stream into lines, however the frames split it.
 #[derive(Debug, Default)]
 pub struct LineSplitter {
     buf: Vec<u8>,
-    /// Where the next unreturned byte is in `buf`.
     start: usize,
-    /// How far `buf[start..]` is known to hold no `\n`.
     scanned: usize,
 }
 
@@ -318,7 +277,6 @@ impl LineSplitter {
         self.buf.extend_from_slice(bytes);
     }
 
-    /// The next whole line, without its `\n` (or `\r\n`).
     pub fn next_line(&mut self) -> Option<&[u8]> {
         let from = self.scanned.max(self.start);
         match self.buf[from..].iter().position(|b| *b == b'\n') {
@@ -337,20 +295,16 @@ impl LineSplitter {
         }
     }
 
-    /// Bytes of an unfinished line.
     pub fn buffered(&self) -> usize {
         self.buf.len() - self.start
     }
 
-    /// What follows the lines read so far. After the plain-mode `hello` reply, these bytes are
-    /// already framed.
     pub fn into_rest(mut self) -> Vec<u8> {
         self.buf.drain(..self.start);
         self.buf
     }
 }
 
-/// An events stream: lines in, notifications out.
 #[derive(Debug, Default)]
 pub struct EventLines {
     lines: LineSplitter,
@@ -361,13 +315,10 @@ impl EventLines {
         Self::default()
     }
 
-    /// Adds one DATA frame's payload.
     pub fn push(&mut self, bytes: &[u8]) {
         self.lines.push(bytes);
     }
 
-    /// The next notification. Blank lines are skipped; a line that doesn't parse is an error for
-    /// that line only, and the stream goes on.
     pub fn next_notification(&mut self) -> Option<Result<Notification, serde_json::Error>> {
         loop {
             let line = self.lines.next_line()?;
@@ -378,7 +329,6 @@ impl EventLines {
         }
     }
 
-    /// Bytes of an unfinished line.
     pub fn buffered(&self) -> usize {
         self.lines.buffered()
     }

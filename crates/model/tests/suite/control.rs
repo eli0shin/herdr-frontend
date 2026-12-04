@@ -1,7 +1,3 @@
-//! The control surface (`docs/cli.md`) through `Model::ls`, `Model::status` and `Model::step`,
-//! against a fake core: herdr-app's `ls`/`status` shapes, its argument rules, and what each
-//! served `do` command writes, starts, kills and shows.
-
 use crate::support;
 
 use herdr_proto::types::{MachineState, MachineView};
@@ -10,8 +6,6 @@ use model::{Action, Call, CallId, Effect, Event, Model, Popup};
 use serde_json::{Value, json};
 use support::*;
 
-/// This machine: `work` (tb1: p1 t1 + p2 t2, the agent; tb2 `build`: p3 t3) and an unnamed space
-/// (tb4: p4 t4). devbox: sp9 (tb9: p9 t9). t5 is t2's sub-agent, without a pane.
 fn world() -> Core {
     let mut work = space(
         "sp1",
@@ -65,7 +59,6 @@ fn connected_with_devbox(core: &mut Core) -> Model {
     m
 }
 
-/// Runs `do <name> <args>` and returns its one answer.
 fn call(m: &mut Model, core: &mut Core, name: &str, args: Value) -> Value {
     let id = CallId(7);
     let fx = drive(
@@ -237,7 +230,6 @@ fn arguments_follow_herdr_apps_rules() {
         assert_eq!(error(&call(&mut m, &mut core, name, args)), want, "{name}");
     }
     assert!(core.runs().is_empty() && core.kills().is_empty());
-    // Null means omitted: the current target. So does no argument object at all.
     let reply = call(
         &mut m,
         &mut core,
@@ -250,7 +242,6 @@ fn arguments_follow_herdr_apps_rules() {
         call(&mut m, &mut core, "layout.switch", Value::Null),
         json!({"ok": true})
     );
-    // `name:value`, as keys write commands: a number fills `index`.
     call(&mut m, &mut core, "space.select:2", Value::Null);
     assert_eq!(m.active_space().unwrap().id, "sp2");
 }
@@ -517,17 +508,12 @@ fn closing_a_space_needs_confirmed_then_ends_its_terminals() {
         m.ls()["recent"],
         json!([{"name": "work", "folder": "/home/me/code/x"}])
     );
-    // Opened again by name, it is no longer a recently closed space; another name leaves it.
     call(&mut m, &mut core, "space.new", json!({"name": "other"}));
     assert_eq!(m.ls()["recent"].as_array().unwrap().len(), 1);
     call(&mut m, &mut core, "space.new", json!({"name": "work"}));
     assert_eq!(m.ls()["recent"], json!([]));
 }
 
-/// A closed space's terminals still carry its `herdr.space` label until the core ends them. A
-/// slow kill leaves them live and in no pane for a while, which must not adopt them back into a
-/// space under the closed id (`repos clean`, then `ls`: herdr-app keeps terminals it's closing
-/// out of adoption, `closing_terminals`).
 #[test]
 fn a_closed_spaces_terminals_are_not_adopted_back_while_they_end() {
     let mut core = world();
@@ -544,7 +530,6 @@ fn a_closed_spaces_terminals_are_not_adopted_back_while_they_end() {
             args: json!({"id": "sp2", "confirmed": true}),
         },
     );
-    // The core hasn't ended t4 yet: its kill waits, and the terminal is still live.
     let (kills, rest): (Vec<Effect>, Vec<Effect>) = fx.list.into_iter().partition(|e| {
         matches!(
             e,
@@ -557,7 +542,6 @@ fn a_closed_spaces_terminals_are_not_adopted_back_while_they_end() {
     assert_eq!(kills.len(), 1, "t4's kill");
     let out = run_effects(&mut m, &mut core, rest);
     assert_eq!(answers(&out, id), json!({"ok": true}));
-    // Something else changes the listing meanwhile, which makes the window look for orphans.
     let t1 = core.terminals["t1"].clone();
     drive(
         &mut m,
@@ -577,7 +561,6 @@ fn a_closed_spaces_terminals_are_not_adopted_back_while_they_end() {
         "t4 is not looked up for adoption: {:?}",
         core.calls
     );
-    // The kill lands; the space stays closed.
     run_effects(&mut m, &mut core, kills);
     assert!(core.doc(None).space("sp2").is_none());
     assert!(m.world().space("sp2").is_none());
@@ -617,7 +600,6 @@ fn closing_a_pane_closes_its_tab_when_last_but_never_the_space() {
             want
         );
     }
-    // No pane: the focused one, here the space's last.
     assert_eq!(
         error(&call(&mut m, &mut core, "pane.close", Value::Null)),
         "space.close ends its terminals: pass confirmed: true"

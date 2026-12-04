@@ -1,9 +1,3 @@
-//! Images and files for a terminal on another machine (`docs/send-files.md` "On iOS"): the
-//! clipboard's items and what the key bar's share picks (`super::share`), read off the main
-//! thread, an image made into a JPEG an agent can read when it isn't one and made smaller when
-//! it's too big, then handed to the app, which sends them and pastes their paths there
-//! (`State::ios_send`).
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,15 +12,11 @@ use herdr_frontend::link::Upload;
 
 use crate::files;
 
-/// Pastes the clipboard into `address`'s terminal: the text it holds, which the caller pastes,
-/// else its images and files, read and sent there. With `image_only` (the "paste an image" key)
-/// only an image, never the text. `era` is the host's, which the files are sent in.
 pub fn paste(address: String, image_only: bool, era: u64) -> Option<String> {
     if !image_only && let Some(text) = super::ui::pasted().filter(|t| !t.is_empty()) {
         return Some(text);
     }
     let board = UIPasteboard::generalPasteboard();
-    // SAFETY: the general pasteboard's items, read on the main thread.
     let providers: Vec<Retained<NSItemProvider>> =
         unsafe { board.itemProviders() }.iter().collect();
     let image = NSString::from_str("public.image");
@@ -38,9 +28,6 @@ pub fn paste(address: String, image_only: bool, era: u64) -> Option<String> {
     None
 }
 
-/// Reads each item in `providers` off the main thread, in order, then sends what could be read
-/// to `address`'s terminal in one batch, if the host is still in `era`. When nothing could be, a
-/// toast says why.
 pub fn load(address: String, era: u64, providers: Vec<Retained<NSItemProvider>>) {
     if providers.is_empty() {
         return;
@@ -70,16 +57,12 @@ pub fn load(address: String, era: u64, providers: Vec<Retained<NSItemProvider>>)
         };
         let batch = batch.clone();
         let handler = RcBlock::new(move |url: *mut NSURL, error: *mut NSError| {
-            // SAFETY: the URL and error the handler is given, valid for its call; null when
-            // absent.
             let (url, error) = unsafe { (url.as_ref(), error.as_ref()) };
             if let Some(error) = error {
                 batch.refused(error);
             }
             batch.done(at, url.and_then(|url| from_file(url, &item)));
         });
-        // SAFETY: the handler is `Send` (it holds only `Send` data) and copies what it needs
-        // from the file before it returns, as the file goes after.
         let _progress = unsafe {
             provider.loadFileRepresentationForTypeIdentifier_completionHandler(
                 &NSString::from_str(kind),
@@ -89,30 +72,21 @@ pub fn load(address: String, era: u64, providers: Vec<Retained<NSItemProvider>>)
     }
 }
 
-/// How one item goes.
 struct Item {
-    /// What it calls itself.
     suggested: Option<String>,
     image: bool,
 }
 
-/// One paste's items, as they're read.
 struct Batch {
     address: String,
-    /// The host's era when it was pasted.
     era: u64,
     uploads: Mutex<Vec<Option<Upload>>>,
     left: Mutex<usize>,
-    /// Why iOS wouldn't hand an item over (a toast's title and body), for when none could be
-    /// read.
     refused: Mutex<Option<(String, String)>>,
 }
 
 impl Batch {
-    /// iOS wouldn't hand an item over. Pasting from another app needs the person's leave:
-    /// iOS asks each time, unless Settings allows it; "Don't Allow" fails every read.
     fn refused(&self, error: &NSError) {
-        // `PBErrorDomain` 13, "Operation not authorized", under the item provider's own.
         let unauthorized =
             |e: &NSError| e.domain().to_string() == "PBErrorDomain" && e.code() == 13;
         let why =
@@ -133,8 +107,6 @@ impl Batch {
             .get_or_insert(why);
     }
 
-    /// Item `at` was read, or couldn't be. Once every item has been, what could be read goes to
-    /// the app, on the main thread.
     fn done(&self, at: usize, upload: Option<Upload>) {
         self.uploads.lock().unwrap_or_else(PoisonError::into_inner)[at] = upload;
         let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
@@ -163,13 +135,10 @@ impl Batch {
     }
 }
 
-/// The file at `url`, the copy `item` was read into.
 fn from_file(url: &NSURL, item: &Item) -> Option<Upload> {
     from_path(&url.to_file_path()?, item)
 }
 
-/// Sends the files at `paths` (copies a picker made, which go once read) to `address`'s
-/// terminal, read off the main thread, if the host is still in `era`.
 pub fn send_paths(address: String, era: u64, paths: Vec<PathBuf>) {
     if paths.is_empty() {
         return;
@@ -206,9 +175,6 @@ pub fn send_paths(address: String, era: u64, paths: Vec<PathBuf>) {
     }
 }
 
-/// The file at `path`, as it goes: under its own name, an image agents can't read as a JPEG,
-/// and one too big made smaller. Any other file over the limit is read just far enough to be
-/// refused for it, which the app then says.
 fn from_path(path: &Path, item: &Item) -> Option<Upload> {
     let file = std::fs::File::open(path).ok()?;
     let mut data = Vec::new();
@@ -245,14 +211,10 @@ fn from_path(path: &Path, item: &Item) -> Option<Upload> {
     })
 }
 
-/// The image in `data` as a JPEG under the core's limit: at a lower quality first, then smaller.
-/// `None` when it isn't an image UIKit reads.
 fn jpeg_that_fits(data: &[u8]) -> Option<Vec<u8>> {
     let mut image = UIImage::imageWithData(&NSData::with_bytes(data))?;
     let mut jpeg = Vec::new();
-    // Each pass makes it 10 % smaller at least; the bound only guards a codec that won't shrink.
     for pass in 0..20 {
-        // Every quality at its own size, then only the last at each smaller one.
         let qualities = if pass == 0 {
             &files::QUALITIES[..]
         } else {
@@ -265,7 +227,6 @@ fn jpeg_that_fits(data: &[u8]) -> Option<Vec<u8>> {
             }
         }
         let scale = files::shrink(jpeg.len() as u64);
-        // SAFETY: an image's size, read on this thread, which alone holds it.
         let size = unsafe { image.size() };
         let smaller = CGSize::new(
             (size.width * scale).floor().max(1.0),
@@ -276,7 +237,6 @@ fn jpeg_that_fits(data: &[u8]) -> Option<Vec<u8>> {
     Some(jpeg)
 }
 
-/// Nanoseconds since 1970, for a name nothing else has.
 fn stamp() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -1,12 +1,3 @@
-//! Files and images sent to the machine a terminal runs on (`docs/send-files.md`).
-//!
-//! Through Rune's real runtime with no window, on the fake core with other machines
-//! ([`fixtures::machines_core`]): a terminal on devbox gets the paths where its files landed
-//! pasted, a file that can't go says why in a toast, and an upload that takes a while shows how
-//! far it got. Then the link itself against real, isolated herdr-cores: a file sent in pieces to a
-//! terminal on the core the app is connected to, and whole to one on a machine that core added,
-//! each landing there with its bytes. Without an `hc` those skip, except under CI.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,10 +10,8 @@ use herdr_frontend::{SIZE, State, app};
 use herdr_proto::methods::TerminalRun;
 use rune::{ClipboardContent, Env, Runtime};
 
-/// The terminal on devbox the tests send to, in the space they show.
 const THERE: &str = "devbox/t2";
 
-/// A runtime on the machines core showing devbox's space, so `devbox/t2` has a viewer.
 fn runtime() -> (Runtime<State>, Fake) {
     let fake = machines_core();
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
@@ -49,7 +38,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// What `address` was typed since `from`, as text.
 fn typed(fake: &Fake, address: &str, from: usize) -> String {
     let bytes: Vec<u8> = fake.sent_to(address)[from..]
         .iter()
@@ -66,7 +54,6 @@ fn files(names: &[&str]) -> ClipboardContent {
     ClipboardContent::default().with_files(names.iter().map(|n| PathBuf::from(format!("/tmp/{n}"))))
 }
 
-/// The toasts on screen, as (title, body).
 fn toasts(rt: &Runtime<State>) -> Vec<(String, String)> {
     rt.state
         .toasts
@@ -92,7 +79,6 @@ fn a_terminal_on_another_machine_gets_the_paths_where_its_files_landed() {
             ]
         )]
     );
-    // Bracketed, as every paste into a shell that asks for it.
     let pasted = typed(&fake, THERE, from);
     assert!(
         pasted.contains("/there/a.png '/there/b c.txt' "),
@@ -117,7 +103,6 @@ fn a_file_that_cant_go_says_why_and_the_others_are_still_pasted() {
     let pasted = typed(&fake, THERE, from);
     assert!(pasted.contains("/there/a.png "), "{pasted:?}");
     assert!(!pasted.contains("big.mov"), "{pasted:?}");
-    // One toast each: a toast shows one line of its body.
     assert_eq!(
         toasts(&rt),
         [
@@ -145,7 +130,6 @@ fn an_upload_that_takes_a_while_shows_how_far_it_got_until_it_lands() {
     rt.update(|s: &mut State, _| s.send(THERE, vec![upload]));
     frames(&mut rt, 3);
     assert_eq!(toasts(&rt), [], "not before it has gone on a while");
-    // Past half a second (the runtime's clock moves a frame at a time).
     frames(&mut rt, 40);
     assert_eq!(
         toasts(&rt),
@@ -160,7 +144,6 @@ fn an_upload_that_takes_a_while_shows_how_far_it_got_until_it_lands() {
             .any(|e| e.text.as_deref() == Some("1.5 of 3.0 MB")),
         "the toast draws"
     );
-    // It stays while the file goes, however long that takes.
     frames(&mut rt, 600);
     assert_eq!(toasts(&rt).len(), 1);
     assert_eq!(typed(&fake, THERE, from), "");
@@ -183,11 +166,8 @@ fn a_terminal_on_this_computer_gets_its_paths_with_nothing_sent() {
     assert!(fake.core().puts.is_empty());
 }
 
-// Against real cores.
-
 const WAIT: Duration = Duration::from_secs(60);
 
-/// A link to `core`, started and connected.
 fn live(core: &IsolatedCore) -> Live {
     let mut link = Live::new(core.transport());
     link.start(Arc::new(|| {}));
@@ -203,8 +183,6 @@ fn live(core: &IsolatedCore) -> Live {
     }
 }
 
-/// Puts `uploads` beside `address` as batch 1: each [`News::Sending`]'s `sent`, then where the
-/// files landed and what failed.
 fn put(
     link: &mut Live,
     address: &str,
@@ -233,7 +211,6 @@ fn put(
     }
 }
 
-/// A shell that stays, started through `conn`, on `on` or the core's own machine.
 fn shell(conn: &Connection, on: Option<&str>) -> String {
     conn.call(TerminalRun {
         argv: vec!["/bin/sh".into(), "-c".into(), "exec cat".into()],
@@ -246,7 +223,6 @@ fn shell(conn: &Connection, on: Option<&str>) -> String {
     .address
 }
 
-/// Bytes that aren't all one value, `n` of them.
 fn pattern(n: usize) -> Vec<u8> {
     (0..n).map(|i| (i * 7 % 251) as u8).collect()
 }
@@ -280,7 +256,6 @@ fn files_land_beside_the_terminal_in_pieces_here_and_whole_on_another_machine() 
     assert!(remote.starts_with("devbox/"), "{remote}");
     let mut link = live(&here);
 
-    // On the connected core: in pieces, the progress moving with each.
     let scratch = std::env::temp_dir().join(format!("herdr-send-files-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
     let file = scratch.join("shot.png");
@@ -312,12 +287,10 @@ fn files_land_beside_the_terminal_in_pieces_here_and_whole_on_another_machine() 
         }]
     );
 
-    // The same name again lands beside the first, never over it.
     let (_, again, _) = put(&mut link, &local, vec![Upload::File(file.clone())]);
     assert_ne!(again, paths);
     assert_eq!(std::fs::read(&again[0]).unwrap(), data);
 
-    // On devbox: whole, relayed by the core; the path is devbox's.
     let image = pattern(5000);
     let (sent, paths, failed) = put(
         &mut link,
@@ -336,7 +309,6 @@ fn files_land_beside_the_terminal_in_pieces_here_and_whole_on_another_machine() 
     );
     assert_eq!(std::fs::read(&paths[0]).unwrap(), image);
 
-    // A terminal that isn't there: the core's reason.
     let (_, paths, failed) = put(&mut link, "t999", vec![Upload::File(file)]);
     assert!(paths.is_empty());
     assert_eq!(failed.len(), 1);

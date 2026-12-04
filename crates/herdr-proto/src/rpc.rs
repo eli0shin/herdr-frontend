@@ -1,8 +1,3 @@
-//! The JSON-RPC 2.0 envelope on channel 0, and the core's errors.
-//!
-//! Ids are the client's own `u64`s. Calls run concurrently on the core, so replies can come in any
-//! order; route them by id.
-
 use std::fmt;
 
 use serde::de::DeserializeOwned;
@@ -14,16 +9,13 @@ use crate::words::string_enum;
 
 pub const JSONRPC: &str = "2.0";
 
-/// A request id. The client picks them; the core echoes them.
 pub type Id = u64;
 
-/// A method's typed params. `METHOD` is its name and `Result` its reply.
 pub trait Call: Serialize {
     const METHOD: &'static str;
     type Result: DeserializeOwned;
 }
 
-/// A request as it goes on the wire.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request<P> {
     pub jsonrpc: String,
@@ -44,15 +36,11 @@ impl<P: Call> Request<P> {
 }
 
 impl<P: Serialize> Request<P> {
-    /// The message, as one DATA frame's payload on channel 0 (or one line in plain mode,
-    /// with a `\n` after it).
     pub fn to_bytes(&self) -> Vec<u8> {
         serde_json::to_vec(self).expect("requests always serialize")
     }
 }
 
-/// `$/cancelRequest {id}`: ends a `machine.exec`, a `terminal.put`, or a `terminal.send` still
-/// waiting on a draft. Send it when a call times out, then drop its route.
 pub fn cancel_request(id: Id) -> Vec<u8> {
     serde_json::to_vec(
         &serde_json::json!({"jsonrpc": JSONRPC, "method": "$/cancelRequest", "params": {"id": id}}),
@@ -61,7 +49,6 @@ pub fn cancel_request(id: Id) -> Vec<u8> {
 }
 
 string_enum! {
-    /// `error.data.kind`: stable, unlike the message. Match on this, never on the message.
     pub enum ErrorKind {
         ParseError = "parse_error",
         InvalidRequest = "invalid_request",
@@ -83,7 +70,6 @@ string_enum! {
         StatusMismatch = "status_mismatch",
         Cancelled = "cancelled",
         NeedsTarget = "needs_target",
-        /// `doc.set` at a stale version: read the document again and replay the edit.
         Conflict = "conflict",
         NeedsUpdate = "needs_update",
         NeedsLogin = "needs_login",
@@ -102,20 +88,16 @@ string_enum! {
     }
 }
 
-/// A JSON-RPC error from the core: `{"code","message","data":{"kind","hint"}}`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RpcError {
     pub code: i64,
     pub message: String,
     pub kind: ErrorKind,
     pub hint: Option<String>,
-    /// Other fields of `data`, kept as sent.
     pub data: Map<String, Value>,
 }
 
 impl RpcError {
-    /// An error with no `data.kind` (which the core always sends) reads as `internal`, as the
-    /// core's own client reads it.
     fn from_wire(wire: WireError) -> Self {
         let mut data = match wire.data {
             Value::Object(map) => map,
@@ -191,17 +173,13 @@ struct WireError {
     data: Value,
 }
 
-/// A reply to one of the client's requests.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Response {
-    /// `None` when the core couldn't read the request's id.
     pub id: Option<Id>,
     pub outcome: Result<Value, RpcError>,
 }
 
 impl Response {
-    /// The typed result. A result that doesn't fit `R` is an `invalid_result` error naming the
-    /// method, so a caller sees one error type.
     pub fn into_result<C: Call>(self) -> Result<C::Result, RpcError> {
         let value = self.outcome?;
         serde_json::from_value(value).map_err(|e| RpcError {
@@ -214,13 +192,10 @@ impl Response {
     }
 }
 
-/// A message received on channel 0, or a line in plain mode.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Incoming {
     Response(Response),
-    /// Events in plain mode come on the connection itself.
     Notification(Notification),
-    /// A call from the core. Only another core dialing in gets these; a viewer can ignore them.
     Request {
         id: Value,
         method: String,

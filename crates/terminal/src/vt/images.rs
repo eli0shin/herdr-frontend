@@ -1,13 +1,3 @@
-//! Kitty graphics: the render state's image list with each image's pixels, animation playback,
-//! and the PNG decoder libghostty-vt asks its embedder for (`docs/research/terminal-rendering.md`
-//! "Kitty graphics", libghostty-vt's `guide-images`).
-//!
-//! The list is read again only when the render state's placements generation changes. Pixels are
-//! cached by image generation, which changes whenever they do and is never reused, so an image
-//! that stays on screen is read and converted once, and keeps its `Arc` from one snapshot to the
-//! next. An image no longer listed (deleted, scrolled out, cleared with the screen) leaves the
-//! cache with the next list.
-
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
@@ -19,30 +9,22 @@ use ghostty_vt_sys::*;
 use super::ok;
 use crate::snapshot::{Image, ImageLayer, ImageRect, Placement};
 
-/// Ghostty's `image-storage-limit` default, in bytes, per screen.
 pub const STORAGE_LIMIT: u64 = 320_000_000;
 
-/// Animation frames come no closer together than this, as on a 120 Hz display.
 const MIN_FRAME: Duration = Duration::from_millis(8);
 
-/// A terminal's images, as its last snapshot listed them.
 pub(super) struct Images {
     iter: GhosttyRenderStateImageIterator,
-    /// The placements generation `list` was read at; `None` before the first read.
     read_at: Option<u64>,
     list: Arc<[Placement]>,
-    /// The pixels of the images in `list`, by image generation.
     pixels: HashMap<u64, Image>,
-    /// The animation clock's zero.
     epoch: Instant,
-    /// When the next animation frame is due, while one plays.
     next_frame: Option<Instant>,
 }
 
 impl Images {
     pub(super) fn new() -> Images {
         let mut iter: GhosttyRenderStateImageIterator = ptr::null_mut();
-        // SAFETY: the out pointer is valid; the iterator is freed in `free`.
         ok(
             unsafe { ghostty_render_state_image_iterator_new(ptr::null(), &mut iter) },
             "ghostty_render_state_image_iterator_new",
@@ -57,18 +39,12 @@ impl Images {
         }
     }
 
-    /// The images the render state's last update found, with their pixels.
-    ///
-    /// # Safety
-    ///
-    /// `state` and `term` are live, and `state` was updated from `term`.
     pub(super) unsafe fn list(
         &mut self,
         state: GhosttyRenderState,
         term: GhosttyTerminal,
     ) -> Arc<[Placement]> {
         let mut generation = 0u64;
-        // SAFETY: the key's output type is `uint64_t`.
         let read = unsafe {
             ghostty_render_state_get(
                 state,
@@ -80,7 +56,6 @@ impl Images {
             return self.list.clone();
         }
         self.read_at = Some(generation);
-        // SAFETY: as the caller promised.
         self.list = unsafe { self.read(state, term) }.into();
         let listed: Vec<u64> = self.list.iter().map(|p| p.image.generation).collect();
         self.pixels.retain(|g, _| listed.contains(g));
@@ -88,7 +63,6 @@ impl Images {
     }
 
     unsafe fn read(&mut self, state: GhosttyRenderState, term: GhosttyTerminal) -> Vec<Placement> {
-        // SAFETY: the caller passes live handles; every out pointer has its key's type.
         unsafe {
             ok(
                 ghostty_render_state_get(
@@ -112,7 +86,6 @@ impl Images {
                     GHOSTTY_RENDER_STATE_IMAGE_DATA_PROTOCOL,
                     (&raw mut protocol).cast(),
                 );
-                // Later versions may list other protocols: skip what isn't kitty's.
                 if protocol != GHOSTTY_IMAGE_PROTOCOL_KITTY || !storage {
                     continue;
                 }
@@ -174,8 +147,6 @@ impl Images {
                             self.pixels.insert(image_generation, image.clone());
                             image
                         }
-                        // During a render hold the storage may already hold newer pixels than
-                        // the frame being shown, or none: that image waits for the next frame.
                         None => continue,
                     },
                 };
@@ -196,20 +167,12 @@ impl Images {
                     source,
                 });
             }
-            // The iterator's order isn't the drawing order (render.h).
             list.sort_by_key(|p| (p.layer, p.z));
             list
         }
     }
 
-    /// Moves playing animations to the frame due `now`, as libghostty-vt asks once per frame
-    /// drawn, and notes when the next one is due.
-    ///
-    /// # Safety
-    ///
-    /// `term` is live. The call changes the image storage, like a write.
     pub(super) unsafe fn tick(&mut self, term: GhosttyTerminal, now: Instant) {
-        // SAFETY: as the caller promised; every out pointer has its key's type.
         unsafe {
             let mut graphics: GhosttyKittyGraphics = ptr::null_mut();
             if ghostty_terminal_get(
@@ -221,7 +184,6 @@ impl Images {
                 self.next_frame = None;
                 return;
             }
-            // Generation 0: nothing was ever stored, so nothing plays.
             let mut stored = 0u64;
             ghostty_kitty_graphics_get(
                 graphics,
@@ -245,24 +207,16 @@ impl Images {
         }
     }
 
-    /// When the next animation frame is due, while one plays.
     pub(super) fn next_frame(&self) -> Option<Instant> {
         self.next_frame
     }
 
-    /// # Safety
-    ///
-    /// Called once, from the `Vt`'s `Drop`.
     pub(super) unsafe fn free(&mut self) {
-        // SAFETY: the iterator was made in `new` and is freed only here.
         unsafe { ghostty_render_state_image_iterator_free(self.iter) };
     }
 }
 
-/// Image `id`'s pixels from the storage, as RGBA, if the storage holds them at `generation`.
 unsafe fn pixels(graphics: GhosttyKittyGraphics, id: u32, generation: u64) -> Option<Image> {
-    // SAFETY: the caller passes a live storage; every out pointer has its key's type, and the
-    // pixels are copied before the next terminal call.
     unsafe {
         let image = ghostty_kitty_graphics_image(graphics, id);
         if image.is_null() {
@@ -289,7 +243,6 @@ unsafe fn pixels(graphics: GhosttyKittyGraphics, id: u32, generation: u64) -> Op
             (&raw mut format).cast(),
             (&raw mut data).cast(),
         ];
-        // PIXELS is NO_VALUE while the image is still arriving.
         if ghostty_kitty_graphics_image_get_multi(
             image,
             keys.len(),
@@ -314,15 +267,12 @@ unsafe fn pixels(graphics: GhosttyKittyGraphics, id: u32, generation: u64) -> Op
     }
 }
 
-/// `pixels` pixels of `format` as straight-alpha RGBA. `None` if the data is the wrong size.
 fn to_rgba(format: GhosttyKittyImageFormat, data: &[u8], pixels: usize) -> Option<Vec<u8>> {
     let mut rgba = vec![0; pixels.checked_mul(4)?];
     expand(format, data, &mut rgba)?;
     Some(rgba)
 }
 
-/// Writes `data`, pixels of `format`, into `rgba` as straight-alpha RGBA. `None` if `data` isn't
-/// as many pixels as `rgba` holds.
 fn expand(format: GhosttyKittyImageFormat, data: &[u8], rgba: &mut [u8]) -> Option<()> {
     let channels = match format {
         GHOSTTY_KITTY_IMAGE_FORMAT_RGBA => 4,
@@ -356,14 +306,10 @@ fn expand(format: GhosttyKittyImageFormat, data: &[u8], rgba: &mut [u8]) -> Opti
     Some(())
 }
 
-/// Installs the PNG decoder, once per process, before the first terminal is made: libghostty-vt
-/// rejects PNG images without one, and `ghostty_sys_set` mustn't race another thread's use of
-/// the library.
 pub(super) fn install_png_decoder() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let decode: unsafe extern "C" fn(_, _, _, _, _) -> bool = decode_png;
-        // SAFETY: the value is the callback itself, with `GhosttySysDecodePngFn`'s signature.
         ok(
             unsafe { ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, decode as *const c_void) },
             "ghostty_sys_set(DECODE_PNG)",
@@ -371,9 +317,6 @@ pub(super) fn install_png_decoder() {
     });
 }
 
-/// Decodes a PNG into RGBA pixels in a buffer from `allocator`, which libghostty-vt then owns.
-/// The allocator caps an image's size, so the buffer is asked for from the header, before any
-/// pixel is decoded: an image it refuses costs nothing.
 unsafe extern "C" fn decode_png(
     _: *mut c_void,
     allocator: *const GhosttyAllocator,
@@ -381,7 +324,6 @@ unsafe extern "C" fn decode_png(
     len: usize,
     out: *mut GhosttySysImage,
 ) -> bool {
-    // SAFETY: the library passes `len` readable bytes and a writable `out`, valid for this call.
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -395,8 +337,6 @@ unsafe extern "C" fn decode_png(
     else {
         return false;
     };
-    // SAFETY: `allocator` is the one the library passed. The buffer is zeroed before it's read
-    // as a slice, and freed with the same allocator and size if decoding fails.
     unsafe {
         let buffer = ghostty_alloc(allocator, size);
         if buffer.is_null() {
@@ -417,8 +357,6 @@ unsafe extern "C" fn decode_png(
     true
 }
 
-/// Decodes a PNG's first frame into `rgba`, its pixels as 8-bit straight-alpha RGBA: straight
-/// in when the PNG is RGBA, else through one buffer of its own pixels.
 fn decode_into<R: std::io::BufRead + std::io::Seek>(
     reader: &mut png::Reader<R>,
     rgba: &mut [u8],
@@ -435,7 +373,6 @@ fn decode_into<R: std::io::BufRead + std::io::Seek>(
         png::ColorType::Rgb => GHOSTTY_KITTY_IMAGE_FORMAT_RGB,
         png::ColorType::GrayscaleAlpha => GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA,
         png::ColorType::Grayscale => GHOSTTY_KITTY_IMAGE_FORMAT_GRAY,
-        // `normalize_to_color8` expands palettes.
         png::ColorType::Indexed => return None,
     };
     expand(format, &buf[..info.buffer_size()], rgba)
@@ -446,7 +383,6 @@ mod tests {
     use super::*;
     use crate::vt::{Config, Vt};
 
-    /// The worker lets go of an image's pixels once no snapshot lists it.
     #[test]
     fn deleted_images_leave_the_cache() {
         let mut vt = Vt::new(&Config {
@@ -454,7 +390,6 @@ mod tests {
             cell_height: 20,
             ..Config::default()
         });
-        // A 1 x 1 RGB image, placed, and another stored but never placed.
         vt.write(b"\x1b_Ga=T,f=24,s=1,v=1,i=1,q=2;AQID\x1b\\");
         vt.write(b"\x1b_Ga=t,f=24,s=1,v=1,i=2,q=2;AQID\x1b\\");
         assert_eq!(vt.snapshot().images.len(), 1);

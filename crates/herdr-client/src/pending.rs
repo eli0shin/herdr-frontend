@@ -1,6 +1,3 @@
-//! `Pending<R>`: the answer to one call, waited on by a worker thread (`wait`), polled from a UI
-//! frame (`try_take`), or awaited on whatever executor the caller has (`Future`).
-
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -28,14 +25,11 @@ impl<R> Slot<R> {
     }
 }
 
-/// A call's answer, once it comes. Dropping it discards the answer (an attach stream in it
-/// detaches).
 #[must_use = "a call's answer is only seen through its Pending"]
 pub struct Pending<R> {
     slot: Arc<Slot<R>>,
 }
 
-/// The connection's side of a `Pending`. Dropping it unanswered answers `Lost`.
 pub(crate) struct Completer<R> {
     slot: Option<Arc<Slot<R>>>,
 }
@@ -56,25 +50,20 @@ pub(crate) fn pending<R>() -> (Pending<R>, Completer<R>) {
 }
 
 impl<R> Pending<R> {
-    /// One that is already answered.
     pub fn ready(outcome: Result<R, Error>) -> Self {
         let (pending, completer) = pending();
         completer.complete(outcome);
         pending
     }
 
-    /// Whether the answer is in (and not yet taken).
     pub fn is_ready(&self) -> bool {
         self.slot.lock().value.is_some()
     }
 
-    /// The answer if it is in. Each answer is handed out once.
     pub fn try_take(&mut self) -> Option<Result<R, Error>> {
         self.slot.lock().value.take()
     }
 
-    /// Blocks until the answer is in. Never on the UI thread. Calls time out on their own (10 s
-    /// by default), so this ends.
     pub fn wait(self) -> Result<R, Error> {
         let mut state = self.slot.lock();
         loop {
@@ -92,7 +81,6 @@ impl<R> Pending<R> {
         }
     }
 
-    /// Blocks up to `timeout`; `None` if the answer isn't in by then.
     pub fn wait_timeout(&mut self, timeout: Duration) -> Option<Result<R, Error>> {
         let deadline = Instant::now() + timeout;
         let mut state = self.slot.lock();
@@ -117,7 +105,6 @@ impl<R> Pending<R> {
 impl<R> Future for Pending<R> {
     type Output = Result<R, Error>;
 
-    /// Panics if polled again after it returned `Ready`.
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let mut state = self.slot.lock();
         if let Some(value) = state.value.take() {

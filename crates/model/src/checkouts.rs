@@ -1,56 +1,26 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! What git says about each terminal's folder: the checkout it is in (a worktree's own top) and
-//! its branch (`app:src/window.rs` `track_folders`, `folder_info` and `recheck`). An unnamed space
-//! is called after its first terminal's checkout ([`crate::world::World::space_name`]), and the
-//! space picker matches the branch of the terminal a space shows first.
-//!
-//! A live terminal's folder is looked up with `git -C <folder> rev-parse --show-toplevel
-//! --abbrev-ref HEAD` through `machine.exec` on the terminal's machine, once per machine and
-//! folder however many terminals are there. It is looked up again only when the answer could have
-//! changed: the folder moved, a command or an agent's turn just ended there (a checkout, a
-//! commit), or it is a repo, the window is in front and [`FALLBACK`] went by (a commit made in
-//! another app).
-
 use std::fmt;
 use std::sync::Arc;
 
 use herdr_proto::methods::ExecResult;
 use herdr_proto::{RpcError, StatusState, Terminal};
 
-/// How long a repo's answer stands while the window is in front, in seconds
-/// (`FOLDER_FALLBACK`).
 pub const FALLBACK: f64 = 60.0;
-/// How long git may take before the lookup counts as failed, in seconds (the app's `EXEC_LIMIT`).
 pub const TIMEOUT: f64 = 30.0;
 
-/// The checkout a terminal's folder is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkout {
-    /// The checkout's top folder (a worktree's own).
     pub top: String,
-    /// `None` on a detached HEAD.
     pub branch: Option<String>,
 }
 
-/// The last lookup asked for a terminal.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Check {
-    /// When it was asked (the model's clock).
     pub at: f64,
-    /// The folder it asked about.
     pub cwd: String,
-    /// Whether the terminal was [`busy`] when last seen.
     pub busy: bool,
-    /// A repo, or git couldn't say (the machine unreachable): worth a look again.
     pub repo: bool,
 }
 
-/// Whether the shell or an agent is in front of a terminal: the app's program table decides
-/// (its `shell` and `agent` judgements, as Herdr app's `program` has them).
 #[derive(Clone)]
 pub struct Front(Arc<dyn Fn(&Terminal) -> bool + Send + Sync>);
 
@@ -64,7 +34,6 @@ impl Front {
     }
 }
 
-/// Until the app says, every terminal counts as quiet: only a move or the fallback looks again.
 impl Default for Front {
     fn default() -> Front {
         Front::new(|_| true)
@@ -77,8 +46,6 @@ impl fmt::Debug for Front {
     }
 }
 
-/// An agent working, or a program other than the shell in front (an agent between turns isn't,
-/// even started from a shell).
 pub(crate) fn busy(t: &Terminal, front: &Front) -> bool {
     t.status
         .as_ref()
@@ -86,18 +53,15 @@ pub(crate) fn busy(t: &Terminal, front: &Front) -> bool {
         || !front.quiet(t)
 }
 
-/// Whether to look a terminal's folder up again: only when the answer could have changed.
 pub(crate) fn recheck(last: Option<&Check>, cwd: &str, busy: bool, active: bool, now: f64) -> bool {
     let Some(last) = last else { return true };
     last.cwd != cwd || (last.busy && !busy) || (active && last.repo && now - last.at >= FALLBACK)
 }
 
-/// When a check is due again by the fallback alone; `None` when it isn't a repo.
 pub(crate) fn due(check: &Check) -> Option<f64> {
     check.repo.then_some(check.at + FALLBACK)
 }
 
-/// The lookup for a folder.
 pub(crate) fn argv(cwd: &str) -> Vec<String> {
     [
         "git",
@@ -112,9 +76,6 @@ pub(crate) fn argv(cwd: &str) -> Vec<String> {
     .to_vec()
 }
 
-/// What a lookup's answer says: the checkout (`None` outside git, or when git couldn't say), and
-/// whether it is a repo or git couldn't say. Only git's own "not a git repository" means no
-/// repo; a failed run, a repo without commits or one git won't read are asked again.
 pub(crate) fn read(result: &Result<ExecResult, RpcError>) -> (Option<Checkout>, bool) {
     let Ok(r) = result else {
         return (None, true);
@@ -189,7 +150,6 @@ mod tests {
     fn only_gits_own_no_means_no_repo() {
         let no = "fatal: not a git repository (or any of the parent directories): .git\n";
         assert_eq!(read(&ran(128, "", no)), (None, false));
-        // A repo without commits: `--abbrev-ref HEAD` fails.
         assert_eq!(
             read(&ran(
                 128,

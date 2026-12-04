@@ -1,9 +1,3 @@
-//! The which-key popup in the window (`docs/keys.md` "Which key"), on a fake core through Rune's
-//! real runtime with no window: Eli's prefix shows its next keys in the top right corner in the
-//! frame it's pressed, Backspace and Esc close it; Ctrl held alone shows its keys after 100 ms on
-//! the window's clock, a tap shows nothing, and letting go closes it. The keyboard stays where
-//! it was throughout.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::demo_core;
 use herdr_frontend::{SIZE, State, app};
@@ -19,7 +13,6 @@ fn runtime() -> Runtime<State> {
     rt
 }
 
-/// `n` frames of 1/60 s each: the window's clock moves with them.
 fn frames(rt: &mut Runtime<State>, n: usize) {
     for _ in 0..n {
         rt.invalidate();
@@ -46,7 +39,6 @@ fn focused(rt: &Runtime<State>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// The label of the row whose key is `key`, if the popup lists it.
 fn row(rt: &Runtime<State>, key: &str) -> Option<String> {
     (0..80)
         .find(|i| {
@@ -90,7 +82,6 @@ fn the_prefix_shows_its_keys_in_the_top_right_at_once_and_backspace_or_esc_close
     assert_eq!(row(&rt, "t").as_deref(), Some("New tab"));
     assert_eq!(row(&rt, "shift-q").as_deref(), Some("Close tab"));
     assert_eq!(text(&rt, "which-key-footer"), "esc close · backspace back");
-    // In the top right corner, inside the window.
     let [x, y, w, _] = popup.rect;
     let (width, _) = SIZE;
     assert!(y < 12.0, "at the top: {y}");
@@ -98,13 +89,10 @@ fn the_prefix_shows_its_keys_in_the_top_right_at_once_and_backspace_or_esc_close
         (width - (x + w)).abs() < 12.0,
         "at the right: {x} + {w} of {width}"
     );
-    // It takes nothing: the keyboard stays with the pane.
     assert_eq!(focused(&rt), keyboard);
-    // Backspace goes back a level: from the first, out of the prefix.
     press(&mut rt, Key::Backspace, NONE);
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
     assert!(element(&rt, "which-key").is_none());
-    // Esc closes it too, and goes nowhere else.
     press(&mut rt, Key::Text("g".into()), CTRL);
     assert!(element(&rt, "which-key").is_some());
     press(&mut rt, Key::Escape, NONE);

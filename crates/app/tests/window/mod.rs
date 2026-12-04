@@ -1,14 +1,3 @@
-//! The whole app as the window runs it ([`live`], its home and core link), headless, on an
-//! isolated herdr-core and an isolated home, and the real `herdr-frontend` binary as the CLI that
-//! drives it (`docs/cli.md`). Shared by the suite's `window_control`, `tool_calls` and
-//! `harness_probes`; it uses herdr-client's `support` module, which the suite declares, for the
-//! core.
-//!
-//! Every step that can block is watched ([`watchdog`]): one that times out fails with what it
-//! was waiting on, and one stuck in a call that never returns has its test's cores stopped and
-//! child processes killed, and fails its test with the same report. A CLI call's output goes to
-//! files, not pipes (`support::child`).
-
 #![allow(dead_code)]
 
 pub mod watchdog;
@@ -31,14 +20,9 @@ use crate::support::IsolatedCore;
 use crate::support::child::Captured;
 use watchdog::watch;
 
-/// How long a step waits for what it's waiting on before it fails.
 pub const WAIT: Duration = Duration::from_secs(30);
-/// How long a step may block before the watchdog ends the test binary: a step still in one
-/// call this long after its own timeout is stuck in it.
 pub const HANG: Duration = Duration::from_secs(40);
 
-/// A scratch herdr-frontend home under `/tmp` (socket paths must stay short), removed when
-/// dropped. `tag` keeps the tests of one binary, which share a process id, apart.
 pub struct Scratch(pub PathBuf);
 
 impl Scratch {
@@ -56,7 +40,6 @@ impl Drop for Scratch {
     }
 }
 
-/// A window: the app's runtime, closed (dropped) under the watchdog.
 pub struct Window {
     rt: Option<Runtime<State>>,
     socket: Option<PathBuf>,
@@ -96,9 +79,6 @@ impl Drop for Window {
     }
 }
 
-/// The window on `core`, serving `home`'s socket. The bundled font, so the settings have
-/// nothing to report whatever fonts the machine has installed; the zoom and size stay Eli's
-/// defaults.
 pub fn open(core: &IsolatedCore, home: &Path) -> Window {
     std::fs::write(
         home.join("settings.json"),
@@ -115,18 +95,15 @@ pub fn open(core: &IsolatedCore, home: &Path) -> Window {
     window
 }
 
-/// A connection of the test's own to `core`, as another client's.
 pub fn connect(core: &IsolatedCore) -> Connection {
     let _connecting = watch(format!("connecting to core {}", core.session()), HANG);
     Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect")
 }
 
-/// Starts `cat` under `sh` on the core: a terminal that stays up until it's ended.
 pub fn run(conn: &Connection, core: &IsolatedCore) -> String {
     run_sh(conn, core, "exec cat")
 }
 
-/// Starts `sh -c <script>` on the core, in its scratch folder, kept.
 pub fn run_sh(conn: &Connection, core: &IsolatedCore, script: &str) -> String {
     let _running = watch(format!("terminal.run {script:?} on the core"), HANG);
     conn.call(TerminalRun {
@@ -141,7 +118,6 @@ pub fn run_sh(conn: &Connection, core: &IsolatedCore, script: &str) -> String {
     .address
 }
 
-/// Whether the core still runs `address`.
 pub fn is_live(conn: &Connection, address: &str) -> bool {
     let _getting = watch(format!("terminal.get {address} on the core"), HANG);
     conn.call(TerminalGet {
@@ -152,7 +128,6 @@ pub fn is_live(conn: &Connection, address: &str) -> bool {
     .is_ok_and(|t| t.is_live())
 }
 
-/// The layout document on the core.
 pub fn layout(conn: &Connection) -> Value {
     let _reading = watch("doc.get herdr-app on the core", HANG);
     conn.call(DocGet {
@@ -164,7 +139,6 @@ pub fn layout(conn: &Connection) -> Value {
     .value
 }
 
-/// Writes the layout document as another client (Herdr app, say) would.
 pub fn set_layout(conn: &Connection, doc: Value) {
     let _writing = watch("doc.get and doc.set herdr-app on the core", HANG);
     let read = conn
@@ -184,8 +158,6 @@ pub fn set_layout(conn: &Connection, doc: Value) {
     .expect("doc.set");
 }
 
-/// Frames until the core's layout satisfies `done`. A `do` answers once the model made its
-/// edit; the link writes it to the core just after, on its own connection.
 pub fn layout_until(
     rt: &mut Runtime<State>,
     conn: &Connection,
@@ -199,7 +171,6 @@ pub fn space_in<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
     doc["spaces"].as_array()?.iter().find(|s| s["id"] == id)
 }
 
-/// Frames, as the window draws them while its wakers fire, until `done` holds.
 pub fn until(
     rt: &mut Runtime<State>,
     what: &str,
@@ -223,14 +194,10 @@ pub fn until(
     }
 }
 
-/// Runs `herdr-frontend <args>` against `home`, the window drawing frames until it exits.
 pub fn cli(rt: &mut Runtime<State>, home: &Path, args: &[&str]) -> Output {
     cli_with(rt, home, args, |_| {})
 }
 
-/// Runs `herdr-frontend` with no arguments against `home` and `core`'s environment, the window
-/// drawing frames until it exits. Should the launch open a window instead of raising this one,
-/// that window is on the isolated core, and it's killed when the wait times out.
 pub fn bare_launch(rt: &mut Runtime<State>, core: &IsolatedCore, home: &Path) -> Output {
     cli_with(rt, home, &[], |command| {
         core.isolate(command);
@@ -255,7 +222,6 @@ fn cli_with(
     let deadline = Instant::now() + WAIT;
     while child.try_wait().is_none() {
         if Instant::now() >= deadline {
-            // Reported while it still runs; dropping it kills it.
             panic!("timed out: {}", watched.report(Some(child.printed())));
         }
         rt.frame(1.0 / 60.0);
@@ -265,7 +231,6 @@ fn cli_with(
     child.finish()
 }
 
-/// Runs `herdr-frontend <args>` against `home` with no window drawing.
 pub fn cli_without_window(home: &Path, args: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_horde"));
     command.env(HOME_VAR, home).args(args);
@@ -283,7 +248,6 @@ pub fn cli_without_window(home: &Path, args: &[&str]) -> Output {
     child.finish()
 }
 
-/// `HORDE_HOME=<home> herdr-frontend <args>`, as a report shows it.
 fn command_line(home: &Path, args: &[&str]) -> String {
     format!("{HOME_VAR}={} horde {args:?}", home.display())
 }
@@ -292,21 +256,18 @@ pub fn json_of(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|e| panic!("{e}: {output:?}"))
 }
 
-/// `herdr-frontend <args>`, which must exit 0 and print `{"ok": true}`.
 pub fn ok(rt: &mut Runtime<State>, home: &Path, args: &[&str]) {
     let out = cli(rt, home, args);
     assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
     assert_eq!(json_of(&out), json!({"ok": true}), "{args:?}");
 }
 
-/// `herdr-frontend <args>`, which must exit 1 and print `{"error": error}`.
 pub fn fails(rt: &mut Runtime<State>, home: &Path, args: &[&str], error: &str) {
     let out = cli(rt, home, args);
     assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
     assert_eq!(json_of(&out), json!({ "error": error }), "{args:?}");
 }
 
-/// `herdr-frontend ls`, which must exit 0.
 pub fn ls(rt: &mut Runtime<State>, home: &Path) -> Value {
     let out = cli(rt, home, &["ls"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");

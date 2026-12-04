@@ -1,17 +1,5 @@
-//! Keys as UIKit reports them, as the Rune key events the desktop app gets on macOS, so the
-//! keymap and the terminal's encoder read them the same way (`docs/ios.md` "Keys").
-//!
-//! A hardware key arrives as a `UIKey`: its HID usage, the characters it typed, the characters
-//! it types with no modifiers, and the modifier flags. On macOS Rune reports ⌘ as `cmd` (and
-//! `logo`) and Control as `ctrl`; this does the same, so `ctrl-b`, `ctrl-;` and the `ctrl-g`
-//! prefix are the desktop's chords. A character typed with ⌘ is `Key::Command`, as winit makes
-//! it on macOS; with Control alone it's the key's own character (`a` for Ctrl+A, not `\x01`).
-//!
-//! Plain on purpose: no UIKit here, so it's tested on every platform.
-
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode};
 
-/// `UIKeyModifierFlags`.
 pub mod flags {
     pub const SHIFT: u32 = 1 << 17;
     pub const CONTROL: u32 = 1 << 18;
@@ -19,33 +7,24 @@ pub mod flags {
     pub const COMMAND: u32 = 1 << 20;
 }
 
-/// A `UIKey`, read out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Raw {
-    /// `keyCode`: the key's HID usage (keyboard page).
     pub usage: u32,
-    /// `characters`: what the key typed with the modifiers held.
     pub characters: String,
-    /// `charactersIgnoringModifiers`: what it types with none.
     pub unmodified: String,
-    /// `modifierFlags`.
     pub flags: u32,
 }
 
-/// What a hardware press is for the runtime.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Press {
-    /// A key: the event, where the key sits, and what it types unmodified (`Tx::key_base`).
     Key {
         event: KeyEvent,
         physical: PhysicalKeyCode,
         base: Option<char>,
     },
-    /// A modifier went down or up on its own: the modifiers held now.
     Modifiers(Mods),
 }
 
-/// The modifiers `flags` holds, as Rune reports them on macOS.
 pub fn mods(flags: u32) -> Mods {
     let command = flags & flags::COMMAND != 0;
     Mods {
@@ -57,7 +36,6 @@ pub fn mods(flags: u32) -> Mods {
     }
 }
 
-/// The press `raw` is, or `None` for a key the app has no use for (Caps Lock, an unknown key).
 pub fn press(raw: &Raw) -> Option<Press> {
     let mods = mods(raw.flags);
     if is_modifier(raw.usage) {
@@ -87,8 +65,6 @@ pub fn press(raw: &Raw) -> Option<Press> {
     })
 }
 
-/// What text from the on-screen keyboard (or dictation, or a paste through it) types: Return,
-/// Backspace and Tab as their keys, the rest as text, in order.
 pub fn typed(text: &str) -> Vec<KeyEvent> {
     let mut events = Vec::new();
     let mut run = String::new();
@@ -129,12 +105,10 @@ fn single(text: &str) -> Option<char> {
     }
 }
 
-/// Shift, Control, Option and ⌘, left and right, and Caps Lock.
 fn is_modifier(usage: u32) -> bool {
     (0xE0..=0xE7).contains(&usage) || usage == 0x39
 }
 
-/// The keys Rune names (`UIKeyboardHIDUsage`).
 fn named(usage: u32) -> Option<Key> {
     Some(match usage {
         0x28 | 0x58 => Key::Enter,
@@ -157,7 +131,6 @@ fn named(usage: u32) -> Option<Key> {
     })
 }
 
-/// Where the key sits, as winit names it (`rune::PhysicalKeyCode`), from its HID usage.
 fn physical(usage: u32) -> Option<PhysicalKeyCode> {
     use PhysicalKeyCode as K;
     const LETTERS: [K; 26] = [
@@ -250,8 +223,6 @@ fn physical(usage: u32) -> Option<PhysicalKeyCode> {
     })
 }
 
-/// Where the key that types `c` unmodified sits on a US keyboard: for the keys the on-screen
-/// keyboard and the key bar type, which have no physical key of their own.
 pub fn physical_of(c: char) -> Option<PhysicalKeyCode> {
     let usage = match c.to_ascii_lowercase() {
         c @ 'a'..='z' => 0x04 + (c as u32 - 'a' as u32),
@@ -274,7 +245,6 @@ pub fn physical_of(c: char) -> Option<PhysicalKeyCode> {
     physical(usage)
 }
 
-/// Where a named key sits (Escape, Tab, End, the arrows), for the key bar's keys.
 pub fn physical_of_key(key: &Key) -> Option<PhysicalKeyCode> {
     let usage = match key {
         Key::Enter => 0x28,
@@ -313,12 +283,10 @@ mod tests {
 
     #[test]
     fn control_chords_are_the_keys_own_character_with_ctrl() {
-        // Ctrl+B types U+0002; the keymap reads `ctrl-b`, as on the Mac.
         let (ev, base) = event(&raw(0x05, "\u{2}", "b", flags::CONTROL));
         assert_eq!(ev.key, Key::Text("b".into()));
         assert!(ev.mods.ctrl && !ev.mods.cmd && !ev.mods.logo);
         assert_eq!(base, Some('b'));
-        // Ctrl+; and the prefix, Ctrl+G.
         let (ev, base) = event(&raw(0x33, ";", ";", flags::CONTROL));
         assert_eq!((ev.key.clone(), base), (Key::Text(";".into()), Some(';')));
         let (ev, _) = event(&raw(0x0A, "\u{7}", "g", flags::CONTROL));
@@ -331,7 +299,6 @@ mod tests {
         assert_eq!(ev.key, Key::Command('t'));
         assert!(ev.mods.cmd && ev.mods.logo && !ev.mods.ctrl);
         assert_eq!(base, Some('t'));
-        // ⇧⌘] arrives as `}` with its key's base `]`, so `cmd-shift-]` matches.
         let (ev, base) = event(&raw(0x30, "}", "]", flags::COMMAND | flags::SHIFT));
         assert_eq!(ev.key, Key::Command('}'));
         assert_eq!(base, Some(']'));

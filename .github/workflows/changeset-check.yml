@@ -7,11 +7,7 @@ permissions:
   contents: read
 
 jobs:
-  # Every user-visible PR adds a changeset (docs/release.md). `changeset status` fails when files
-  # matching .changeset/config.json's `changedFilePatterns` changed since the PR's base and no
-  # changeset was added; `bunx changeset --empty` adds one that releases nothing.
   changeset:
-    # The version PR consumes the changesets rather than adding one.
     if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     steps:

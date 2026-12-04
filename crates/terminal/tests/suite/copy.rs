@@ -1,7 +1,3 @@
-//! Copy mode on a real terminal's buffer: the engine over libghostty-vt's screen and
-//! scrollback, its cursor and marks tracked as output arrives, the view following it, the
-//! selection installed and yanked as Ghostty copies it.
-
 use copy_mode::{Command, FindKind, Motion, Visual};
 use terminal::{Config, Vt};
 
@@ -120,7 +116,6 @@ fn a_selection_shows_in_the_rows_and_yanks_as_ghostty_copies() {
     vt.copy_run(&Command::Visual(None));
     assert_eq!(vt.snapshot().screen[0].selection, None);
 
-    // A yank over a motion takes its text without selecting.
     go(&mut vt, Motion::Top);
     let text = vt.copy_run(&Command::YankMotion {
         motion: Motion::Find {
@@ -165,7 +160,6 @@ fn the_cursor_stays_on_its_text_while_output_arrives_and_the_view_stays_pinned()
     assert_eq!(s.copy.as_ref().unwrap().row, 50);
     assert_eq!(s.line(usize::from(s.cursor.position.unwrap().1)), "line 50");
 
-    // Marks follow their text too.
     vt.copy_run(&Command::Mark('a'));
     go(&mut vt, Motion::Bottom);
     vt.write(&lines(141..=150));
@@ -200,7 +194,6 @@ fn started_at_the_bottom_output_leaves_the_view_and_the_cursor_where_they_are() 
     assert_eq!(s.cursor.position, cursor);
     assert_eq!(s.line(usize::from(cursor.unwrap().1)), "line 100");
 
-    // The view still follows the cursor, and leaving goes back to the bottom.
     go(&mut vt, Motion::Bottom);
     let s = vt.snapshot();
     assert_eq!(
@@ -222,7 +215,6 @@ fn a_yank_of_blanks_copies_nothing_and_leaves_no_selection_drawn() {
     let s = vt.snapshot();
     assert!(s.screen.iter().all(|r| r.selection.is_none()));
     assert_eq!(s.copy.unwrap().message.as_deref(), Some("Nothing to copy"));
-    // A selection made before stays as it was.
     go(&mut vt, Motion::Up);
     vt.copy_run(&Command::Visual(Some(Visual::Chars)));
     go(&mut vt, Motion::Down);
@@ -282,7 +274,6 @@ fn search_jumps_to_matches_and_marks_them_on_the_rows() {
         s.copy.unwrap().message.as_deref(),
         Some("Pattern not found: nowhere")
     );
-    // The find bar's search is its own.
     assert_eq!(vt.finding(), None);
     vt.copy_end();
     assert!(vt.snapshot().screen.iter().all(|r| r.matches.is_empty()));

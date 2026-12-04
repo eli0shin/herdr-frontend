@@ -1,14 +1,3 @@
-//! The app and Herdr app on one isolated herdr-core, showing the same terminals
-//! (`herdr-core-protocol.md` §4, `docs/interop.md`). Herdr app is played by a second framed
-//! connection that does what herdr-app does: it attaches every pane as an active viewer, types,
-//! refits, and reattaches without `resumed` after the core restarts. The app takes the size for
-//! every pane it shows while its window is in front, takes it back only on real use or when the
-//! pane's grid changes, draws every terminal at the core's grid, and answers the program's
-//! queries through AUTOMATIC_INPUT, which takes nothing.
-//!
-//! The core is a `test-*` session with scratch dirs under `/tmp` (herdr-client's test support),
-//! never the person's. Without an `hc` the test skips, except under CI.
-
 use std::time::{Duration, Instant};
 
 use crate::support::{IsolatedCore, eventually};
@@ -24,20 +13,16 @@ use serde_json::json;
 
 const WAIT: Duration = Duration::from_secs(30);
 
-/// How long the app gets to take a size it must leave alone.
 const QUIET: Duration = Duration::from_millis(500);
 
-/// Herdr app's window: its panes' grid.
 const HERDR: (u16, u16) = (100, 30);
 
-/// The grid `b` starts at, before Herdr app shows it.
 const START: (u16, u16) = (90, 20);
 
 fn connect(core: &IsolatedCore) -> Connection {
     Connection::open(&core.transport(), &ConnectOptions::default()).expect("connect")
 }
 
-/// Runs `script` under `sh` at `size`, kept, so it outlives a core restart.
 fn run(conn: &Connection, core: &IsolatedCore, script: &str, (cols, rows): (u16, u16)) -> String {
     conn.call(TerminalRun {
         argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
@@ -52,7 +37,6 @@ fn run(conn: &Connection, core: &IsolatedCore, script: &str, (cols, rows): (u16,
     .address
 }
 
-/// Herdr app attaching a pane's terminal: an active viewer at its pane's grid.
 fn herdr_attach(conn: &Connection, terminal: &str, (cols, rows): (u16, u16)) -> AttachStream {
     conn.attach(TerminalAttach {
         terminal: terminal.into(),
@@ -65,7 +49,6 @@ fn herdr_attach(conn: &Connection, terminal: &str, (cols, rows): (u16, u16)) -> 
     .expect("terminal.attach")
 }
 
-/// The terminal's grid as the core holds it.
 fn size(conn: &Connection, terminal: &str) -> (u16, u16) {
     let t = conn
         .call(TerminalGet {
@@ -77,7 +60,6 @@ fn size(conn: &Connection, terminal: &str) -> (u16, u16) {
     (t.cols, t.rows)
 }
 
-/// Frames until `done` holds, the way a window would draw them as its waker fires.
 fn until(rt: &mut Runtime<State>, what: &str, mut done: impl FnMut(&mut Runtime<State>) -> bool) {
     let deadline = Instant::now() + WAIT;
     loop {
@@ -91,7 +73,6 @@ fn until(rt: &mut Runtime<State>, what: &str, mut done: impl FnMut(&mut Runtime<
     }
 }
 
-/// Frames for `QUIET`: what the app does on its own meanwhile.
 fn idle(rt: &mut Runtime<State>) {
     let deadline = Instant::now() + QUIET;
     while Instant::now() < deadline {
@@ -110,13 +91,11 @@ fn text_of(rt: &Runtime<State>, address: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The grid the app draws a terminal at.
 fn drawn(rt: &Runtime<State>, address: &str) -> Option<(u16, u16)> {
     let pane = rt.state.viewers.get(address)?.pane.as_ref()?;
     Some((pane.snapshot.cols, pane.snapshot.rows))
 }
 
-/// The grid pane `pane` holds in the app's window.
 fn grid(rt: &Runtime<State>, pane: &str) -> (u16, u16) {
     let (_, rect, _) = rt
         .state
@@ -149,9 +128,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         return;
     };
     let herdr = connect(&core);
-    // `a`, the pane the app focuses, echoes what's typed. `b` waits for a go, then turns on
-    // in-band size reports (mode 2048) and prints the first report a viewer sends it, read a
-    // byte at a time up to its final `t` (POSIX `sh`, which has no `read -d`).
     let a = run(&herdr, &core, "printf 'cat-ready\\n'; exec cat", START);
     let b = run(
         &herdr,
@@ -163,13 +139,11 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         START,
     );
 
-    // Herdr app shows `a` already, as an active viewer at its own grid.
     let herdr_a = herdr_attach(&herdr, &a, HERDR);
     eventually(WAIT, "Herdr app's grid", || {
         (size(&herdr, &a) == HERDR).then_some(())
     });
 
-    // Its layout: one tab, `a | b`.
     let doc = json!({"spaces": [{
         "id": "sp-1", "name": "isolated", "folder": core.folder().display().to_string(),
         "tabs": [tab("tb-1", "work", split("tb-1", "row", vec![pane("pn-a", &a), pane("pn-b", &b)]))],
@@ -203,7 +177,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         "the test needs the grids to differ"
     );
 
-    // Every shown pane takes its size, the one not in use too.
     until(&mut rt, "the shown panes to take their sizes", |rt| {
         rt.state.in_use() == Some(a.as_str())
             && size(&herdr, &a) == mine
@@ -212,8 +185,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
             && drawn(rt, &b) == Some(mine_b)
     });
 
-    // Herdr app shows `b` now: its grid. The app draws `b` at it, from the core's `size`
-    // event, and doesn't take it back while its pane's grid stays the same.
     let herdr_b = herdr_attach(&herdr, &b, HERDR);
     until(&mut rt, "the app to follow Herdr app's grid", |rt| {
         drawn(rt, &b) == Some(HERDR)
@@ -225,8 +196,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         "the unfocused pane took the size back"
     );
 
-    // The program asks for size reports: the app answers from its terminal, at the core's grid,
-    // as AUTOMATIC_INPUT, so the size stays Herdr app's.
     herdr_b.input(b"go\r");
     until(&mut rt, "the app's mode-2048 report", |rt| {
         text_of(rt, &b).contains("reply=")
@@ -236,8 +205,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
     idle(&mut rt);
     assert_eq!(size(&herdr, &b), HERDR, "the app's reply took the size");
 
-    // The panes' grids change (the sidebar hides, then shows again): each takes its size
-    // again, `b` too.
     for _ in 0..2 {
         rt.key(KeyEvent {
             key: Key::Text("b".into()),
@@ -252,8 +219,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         size(&herdr, &b) == mine_b && drawn(rt, &b) == Some(mine_b)
     });
 
-    // Herdr app types into `a`: the size is its again. The app follows and doesn't take it
-    // back on its own.
     herdr_a.input(b"from-herdr\r");
     until(&mut rt, "the app to draw at Herdr app's grid", |rt| {
         drawn(rt, &a) == Some(HERDR) && text_of(rt, &a).contains("from-herdr")
@@ -261,7 +226,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
     idle(&mut rt);
     assert_eq!(size(&herdr, &a), HERDR, "the app took the size back unused");
 
-    // A click is use: it takes the size back.
     let (x, y) = rt.find("pane-pn-a").expect("pane a");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -269,7 +233,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         size(&herdr, &a) == mine && drawn(rt, &a) == Some(mine)
     });
 
-    // So is typing, after Herdr app refit it.
     herdr_a.resize(HERDR.0, HERDR.1);
     until(&mut rt, "Herdr app's refit", |rt| {
         drawn(rt, &a) == Some(HERDR)
@@ -279,7 +242,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         size(&herdr, &a) == mine && text_of(rt, &a).matches("typed").count() >= 2
     });
 
-    // In the background, the app takes nothing; back in front, the shown panes take it.
     rt.window_focus(false);
     idle(&mut rt);
     herdr_a.resize(HERDR.0, HERDR.1);
@@ -300,8 +262,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         size(&herdr, &a) == mine && size(&herdr, &b) == mine_b
     });
 
-    // The core restarts, with the app in the background. Herdr app reattaches first, without
-    // `resumed`, at a new grid; the app's reattach after it, `resumed`, leaves that alone.
     rt.window_focus(false);
     idle(&mut rt);
     drop((herdr_a, herdr_b));
@@ -335,7 +295,6 @@ fn the_app_and_herdr_app_share_terminals_without_fighting_over_the_size() {
         drawn(rt, &a) == Some(moved) && drawn(rt, &b) == Some(moved)
     });
 
-    // In front again, the shown panes take their sizes.
     rt.window_focus(true);
     until(&mut rt, "the shown panes to take their sizes", |rt| {
         size(&herdr, &a) == mine

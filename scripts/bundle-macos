@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Builds Horde.app: the release binary, the icon, an Info.plist, LICENSE and
-# THIRD-PARTY-NOTICES.md with the license files it links to, signed ad hoc. Prints the bundle's
-# path. `scripts/install-macos` installs it; `scripts/release-macos` signs and packages it.
-#
-# Builds for this Mac into target/release/Horde.app. Apple silicon only: it fails unless
-# the binary is arm64 alone.
 set -euo pipefail
 
 [[ $(uname -s) == Darwin ]] || { echo 'bundle-macos needs macOS.' >&2; exit 1; }
@@ -16,8 +10,6 @@ cargo build --release --locked -p herdr-frontend --bin horde >&2
 archs=$(lipo -archs "$out/horde")
 [[ $archs == arm64 ]] ||
     { echo "bundle-macos: Horde is Apple silicon only, but the binary is \"$archs\", not arm64" >&2; exit 1; }
-# The oldest macOS the binary loads on, from its own load command, so Launch Services refuses the
-# same systems dyld would.
 minos=$(vtool -show-build "$out/horde" | awk '$1 == "minos" { print $2; exit }')
 [[ $minos =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo 'bundle-macos: no minimum macOS in the binary' >&2; exit 1; }
 
@@ -28,16 +20,12 @@ app=$out/Horde.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$out/horde" "$app/Contents/MacOS/horde"
-# The icon (scripts/make-icon): Assets.car for CFBundleIconName, the .icns for CFBundleIconFile.
 cp assets/icon/Assets.car "$app/Contents/Resources/Assets.car"
 cp assets/icon/herdr-frontend.icns "$app/Contents/Resources/herdr-frontend.icns"
 
-# The licenses ship with the app: LICENSE, THIRD-PARTY-NOTICES.md, and every local file the notices
-# link to, at the same relative paths, so the notices' links resolve inside Resources too.
 cp LICENSE THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
 while IFS= read -r link; do
     case $link in
-        # Not shipped: web links, and the licenses of files only the tests use.
         http://* | https://* | mailto:* | '#'* | crates/*/tests/*) continue ;;
     esac
     link=${link%%#*}
@@ -47,9 +35,6 @@ while IFS= read -r link; do
     cp -R "$link" "$app/Contents/Resources/$(dirname "$link")/"
 done < <(grep -oE '\]\([^)]+\)' THIRD-PARTY-NOTICES.md | sed -E 's/^\]\((.*)\)$/\1/' | sort -u)
 
-# Its own identifier and name, so it sits beside Herdr.app (dev.herdr.app) and never replaces it.
-# No usage descriptions: terminal programs run under herdr-core, not this process. Apple silicon
-# only: arm64, never under Rosetta.
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -75,7 +60,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$app/Contents/Info.plist" >&2
 
-# Ad hoc: no Developer ID, so Gatekeeper would stop a downloaded copy, but a local build runs.
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 echo "$app"

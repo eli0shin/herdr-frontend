@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Builds Horde.app (scripts/bundle-macos), installs it to ~/Applications and links the horde
-# command, and herdr-frontend beside it, into ~/.local/bin.
-# HORDE_APP_DIR and HORDE_BIN_DIR move either place.
 set -euo pipefail
 
 [[ $(uname -s) == Darwin ]] || { echo 'install-macos needs macOS.' >&2; exit 1; }
@@ -14,8 +11,6 @@ built=$(scripts/bundle-macos)
 app="$apps/Horde.app"
 mkdir -p "$apps" "$bin"
 
-# Copy beside the old bundle, then swap: a running window keeps its open executable, and the
-# installed bundle is the one bundle-macos signed and verified.
 rm -rf "$app.new" "$app.old"
 ditto "$built" "$app.new"
 if [[ -e $app ]]; then mv "$app" "$app.old"; fi

@@ -1,5 +1,3 @@
-//! Smoke test of the linked library: write VT bytes, resize, and read the render state back.
-
 use std::ptr;
 
 use ghostty_vt_sys::*;
@@ -21,8 +19,6 @@ fn library_is_the_pinned_release() {
 
 #[test]
 fn write_resize_and_read_render_state() {
-    // SAFETY: every handle is created before use and freed once, every out pointer matches the
-    // output type its key documents, and row and cell data are read before the next update.
     unsafe {
         let mut term: GhosttyTerminal = ptr::null_mut();
         ok(ghostty_terminal_new(ptr::null(), &mut term, 80, 24));
@@ -125,7 +121,6 @@ unsafe fn state_get<T: Default>(state: GhosttyRenderState, key: GhosttyRenderSta
     out
 }
 
-/// The current cell's grapheme cluster, or a space for an empty cell.
 unsafe fn cell_text(cells: GhosttyRenderStateRowCells) -> String {
     let mut bytes = [0u8; 32];
     let mut buf = GhosttyBuffer {

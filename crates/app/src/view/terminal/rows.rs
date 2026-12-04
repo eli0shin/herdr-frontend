@@ -1,22 +1,3 @@
-//! Terminal rows as `rune::GridRow`s: the port of Ghostty's `rebuildRow` color and run rules onto
-//! Rune's grid, and the cache that hands an unchanged row back as the same `Rc`.
-//!
-//! A row becomes (`docs/research/terminal-rendering.md` §2):
-//!
-//! - its narrow cells' text as one line, with a span wherever the color, weight or slant
-//!   changes;
-//! - a fill for each run of cells with the same non-default background, selection included;
-//! - pinned cells for what mustn't move the columns after it: wide characters, clusters of
-//!   several code points, and characters the regular face has no glyph for. Those the glyph atlas
-//!   draws ([`glyph`]) come out as images over the grid, and their pinned text is drawn
-//!   transparent so the row still reads;
-//! - Ghostty's sprites in the vector layer, at whole device pixels: underlines of every style,
-//!   strikethrough, overline, and the characters Ghostty draws itself (box drawing, blocks,
-//!   braille, Powerline, [`sprite`] has the list). A sprite character also stays in the text,
-//!   drawn transparent, so the row reads as the terminal's text. The part of a sprite below the
-//!   row (an undercurl's lower half) is kept apart, for the view to draw over the next row's
-//!   background, as Ghostty draws every background first.
-
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -29,34 +10,22 @@ use super::glyph::{self, AtlasCell, GlyphImage};
 use super::look::{Look, color};
 use super::sprite::{self, AlphaBox, Kind};
 
-/// A text weight Ghostty's bold face draws at.
 const BOLD: f32 = 700.0;
 
-/// The character kitty's unicode placeholders print where a piece of an image goes.
 const KITTY_PLACEHOLDER: char = '\u{10EEEE}';
 
-/// One row, built: what [`BuiltRow::grid_row`] hands Rune, kept apart so tests can read it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuiltRow {
-    /// One character per column (a space for empty, pinned and sprite cells), trailing spaces
-    /// trimmed.
     pub text: String,
     pub spans: Vec<Span>,
-    /// Background runs: columns `start..end` and their color.
     pub fills: Vec<(u16, u16, Color)>,
     pub cells: Vec<Pinned>,
-    /// Sprites over the text, in device pixels from the row's top left, each box in its color
-    /// at its coverage.
     pub boxes: Vec<(AlphaBox, Color)>,
-    /// The parts of sprites below the row, from the same top left. The grid would paint them
-    /// under the next row's background fill, so the view draws them over the grid instead.
     pub spill: Vec<(AlphaBox, Color)>,
-    /// Cells the glyph atlas draws, over the grid.
     pub atlas: Vec<AtlasCell>,
     pub wraps: bool,
 }
 
-/// A cell drawn on its own at its column.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pinned {
     pub col: u16,
@@ -66,7 +35,6 @@ pub struct Pinned {
     pub color: Color,
 }
 
-/// The colors and style one cell draws with.
 #[derive(Clone, Copy, PartialEq)]
 struct Ink {
     fg: Color,
@@ -74,27 +42,18 @@ struct Ink {
     italic: bool,
 }
 
-/// The resolved colors of a cell: inverse and selection applied.
 pub(super) struct CellColors {
     pub fg: Rgb,
-    /// `None` for the terminal's default background, which the view fills under the grid.
     pub bg: Option<Rgb>,
 }
 
-/// What a cell is marked as, in Ghostty's order of precedence: the selection over a find hit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mark {
     None,
     Selection,
-    /// A find hit; `true` for the selected one.
     Hit(bool),
 }
 
-/// A cell's colors. Inverse swaps foreground and background, defaults included, as Ghostty's
-/// `rebuildRow` does. A selected cell takes the selection background; with no selection
-/// foreground it keeps its own ink, as Herdr app does (`herdr-app:src/vt.rs:1647`). With no
-/// selection background it's Ghostty's: the default background on the default foreground. A
-/// find hit takes Ghostty's search colors.
 pub(super) fn cell_colors(
     cell: &terminal::Cell,
     mark: Mark,
@@ -134,7 +93,6 @@ pub(super) fn cell_colors(
     CellColors { fg, bg }
 }
 
-/// Builds one row.
 pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
     let style = face.style();
     let metrics = &face.metrics;
@@ -155,8 +113,6 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
 
     for (x, cell) in row.cells.iter().enumerate() {
         let col = x as u16;
-        // A wide character's spacer is selected with it: the render state can end a selection
-        // on the character's first cell (Ghostty's renderer compares spacers one to the left).
         let at = if cell.width == Width::SpacerTail {
             col.saturating_sub(1)
         } else {
@@ -177,7 +133,6 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
         };
         let resolved = cell_colors(cell, mark, colors, look);
 
-        // Background runs, merged while the color holds.
         match (&mut fill, resolved.bg) {
             (Some((_, end, run)), Some(bg)) if *run == bg && *end == col => *end = col + 1,
             (_, bg) => {
@@ -197,12 +152,7 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
             fg = fg.alpha(look.faint_opacity);
         }
         let x0 = (u32::from(col) * cell_w) as i32;
-        // Every cell draws its own decorations, a wide character's spacer too, as Ghostty does:
-        // a curl or dots start again in each cell. Invisible text draws none, as in xterm and
-        // Ghostty.
         if !cell.flags.contains(CellFlags::INVISIBLE) {
-            // The link under the pointer while Cmd is held is underlined, twice if it already
-            // was once, as Ghostty marks it.
             let hovered = row
                 .link
                 .is_some_and(|(start, end)| (start..=end).contains(&col));
@@ -215,8 +165,6 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
         }
 
         let text = cell.text.as_str();
-        // A kitty image placeholder shows its piece of the image (`super::images`), not a glyph,
-        // as in Ghostty.
         let drawn = !text.is_empty()
             && text != " "
             && !text.starts_with(KITTY_PLACEHOLDER)
@@ -228,7 +176,6 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
             _ => None,
         };
 
-        // Text too close to its background is drawn white or black (`minimum_contrast`).
         let mut ink_fg = fg;
         let mut text_rgb = resolved.fg;
         if look.minimum_contrast > 1.0 && !single.is_some_and(no_min_contrast) {
@@ -239,13 +186,10 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
             }
         }
 
-        // A character Ghostty draws itself draws as its sprite, in the vector layer. It stays in
-        // the row, drawn transparent, so a screen reader still reads it.
         if drawn
             && let Some(c) = single
             && let Some(glyph) = sprite::glyph(c, span_cols as u8, metrics)
         {
-            // `ink_fg`: `minimum_contrast` recolors the sprites it doesn't exempt (braille).
             push_sprite(&glyph, x0, ink_fg, &mut built.boxes);
             ink_fg = Color::TRANSPARENT;
         }
@@ -279,7 +223,6 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
             let mut cell_style = style;
             cell_style.weight = weight;
             cell_style.italic = italic;
-            // A pinned cell is shaped on its own: it needs no tracking to stay on its column.
             cell_style.tracking = 0.0;
             built.cells.push(Pinned {
                 col,
@@ -321,7 +264,6 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
         built.spans.push(span(from, trimmed, run, &style));
     }
     built.text.truncate(trimmed);
-    // Spans run to the next one's start; none may reach past the trimmed text.
     for s in &mut built.spans {
         s.end = s.end.min(trimmed as u32);
     }
@@ -330,7 +272,6 @@ pub fn build(row: &Row, colors: &Colors, face: &Face, look: &Look) -> BuiltRow {
     built
 }
 
-/// Takes the parts of `boxes` below a row `height` pixels tall out of them.
 fn split_spill(boxes: &mut Vec<(AlphaBox, Color)>, height: i32) -> Vec<(AlphaBox, Color)> {
     let mut spill = Vec::new();
     boxes.retain_mut(|(b, color)| {
@@ -350,7 +291,6 @@ fn split_spill(boxes: &mut Vec<(AlphaBox, Color)>, height: i32) -> Vec<(AlphaBox
     spill
 }
 
-/// Each cell's code point, 0 for an empty one, as `constraintWidth` reads its neighbors.
 fn code_points(row: &Row) -> Vec<u32> {
     row.cells
         .iter()
@@ -358,11 +298,6 @@ fn code_points(row: &Row) -> Vec<u32> {
         .collect()
 }
 
-/// Whether a narrow `c` in `cell` draws on the row's line: the terminal font has it, and Ghostty
-/// draws it with no constraint. A glyph Ghostty constrains (a Nerd Font or other symbol, even
-/// from the terminal font, as `addGlyph` does) goes through the atlas, which has only the
-/// terminal font's regular face: in a bold or italic cell it stays on the line, in its style but
-/// unconstrained.
 pub fn on_line(c: char, cell: &terminal::Cell, face: &Face) -> bool {
     face.covers(c)
         && (cell.flags.contains(CellFlags::BOLD)
@@ -370,7 +305,6 @@ pub fn on_line(c: char, cell: &terminal::Cell, face: &Face) -> bool {
             || !glyph::constraint::for_text(c as u32).does_anything())
 }
 
-/// The atlas glyph for column `x` of `row`, if the atlas draws that cell.
 pub(super) fn atlas_glyph(
     row: &Row,
     cps: &[u32],
@@ -380,7 +314,6 @@ pub(super) fn atlas_glyph(
     let cell = row.cells.get(x)?;
     let text = cell.text.as_str();
     let mut chars = text.chars();
-    // A narrow character the row's line draws stays there, and a sprite draws as itself.
     if let (Some(c), None) = (chars.next(), chars.next())
         && ((cell.width == Width::Narrow && on_line(c, cell, face)) || sprite::drawn(c))
     {
@@ -391,13 +324,10 @@ pub(super) fn atlas_glyph(
     glyph::render(face, text, wide, width)
 }
 
-/// [`atlas_glyph`] for a cell, its row's neighbors read from `row`.
 pub(super) fn atlas_glyph_at(row: &Row, x: usize, face: &Face) -> Option<std::rc::Rc<GlyphImage>> {
     atlas_glyph(row, &code_points(row), x, face)
 }
 
-/// Ghostty's `contrasted_color`: `fg` when its contrast ratio with `bg` reaches `min`, else white
-/// or black, whichever contrasts more with `bg`.
 pub(super) fn contrasted(fg: Rgb, bg: Rgb, min: f32) -> Rgb {
     if contrast_ratio(fg, bg) >= min {
         return fg;
@@ -410,7 +340,6 @@ pub(super) fn contrasted(fg: Rgb, bg: Rgb, min: f32) -> Rgb {
     }
 }
 
-/// WCAG's contrast ratio, from relative luminance in linear light (Ghostty's `contrast_ratio`).
 fn contrast_ratio(a: Rgb, b: Rgb) -> f32 {
     let luminance = |c: Rgb| {
         let ch = |v: u8| rune::color::srgb_decode(f32::from(v) / 255.0);
@@ -420,9 +349,6 @@ fn contrast_ratio(a: Rgb, b: Rgb) -> f32 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-/// Characters whose color `minimum_contrast` never changes: box drawing, block elements, legacy
-/// computing and Powerline, which draw shapes rather than text (Ghostty's `noMinContrast`,
-/// `ghostty:src/renderer/cell.zig`).
 fn no_min_contrast(c: char) -> bool {
     matches!(
         c,
@@ -444,7 +370,6 @@ fn span(start: usize, end: usize, ink: Ink, style: &TextStyle) -> Span {
     span
 }
 
-/// A sprite's boxes at `x0` in the row, in `color` at each box's coverage.
 fn push_sprite(glyph: &sprite::Sprite, x0: i32, color: Color, boxes: &mut Vec<(AlphaBox, Color)>) {
     boxes.extend(glyph.boxes.iter().map(|b| {
         let at = AlphaBox {
@@ -456,9 +381,6 @@ fn push_sprite(glyph: &sprite::Sprite, x0: i32, color: Color, boxes: &mut Vec<(A
     }));
 }
 
-/// Underline, strikethrough and overline sprites for one cell, as Ghostty's `rebuildRow` adds
-/// them: the underline (`underline`, the cell's own or a hovered link's) in the underline color
-/// (the foreground's if unset), the others in the foreground, all at the cell's faint opacity.
 fn decorations(
     cell: &terminal::Cell,
     underline: Underline,
@@ -488,13 +410,10 @@ fn decorations(
 }
 
 impl BuiltRow {
-    /// The row as Rune's grid draws it.
     pub fn grid_row(&self, face: &Face) -> GridRow {
         self.fills_on(self.text_row(face))
     }
 
-    /// The row's backgrounds alone, for the grid under the images that go between the
-    /// backgrounds and the text ([`RowCache::split`]).
     pub fn fills_row(&self, face: &Face) -> GridRow {
         self.fills_on(GridRow::new(String::new(), Vec::new(), face.style()).wraps(self.wraps))
     }
@@ -506,7 +425,6 @@ impl BuiltRow {
         row
     }
 
-    /// The row without its backgrounds: its text, pinned cells and sprites.
     pub fn text_row(&self, face: &Face) -> GridRow {
         let mut row =
             GridRow::new(self.text.clone(), self.spans.clone(), face.style()).wraps(self.wraps);
@@ -527,31 +445,21 @@ impl BuiltRow {
     }
 }
 
-/// The rows a view built last frame, by row id: a row whose snapshot `Arc` is the same one
-/// comes back as the same `Rc<GridRow>`, so Rune neither shapes nor paints it again.
 #[derive(Default)]
 pub struct RowCache {
-    /// What every cached row was built with: the face, the look and the default colors.
     key: Option<CacheKey>,
     rows: HashMap<RowId, Cached>,
-    /// Rows built (not reused) by the last [`RowCache::rows`] call.
     pub built: usize,
-    /// The atlas cells of the last [`RowCache::rows`] call's rows, by row.
     pub atlas: Vec<(u16, AtlasCell)>,
-    /// The sprite parts below the last call's rows ([`BuiltRow::spill`]), by row.
     pub spill: Vec<(u16, Spill)>,
 }
 
-/// A row's sprite parts below it ([`BuiltRow::spill`]), each box in its color at its coverage.
 pub type Spill = Rc<[(AlphaBox, Color)]>;
 
-/// A built row: the snapshot row it was built from, the grid rows Rune draws of it (each made
-/// the first time it's asked for), its atlas cells and its sprites' spill.
 struct Cached {
     row: Arc<Row>,
     built: Rc<BuiltRow>,
     whole: Option<Rc<GridRow>>,
-    /// Its backgrounds and its text as two grid rows.
     split: Option<(Rc<GridRow>, Rc<GridRow>)>,
     atlas: Rc<[AtlasCell]>,
     spill: Spill,
@@ -566,7 +474,6 @@ struct CacheKey {
 }
 
 impl RowCache {
-    /// The grid rows for `screen`, reusing every row that didn't change.
     pub fn rows(
         &mut self,
         screen: &[Arc<Row>],
@@ -582,10 +489,6 @@ impl RowCache {
         })
     }
 
-    /// [`RowCache::rows`] as two grids: every row's backgrounds, and over them its text. A
-    /// grid paints a row's background and then its text before the next row, so images that go
-    /// between the backgrounds and the text (`terminal-rendering.md` §2, gate 4) draw between
-    /// these two grids.
     pub fn split(
         &mut self,
         screen: &[Arc<Row>],
@@ -608,7 +511,6 @@ impl RowCache {
         .unzip()
     }
 
-    /// `grid_row(row)` for each row of `screen`, building only the rows that changed.
     fn each<T>(
         &mut self,
         screen: &[Arc<Row>],
@@ -681,7 +583,6 @@ mod tests {
         fixtures::replay(bytes.as_bytes(), 20, 2, &arctic().0)
     }
 
-    /// Row 0 of `bytes` on a 20 × 2 terminal, built under arctic.
     fn built(bytes: &str) -> BuiltRow {
         let snapshot = screen(bytes);
         build(&snapshot.screen[0], &snapshot.colors, &face(), &arctic().1)
@@ -696,7 +597,6 @@ mod tests {
 
     #[test]
     fn minimum_contrast_whitens_or_blackens_dim_text_but_never_graphics() {
-        // Black text (ANSI 0 is arctic's background) on the default background, and a box line.
         let bytes = "\x1b[30mab\x1b[0m cd\x1b[30m\u{2500}";
         let snapshot = screen(bytes);
         let row = |min: f32| {
@@ -706,15 +606,11 @@ mod tests {
             };
             build(&snapshot.screen[0], &snapshot.colors, &face(), &look)
         };
-        // Off (Eli's 1): the program's colors stay.
         assert_eq!(row(1.0).spans[0].color, Some(rgb(BG)));
-        // On: the invisible text turns white, the readable text keeps its color.
         let on = row(4.5);
         assert_eq!(on.spans[0].color, Some(rgb(0xffffff)));
         assert!(on.spans.iter().any(|s| s.color == Some(rgb(FG))));
-        // The box-drawing line keeps its color.
         assert!(on.boxes.iter().all(|(_, c)| *c == rgb(BG)));
-        // A braille sprite is text to Ghostty: it turns white too.
         let braille = screen("\x1b[30m\u{2836}");
         let look = Look {
             minimum_contrast: 4.5,
@@ -749,7 +645,6 @@ mod tests {
                 selected: true,
             },
         ];
-        // The selection covers the last cell of the selected hit.
         row.selection = Some((8, 8));
         let look = arctic().1;
         let built = build(&row, &snapshot.colors, &face(), &look);
@@ -761,8 +656,6 @@ mod tests {
             [(2, 5, yellow), (6, 8, peach), (8, 9, selection)],
             "the program's red background gives way to the hit"
         );
-        // Both hits' text is black (the space between doesn't break the run); the selected
-        // cell keeps its own ink.
         let black = Some(rgb(0x000000));
         assert_eq!(
             built
@@ -774,8 +667,6 @@ mod tests {
         );
     }
 
-    /// A hovered link is underlined as Ghostty marks it: once, or twice where the program
-    /// already underlined it (Pi's links are SGR 4 and OSC 8), in the cell's own ink.
     #[test]
     fn a_hovered_link_is_underlined_once_or_twice() {
         let snapshot = screen("ab \x1b[4mcd\x1b[0m");
@@ -797,7 +688,6 @@ mod tests {
         let plain = underlines(&row);
         row.link = Some((0, 4));
         let hovered = underlines(&row);
-        // `ab ` gains an underline; `cd`, underlined already, gains a second line.
         let single = plain[3].1;
         assert!(single > 0);
         assert_eq!(plain[0].1, 0);
@@ -821,7 +711,6 @@ mod tests {
                 (0, 2, Some(rgb(FG)), None, false),
                 (2, 4, Some(red), None, false),
                 (4, 6, Some(red), Some(BOLD), false),
-                // Spaces don't break a run, so the italic one runs to the next change.
                 (6, 9, Some(rgb(FG)), None, true),
                 (9, 11, Some(rgb(FG)), None, false),
             ]
@@ -864,8 +753,6 @@ mod tests {
         assert_eq!(row.fills, [(1, 4, rgb(0x04395e))]);
         assert_eq!(row.spans.len(), 1, "the ink didn't change");
 
-        // With no selection background, Ghostty draws the default background on the default
-        // foreground, whatever the cell's own colors.
         let row = build(
             &snapshot.screen[0],
             &snapshot.colors,
@@ -894,7 +781,6 @@ mod tests {
     #[test]
     fn wide_fallback_and_combined_cells_are_pinned() {
         let row = built("a日b\u{a66e}e\u{301}z");
-        // a, then 日 over two columns, b, a letter JetBrains Mono lacks, e + accent, z.
         assert_eq!(row.text, "a  b  z");
         let pinned: Vec<_> = row
             .cells
@@ -915,8 +801,6 @@ mod tests {
         assert_eq!(row.text, "│─x");
         assert_eq!(row.spans[0].color, Some(Color::TRANSPARENT));
         assert_eq!(row.spans[1].color, Some(rgb(FG)));
-        // │ centered in column 0, ─ across column 1, at the light line's thickness: 2 px on macOS
-        // (other platforms' 96 DPI makes the cell and the line bigger).
         let cell_w = face.metrics.cell_width as i32;
         let thick = face.metrics.box_thickness as i32;
         let x0 = (cell_w - thick) / 2;
@@ -968,12 +852,10 @@ mod tests {
     fn a_curly_underline_in_its_own_color_starts_again_in_every_cell() {
         let face = face();
         let w = face.metrics.cell_width as i32;
-        // Neovim's diagnostic: undercurl (4:3) in a 24-bit underline color (58:2).
         let row = built("\x1b[4:3;58:2::255:0:0mab\x1b[0m");
         let red = rgb(0xff0000);
         assert!(!row.boxes.is_empty());
         assert!(row.boxes.iter().all(|(_, c)| c.r == red.r && c.g == 0.0));
-        // Each cell pushes its own sprite, so the second half is the first moved a cell right.
         let (first, second) = row.boxes.split_at(row.boxes.len() / 2);
         let moved: Vec<_> = first
             .iter()
@@ -991,7 +873,6 @@ mod tests {
     fn an_undercurls_lower_half_is_kept_apart_to_draw_over_the_next_row() {
         let h = face().metrics.cell_height as i32;
         let row = built("\x1b[4:3mab\x1b[0m");
-        // JetBrains Mono's undercurl reaches below the cell, as Ghostty draws it.
         assert!(!row.spill.is_empty(), "{:?}", row.boxes);
         assert!(row.boxes.iter().all(|(b, _)| b.y1 <= h && b.y0 < b.y1));
         assert!(row.spill.iter().all(|(b, _)| b.y0 >= h && b.y0 < b.y1));
@@ -1020,8 +901,6 @@ mod tests {
     #[test]
     fn a_glyph_ghostty_constrains_leaves_the_line_even_from_the_terminal_font() {
         let face = face();
-        // JetBrains Mono has the Powerline branch symbol, but Ghostty draws it to its Nerd Font
-        // constraint; a letter it draws as it is.
         assert!(face.covers('\u{e0a0}'));
         let row = built("\u{e0a0} a");
         assert_eq!(row.text, "  a");
@@ -1032,7 +911,6 @@ mod tests {
 
     #[test]
     fn a_bold_or_italic_symbol_from_the_terminal_font_stays_on_the_line_in_its_style() {
-        // The atlas has only the regular face; a bold prompt's ❯ keeps its weight on the line.
         let row = built("\x1b[1m❯\x1b[0;3m→\x1b[0m");
         assert_eq!(row.text, "❯→");
         assert!(row.atlas.is_empty(), "{:?}", row.atlas);
@@ -1056,7 +934,6 @@ mod tests {
             row.text.chars().filter(|&c| c != ' ').count() + row.cells.len(),
             3
         );
-        // █ is one opaque box filling its cell; ▒ is half-alpha.
         let face = face();
         let (w, h) = (
             face.metrics.cell_width as i32,
@@ -1084,19 +961,14 @@ mod tests {
         let rows = cache.rows(&first.screen, &first.colors, &face, &look);
         assert_eq!(cache.built, 2);
 
-        // The same `Arc`s: the same `Rc`s back.
         let again = cache.rows(&first.screen, &first.colors, &face, &look);
         assert_eq!(cache.built, 0);
         assert!(rows.iter().zip(&again).all(|(a, b)| Rc::ptr_eq(a, b)));
 
-        // A changed look builds everything again.
         cache.rows(&first.screen, &first.colors, &face, &Look::default());
         assert_eq!(cache.built, 2);
     }
 
-    /// Every frame of recorded Neovim sessions, as a pane shows them one after another, hands
-    /// Rune the rows a fresh build of that frame makes: a row the cache keeps is never one whose
-    /// cells changed (ticket 047).
     #[test]
     fn every_frame_the_cache_builds_matches_a_fresh_build() {
         let face = face();
@@ -1135,8 +1007,6 @@ mod tests {
         }
     }
 
-    /// The split grid comes from the same cache: a row built once hands back its backgrounds
-    /// and its text without being built again, and the whole row too.
     #[test]
     fn the_cache_splits_rows_without_building_them_again() {
         let face = face();
@@ -1152,8 +1022,6 @@ mod tests {
         assert_eq!(cache.built, 0);
     }
 
-    /// A kitty placeholder cell shows its piece of an image, not a glyph, as in Ghostty: the
-    /// row keeps its column and its background, and draws no text there.
     #[test]
     fn kitty_placeholders_draw_no_glyph() {
         let row = built("\x1b[44m\u{10EEEE}\u{305}\u{305}\x1b[0mx");

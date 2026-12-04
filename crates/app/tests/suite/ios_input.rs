@@ -1,7 +1,3 @@
-//! The iOS app's input and settings through Rune's real runtime with no window, driven as the
-//! UIKit host drives it (`docs/ios.md`): a finger on a terminal, the on-screen keyboard's height,
-//! a pinch and the font size the app writes.
-
 use std::path::PathBuf;
 
 use herdr_frontend::config::settings::Settings;
@@ -25,18 +21,15 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// The iOS app on an iPad, on the demo core as the machine "MacBook", with its own home.
 fn runtime(name: &str) -> (Runtime<State>, PathBuf) {
     let (rt, _, dir) = runtime_with_core(name);
     (rt, dir)
 }
 
-/// [`runtime`], with the fake core, to read what the app sent it.
 fn runtime_with_core(name: &str) -> (Runtime<State>, herdr_frontend::link::Fake, PathBuf) {
     runtime_at(name, PAD)
 }
 
-/// [`runtime_with_core`] on a screen `size` points (an iPad in portrait, say).
 fn runtime_at(
     name: &str,
     size: (f32, f32),
@@ -44,13 +37,11 @@ fn runtime_at(
     runtime_on(name, size, fixtures::demo_core())
 }
 
-/// [`runtime_at`] on the core `fake`.
 fn runtime_on(
     name: &str,
     size: (f32, f32),
     fake: herdr_frontend::link::Fake,
 ) -> (Runtime<State>, herdr_frontend::link::Fake, PathBuf) {
-    // An iPad, unless it's narrower than the narrowest iPad.
     let device = if size.0.min(size.1) < 700.0 {
         Device::Phone
     } else {
@@ -84,7 +75,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// The pane a `pane-…` key names.
 fn pane_of(key: &str) -> String {
     key.trim_start_matches("pane-").replace(':', "/")
 }
@@ -144,7 +134,6 @@ fn a_finger_drag_on_a_terminal_scrolls_rather_than_asking_for_the_keyboard() {
     assert!(ios.moved, "the finger moved past a tap");
     assert!(!ios.keyboard);
     assert!(ios.coast.is_some(), "the flick coasts on");
-    // And stops on its own.
     for _ in 0..600 {
         frames(&mut rt, 1);
         if rt.state.ios().unwrap().coast.is_none() {
@@ -190,9 +179,6 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
     frames(rt, 2);
 }
 
-/// A key bar modifier shows the which-key popup at once (`docs/keys.md` "Which key"): ⌃G armed
-/// lists ctrl-g's next keys (with ctrl armed too, those held with ctrl), ctrl armed or latched its
-/// own; the key that spends it, or a tap that turns it off, closes it.
 #[test]
 fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
     let (mut rt, _) = runtime("keybar-which-key");
@@ -209,17 +195,14 @@ fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
     assert_eq!(title(&rt), None);
     tap(&mut rt, "keybar-prefix");
     assert_eq!(title(&rt).as_deref(), Some("ctrl-g"));
-    // A second tap later turns it off, and the popup goes.
     rt.state
         .ios_tap_modifier(herdr_frontend::ios::Modifier::Prefix, 10.0);
     frames(&mut rt, 1);
     assert_eq!(title(&rt), None);
     tap(&mut rt, "keybar-ctrl");
     assert_eq!(title(&rt).as_deref(), Some("ctrl"));
-    // The key it applies to spends it.
     tap(&mut rt, "keybar-esc");
     assert_eq!(title(&rt), None);
-    // ⌃G and ctrl together: the keys after ctrl-g held with ctrl, which `s` there sends.
     tap(&mut rt, "keybar-prefix");
     tap(&mut rt, "keybar-ctrl");
     assert_eq!(title(&rt).as_deref(), Some("ctrl-g ctrl"));
@@ -232,7 +215,6 @@ fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
     assert!(row_s, "s: ctrl-g ctrl-s");
     tap(&mut rt, "keybar-esc");
     assert_eq!(title(&rt), None);
-    // A hardware keyboard hides the bar, and its armed modifiers no longer apply: no popup.
     tap(&mut rt, "keybar-ctrl");
     assert_eq!(title(&rt).as_deref(), Some("ctrl"));
     rt.state.ios_hardware_keyboard(true);
@@ -246,7 +228,6 @@ fn an_armed_key_bar_modifier_shows_the_which_key_popup_at_once() {
         "back with the bar, as it was"
     );
     tap(&mut rt, "keybar-esc");
-    // Shift alone shows nothing.
     tap(&mut rt, "keybar-shift");
     assert_eq!(title(&rt), None);
 }
@@ -256,7 +237,6 @@ fn the_ipad_key_bar_lights_its_modifiers_and_its_keyboard_button_puts_the_keyboa
     use herdr_frontend::ios::{Hold, Modifier, Request};
     let (mut rt, _) = runtime("keybar");
     let key = focused_pane_key(&rt);
-    // Under the terminal before it asks for the keyboard, as on iPhone.
     assert!(rt.find("keybar").is_some());
     assert_eq!(label(&rt, "keybar-keyboard"), "show keyboard");
     tap(&mut rt, &key);
@@ -264,7 +244,6 @@ fn the_ipad_key_bar_lights_its_modifiers_and_its_keyboard_button_puts_the_keyboa
     frames(&mut rt, 2);
     assert_eq!(label(&rt, "keybar-keyboard"), "hide keyboard");
 
-    // Once: lit until the next key goes; twice: latched.
     tap(&mut rt, "keybar-ctrl");
     assert!(matches!(
         rt.state.ios().unwrap().keybar.hold(Modifier::Ctrl),
@@ -297,7 +276,6 @@ fn the_ipad_key_bar_lights_its_modifiers_and_its_keyboard_button_puts_the_keyboa
         &rt.state.take_ios_requests()[..],
         [Request::Paste(_)]
     ));
-    // Share: the host lets the person pick photos or files for the focused terminal.
     tap(&mut rt, "keybar-share");
     let pane = rt.state.model.focused_pane().unwrap();
     let address = rt.state.model.world().address_of(&pane).map(str::to_owned);
@@ -310,7 +288,6 @@ fn the_ipad_key_bar_lights_its_modifiers_and_its_keyboard_button_puts_the_keyboa
     assert!(rt.find("keybar-hide").is_none(), "no Hide key of its own");
     tap(&mut rt, "keybar-keyboard");
     assert!(!rt.state.ios().unwrap().keyboard);
-    // The host gives the keyboard's rows back once the app stops asking for it; the bar stays.
     rt.set_keyboard_inset(0.0);
     frames(&mut rt, 3);
     assert!(rt.presented(&key).unwrap().0[3] > before[3]);
@@ -337,8 +314,6 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     use herdr_frontend::ios::Request;
     let (mut rt, fake, _) = runtime_with_core("select");
     let key = focused_pane_key(&rt);
-    // Every row one word, whatever the font's rows and columns: wrapping off, a run of letters
-    // longer than any row.
     let pane = rt.state.model.focused_pane().unwrap();
     let address = rt.state.model.world().address_of(&pane).unwrap().to_owned();
     let mut screen = b"\x1bc\x1b[?7l".to_vec();
@@ -363,8 +338,6 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     assert!(rt.find("ios-handle-start").is_some() && rt.find("ios-handle-end").is_some());
     assert!(rt.find("menu").is_none(), "no desktop right-click menu");
 
-    // The handles' bars stand on the highlight's edges: the start's on its first cell's left,
-    // the end's on its last cell's right.
     let ends = rt
         .state
         .ios_selection_ends(&pane_of(&key))
@@ -402,8 +375,6 @@ fn a_long_press_selects_with_handles_and_the_edit_menu_copies() {
     assert!(rt.find("ios-edit-menu").is_none());
 }
 
-/// Going to the background lets the core go without waiting for a connect under way, which can
-/// take its whole timeout (an SSH dial to a sleeping machine): iOS ends an app that takes seconds.
 #[cfg(unix)]
 #[test]
 fn letting_the_core_go_never_waits_for_a_connect_under_way() {
@@ -412,7 +383,6 @@ fn letting_the_core_go_never_waits_for_a_connect_under_way() {
     use std::os::unix::fs::PermissionsExt;
     let dir = scratch("close");
     let hc = dir.join("hc");
-    // An `hc connect` that never answers hello.
     std::fs::write(&hc, "#!/bin/sh\nexec sleep 30\n").unwrap();
     std::fs::set_permissions(&hc, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut live = Live::new(Transport::Hc(HcCommand::new(&hc)));
@@ -433,7 +403,6 @@ fn letting_the_core_go_never_waits_for_a_connect_under_way() {
 fn a_short_tap_on_a_terminal_tracking_the_mouse_is_a_click_at_that_cell() {
     use herdr_frontend::link::Out;
     let (mut rt, fake, _) = runtime_with_core("tap-click");
-    // `t1`, the focused pane's terminal, reset to a shell that turns on SGR mouse reports.
     fake.output("t1", b"\x1bc$ \x1b[?1000h\x1b[?1006h");
     frames(&mut rt, 3);
     let grid = rt
@@ -442,7 +411,6 @@ fn a_short_tap_on_a_terminal_tracking_the_mouse_is_a_click_at_that_cell() {
         .find(|e| e.key.as_deref() == Some("screen") && e.path.contains("pane-pn-1/"))
         .expect("t1's grid");
     let (w, h) = rt.state.face(2.0).cell_pt();
-    // The middle of column 4, row 2 (1-based 5;3 in the report).
     let (x, y) = (grid.rect[0] + 4.5 * w, grid.rect[1] + 2.5 * h);
     let from = fake.sent_to("t1").len();
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
@@ -463,7 +431,6 @@ fn a_short_tap_on_a_terminal_tracking_the_mouse_is_a_click_at_that_cell() {
         "the tap still brings up the keyboard"
     );
 
-    // A program that leaves the mouse hears nothing from a tap.
     fake.output("t1", b"\x1b[?1000l");
     frames(&mut rt, 3);
     let from = fake.sent_to("t1").len();
@@ -479,7 +446,6 @@ fn a_short_tap_on_a_terminal_tracking_the_mouse_is_a_click_at_that_cell() {
     );
 }
 
-/// The iPad mini in portrait.
 const PAD_PORTRAIT: (f32, f32) = (744.0, 1133.0);
 
 fn width(rt: &Runtime<State>, key: &str) -> f32 {
@@ -508,8 +474,6 @@ fn in_ipad_landscape_the_sidebar_button_pushes_the_terminal_aside_as_ctrl_b_does
         rt.find("ios-drawer").is_none(),
         "pushed aside, not a drawer"
     );
-    // A swipe to the left across it (the host's recognizer) closes it here too; one on the
-    // terminal beside it doesn't.
     rt.update(|s, tx| s.ios_swiped_left(900.0, tx));
     frames(&mut rt, 2);
     assert!(rt.find("sidebar").is_some());
@@ -531,7 +495,6 @@ fn a_selection_handle_at_the_left_edge_drags_rather_than_opening_the_sidebar() {
         .find(|e| e.key.as_deref() == Some("screen") && e.path.contains("pane-pn-1/"))
         .expect("t1's grid");
     let (w, h) = rt.state.face(2.0).cell_pt();
-    // A long press on "hello", at the screen's left edge.
     let (x, y) = (grid.rect[0] + 1.5 * w, grid.rect[1] + 0.5 * h);
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     for _ in 0..50 {
@@ -543,7 +506,6 @@ fn a_selection_handle_at_the_left_edge_drags_rather_than_opening_the_sidebar() {
     frames(&mut rt, 3);
     let pane = pane_of(&key);
     let before = rt.state.ios_selection_ends(&pane).expect("a selection");
-    // Its start handle, dragged right by three cells.
     let (hx, hy) = rt.find("ios-handle-start").unwrap();
     swipe(&mut rt, 7, (hx, hy), (3.0 * w, 0.0));
     rt.state.settle();
@@ -563,7 +525,6 @@ fn a_selection_handle_at_the_left_edge_drags_rather_than_opening_the_sidebar() {
 fn in_ipad_portrait_the_sidebar_is_a_drawer_over_the_terminal_which_keeps_its_size() {
     let (mut rt, _, _) = runtime_at("drawer", PAD_PORTRAIT);
     let key = focused_pane_key(&rt);
-    // Start with it closed (the drawer lies over the button).
     rt.update(|s, tx| s.ios_sidebar(false, tx));
     frames(&mut rt, 2);
     assert!(rt.find("sidebar").is_none());
@@ -577,12 +538,10 @@ fn in_ipad_portrait_the_sidebar_is_a_drawer_over_the_terminal_which_keeps_its_si
         "the terminal's size doesn't change"
     );
 
-    // A tap beside it closes it.
     tap(&mut rt, "ios-drawer-beside");
     assert!(rt.find("sidebar").is_none());
     assert_eq!(width(&rt, &key), alone);
 
-    // A swipe in from the left edge opens it, and a swipe to the left beside it closes it.
     let (_, y) = rt.find(&key).unwrap();
     rt.touch(3, TouchPhase::Started, 4.0, y, 0.0);
     for i in 1..=6 {
@@ -638,22 +597,18 @@ fn on_iphone_the_drawer_scrolls_and_opens_agents_and_a_swipe_across_it_closes_it
     rt.update(|s, tx| s.ios_sidebar(true, tx));
     frames(&mut rt, 3);
     assert!(rt.find("ios-drawer").is_some(), "a drawer on the iPhone");
-    // Up and down scroll the list and leave the drawer open.
     let (x, y) = rt.find("ag-list").unwrap();
     swipe(&mut rt, 5, (x, y + 100.0), (0.0, -120.0));
     assert!(
         rt.find("sidebar").is_some(),
         "a vertical drag doesn't close it"
     );
-    // A swipe to the left across it (the host's recognizer) closes it; one beside it on the
-    // terminal, when there's no drawer, does nothing.
     rt.update(|s, tx| s.ios_swiped_left(120.0, tx));
     frames(&mut rt, 2);
     assert!(rt.find("sidebar").is_none(), "the swipe across closed it");
     rt.update(|s, tx| s.ios_swiped_left(120.0, tx));
     assert!(rt.find("sidebar").is_none());
 
-    // An agent opened from the drawer: the drawer gets out of its way.
     rt.update(|s, tx| s.ios_sidebar(true, tx));
     frames(&mut rt, 2);
     let row = rt
@@ -672,7 +627,6 @@ fn on_iphone_the_drawer_scrolls_and_opens_agents_and_a_swipe_across_it_closes_it
 #[test]
 fn the_drawer_closes_on_any_jump_pick_and_on_a_peek() {
     let (mut rt, _, _) = runtime_on("drawer-jump", (402.0, 520.0), fixtures::agents_core());
-    // A peek (a sub-agent's row) closes it.
     rt.update(|s, tx| s.ios_sidebar(true, tx));
     frames(&mut rt, 2);
     assert!(rt.find("ios-drawer").is_some());
@@ -681,7 +635,6 @@ fn the_drawer_closes_on_any_jump_pick_and_on_a_peek() {
     assert!(rt.find("sidebar").is_none(), "a peek closed it");
     rt.update(|s, tx| s.act(model::Action::ClosePeek, tx));
 
-    // A jump key's pick closes it, whichever agent it picks.
     rt.update(|s, tx| s.ios_sidebar(true, tx));
     frames(&mut rt, 2);
     let ctrl = Mods {
@@ -712,7 +665,6 @@ fn the_drawer_closes_on_any_jump_pick_and_on_a_peek() {
     frames(&mut rt, 2);
     assert!(rt.find("sidebar").is_none(), "the jump pick closed it");
 
-    // ctrl-; twice opens the jump bar and leaves it without a pick: the drawer stays.
     rt.update(|s, tx| s.ios_sidebar(true, tx));
     frames(&mut rt, 2);
     for _ in 0..2 {
@@ -805,7 +757,6 @@ fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
     assert!(rows[3] > 0.0, "the list shows its rows: {rows:?}");
 
     let (mut rt, _, _) = runtime_at("spaces-phone", (402.0, 874.0));
-    // The iPhone's status bar and home indicator.
     rt.set_safe_area([62.0, 0.0, 34.0, 0.0]);
     rt.update(|s, tx| s.act(model::Action::Open(model::Popup::SpacePicker), tx));
     frames(&mut rt, 3);
@@ -815,17 +766,14 @@ fn spaces_float_in_the_middle_on_ipad_and_fill_the_iphone() {
         r[1] >= 62.0 && (r[1] + r[3] - (874.0 - 34.0)).abs() < 0.5,
         "inside the safe area, down to its bottom: {r:?}"
     );
-    // The list grows into the box, uncapped.
     let list = rt.presented("space-rows").expect("the spaces' list").0;
     assert!(
         list[1] + list[3] > r[1] + r[3] - 30.0,
         "the list fills the box: {list:?} in {r:?}"
     );
-    // Done closes it: there may be no Esc to press and nothing beside it to tap.
     tap(&mut rt, "popup-done");
     assert!(!matches!(rt.state.model.mode(), model::Mode::Popup(_)));
 
-    // In landscape with the keyboard up, it reaches down to the keyboard, not behind it.
     let (mut rt, _, _) = runtime_at("spaces-landscape", (874.0, 402.0));
     rt.set_safe_area([0.0, 62.0, 21.0, 62.0]);
     rt.set_keyboard_inset(250.0);
@@ -872,7 +820,6 @@ fn a_tap_outside_the_sidebars_menus_closes_them() {
             "{button} opens its menu: {:?}",
             rt.state.model.mode()
         );
-        // Over the terminal, far from the menu.
         rt.touch(9, TouchPhase::Started, PAD.0 - 60.0, PAD.1 - 120.0, 0.0);
         rt.touch(9, TouchPhase::Ended, PAD.0 - 60.0, PAD.1 - 120.0, 0.05);
         frames(&mut rt, 2);
@@ -890,7 +837,6 @@ fn on_iphone_the_key_bar_scrolls_its_keys_and_pins_the_keyboard_button() {
     let (mut rt, _, _) = runtime_at("keybar-phone", phone);
     rt.set_safe_area([62.0, 0.0, 34.0, 0.0]);
     frames(&mut rt, 2);
-    // Under the terminal with no keyboard up: the bar is there, its button brings the keyboard.
     assert!(!rt.state.ios().unwrap().keyboard);
     let bar = rt
         .presented("keybar")
@@ -906,18 +852,14 @@ fn on_iphone_the_key_bar_scrolls_its_keys_and_pins_the_keyboard_button() {
         "on the right: {button:?}"
     );
     assert_eq!(label(&rt, "keybar-keyboard"), "show keyboard");
-    // With the keyboard down, the terminal runs to the bar and the bar's tray to the screen's
-    // bottom edge.
     let tray = rt.presented("keybar-tray").unwrap().0;
     assert!((tray[1] + tray[3] - phone.1).abs() < 0.5, "{tray:?}");
     tap(&mut rt, "keybar-keyboard");
     assert!(rt.state.ios().unwrap().keyboard);
     assert!(rt.state.wants_soft_keyboard(rt.presented_focus_key()));
 
-    // The keys don't fit: the strip scrolls with a swipe, and the swipe presses nothing.
     rt.set_keyboard_inset(336.0);
     frames(&mut rt, 2);
-    // Paste and the keyboard button are icons; the button's a down arrow now.
     assert_eq!(label(&rt, "keybar-keyboard"), "hide keyboard");
     for k in ["keybar-paste", "keybar-keyboard"] {
         assert!(no_text_under(&rt, k), "{k} is an icon");
@@ -959,7 +901,6 @@ fn on_iphone_the_key_bar_scrolls_its_keys_and_pins_the_keyboard_button() {
         assert_eq!(rt.state.ios().unwrap().keybar.hold(m), Hold::Off);
     }
 
-    // The button puts the keyboard away and the bar stays, usable.
     tap(&mut rt, "keybar-keyboard");
     assert!(!rt.state.ios().unwrap().keyboard);
     rt.set_keyboard_inset(0.0);
@@ -975,7 +916,6 @@ fn on_iphone_the_key_bar_scrolls_its_keys_and_pins_the_keyboard_button() {
     ));
 }
 
-/// The accessibility label of the element keyed `key`.
 fn label(rt: &Runtime<State>, key: &str) -> String {
     rt.elements()
         .into_iter()
@@ -984,7 +924,6 @@ fn label(rt: &Runtime<State>, key: &str) -> String {
         .unwrap_or_else(|| panic!("no label on {key}"))
 }
 
-/// Whether nothing under the element keyed `key` draws text (it's an icon).
 fn no_text_under(rt: &Runtime<State>, key: &str) -> bool {
     let path = rt
         .elements()
@@ -1003,8 +942,6 @@ fn with_the_keyboard_down_the_ipad_key_bar_runs_into_the_bottom_inset() {
     let (mut rt, _) = runtime("bottom-inset");
     rt.set_safe_area([24.0, 0.0, 20.0, 0.0]);
     frames(&mut rt, 2);
-    // The terminal runs to the bar, the bar's tray to the screen's bottom edge, and its keys
-    // stay above the home indicator.
     let content = rt.presented("ios-content").unwrap().0;
     let bar = rt.presented("keybar").unwrap().0;
     let tray = rt.presented("keybar-tray").unwrap().0;
@@ -1014,7 +951,6 @@ fn with_the_keyboard_down_the_ipad_key_bar_runs_into_the_bottom_inset() {
     );
     assert!((tray[1] + tray[3] - PAD.1).abs() < 0.5, "{tray:?}");
     assert!((bar[1] + bar[3] - (PAD.1 - 20.0)).abs() < 0.5, "{bar:?}");
-    // With the keyboard up, the bar sits on it, its keyboard button a down arrow.
     let key = focused_pane_key(&rt);
     tap(&mut rt, &key);
     rt.set_keyboard_inset(300.0);
@@ -1065,7 +1001,6 @@ fn on_iphone_a_toast_stands_above_the_key_bar() {
         toasts[1] + toasts[3] <= bar[1],
         "the toast {toasts:?} clears the key bar {bar:?}"
     );
-    // And with the keyboard up, it clears the bar on the keyboard.
     tap(&mut rt, "keybar-keyboard");
     rt.set_keyboard_inset(336.0);
     frames(&mut rt, 2);
@@ -1074,7 +1009,6 @@ fn on_iphone_a_toast_stands_above_the_key_bar() {
     assert!(toasts[1] + toasts[3] <= bar[1], "{toasts:?} over {bar:?}");
 }
 
-/// How far the tab strip has scrolled its pills to the left.
 fn strip_scrolled(rt: &Runtime<State>) -> f32 {
     rt.elements()
         .into_iter()
@@ -1087,7 +1021,6 @@ fn shown_tab(rt: &Runtime<State>) -> String {
     rt.state.model.shown_tab().expect("a shown tab").id.clone()
 }
 
-/// A finger dragged `by` points sideways from `from`, held still, then lifted: no fling.
 fn drag_still(rt: &mut Runtime<State>, from: (f32, f32), by: f32) {
     touch_now(rt, 7, TouchPhase::Started, from.0, from.1);
     for i in 1..=4 {
@@ -1100,14 +1033,10 @@ fn drag_still(rt: &mut Runtime<State>, from: (f32, f32), by: f32) {
     frames(rt, 2);
 }
 
-/// The tab strip on an iPad and an iPhone, its tabs more than it fits: a finger's swipe across
-/// the pills scrolls them, from a pill or between two, and the sidebar button at its start stays
-/// put; a tap still shows a tab, whole.
 #[test]
 fn a_finger_swipe_scrolls_the_tab_strip_and_the_sidebar_button_stays() {
     for (name, size) in [("strip-pad", PAD), ("strip-phone", (402.0, 874.0))] {
         let (mut rt, _, _) = runtime_on(name, size, fixtures::many_tabs_core());
-        // The iPhone's drawer out of the way.
         rt.update(|s, tx| s.ios_sidebar(false, tx));
         frames(&mut rt, 2);
         assert!(rt.find("ios-drawer").is_none());
@@ -1131,8 +1060,6 @@ fn a_finger_swipe_scrolls_the_tab_strip_and_the_sidebar_button_stays() {
             button,
             "{name}: the button stays"
         );
-        // Between two pills, the strip itself.
-        // The gap after the first pill that ends inside the strip.
         let gap = |rt: &Runtime<State>| {
             (1..=20)
                 .map(|i| rt.presented(&format!("tab-tb-{i:02}")).unwrap().0)
@@ -1143,7 +1070,6 @@ fn a_finger_swipe_scrolls_the_tab_strip_and_the_sidebar_button_stays() {
         let from = gap(&rt);
         drag_still(&mut rt, from, 60.0);
         assert!(strip_scrolled(&rt) < after - 50.0, "{name}: between pills");
-        // A tap on a pill cut off at the strip's start shows it, whole.
         let from = gap(&rt);
         drag_still(&mut rt, from, -150.0);
         let cut = (1..=20)
@@ -1168,7 +1094,6 @@ fn a_finger_swipe_scrolls_the_tab_strip_and_the_sidebar_button_stays() {
     }
 }
 
-/// The tabs of the first space in the core's document, in order.
 fn tab_order(fake: &herdr_frontend::link::Fake) -> Vec<String> {
     let doc = fake.core().docs[&None].0.clone();
     doc["spaces"][0]["tabs"]
@@ -1179,14 +1104,12 @@ fn tab_order(fake: &herdr_frontend::link::Fake) -> Vec<String> {
         .collect()
 }
 
-/// Frames for `seconds` of the runtime's clock, a finger held still meanwhile.
 fn hold(rt: &mut Runtime<State>, seconds: f32) {
     for _ in 0..(seconds * 60.0).ceil() as usize {
         rt.frame(1.0 / 60.0);
     }
 }
 
-/// A double tap on a pill renames its tab; a hold let go where it landed opens its menu there.
 #[test]
 fn a_double_tap_on_a_pill_renames_and_a_hold_let_go_opens_the_tab_menu() {
     let (mut rt, _, _) = runtime_on("pill-taps", PAD, fixtures::many_tabs_core());
@@ -1228,8 +1151,6 @@ fn a_double_tap_on_a_pill_renames_and_a_hold_let_go_opens_the_tab_menu() {
     );
 }
 
-/// A hold on a pill, then a move, drags the tab: let go over another pill, it takes that one's
-/// place, and the strip doesn't scroll. Let go where no pill is, nothing moves.
 #[test]
 fn a_hold_then_a_drag_on_a_pill_moves_the_tab() {
     let (mut rt, fake, _) = runtime_on("pill-drag", PAD, fixtures::many_tabs_core());
@@ -1267,7 +1188,6 @@ fn a_hold_then_a_drag_on_a_pill_moves_the_tab() {
         !matches!(rt.state.model.mode(), model::Mode::Popup(_)),
         "and opens no menu"
     );
-    // Dragged off the strip and let go there: nothing moves.
     let (x, y) = rt.find("tab-tb-03").unwrap();
     rt.touch(2, TouchPhase::Started, x, y, 2.0);
     hold(&mut rt, 0.6);
@@ -1279,14 +1199,11 @@ fn a_hold_then_a_drag_on_a_pill_moves_the_tab() {
     assert_eq!(tab_order(&fake), order);
 }
 
-/// The iPad's pointer (a trackpad or a mouse) drags a tab to another pill's place at once, as
-/// on the desktop, and a click shows one.
 #[test]
 fn the_ipad_pointer_drags_a_tab_to_another_place_as_on_the_desktop() {
     let (mut rt, fake, _) = runtime_on("pill-pointer", PAD, fixtures::many_tabs_core());
     let (x0, y0) = rt.find("tab-tb-02").unwrap();
     let (x1, y1) = rt.find("tab-tb-04").unwrap();
-    // As the host does for the pointer's touches.
     rt.state.ios_finger(false);
     rt.pointer_move(x0, y0);
     rt.pointer_down(x0, y0);
@@ -1309,22 +1226,17 @@ fn the_ipad_pointer_drags_a_tab_to_another_place_as_on_the_desktop() {
     assert_eq!(shown_tab(&rt), "tb-05");
 }
 
-/// The runtime's clock: the time a touch at this frame carries.
 fn clock(rt: &mut Runtime<State>) -> f64 {
     let mut now = 0.0;
     rt.update(|_, tx| now = tx.clock());
     now
 }
 
-/// A touch now, on the runtime's clock.
 fn touch_now(rt: &mut Runtime<State>, id: u64, phase: TouchPhase, x: f32, y: f32) {
     let t = clock(rt);
     rt.touch(id, phase, x, y, t);
 }
 
-/// A quick swipe of `by` points from `from`, a move each frame, let go while still moving; then
-/// a second of frames for any coast. How far the strip scrolled when the finger let go, and
-/// once it came to rest.
 fn fling(rt: &mut Runtime<State>, id: u64, from: (f32, f32), by: f32) -> (f32, f32) {
     let t = clock(rt);
     rt.touch(id, TouchPhase::Started, from.0, from.1, t);
@@ -1342,15 +1254,11 @@ fn fling(rt: &mut Runtime<State>, id: u64, from: (f32, f32), by: f32) -> (f32, f
     (lifted, strip_scrolled(rt))
 }
 
-/// A swipe that starts on a pill flings the strip on after the finger lifts, as one that starts
-/// between two pills does with Rune's own touch pan, and to the same place; a finger landing
-/// on the coasting strip stops it.
 #[test]
 fn a_swipe_flings_the_strip_on_alike_from_a_pill_or_between_two() {
     let (mut rt, _, _) = runtime_on("strip-fling", PAD, fixtures::many_tabs_core());
     let strip = rt.presented("tab-scroll").expect("the strip").0;
     let y = strip[1] + strip[3] / 2.0;
-    // Between tb-03 and tb-04, and on tb-04 itself, at the same place on the screen.
     let gap = {
         let a = rt.presented("tab-tb-03").unwrap().0;
         a[0] + a[2] + 1.5
@@ -1360,7 +1268,6 @@ fn a_swipe_flings_the_strip_on_alike_from_a_pill_or_between_two() {
         rest > lifted + 20.0,
         "between pills it coasts on: {lifted} then {rest}"
     );
-    // Back to the start; the same swipe from a pill.
     rt.update(|s, tx| {
         s.wheel.scroll_to(
             herdr_frontend::view::tabs::SCROLL,
@@ -1383,7 +1290,6 @@ fn a_swipe_flings_the_strip_on_alike_from_a_pill_or_between_two() {
     );
     assert_eq!(shown_tab(&rt), "tb-01", "a swipe shows no tab");
 
-    // A finger landing on the strip as it coasts catches it.
     rt.update(|s, tx| {
         s.wheel.scroll_to(
             herdr_frontend::view::tabs::SCROLL,
@@ -1423,7 +1329,6 @@ fn every_terminal_is_on_another_machine_so_a_pasted_file_is_sent_there() {
     let (mut rt, fake, _) = runtime_with_core("send");
     let content = rune::ClipboardContent::default().with_files([PathBuf::from("/tmp/shot.png")]);
     rt.update(|s: &mut State, _| {
-        // The core's own terminals too: they run on the Mac, not on this iPad.
         assert!(!s.on_this_device("t1"));
         s.paste_content("t1", &content);
     });
@@ -1435,7 +1340,6 @@ fn every_terminal_is_on_another_machine_so_a_pasted_file_is_sent_there() {
             vec![Upload::File(PathBuf::from("/tmp/shot.png"))]
         )]
     );
-    // An image alone goes as a PNG of its own, never as Ctrl+V for the Mac's clipboard.
     let png = rune::ClipboardImage::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap();
     rt.update(|s: &mut State, _| {
         s.paste_content("t1", &rune::ClipboardContent::default().with_image(png))
@@ -1450,7 +1354,6 @@ fn what_the_host_read_from_the_clipboard_is_sent_and_its_paths_pasted() {
     use herdr_frontend::link::Upload;
     use model::{Action, TerminalAction};
     let (mut rt, fake, _) = runtime_with_core("ios-send");
-    // "Paste an image" asks the host for the clipboard's image, not its text.
     rt.update(|s: &mut State, tx| {
         s.step(tx.clock(), Action::Terminal(TerminalAction::PasteImage));
     });
@@ -1505,11 +1408,7 @@ fn going_to_the_background_ends_an_upload_under_way_and_says_so() {
             "1.0 of 2.0 MB".to_owned()
         )]
     );
-    // The core is let go, so no answer will come: the sending toast goes, and the file is
-    // reported as not sent.
     rt.state.disconnect("in the background");
-    // Nothing draws in the background: the next frame comes once the app is back, well after
-    // a toast's 8 s, and the failure still shows then.
     rt.invalidate();
     rt.frame(30.0);
     frames(&mut rt, 2);
@@ -1522,7 +1421,6 @@ fn going_to_the_background_ends_an_upload_under_way_and_says_so() {
     );
 }
 
-/// What `address`'s terminal was sent since `from`: its typed input as text, and its FOCUS frames.
 fn typed_and_focus(
     fake: &herdr_frontend::link::Fake,
     address: &str,
@@ -1541,10 +1439,6 @@ fn typed_and_focus(
     (String::from_utf8_lossy(&typed).into_owned(), focus)
 }
 
-/// A quick app switch keeps the core (`docs/ios.md` "In the background"): every pane detaches at
-/// once, the one in use telling the core it lost focus first, so the size goes back to the
-/// desktop; none attaches while the app is away, however often the state is pumped; back, they
-/// attach again over the same connection, with no new handshake or snapshot.
 #[test]
 fn a_quick_switch_detaches_the_panes_and_reattaches_them_over_the_same_core() {
     let (mut rt, fake, _) = runtime_with_core("quick-switch");
@@ -1597,16 +1491,10 @@ fn a_quick_switch_detaches_the_panes_and_reattaches_them_over_the_same_core() {
     assert_eq!(focus.last(), Some(&true), "the pane in use has focus again");
 }
 
-/// An upload under way when the app goes away carries on over the kept core. Its paths land
-/// while the pane is detached, so the paste waits for the pane to attach again, rather than go
-/// to a stream that isn't up. It's bracketed as the program asked before the switch, though
-/// attaching again resets the terminal and this repaint doesn't bring the mode back.
 #[test]
 fn an_upload_carries_on_through_a_quick_switch_and_its_paths_paste_once_back() {
     use herdr_frontend::link::Upload;
     let (mut rt, fake, _) = runtime_with_core("quick-switch-send");
-    // The shell in `t1` has bracketed paste on; the repaint on attaching again leaves it out,
-    // as a repaint that hasn't got to the modes yet.
     fake.output("t1", b"\x1b[?2004h");
     frames(&mut rt, 3);
     rt.state.settle();
@@ -1624,7 +1512,6 @@ fn an_upload_carries_on_through_a_quick_switch_and_its_paths_paste_once_back() {
     let from = fake.sent_to("t1").len();
     rt.state.pause();
     fake.core().finish_puts();
-    // Pumped while away: the upload is over, and its paste waits.
     frames(&mut rt, 3);
     rt.state.settle();
     assert_eq!(typed_and_focus(&fake, "t1", from).0, "");
@@ -1637,7 +1524,6 @@ fn an_upload_carries_on_through_a_quick_switch_and_its_paths_paste_once_back() {
         typed.contains("\x1b[200~/there/shot.png \x1b[201~"),
         "{typed:?}"
     );
-    // Whereas a paste made now, after attaching again reset the terminal, isn't bracketed.
     let from = fake.sent_to("t1").len();
     rt.update(|s: &mut State, tx| s.ios_pasted("t1", "later", tx));
     frames(&mut rt, 3);
@@ -1656,8 +1542,6 @@ fn an_upload_carries_on_through_a_quick_switch_and_its_paths_paste_once_back() {
     );
 }
 
-/// The background task running out lets the kept core go, as today: an upload under way ends
-/// as not sent, and back in front a new core connects and the panes attach to it.
 #[test]
 fn the_background_task_running_out_lets_the_kept_core_go() {
     use herdr_frontend::link::Upload;
@@ -1698,8 +1582,6 @@ fn a_network_change_goes_to_the_core_link() {
     assert_eq!(fake.core().network_changes, 1);
 }
 
-/// The presses the key bar or the on-screen keyboard made, sent as the host sends them
-/// (`crates/ios/src/host/view.rs`, `send`): with the key they're on where it has one.
 fn send_presses(rt: &mut Runtime<State>, presses: Vec<herdr_frontend::ios::Press>) {
     use rune::PhysicalKeyCode as P;
     for press in presses {
@@ -1721,7 +1603,6 @@ fn send_presses(rt: &mut Runtime<State>, presses: Vec<herdr_frontend::ios::Press
     }
 }
 
-/// A key bar key tapped, and what it sent to the terminal.
 fn tap_bar_key(rt: &mut Runtime<State>, key: &str) {
     use herdr_frontend::ios::Request;
     rt.state.take_ios_requests();
@@ -1738,7 +1619,6 @@ fn tap_bar_key(rt: &mut Runtime<State>, key: &str) {
     send_presses(rt, presses);
 }
 
-/// `text` typed on the on-screen keyboard, with the key bar's modifiers.
 fn soft_type(rt: &mut Runtime<State>, key: Key) {
     let presses = rt.state.ios_typed(KeyEvent {
         key,
@@ -1747,10 +1627,6 @@ fn soft_type(rt: &mut Runtime<State>, key: Key) {
     send_presses(rt, presses);
 }
 
-/// Shift and End sit right before the arrows, and send what the desktop sends: End, Shift+End,
-/// Shift with the arrows, Tab (backtab), Return, letters and symbols and with ctrl, option and
-/// cmd, encoded for the program's keyboard modes. A capital or a shifted symbol the on-screen
-/// keyboard typed carries Shift as a hardware keyboard's does, which the kitty protocol hears.
 #[test]
 fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
     use herdr_frontend::ios::{Hold, Modifier};
@@ -1768,19 +1644,16 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
         .expect("its terminal")
         .to_owned();
 
-    // tab, shift, end, then the arrows.
     let x = |k: &str| rt.presented(k).unwrap_or_else(|| panic!("no {k}")).0[0];
     assert!(x("keybar-tab") < x("keybar-shift"));
     assert!(x("keybar-shift") < x("keybar-end"));
     assert!(x("keybar-end") < x("keybar-left"));
-    // The arrows: ← ↑ ↓ →.
     assert!(x("keybar-left") < x("keybar-up"));
     assert!(x("keybar-up") < x("keybar-down"));
     assert!(x("keybar-down") < x("keybar-right"));
     assert_eq!(label(&rt, "keybar-shift"), "shift");
     assert_eq!(label(&rt, "keybar-end"), "end");
 
-    // A shell: the legacy encoding, normal cursor keys.
     fake.output(&address, b"\x1bc$ ");
     frames(&mut rt, 3);
     let sent = |rt: &mut Runtime<State>, f: &dyn Fn(&mut Runtime<State>)| {
@@ -1803,7 +1676,6 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
         Hold::Off,
         "once is spent"
     );
-    // The on-screen keyboard's letters and symbols, shifted.
     let typed_shifted = |k: &'static str| {
         move |rt: &mut Runtime<State>| {
             tap(rt, "keybar-shift");
@@ -1812,7 +1684,6 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
     };
     assert_eq!(sent(&mut rt, &typed_shifted("a")), "A");
     assert_eq!(sent(&mut rt, &typed_shifted(";")), ":");
-    // With ctrl and option.
     let with = |m: Modifier, k: &'static str| {
         move |rt: &mut Runtime<State>| {
             tap(rt, "keybar-shift");
@@ -1828,7 +1699,6 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
         sent(&mut rt, &with(Modifier::Option, "keybar-end")),
         "\x1b[1;4F"
     );
-    // Latched: every key until it's tapped again.
     tap(&mut rt, "keybar-shift");
     tap(&mut rt, "keybar-shift");
     assert_eq!(
@@ -1847,8 +1717,6 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
         "\x1b[D"
     );
 
-    // Under the kitty keyboard protocol with every key as an escape code: Shift+Return, and the
-    // keyboard's own capital and `:` as Shift+A and Shift+;.
     fake.output(&address, b"\x1b[>11u");
     frames(&mut rt, 3);
     let shifted_return = |rt: &mut Runtime<State>| {
@@ -1864,12 +1732,9 @@ fn the_key_bars_shift_and_end_send_what_the_desktop_does() {
         sent(&mut rt, &|rt| soft_type(rt, Key::Text(":".into()))),
         "\x1b[59;2u"
     );
-    // Event types on: a press says it's one.
     assert_eq!(sent(&mut rt, &shifted("keybar-end")), "\x1b[1;2:1F");
 }
 
-/// On an iPad mini in portrait the bar is the iPhone's: the keys, paste and share in a strip that
-/// scrolls under a swipe, and the keyboard button alone pinned on the right.
 #[test]
 fn on_an_ipad_mini_in_portrait_the_key_bar_scrolls_under_the_pinned_keyboard_button() {
     let mini = (744.0, 1133.0);
@@ -1890,7 +1755,6 @@ fn on_an_ipad_mini_in_portrait_the_key_bar_scrolls_under_the_pinned_keyboard_but
         "the strip stops at the button"
     );
     assert!(rt.find("keybar-hide").is_none());
-    // Paste and share are in the strip that scrolls, after the keys, as on iPhone.
     let path = |k: &str| {
         rt.elements()
             .into_iter()
@@ -1916,9 +1780,6 @@ fn on_an_ipad_mini_in_portrait_the_key_bar_scrolls_under_the_pinned_keyboard_but
     assert!(x("keybar-right") < x("keybar-paste") && x("keybar-paste") < x("keybar-share"));
 }
 
-/// With a hardware keyboard connected the key bar hides, on iPad and iPhone alike, and the
-/// terminal gets its rows; when the last one goes away the bar comes back, the on-screen keyboard
-/// wanted or not as it was.
 #[test]
 fn a_hardware_keyboard_hides_the_key_bar_until_it_goes_away() {
     for (name, size, inset) in [
@@ -1940,8 +1801,6 @@ fn a_hardware_keyboard_hides_the_key_bar_until_it_goes_away() {
             frames(&mut rt, 2);
             assert!(rt.find("keybar").is_none(), "{name}: hidden");
             let without = rt.presented(&key).unwrap().0;
-            // The terminal runs down over where the bar was (the top bar may round it to whole
-            // rows, so its top can move too).
             let bottom = |r: [f32; 4]| r[1] + r[3];
             assert!(
                 (bottom(without) - bottom(with_bar) - herdr_frontend::ios::view::KEYBAR).abs()
@@ -1971,7 +1830,6 @@ fn a_hardware_keyboard_hides_the_key_bar_until_it_goes_away() {
     }
 }
 
-/// Where cell `(col, row)` of `t1`, the focused pane's terminal, is: its middle.
 fn t1_cell(rt: &Runtime<State>, col: u16, row: u16) -> (f32, f32) {
     let grid = rt
         .elements()
@@ -1985,7 +1843,6 @@ fn t1_cell(rt: &Runtime<State>, col: u16, row: u16) -> (f32, f32) {
     )
 }
 
-/// A finger's tap on `t1`'s cell `(col, row)`, `at` seconds in, and what `t1` was typed for it.
 fn tap_at(
     rt: &mut Runtime<State>,
     fake: &herdr_frontend::link::Fake,
@@ -2011,9 +1868,6 @@ fn tap_at(
     String::from_utf8(sent).unwrap()
 }
 
-/// Pi on the Mac (`docs/research/open-links-where-clicked.md`): a tap on its OSC 8 link opens it
-/// on the device, and Pi never hears it, so it can't open it on the Mac. A tap beside it is still
-/// Pi's click, and a hold still selects.
 #[test]
 fn a_tap_on_a_hyperlink_opens_it_on_the_device_whatever_the_program_does_with_the_mouse() {
     let (mut rt, fake, _) = runtime_with_core("tap-hyperlink");
@@ -2034,27 +1888,22 @@ fn a_tap_on_a_hyperlink_opens_it_on_the_device_whatever_the_program_does_with_th
         "a tap on a link leaves the keyboard down"
     );
 
-    // The second tap of a double tap opens it no second time, and Pi hears neither.
     let sent = tap_at(&mut rt, &fake, (6, 0), 0.2);
     assert!(rt.take_url_requests().is_empty());
     assert_eq!(sent, "");
     assert!(!rt.state.ios().unwrap().keyboard);
 
-    // A link to a file is a file on the Mac: Pi hears the tap as before, and the keyboard comes
-    // up, as for any tap.
     let sent = tap_at(&mut rt, &fake, (21, 0), 1.0);
     assert!(rt.take_url_requests().is_empty());
     assert_eq!(sent, "\x1b[<0;22;1M\x1b[<0;22;1m");
     assert!(rt.state.ios().unwrap().keyboard);
     rt.state.ios_keyboard(false);
 
-    // Beside the link, the tap is Pi's click, and the keyboard comes up.
     let sent = tap_at(&mut rt, &fake, (1, 0), 2.0);
     assert!(rt.take_url_requests().is_empty());
     assert_eq!(sent, "\x1b[<0;2;1M\x1b[<0;2;1m");
     assert!(rt.state.ios().unwrap().keyboard);
 
-    // A hold on the link selects, as before.
     let (x, y) = t1_cell(&rt, 6, 0);
     rt.touch(10, TouchPhase::Started, x, y, 3.0);
     hold(&mut rt, 0.9);
@@ -2068,8 +1917,6 @@ fn a_tap_on_a_hyperlink_opens_it_on_the_device_whatever_the_program_does_with_th
     assert!(rt.take_url_requests().is_empty());
 }
 
-/// A URL in the text opens on a tap when the program leaves the mouse; with the mouse tracked,
-/// a tap there is the program's click, as anywhere else.
 #[test]
 fn a_tap_on_a_url_in_the_text_opens_it_when_the_program_leaves_the_mouse() {
     let (mut rt, fake, _) = runtime_with_core("tap-url");
@@ -2084,12 +1931,10 @@ fn a_tap_on_a_url_in_the_text_opens_it_when_the_program_leaves_the_mouse() {
     assert_eq!(sent, "");
     assert!(!rt.state.ios().unwrap().keyboard);
 
-    // A path is a file on the Mac: the tap brings up the keyboard, as before.
     tap_at(&mut rt, &fake, (30, 0), 1.0);
     assert!(rt.take_url_requests().is_empty());
     assert!(rt.state.ios().unwrap().keyboard);
 
-    // So does a link to a file, marked with OSC 8 (`ls --hyperlink`).
     rt.state.ios_keyboard(false);
     fake.output(
         "t1",

@@ -1,16 +1,5 @@
-//! The PR finder (`ctrl-g f`; Eli's `pr-finder` mod, `feature-inventory.md` §12): which agent
-//! watches a PR. A port of `cfg/mods/pr-finder/match.js` and its `rows`; its tests follow
-//! `dot/tests/herdr-app-pr-finder.mjs`.
-//!
-//! The rows are the Agents list's agents that watch at least one PR (their Pi
-//! `dotfiles.pi_pr_watch` label), in the list's order, minus hidden machines (the list already
-//! leaves those out). A typed query keeps the agents with a PR every term matches, best first,
-//! each with the PRs that matched.
-
 use crate::agents::{Card, List, Watch};
 
-/// One watched PR: its label as the Agents list shows it (`#N` in the session's repo, `repo#N`
-/// elsewhere), and its repo and number in full.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pr {
     pub label: String,
@@ -18,16 +7,12 @@ pub struct Pr {
     pub number: String,
 }
 
-/// One PR finder row: an agent and the PRs it watches that matched (all of them with no query).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrRow {
     pub card: Card,
     pub matched: Vec<Pr>,
 }
 
-/// An agent's watched PRs (`watchedPrs`): from the label's `refs` (`owner/repo#N`); a Pi from
-/// before `refs` names its own repo's PRs `#N` only, so `fallback` (its space's repo) stands in.
-/// A sha watch on a merge (`merge of #N`) counts as that PR when no PR is watched.
 pub fn watched(watch: Option<&Watch>, fallback: &str) -> Vec<Pr> {
     let Some(watch) = watch else {
         return Vec::new();
@@ -51,7 +36,6 @@ pub fn watched(watch: Option<&Watch>, fallback: &str) -> Vec<Pr> {
     prs
 }
 
-/// The first `#<digits>` in a sha watch's text.
 fn merge_number(sha: &str) -> Option<String> {
     sha.match_indices('#').find_map(|(at, _)| {
         let digits: String = sha[at + 1..]
@@ -81,16 +65,11 @@ fn split(label: &str, reference: Option<String>, fallback: &str) -> Pr {
     }
 }
 
-/// The repo a space's name stands for, for PRs named `#N` only: the name before any `@`, without
-/// a leading `.`.
 fn space_repo(name: &str) -> &str {
     let name = name.split('@').next().unwrap_or("");
     name.strip_prefix('.').unwrap_or(name)
 }
 
-/// The PR finder's rows for `query`: the agents the Agents list holds that watch a PR, in its
-/// published row order (agents it doesn't show, such as folded workers, after, in layout
-/// order), then ranked by `query` ([`rank`]).
 pub fn rows(list: &List, query: &str) -> Vec<PrRow> {
     let place = |address: &str| {
         list.rows_order
@@ -111,9 +90,6 @@ pub fn rows(list: &List, query: &str) -> Vec<PrRow> {
     rank(query, all)
 }
 
-/// `rankAgents`: terms split on whitespace and `#`, and every term must match one PR. Each row
-/// keeps the PRs that matched, best first; rows rank by their best PR, ties keeping the given
-/// order. An empty query keeps every row and its PRs.
 pub fn rank(query: &str, rows: Vec<(Card, Vec<Pr>)>) -> Vec<PrRow> {
     let query = query.to_lowercase();
     let terms: Vec<&str> = query
@@ -147,10 +123,6 @@ pub fn rank(query: &str, rows: Vec<(Card, Vec<Pr>)>) -> Vec<PrRow> {
     scored.into_iter().map(|(_, _, row)| row).collect()
 }
 
-/// One term against one PR (`scoreTerm`). A number matches the PR's number: exact, then a
-/// prefix, then inside it. A word matches the repo: its name exact, then its start, then
-/// anywhere in `owner/repo` (better at a word start), then its letters in order ("fmr" finds
-/// ffs-mono-repo).
 fn score(term: &str, pr: &Pr) -> Option<u32> {
     let len = |s: &str| s.encode_utf16().count() as u32;
     if term.chars().all(|c| c.is_ascii_digit()) {
@@ -178,7 +150,6 @@ fn score(term: &str, pr: &Pr) -> Option<u32> {
             .is_none_or(|c| !c.is_ascii_lowercase() && !c.is_ascii_digit());
         return Some(400 + if start { 50 } else { 0 });
     }
-    // In-order letters.
     let chars: Vec<char> = repo.chars().collect();
     let mut total = 0;
     let mut last: Option<usize> = None;

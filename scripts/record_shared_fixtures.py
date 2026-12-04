@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Record real herdr-app layout documents for herdr-shared's golden tests
-(crates/herdr-shared/tests/fixtures/documents).
-
-It reads, and only reads, the user's running core: `machine.list`, then `doc.get herdr-app` for
-this machine and for every connected machine that isn't temporary. It never writes a document,
-label or terminal. Run it as `python3 -I scripts/record_shared_fixtures.py`, then review the diff.
-
-Each fixture is one document's `value`, byte for byte in the core's own format (sorted keys, no
-spaces). Space and tab names and space folders are personal, so they are replaced, keeping empty
-ones empty: the script first checks that re-printing the untouched value gives back the core's
-exact bytes, so the replacement changes nothing but those strings. Ids and terminal addresses are
-kept. Fixtures are numbered (`machine-0.json` is this machine) so machine names stay out.
-"""
 
 import json
 import os
@@ -22,7 +9,6 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crates", "
 
 
 def core_format(value):
-    # As serde_json prints a Value: sorted keys, no spaces, non-ASCII as is.
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -80,7 +66,6 @@ def main():
         value = result["value"]
         if value is None:
             continue
-        # The re-printed value must be the core's own bytes, or scrubbing would change more.
         assert '"value":' + core_format(value) in line, f"{on or 'this machine'}: not the core's format"
         documents.append(core_format(scrub(value)))
     conn.close()

@@ -1,24 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Peek (`feature-inventory.md` §15): a live terminal in an overlay over the window, without
-//! moving focus. Herdr app's `terminal.peek` and its shipped `peek` mod (`cfg/mods/peek/main.js`,
-//! `app:src/window.rs` `peek_terminal`, `keep_terminal`).
-//!
-//! - It opens from a sub-agent's row, a jump to an agent with no pane, `agent.focus` and
-//!   `terminal.peek`, and Cmd-click on a live terminal's address in terminal text (the word
-//!   under the pointer, `terminal::links::word`, that [`terminal_address`] finds live).
-//! - While it is open the peeked terminal has the keyboard (Esc too: agents use it), unless a
-//!   popup opens over it. The focused pane stays focused behind it. Closing a tab or pane by key
-//!   closes the peek instead. It closes on its ✕, a click outside it, or when its terminal ends.
-//! - Its bar ([`PeekBar`]) says who it is and how it's doing. "↗ go to" focuses its pane, if it
-//!   has one. "↗ keep" gives it one: a new tab, after the selected one, in the shown space when
-//!   that is on the terminal's machine, else its nearest ancestor's space there, else the first
-//!   space there. Keeping labels the terminal `herdr.space` and `herdr.tab`, sets `keep`, and
-//!   only then puts its tab in the layout.
-
 use std::collections::BTreeSet;
 
 use herdr_proto::methods::{TerminalKeep, TerminalLabel};
@@ -30,7 +9,6 @@ use crate::agents::parent_of;
 use crate::effect::{Effect, Effects, Level, Request, Toast};
 use crate::model::{Model, Pending};
 
-/// A keep under way ([`crate::model::Pending::Keep`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keep {
     pub(crate) address: String,
@@ -38,37 +16,28 @@ pub struct Keep {
     pub(crate) tab: String,
     pub(crate) pane: String,
     pub(crate) name: String,
-    /// The labels are on; `keep` is next.
     pub(crate) labeled: bool,
 }
 
-/// What the bar's "↗" does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Go {
-    /// "↗ go to": focus the terminal's pane.
     Pane(String),
-    /// "↗ keep": give it a pane, in this space.
     Keep(String),
 }
 
-/// What the peek's bar shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PeekBar {
     pub address: String,
     pub status: Option<Displayed>,
-    /// The terminal that started it, by name, else address.
     pub from: Option<String>,
-    /// Hidden when it has no pane and its machine has no space to keep it in.
     pub go: Option<Go>,
 }
 
 impl Model {
-    /// The terminal the peek shows.
     pub fn peeked(&self) -> Option<&str> {
         self.peek.as_deref()
     }
 
-    /// The open peek's bar.
     pub fn peek_bar(&self) -> Option<PeekBar> {
         let address = self.peek.as_deref()?;
         let world = &self.world;
@@ -94,8 +63,6 @@ impl Model {
         })
     }
 
-    /// The space "↗ keep" puts a terminal in: a pane stays on its terminal's machine
-    /// (`cfg/mods/peek/main.js` `keepSpace`).
     fn keep_space(&self, address: &str) -> Option<String> {
         let world = &self.world;
         let machine = machine_of(address);
@@ -129,7 +96,6 @@ impl Model {
         Some(there[0].to_owned())
     }
 
-    /// Opens the peek on a live terminal, in place of an open popup, copy mode or another peek.
     pub(crate) fn open_peek(&mut self, address: &str, fx: &mut Effects) {
         if !self.world.is_live(address) {
             return;
@@ -138,7 +104,6 @@ impl Model {
         self.peek = Some(address.to_owned());
     }
 
-    /// The bar's "↗": go to the terminal's pane, or give it one. Either closes the peek.
     pub(crate) fn keep_peeked(&mut self, fx: &mut Effects) {
         let Some(bar) = self.peek_bar() else {
             return;
@@ -153,8 +118,6 @@ impl Model {
         self.peek = None;
     }
 
-    /// Shows `space` and starts giving `address` a tab in it (`app:src/window.rs`
-    /// `keep_terminal`, `start_terminal_change`).
     fn keep(&mut self, address: &str, space: &str, fx: &mut Effects) {
         let machine = machine_of(address);
         if !self.layout_ready(machine, fx) {
@@ -199,8 +162,6 @@ impl Model {
         );
     }
 
-    /// A keep's call came back: after the labels, `keep`; after that, its tab, focused. A space
-    /// closed meanwhile takes the labels back off, as parking does.
     pub(crate) fn kept(
         &mut self,
         keep: Keep,
@@ -258,8 +219,6 @@ impl Model {
         }
     }
 
-    /// Takes a terminal's place labels off and stops keeping it (`app:src/window.rs`
-    /// `TerminalChange::Park`).
     pub(crate) fn park(&mut self, address: &str, fx: &mut Effects) {
         self.call(
             fx,
@@ -282,9 +241,6 @@ impl Model {
     }
 }
 
-/// The live terminal a word names. A bare address means the machine of `source`, the terminal
-/// showing it; `machine/address` names another. Names aren't addresses (`app:src/links.rs`
-/// `terminal_address`).
 pub fn terminal_address<'a>(
     word: &str,
     source: &str,

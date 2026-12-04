@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# PROTOTYPE tooling (ticket 073): renders each prototype state headless with Google Chrome into
-# docs/images/ios/, at 1x, for docs/research/ios.md. Usage: prototypes/ios/shots.sh [name-filter]
 set -euo pipefail
+(($# <= 1)) || { echo 'usage: prototypes/ios/shots.sh [name-filter]' >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$here/../../docs/images/ios"
 chrome="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
@@ -11,7 +10,6 @@ trap 'rm -rf "$tmp"' EXIT
 
 declare -A size=([iphone-p]=402,874 [iphone-l]=874,402 [ipad-l]=1133,744 [ipad-p]=744,1133 [ipad11-l]=1210,834 [ipad11-p]=834,1210)
 
-# name | variant | device | keyboard | script
 shots=(
   "A-ipad-l|A|ipad-l|soft|"
   "A-ipad-p|A|ipad-p|soft|"
@@ -60,7 +58,6 @@ for row in "${shots[@]}"; do
   IFS='|' read -r name v d kb script <<<"$row"
   if [[ -n "${1:-}" && "$name" != *"$1"* ]]; then continue; fi
   url="file://$here/index.html?fill=1&v=$v&d=$d&kb=$kb&s=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$script")"
-  # Chrome sometimes exits non-zero after writing nothing; try again.
   for _ in 1 2 3; do
     "$chrome" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \
       --window-size="${size[$d]}" --virtual-time-budget=1000 --screenshot="$tmp/$name.png" "$url" >/dev/null 2>&1 || true

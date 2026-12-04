@@ -1,21 +1,3 @@
-//! Ghostty's sprite face: the characters and decorations Ghostty draws itself at the cell's exact
-//! pixels rather than taking from a font (`ghostty:src/font/sprite/Face.zig` and
-//! `sprite/draw/*.zig` at `v1.4.0`).
-//!
-//! Each sprite is drawn once per (code point, cell) on [`canvas::Canvas`], with the cell's size
-//! plus a quarter cell of padding, through a port of the z2d rasterizer Ghostty uses
-//! ([`raster`]). The pixels come out as boxes of one alpha each, which the row's vector layer
-//! fills at whole device pixels in the cell's color. Rune blends them in sRGB-encoded space, as
-//! Ghostty does on macOS (`alpha-blending = native`), so a partly covered pixel gets the same
-//! color in both.
-//!
-//! Ported: Box Drawing (U+2500 to U+257F), Block Elements (U+2580 to U+259F), Braille
-//! (U+2800 to U+28FF), the geometric shapes Ghostty draws (U+25E2 to U+25E5, U+25F8 to U+25FA,
-//! U+25FF), Powerline (U+E0B0 to U+E0BF, U+E0D2, U+E0D4), and the five underline styles,
-//! strikethrough and overline. Ghostty also draws Symbols for Legacy Computing (U+1FB00 to
-//! U+1FBEF and its supplement) and branch drawing (U+F5D0 to U+F60D); those still come from the
-//! font ([`ghostty_draws`] tells them apart).
-
 mod blocks;
 mod box_drawing;
 pub mod canvas;
@@ -32,7 +14,6 @@ use terminal::{Metrics, Underline};
 use self::canvas::Canvas;
 pub use self::canvas::{AlphaBox, Sprite};
 
-/// A filled box in a cell, in device pixels from the cell's top left: `x0..x1` by `y0..y1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PxRect {
     pub x0: u32,
@@ -41,7 +22,6 @@ pub struct PxRect {
     pub y1: u32,
 }
 
-/// A box as a polygon in points, at display scale `s`.
 pub fn rect_pt(b: PxRect, s: f32) -> Vec<[f32; 2]> {
     let (x0, y0, x1, y1) = (
         b.x0 as f32 / s,
@@ -52,8 +32,6 @@ pub fn rect_pt(b: PxRect, s: f32) -> Vec<[f32; 2]> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
-/// A sprite's box as a polygon in points, `dx` device pixels right of the cell's left, at display
-/// scale `s`.
 pub fn alpha_box_pt(b: AlphaBox, dx: i32, s: f32) -> Vec<[f32; 2]> {
     let (x0, y0, x1, y1) = (
         (b.x0 + dx) as f32 / s,
@@ -64,31 +42,26 @@ pub fn alpha_box_pt(b: AlphaBox, dx: i32, s: f32) -> Vec<[f32; 2]> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
-/// What a sprite is drawn for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// A character, in a cell one or two columns wide.
     Char(u32, u8),
     Underline(Underline),
     Strikethrough,
     Overline,
 }
 
-/// Whether this port draws `c` as a sprite.
 pub fn drawn(c: char) -> bool {
     matches!(c as u32,
         0x2500..=0x259F | 0x2800..=0x28FF | 0x25E2..=0x25E5 | 0x25F8..=0x25FA | 0x25FF
         | 0xE0B0..=0xE0BF | 0xE0D2 | 0xE0D4)
 }
 
-/// Whether Ghostty draws `c` as a sprite (`Face.zig`'s ranges), ported here or not.
 pub fn ghostty_draws(c: char) -> bool {
     drawn(c)
         || matches!(c as u32,
             0x1FB00..=0x1FBEF | 0x1CC1B..=0x1CEAF | 0xF5D0..=0xF60D)
 }
 
-/// The cell metrics a sprite depends on.
 type MetricsKey = [u32; 10];
 
 fn metrics_key(m: &Metrics) -> MetricsKey {
@@ -107,16 +80,13 @@ fn metrics_key(m: &Metrics) -> MetricsKey {
 }
 
 thread_local! {
-    /// Sprites drawn so far, for every face and size this thread drew.
     static SPRITES: RefCell<HashMap<(Kind, MetricsKey), Rc<Sprite>>> = RefCell::new(HashMap::new());
 }
 
-/// Character `c`'s sprite in a cell `cols` columns wide, if it's one this port draws.
 pub fn glyph(c: char, cols: u8, m: &Metrics) -> Option<Rc<Sprite>> {
     drawn(c).then(|| get(Kind::Char(c as u32, cols.max(1)), m))
 }
 
-/// The underline, strikethrough or overline sprite for one cell.
 pub fn decoration(kind: Kind, m: &Metrics) -> Rc<Sprite> {
     get(kind, m)
 }
@@ -131,8 +101,6 @@ fn get(kind: Kind, m: &Metrics) -> Rc<Sprite> {
     sprite
 }
 
-/// Draws a sprite (`Face.renderGlyph`): on a canvas as wide as the cell's columns and one cell
-/// tall.
 fn draw(kind: Kind, m: &Metrics) -> Sprite {
     let cols = match kind {
         Kind::Char(_, cols) => u32::from(cols),
@@ -160,7 +128,6 @@ fn draw(kind: Kind, m: &Metrics) -> Sprite {
 pub(crate) mod tests {
     use super::*;
 
-    /// JetBrains Mono's metrics at 14 pt and 2x, with the cell and line thickness set.
     pub(crate) fn metrics(width: u32, height: u32, box_thickness: u32) -> Metrics {
         let mut m = Metrics::calc(&terminal::FaceMetrics {
             px_per_em: 28.0,
@@ -207,8 +174,6 @@ pub(crate) mod tests {
 
     #[test]
     fn an_arc_meets_the_lines_beside_it() {
-        // ╭ ends where ─ and │ run: its stem in │'s columns at the bottom, its arm in ─'s rows at
-        // the right.
         let m = metrics(17, 37, 2);
         let arc = glyph('╭', 1, &m).unwrap();
         assert!(arc.covers(7, 36) && arc.covers(8, 36) && !arc.covers(6, 36) && !arc.covers(9, 36));

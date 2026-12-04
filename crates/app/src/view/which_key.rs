@@ -1,24 +1,3 @@
-//! The which-key popup (`docs/keys.md` "Which key"): the keys that can come next, as Eli's
-//! Neovim's which-key shows them (`preset = 'helix'`), drawn natively in the window's top right
-//! corner over everything else. It never takes the keyboard or moves anything, and appears and
-//! goes in one frame. The model says what it lists ([`model::Model::which_key`]); on iOS the key
-//! bar's armed modifiers show it at once too ([`model::Model::which_key_armed`]).
-//!
-//! ```text
-//! ctrl-g
-//! 1–9 ➜      Go to tab
-//! t   ➜  +   New tab
-//! ...
-//! s   ➜      +3 keymaps
-//!          esc close · backspace back
-//! ```
-//!
-//! One column in the popup frame ([`crate::view::overlay`]'s look): the keys so far as its
-//! title, then a row per key: the key in Eli's syntax, `➜`, the action's icon where the window
-//! already draws one for it ([`crate::view::icons::action_icon`]), and its title, or a group
-//! (`+N keymaps`). A prefix's popup says how to leave it; a held modifier's goes when it's let go.
-//! Taller than the window, its rows scroll.
-
 use model::which_key::{What, WhichKey};
 use rune::{Color, Cx, El, col, el, row, text};
 
@@ -26,19 +5,12 @@ use crate::State;
 use crate::view::icons::action_icon;
 use crate::view::{jump, wheel};
 
-/// The box's key.
 pub const KEY: &str = "which-key";
-/// Its rows' scroll viewport.
 pub const ROWS: &str = "which-key-rows";
-/// Its width.
 pub const WIDTH: f32 = 320.0;
-/// A row's height.
 pub const ROW: f32 = 22.0;
-/// About how wide a key's character draws, for the keys' column: as wide as the longest key.
 const KEY_CHAR: f32 = 7.5;
 
-/// What the popup lists now, if it shows. The key bar's armed modifiers count only while the bar
-/// shows: a hardware keyboard hides it and its keys never pass through it.
 pub fn shown(s: &State) -> Option<WhichKey> {
     let terminal = s.keyboard_surface().is_some();
     let bar = crate::ios::view::bar_shown(s);
@@ -51,7 +23,6 @@ pub fn shown(s: &State) -> Option<WhichKey> {
     }
 }
 
-/// The popup in the top right corner, `None` when it doesn't show.
 pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     let which = shown(s)?;
     let c = &s.chrome;

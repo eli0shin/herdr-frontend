@@ -1,13 +1,3 @@
-//! The PR finder (`ctrl-g f`; Eli's `pr-finder` mod, `feature-inventory.md` §12): which agent
-//! watches a PR. 620 wide, at most 0.6 of the window, 40 from the top, "Find a PR" with a "PR
-//! number or repo…" field. About nine rows show at once; the rest scroll.
-//!
-//! Each row reads like an Agents row (`view::sidebar`) without its status mark, jump label and
-//! time: the program icon and title; the space in its color, the ticket and "N workers" for an
-//! orchestrator, up to three matched PR chips and "+N", the machine. A live agent keeps its
-//! status-colored edge. Rows and matching are [`model::prs`]; Enter or a click focuses the agent
-//! ([`model::Action::FocusAgent`]).
-
 use model::mode::ListPopup;
 use model::prs::{self, PrRow};
 use rune::{Color, Cx, El, col, el, row, text};
@@ -26,12 +16,9 @@ pub const PLACE: Place = Place::Top {
     height: 0.6,
 };
 
-/// The list's height: about nine two-line cards; more scroll.
 pub const LIST_H: f32 = 9.0 * 51.0;
 
-/// The list's scroll viewport.
 pub const ROWS: &str = "pr-rows";
-/// PR chips a row shows before "+N".
 const CHIPS: usize = 3;
 
 pub fn rows(s: &State, list: &ListPopup) -> Vec<PrRow> {
@@ -73,7 +60,6 @@ pub fn view(s: &State, list: &ListPopup, cx: &Cx<State>) -> El {
         .children(empty)
 }
 
-/// One agent's two lines; `on`: the cursor's row.
 fn card(s: &State, r: &PrRow, on: bool, cx: &Cx<State>) -> El {
     let c = &s.chrome;
     let card = &r.card;

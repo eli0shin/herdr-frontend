@@ -1,7 +1,3 @@
-//! The app shell on a fake core, through Rune's real runtime with no window: the window's
-//! regions, the shown tab's live panes, the viewer policy (`herdr-core-protocol.md` §4), plain
-//! typing, and that the layout document is only read.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::{self, demo_core};
 use herdr_frontend::link::{Fake, Out};
@@ -9,7 +5,6 @@ use herdr_frontend::state::{Attach, REASSERT_AFTER};
 use herdr_frontend::{SIZE, State, app};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
-/// A runtime on the demo core, settled and laid out.
 fn runtime() -> (Runtime<State>, Fake) {
     runtime_on(demo_core())
 }
@@ -41,7 +36,6 @@ fn has(rt: &Runtime<State>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
-/// A terminal's screen as the app last drew it.
 fn screen(rt: &Runtime<State>, address: &str) -> terminal::Snapshot {
     rt.state.viewers[address]
         .pane
@@ -51,7 +45,6 @@ fn screen(rt: &Runtime<State>, address: &str) -> terminal::Snapshot {
         .clone()
 }
 
-/// The pane `pane`'s rect in the tab area, and the grid it holds.
 fn grid_of(rt: &Runtime<State>, pane: &str) -> (u16, u16) {
     let (_, rect, _) = rt
         .state
@@ -83,7 +76,6 @@ fn the_window_has_a_sidebar_a_tab_strip_and_the_shown_tabs_panes() {
     let root = element(&rt, "root");
     assert_eq!(root.rect, [0.0, 0.0, SIZE.0, SIZE.1]);
 
-    // The 38 pt rows that drag the window, and no status row: the panes reach the bottom.
     let brand = element(&rt, "brand");
     assert_eq!(brand.rect, [0.0, 0.0, 366.0, 38.0]);
     let tabs = element(&rt, "tabs");
@@ -91,14 +83,12 @@ fn the_window_has_a_sidebar_a_tab_strip_and_the_shown_tabs_panes() {
     let main = element(&rt, "main");
     assert_eq!(main.rect, [366.0, 38.0, SIZE.0 - 366.0, SIZE.1 - 38.0]);
 
-    // Both tabs in the strip; only the selected one's panes are drawn.
     assert!(has(&rt, "tab-tb-work") && has(&rt, "tab-tb-logs"));
     for pane in ["pane-pn-1", "pane-pn-2", "pane-pn-3"] {
         assert!(has(&rt, pane), "{pane}");
     }
     assert!(!has(&rt, "pane-pn-4"), "the hidden tab's pane isn't drawn");
 
-    // pn-1 | (pn-2 / pn-3), bare, with a 1 pt gap between them.
     let (a, b, c) = (
         element(&rt, "pane-pn-1").rect,
         element(&rt, "pane-pn-2").rect,
@@ -120,7 +110,6 @@ fn panes_draw_their_terminals_live() {
             .line(0)
             .contains("line 1 of the pager fixture")
     );
-    // t2 and t3 took their panes' smaller grids: their screens' last lines are on screen.
     assert!(screen(&rt, "t2").text().contains("Underlines:"));
     assert!(screen(&rt, "t3").text().contains("Shapes:"));
     let grid = rt
@@ -146,7 +135,6 @@ fn every_pane_attaches_resumed_and_hidden_tabs_wait() {
         assert!(!attach.observe);
         assert_eq!(attach.history, 2000);
         assert_eq!((attach.cols, attach.rows), (fixtures::COLS, fixtures::ROWS));
-        // JetBrains Mono 14 pt at 2x: 17 × 37 px at macOS's 72 DPI, 22 × 49 at 96.
         let cell = if cfg!(target_os = "macos") {
             [17, 37]
         } else {
@@ -192,7 +180,6 @@ fn every_shown_pane_takes_its_size_with_facts_before_resize_and_the_focused_one_
     );
     assert_eq!(rt.state.in_use(), Some("t1"));
 
-    // The core gave each its pane's grid, and the local terminals follow the core.
     for (pane, address) in [("pn-1", "t1"), ("pn-2", "t2"), ("pn-3", "t3")] {
         let s = screen(&rt, address);
         assert_eq!((s.cols, s.rows), grid_of(&rt, pane), "{address}");
@@ -221,7 +208,6 @@ fn every_shown_pane_whose_grid_changes_sends_resize_and_hidden_ones_dont() {
         .iter()
         .map(|a| resizes(&fake, a).len())
         .collect();
-    // Hiding the sidebar widens every pane.
     rt.key(KeyEvent {
         key: Key::Text("b".into()),
         mods: Mods {
@@ -242,7 +228,6 @@ fn every_shown_pane_whose_grid_changes_sends_resize_and_hidden_ones_dont() {
         assert_eq!((s.cols, s.rows), (cols, rows), "{address} redrawn at once");
     }
 
-    // In another tab, the panes left behind take nothing when the window changes.
     rt.state.step(0.0, model::Action::ShowTab("tb-logs".into()));
     frames(&mut rt, 3);
     let left: Vec<usize> = ["t1", "t2", "t3"]
@@ -280,8 +265,6 @@ fn split_panes_are_whole_cells_and_each_grid_sits_at_its_bottom_left() {
             .unwrap_or_else(|| panic!("{pane}'s grid"))
             .rect
     };
-    // pn-1 | (pn-2 / pn-3): pn-1 is whole columns, so its grid fills it to the divider; pn-3,
-    // at the bottom of the column, is whole rows. pn-2, at the top, takes the leftover.
     let (a, b, c) = (rect("pane-pn-1"), rect("pane-pn-2"), rect("pane-pn-3"));
     assert!(whole(a[2], cell_w), "{a:?}");
     assert!(whole(c[3], cell_h), "{c:?}");
@@ -297,7 +280,6 @@ fn split_panes_are_whole_cells_and_each_grid_sits_at_its_bottom_left() {
         (grid("pane-pn-1")[2] - a[2]).abs() < 1e-3,
         "no gap at the divider"
     );
-    // Only the gaps are the border color; the rest of the tab area is the terminal's background.
     let gaps: Vec<[f32; 4]> = rt
         .elements()
         .into_iter()
@@ -325,14 +307,12 @@ fn a_click_takes_the_size_back_from_another_viewer() {
     let (mut rt, fake) = runtime();
     let (cols, rows) = grid_of(&rt, "pn-1");
     assert_eq!(resizes(&fake, "t1"), [Out::Resize { cols, rows }]);
-    // Herdr app took it (attached, refit or reattached); the window doesn't fight it.
     fake.resize_elsewhere("t1", 50, 10);
     frames(&mut rt, 3);
     assert_eq!(resizes(&fake, "t1").len(), 1, "taken back without use");
     let s = screen(&rt, "t1");
     assert_eq!((s.cols, s.rows), (50, 10));
 
-    // A click in it is use: it takes the size back.
     let (x, y) = rt.find("pane-pn-1").expect("pane 1");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -345,28 +325,22 @@ fn a_click_takes_the_size_back_from_another_viewer() {
     let s = screen(&rt, "t1");
     assert_eq!((s.cols, s.rows), (cols, rows));
 
-    // While it holds the size, a click sends none.
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     frames(&mut rt, 2);
     assert_eq!(resizes(&fake, "t1").len(), 2);
 }
 
-/// Herdr app takes the size back the moment the pane in use takes it: the core's two `size`
-/// events, the window's own and then Herdr app's, reach the window together. The terminal ends at
-/// the core's grid, Herdr app's, not at the one the window took (ticket 047).
 #[test]
 fn a_size_taken_back_at_once_is_followed() {
     let (mut rt, fake) = runtime();
     let (cols, rows) = grid_of(&rt, "pn-1");
     fake.resize_elsewhere("t1", 50, 10);
     frames(&mut rt, 3);
-    // From here, the core's news waits, as on a slow link.
     fake.core().quiet = true;
     let (x, y) = rt.find("pane-pn-1").expect("pane 1");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    // The click's RESIZE goes out, and the terminal is at that grid at once.
     frames(&mut rt, 2);
     assert_eq!(
         resizes(&fake, "t1").last(),
@@ -374,7 +348,6 @@ fn a_size_taken_back_at_once_is_followed() {
     );
     let s = screen(&rt, "t1");
     assert_eq!((s.cols, s.rows), (cols, rows));
-    // Herdr app takes it back before the window hears of either.
     fake.resize_elsewhere("t1", 50, 10);
     fake.core().quiet = false;
     frames(&mut rt, 3);
@@ -387,7 +360,6 @@ fn a_size_taken_back_at_once_is_followed() {
 fn every_pane_answers_queries_as_automatic_input() {
     let (mut rt, fake) = runtime();
     let before = fake.sent_to("t1").len();
-    // Device status: the engine answers `CSI 0 n`.
     fake.output("t1", b"\x1b[5n");
     fake.output("t2", b"\x1b[5n");
     frames(&mut rt, 3);
@@ -405,7 +377,6 @@ fn without_automatic_input_only_panes_shown_in_front_answer_queries() {
     fake.output("t1", b"\x1b[5n");
     fake.output("t2", b"\x1b[5n");
     frames(&mut rt, 3);
-    // Each shown pane holds the grid it told the core: its DATA takes nothing from anyone.
     for (address, before) in ["t1", "t2"].into_iter().zip(before) {
         assert_eq!(
             fake.sent_to(address)[before..],
@@ -413,7 +384,6 @@ fn without_automatic_input_only_panes_shown_in_front_answer_queries() {
             "{address}"
         );
     }
-    // In a window in the background, as DATA, a reply would take the size.
     rt.window_focus(false);
     frames(&mut rt, 2);
     let before: Vec<usize> = ["t1", "t2"].iter().map(|a| fake.sent_to(a).len()).collect();
@@ -430,7 +400,6 @@ fn without_automatic_input_the_pane_in_use_stops_answering_once_another_viewer_m
     let fake = demo_core();
     fake.core().no_automatic_input = true;
     let (mut rt, fake) = runtime_on(fake);
-    // The program asks for in-band size reports: one comes at once, as DATA.
     fake.output("t1", b"\x1b[?2048h");
     frames(&mut rt, 3);
     let before = fake.sent_to("t1").len();
@@ -442,8 +411,6 @@ fn without_automatic_input_the_pane_in_use_stops_answering_once_another_viewer_m
             .collect()
     };
 
-    // Herdr app takes the size. The resize brings a mode-2048 report, and a query follows:
-    // as DATA, either would take the size back with no real use.
     fake.resize_elsewhere("t1", 50, 10);
     frames(&mut rt, 3);
     fake.output("t1", b"\x1b[5n");
@@ -451,7 +418,6 @@ fn without_automatic_input_the_pane_in_use_stops_answering_once_another_viewer_m
     assert_eq!(data(&fake, before), [], "a reply took the size back");
     assert_eq!(resizes(&fake, "t1").len(), 1);
 
-    // Typing takes it back; replies go again.
     type_text(&mut rt, "x");
     let typed = fake.sent_to("t1").len();
     fake.output("t1", b"\x1b[5n");
@@ -473,17 +439,12 @@ fn turning_size_reports_on_in_the_pane_in_use_re_asserts_the_size_after_the_othe
     };
     let since = |fake: &Fake, address: &str, from: usize| fake.sent_to(address)[from..].to_vec();
 
-    // The program in the pane in use turns the mode on: the terminal answers at once, as every
-    // viewer's does.
     let before = fake.sent_to("t1").len();
     fake.output("t1", b"\x1b[?2048h");
     frames(&mut rt, 2);
     let ours = report(&fake, "t1");
     assert_eq!(since(&fake, "t1", before), [Out::Automatic(ours.clone())]);
 
-    // Once the other viewers have answered, it re-asserts: RESIZE, so the core takes this
-    // window's grid, then this window's report again. Then again, for a slow viewer.
-    // The test's frames are 1/60 s apart.
     let reassert = [Out::Resize { cols, rows }, Out::Automatic(ours.clone())];
     let mut at = 2;
     for after in REASSERT_AFTER {
@@ -499,7 +460,6 @@ fn turning_size_reports_on_in_the_pane_in_use_re_asserts_the_size_after_the_othe
     frames(&mut rt, 120);
     assert_eq!(since(&fake, "t1", before), [], "that's all");
 
-    // In a pane that isn't in use, the answers stand.
     let before = fake.sent_to("t2").len();
     fake.output("t2", b"\x1b[?2048h");
     frames(&mut rt, 2);
@@ -507,7 +467,6 @@ fn turning_size_reports_on_in_the_pane_in_use_re_asserts_the_size_after_the_othe
     frames(&mut rt, 120);
     assert_eq!(since(&fake, "t2", before), [Out::Automatic(theirs)]);
 
-    // Nor does the pane in use take the size back from another viewer that took it.
     fake.resize_elsewhere("t1", 50, 10);
     frames(&mut rt, 2);
     fake.output("t1", b"\x1b[?2048h");
@@ -523,8 +482,6 @@ fn a_late_size_event_for_an_older_resize_doesnt_silence_the_pane_in_use() {
     fake.core().no_automatic_input = true;
     let (mut rt, fake) = runtime_on(fake);
     let (cols, rows) = grid_of(&rt, "pn-1");
-    // A divider drag over a slow link: the event for an older RESIZE lands after the last one
-    // went out, then the event for the last one.
     fake.resize_elsewhere("t1", cols - 3, rows);
     frames(&mut rt, 2);
     fake.resize_elsewhere("t1", cols, rows);
@@ -548,8 +505,6 @@ fn clicking_a_pane_moves_focus_to_it() {
     assert_eq!(rt.state.model.focused_pane().as_deref(), Some("pn-2"));
     assert_eq!(rt.state.in_use(), Some("t2"));
     assert_eq!(fake.sent_to("t1").last(), Some(&Out::Focus(false)));
-    // It held its size already. Focusing it re-asserts the size, RESIZE again at the same grid,
-    // then FOCUS(1).
     let (cols, rows) = grid_of(&rt, "pn-2");
     assert_eq!(
         fake.sent_to("t2"),
@@ -587,8 +542,6 @@ fn typing_goes_to_the_focused_pane_as_data() {
             .any(|o| matches!(o, Out::Input(_)))
     );
 
-    // Ctrl+C reaches the program in the form it asked for: Neovim's modifyOtherKeys makes it
-    // `CSI 27;5;99~`, as Ghostty sends it; a plain shell gets its control character.
     let ctrl_c = KeyEvent {
         key: Key::Text("c".into()),
         mods: Mods {
@@ -619,7 +572,6 @@ fn cmd(key: &str) -> KeyEvent {
     }
 }
 
-/// The last `terminal.run` the app made.
 fn last_run(fake: &Fake) -> herdr_proto::methods::TerminalRun {
     fake.core()
         .calls
@@ -635,8 +587,6 @@ fn last_run(fake: &Fake) -> herdr_proto::methods::TerminalRun {
 #[test]
 fn a_terminal_the_app_makes_starts_at_its_panes_grid_and_display() {
     let (mut rt, fake) = runtime();
-    // A split of the focused pane, and a new tab: each new pane's grid, as its RESIZE will
-    // tell it, and the window's FACTS.
     for key in ["d", "t"] {
         rt.key(cmd(key));
         frames(&mut rt, 3);
@@ -668,7 +618,6 @@ fn a_window_in_the_background_gives_up_focus_and_takes_no_size() {
     let before = fake.sent_to("t1").len();
     let before_t2 = fake.sent_to("t2").len();
 
-    // Nothing takes the size in the background, not even a grid change.
     rt.key(KeyEvent {
         key: Key::Text("b".into()),
         mods: Mods {
@@ -680,7 +629,6 @@ fn a_window_in_the_background_gives_up_focus_and_takes_no_size() {
     assert_eq!(fake.sent_to("t1").len(), before);
     assert_eq!(fake.sent_to("t2").len(), before_t2);
 
-    // Back in front: every shown pane takes the size again, and the focused one focus.
     rt.window_focus(true);
     frames(&mut rt, 2);
     let (cols, rows) = grid_of(&rt, "pn-1");
@@ -708,7 +656,6 @@ fn after_a_dropped_connection_every_pane_reattaches_resumed() {
     assert_eq!(again, ["t1", "t2", "t3"]);
     assert!(core.attaches.iter().all(|a| a.resumed));
     drop(core);
-    // The shown panes take the size again on the new stream.
     for address in ["t1", "t2", "t3"] {
         assert_eq!(resizes(&fake, address).len(), 2, "{address}");
     }
@@ -766,8 +713,6 @@ fn a_failed_layout_read_is_tried_again_when_the_model_asks() {
     frames(&mut rt, 2);
     assert!(rt.state.model.shown_tab().is_none(), "nothing read yet");
 
-    // The machine comes back; nothing else happens on the core. The model's retry (2 s)
-    // reads the layout again on its own.
     fake.core().docs_down = false;
     for _ in 0..8 {
         rt.invalidate();

@@ -1,19 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! Themes in herdr-app's file format (`app:src/settings.rs`): a terminal palette (`background`,
-//! `foreground`, `selection`, `cursor`, 16 `ansi` colors) and `colors` overriding the panel
-//! colors herdr-app derives from it. Eli's arctic (`assets/themes/arctic.json`, a copy of
-//! `~/.dotfiles/home/.config/herdr-app/themes/arctic.json`) is built in; any other name is a
-//! file in the home's `themes/`.
-//!
-//! [`Theme::resolve`] is herdr-app's `resolve`: every color by name, derived where the file is
-//! silent, then the theme's and the settings' overrides. The window takes three views of it: the
-//! terminals' colors ([`Theme::terminal`], [`Theme::look`]), the panels' ([`Chrome`]) and Rune's
-//! tokens ([`Theme::tokens`]) for what Rune draws on its own.
-
 use std::collections::BTreeMap;
 
 use rune::Color;
@@ -22,11 +6,9 @@ use terminal::Rgb;
 
 use crate::view::terminal::look::Look;
 
-/// The built-in theme's name and file.
 pub const ARCTIC: &str = "arctic";
 pub const ARCTIC_JSON: &str = include_str!("../../../../assets/themes/arctic.json");
 
-/// `themes/<name>.json`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
@@ -39,7 +21,6 @@ struct File {
     colors: BTreeMap<String, String>,
 }
 
-/// One color, `#rrggbb` or `#rrggbbaa` in sRGB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgba {
     pub r: u8,
@@ -83,7 +64,6 @@ impl Rgba {
         Rgb::new(self.r, self.g, self.b)
     }
 
-    /// As Rune paints it: linear light, straight alpha.
     pub fn color(self) -> Color {
         let channel = |v: u8| rune::color::srgb_decode(f32::from(v) / 255.0);
         Color {
@@ -103,7 +83,6 @@ impl Rgba {
     }
 }
 
-/// The terminal palette a theme file gives.
 #[derive(Clone, Debug, PartialEq)]
 struct Palette {
     background: u32,
@@ -113,30 +92,23 @@ struct Palette {
     ansi: [u32; 16],
 }
 
-/// A theme with every color resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub name: String,
     colors: BTreeMap<String, Rgba>,
 }
 
-/// The panels' colors (herdr-app's theme names, `cfg/herdr.d.ts` `theme()`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chrome {
-    /// The window behind everything.
     pub canvas: Color,
-    /// Sidebars and bars.
     pub chrome: Color,
     pub surface: Color,
     pub popover: Color,
-    /// A selected tab.
     pub raised: Color,
     pub hover: Color,
     pub selected: Color,
-    /// The line between split panes.
     pub border: Color,
     pub input: Color,
-    /// The panels' text.
     pub foreground: Color,
     pub muted: Color,
     pub dim: Color,
@@ -150,12 +122,10 @@ pub struct Chrome {
 }
 
 impl Theme {
-    /// The built-in arctic, with no overrides.
     pub fn arctic() -> Theme {
         Theme::from_file(ARCTIC, ARCTIC_JSON).expect("arctic.json parses")
     }
 
-    /// A theme file's text, resolved. The settings' `colors` go over it with [`Theme::apply`].
     pub fn from_file(name: &str, text: &str) -> Result<Theme, String> {
         let f: File = serde_json::from_str(text).map_err(|e| format!("themes/{name}.json: {e}"))?;
         let rgb = |key: &str, v: &str| {
@@ -188,8 +158,6 @@ impl Theme {
         })
     }
 
-    /// The settings' `colors` over the theme's. A value that isn't a color is skipped and
-    /// reported; the others apply.
     pub fn apply(&mut self, overrides: &BTreeMap<String, String>) -> Vec<String> {
         let mut problems = Vec::new();
         for (k, v) in overrides {
@@ -205,18 +173,14 @@ impl Theme {
         problems
     }
 
-    /// A color by name (`chrome`, `ansi4`, `terminal_foreground`, …).
     pub fn get(&self, name: &str) -> Option<Rgba> {
         self.colors.get(name).copied()
     }
 
-    /// A color by name, magenta when the theme has none, so a mistake shows (as herdr-app does).
     fn paint(&self, name: &str) -> Color {
         self.get(name).unwrap_or(Rgba::opaque(0xff00ff)).color()
     }
 
-    /// The colors terminals start with: the theme's background, foreground, cursor and 16 ANSI
-    /// colors.
     pub fn terminal(&self) -> terminal::Theme {
         let rgb = |name: &str| self.get(name).map(Rgba::rgb);
         terminal::Theme {
@@ -229,7 +193,6 @@ impl Theme {
         }
     }
 
-    /// What a terminal view adds: the selection, and the cursor unless the program set one.
     pub fn look(&self, minimum_contrast: f32) -> Look {
         Look {
             selection_background: self.get("selection").map(Rgba::rgb),
@@ -264,8 +227,6 @@ impl Theme {
         }
     }
 
-    /// Rune's semantic tokens in the theme's colors, for what Rune draws with them (the hello
-    /// window, focus rings, Rune's own controls). Shadows keep Rune's.
     pub fn tokens(&self, dark: bool) -> rune::tok::Theme {
         let c = self.chrome();
         rune::tok::Theme {
@@ -286,13 +247,11 @@ impl Theme {
     }
 }
 
-/// Whether a color is light, by its luminance (herdr-app's `is_light`).
 fn is_light(c: u32) -> bool {
     let ch = |s: u32| ((c >> s) & 255) as f32 / 255.0;
     0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0) > 0.5
 }
 
-/// `a` mixed toward `b` by `t`, per sRGB channel (herdr-app's `mix`).
 fn mix(a: u32, b: u32, t: f32) -> u32 {
     [16, 8, 0].iter().fold(0, |acc, s| {
         let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
@@ -300,14 +259,10 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
     })
 }
 
-/// herdr-app's `resolve`: the panels' colors around a palette, before overrides. `chrome` and
-/// `canvas` step away from the terminal's background, darker on a dark theme, toward warm grey
-/// on a light one.
 fn resolve(p: &Palette) -> BTreeMap<String, Rgba> {
     let bg = p.background;
     let light = is_light(bg);
     let fg = if light { 0x1b1b1e } else { 0xeeeeef };
-    // Theme files take the status colors from ansi (yellow, red, blue).
     let [working, blocked, done] = [p.ansi[3], p.ansi[1], p.ansi[4]];
     let o = Rgba::opaque;
     let (popover, raised, hover, selected, border, input, canvas, chrome) = if light {
@@ -385,7 +340,6 @@ mod tests {
     #[test]
     fn arctic_is_elis_theme() {
         let t = Theme::arctic();
-        // The terminal: Ghostty's and Neovim's colors.
         let term = t.terminal();
         assert_eq!(term.background, Some(Rgb::new(0x1e, 0x1e, 0x1e)));
         assert_eq!(term.foreground, Some(Rgb::new(0xd4, 0xd4, 0xd4)));
@@ -395,7 +349,6 @@ mod tests {
         assert_eq!(term.palette[15], (15, Rgb::new(0xff, 0xff, 0xff)));
         let look = t.look(1.0);
         assert_eq!(look.selection_background, Some(Rgb::new(0x04, 0x39, 0x5e)));
-        // The panels: arctic's overrides (`feature-inventory.md` §2).
         for (name, want) in [
             ("canvas", "#1e1e1e"),
             ("chrome", "#1e1e1e"),
@@ -415,7 +368,6 @@ mod tests {
         ] {
             assert_eq!(hex(&t, name), want, "{name}");
         }
-        // What arctic leaves to herdr-app's derivation.
         assert_eq!(hex(&t, "foreground"), "#eeeeef");
         assert_eq!(hex(&t, "accent_foreground"), "#1e1e1e");
     }
@@ -450,7 +402,6 @@ mod tests {
         assert!(t.apply(&overrides).is_empty());
         assert_eq!(hex(&t, "accent"), "#ff8800");
         assert_eq!(t.terminal().background, Some(Rgb::new(0, 0, 0)));
-        // A bad one is skipped and said; the good ones still apply.
         let mixed: BTreeMap<String, String> = [
             ("accent".to_owned(), "orange".to_owned()),
             ("chrome".to_owned(), "#202020".to_owned()),

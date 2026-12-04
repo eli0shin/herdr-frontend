@@ -1,26 +1,3 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! What a Cmd-click on a link in a terminal opens: Eli's `nvim-links` (`cfg/mods/nvim-links/`,
-//! `feature-inventory.md` §17) over Herdr app's own link handling (`app:src/links.rs`).
-//!
-//! - A URL (anything with a scheme) goes to the system's opener, except a `file:` URI: Herdr
-//!   hands those to link handlers as file links, and Pi marks every path it prints with one
-//!   (OSC 8). It names the path on the pane's machine (no host, or `localhost`) and carries no
-//!   place.
-//! - A path is looked up on the clicked pane's machine with [`FIND`]: `~/`, a leading `$NAME`
-//!   (read with `printenv`, never evaluated), `$PWD`, absolute, or relative to the pane's live
-//!   folder; first as written, then without a sentence's period and a `:42` or `:42:7` place.
-//! - A file Neovim edits ([`is_neovim_file`]) opens in Neovim in a split to the right of the
-//!   clicked pane, on its machine, at the place it names. Anything else here (folders, images,
-//!   PDFs) goes to the system's opener; there is no opener on another machine. A path found
-//!   nowhere opens nothing.
-
-/// The files Neovim edits: ones without an extension (Makefile, Dockerfile, `.gitignore`), and
-/// the document types Eli's `install-neovim-app` gives the Neovim app
-/// (`cfg/mods/nvim-links/open.js` `NEOVIM_EXTENSIONS`).
 pub const NEOVIM_EXTENSIONS: &[&str] = &[
     "txt", "text", "md", "markdown", "json", "jsonc", "yaml", "yml", "toml", "xml", "csv", "log",
     "conf", "config", "ini", "env", "c", "h", "cc", "cpp", "hpp", "m", "mm", "swift", "go", "rs",
@@ -28,20 +5,16 @@ pub const NEOVIM_EXTENSIONS: &[&str] = &[
     "sh", "bash", "zsh", "fish", "lua", "vim", "sql", "html", "htm", "css", "scss", "sass", "less",
 ];
 
-/// How long the lookup may take on its machine, in seconds (`nvim-links`' 10 s).
 pub const LOOKUP_TIMEOUT: f64 = 10.0;
 
-/// A place in a file: `:42` or `:42:7`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub line: u32,
     pub col: Option<u32>,
 }
 
-/// Whether Neovim is the editor for the file at `path`: no extension, or one on the list.
 pub fn is_neovim_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    // A leading dot starts a name (.gitignore), not an extension.
     let name = name.trim_start_matches('.');
     match name.rfind('.') {
         None => true,
@@ -49,7 +22,6 @@ pub fn is_neovim_file(path: &str) -> bool {
     }
 }
 
-/// `raw` without a sentence's period and a `:42` or `:42:7` place, and that place.
 pub fn split_place(raw: &str) -> (&str, Option<Place>) {
     let text = raw.strip_suffix('.').unwrap_or(raw);
     let number = |s: &str| {
@@ -70,8 +42,6 @@ pub fn split_place(raw: &str) -> (&str, Option<Place>) {
     (text, None)
 }
 
-/// The Neovim command opening `path` at `place`: `nvim +42 -- path`, or with a column
-/// `nvim "+call cursor(42, 7)" -- path`.
 pub fn neovim(path: &str, place: Option<Place>) -> Vec<String> {
     let mut argv = vec!["nvim".to_owned()];
     match place {
@@ -86,8 +56,6 @@ pub fn neovim(path: &str, place: Option<Place>) -> Vec<String> {
     argv
 }
 
-/// Whether `link` starts with a URL scheme (`https:`, `mailto:`, `file:`), as Herdr app tells
-/// URLs from paths.
 pub fn has_scheme(link: &str) -> bool {
     link.split_once(':').is_some_and(|(s, _)| {
         s.len() > 1
@@ -97,15 +65,10 @@ pub fn has_scheme(link: &str) -> bool {
     })
 }
 
-/// Whether `link` is a URL the device that clicked it opens: one with a scheme, other than a
-/// `file:` URI, which names a file on the terminal's machine as a path does.
 pub fn is_url(link: &str) -> bool {
     has_scheme(link) && !is_file_uri(link)
 }
 
-/// Whether the device's opener opens `link`: an `http:`, `https:` or `mailto:` URL, the
-/// schemes Rune's `Tx::open_url` takes (it refuses others with a toast). Only these are taken
-/// from the program on a plain click or a tap; any other link stays the program's.
 pub fn device_opens(link: &str) -> bool {
     link.split_once(':').is_some_and(|(scheme, _)| {
         ["http", "https", "mailto"]
@@ -114,14 +77,11 @@ pub fn device_opens(link: &str) -> bool {
     })
 }
 
-/// Whether `link` is a `file:` URI (Pi's OSC 8 links to files).
 fn is_file_uri(link: &str) -> bool {
     link.get(..5)
         .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
 }
 
-/// The path a `file:` URI names on its own machine (no host, or `localhost`), as Herdr reads
-/// it; `None` for another host or a URI that isn't a path.
 pub fn file_uri_path(raw: &str) -> Option<String> {
     let rest = raw.get(..5).filter(|s| s.eq_ignore_ascii_case("file:"))?;
     let mut rest = &raw[rest.len()..];
@@ -156,12 +116,6 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// The lookup, a POSIX `sh` script run on the clicked pane's machine as
-/// `sh -c FIND sh <cwd> <spelling>...`. It resolves each spelling as Herdr does and prints the
-/// first that exists, `<index>\t<f|d|o>\t<path>` (a regular file, a folder or something else),
-/// exiting 1 when none does. It never evaluates the clicked text: a leading `$NAME` is read with
-/// `printenv` (`nvim-links`' `FIND`, which looks only for regular files; folders here go to the
-/// opener).
 pub const FIND: &str = r#"cwd=$1; shift; i=0
 for p in "$@"; do
   case $p in
@@ -184,7 +138,6 @@ for p in "$@"; do
 done
 exit 1"#;
 
-/// What a lookup is for: the spellings it tries, each with the place in the file it names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lookup {
     pub spellings: Vec<String>,
@@ -192,8 +145,6 @@ pub struct Lookup {
 }
 
 impl Lookup {
-    /// The spellings of a clicked path: as written, then without its period and place. A
-    /// `file:` URI is the one path it names, or `None` for another host.
     pub fn of(raw: &str) -> Option<Lookup> {
         if raw
             .get(..5)
@@ -216,7 +167,6 @@ impl Lookup {
         Some(lookup)
     }
 
-    /// `sh`'s arguments on the pane's machine, with the pane's live folder (empty if unknown).
     pub fn argv(&self, cwd: &str) -> Vec<String> {
         let mut argv = vec![
             "sh".to_owned(),
@@ -230,16 +180,13 @@ impl Lookup {
     }
 }
 
-/// What the lookup found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub path: String,
-    /// A regular file (not a folder, a device or a socket).
     pub file: bool,
     pub place: Option<Place>,
 }
 
-/// Reads what [`FIND`] printed for `lookup`.
 pub fn found(lookup: &Lookup, stdout: &str) -> Option<Found> {
     let line = stdout.strip_suffix('\n').unwrap_or(stdout);
     let mut parts = line.splitn(3, '\t');
@@ -337,7 +284,6 @@ mod tests {
         assert_eq!(found(&lookup, ""), None);
     }
 
-    /// The script, run here by `sh`, resolves every spelling as Herdr does.
     #[test]
     fn the_lookup_script_resolves_spellings() {
         let dir = std::env::temp_dir().join(format!("herdr-frontend-links-{}", std::process::id()));

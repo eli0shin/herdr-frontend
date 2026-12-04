@@ -1,15 +1,3 @@
-//! Pure herdr-core protocol types, with no I/O (`docs/research/herdr-core-protocol.md` §7).
-//!
-//! - [`frame`]: the frame codec and the incremental [`Decoder`].
-//! - [`rpc`]: the JSON-RPC envelope, [`RpcError`] and [`ErrorKind`].
-//! - [`hello`]: the handshake, [`Capabilities`] and the compatibility check.
-//! - [`methods`]: typed params and results, one [`Call`] per method.
-//! - [`event`]: notifications on an events stream, and the line splitter.
-//! - [`terminal_set`]: [`TerminalSet::apply`], the event rules, `seq` and `missed`.
-//!
-//! Every record keeps the fields it doesn't know in `extra`, and every word it doesn't know as
-//! `Other`, so what a newer core sends survives.
-
 pub mod event;
 pub mod frame;
 pub mod hello;

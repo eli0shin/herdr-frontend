@@ -1,7 +1,3 @@
-//! The protocol's string enums. Each keeps a word it doesn't know as `Other`, so a newer core's
-//! words survive a decode and an encode unchanged.
-
-/// Defines a string enum with an `Other(String)` fallback, serialized as its word.
 macro_rules! string_enum {
     (
         $(#[$meta:meta])*
@@ -13,12 +9,10 @@ macro_rules! string_enum {
         #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum $name {
             $( $(#[$vmeta])* $variant, )*
-            /// A word this crate doesn't know, kept as the core sent it.
             Other(String),
         }
 
         impl $name {
-            /// The word on the wire.
             pub fn as_str(&self) -> &str {
                 match self {
                     $( Self::$variant => $word, )*
@@ -68,7 +62,6 @@ pub(crate) use string_enum;
 #[cfg(test)]
 mod tests {
     string_enum! {
-        /// A test enum.
         pub enum Word {
             One = "one",
             Two = "two",

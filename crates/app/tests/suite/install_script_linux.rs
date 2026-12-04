@@ -1,11 +1,3 @@
-//! `install.sh` on Linux (`docs/release.md` "Installing and updating") against a release on disk:
-//! a small `horde-<version>-linux-x86_64.tar.gz` beside its `.sha256`, read through
-//! `file://` URLs, installed into scratch folders. The install with its desktop entry, a second
-//! run, the checksum check, the update's `stage` and `swap` modes, and the skip on a musl Linux.
-//!
-//! The machine is faked (`uname` says Linux on x86_64, `ldd` says glibc or musl), and the script
-//! needs only `curl`, `tar` and `sha256sum`, so this runs on macOS too, as well as on Linux.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -38,8 +30,6 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// A `horde` folder in `dir`, laid out as `scripts/release-linux` lays it out, whose
-/// binary is a script reporting `version`.
 fn fake_app(dir: &Path, version: &str) -> PathBuf {
     let app = dir.join("horde");
     for sub in [
@@ -67,8 +57,6 @@ fn fake_app(dir: &Path, version: &str) -> PathBuf {
     app
 }
 
-/// The release, made once: `api/latest.json` (the tag, as GitHub writes it) and
-/// `download/v9.9.9/` (the tarball and its .sha256).
 fn release() -> &'static Path {
     static RELEASE: OnceLock<PathBuf> = OnceLock::new();
     RELEASE.get_or_init(|| {
@@ -99,7 +87,6 @@ fn release() -> &'static Path {
     })
 }
 
-/// A copy of [`release`] whose `.sha256` names another hash.
 fn damaged_release() -> PathBuf {
     let dir = scratch("damaged");
     ok(Command::new("cp").arg("-R").arg(release()).arg(&dir));
@@ -112,8 +99,6 @@ fn damaged_release() -> PathBuf {
     copy
 }
 
-/// A `PATH` whose `uname` reports Linux on x86_64 and whose `ldd` reports `libc` (glibc or
-/// musl), ahead of the system's folders.
 fn linux(root: &Path, libc: &str) -> String {
     let fake = root.join(format!("fake-bin-{libc}"));
     std::fs::create_dir_all(&fake).unwrap();
@@ -135,8 +120,6 @@ fn linux(root: &Path, libc: &str) -> String {
     format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", fake.display())
 }
 
-/// `install.sh` from `release` on a glibc Linux, with a scratch home (so `~/.local/share` is
-/// there), the command linked into `root`'s `bin`, and `env` on top.
 fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -168,7 +151,6 @@ fn install(root: &Path, release: &Path, env: &[(&str, &str)]) -> Output {
     child::output(&mut command)
 }
 
-/// The version the app's binary reports.
 fn reports(app: &Path) -> String {
     let out = child::output(Command::new(app.join("bin/horde")).arg("--version"));
     text(&out.stdout).trim().to_owned()
@@ -200,8 +182,6 @@ fn it_installs_the_latest_release_into_local_share_with_its_desktop_entry() {
             "{command}"
         );
     }
-    // The desktop entry runs the installed binary, which a launcher's PATH may not reach, and
-    // its icon sits in the icon theme.
     let entry =
         std::fs::read_to_string(share.join("applications/com.eli0shin.horde.desktop")).unwrap();
     assert!(
@@ -218,8 +198,6 @@ fn it_installs_the_latest_release_into_local_share_with_its_desktop_entry() {
             .is_file()
     );
 
-    // Again: the same version stays as it is, and a desktop entry gone since (or never made, by
-    // a tarball unpacked by hand) comes back.
     std::fs::remove_file(share.join("applications/com.eli0shin.horde.desktop")).unwrap();
     let out = install(&root, release(), &[]);
     let stdout = text(&out.stdout);
@@ -355,7 +333,6 @@ fn an_update_downloads_beside_the_app_then_swaps_it_in() {
         "an update refreshes the desktop entry"
     );
 
-    // A download that isn't the version any more isn't swapped in.
     fake_app(&stage.join(VERSION), "9.9.8");
     let out = update("swap");
     assert_eq!(out.status.code(), Some(1));
@@ -386,13 +363,8 @@ fn a_musl_linux_says_so_and_succeeds_installing_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// GitHub's API, which only gets the GitHub CLI's token.
 const GITHUB_API: &str = "https://api.github.com/repos/eli0shin/horde/releases/latest";
 
-/// A glibc Linux `PATH` ([`linux`]) with a `gh` running `gh` ahead of it, and a `curl` that
-/// answers [`GITHUB_API`] from `release` (failing as GitHub refusing a token does, for a request
-/// with a header on stdin, when `refuse`), noting each request's arguments in `root/api-args` and
-/// its stdin in `root/api-stdin`; anything else goes to the system's curl.
 fn with_gh(root: &Path, release: &Path, gh: &str, refuse: bool) -> String {
     let fake = root.join("fake-bin-gh");
     std::fs::create_dir_all(&fake).unwrap();
@@ -422,7 +394,6 @@ cp '{latest}' "$out""#,
     format!("{}:{}", fake.display(), linux(root, "glibc"))
 }
 
-/// A `gh` logged in to github.com, whose token is `gho_secret123`.
 const LOGGED_IN: &str = r#"[ "$*" = "auth token --hostname github.com" ] && echo gho_secret123"#;
 
 #[test]
@@ -490,7 +461,6 @@ fn a_release_url_off_github_never_gets_the_token() {
     let root = scratch("off-github");
     let gh = format!("touch '{}/gh-ran'; echo gho_secret123", root.display());
     let path = with_gh(&root, release(), &gh, false);
-    // `install` points it at the release on disk.
     let out = install(&root, release(), &[("PATH", &path)]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(!root.join("api-args").exists(), "GitHub's API wasn't asked");

@@ -1,11 +1,3 @@
-//! herdr-frontend's app-local shared state (`feature-inventory.md` §0 "App-local shared state"),
-//! in its state folder (`crate::home`): the Agents list's sort, published order, space colors
-//! and hidden machines, and the sidebar's width and visibility. The keys have the names Eli's mods gave them
-//! (`space.colors`, `agents.sort`, `dotfiles.agents.order`, `dotfiles.agents.hidden-machines`),
-//! plus `sidebar.px` and `sidebar.hidden`. Everything starts from the defaults and lives only
-//! here: herdr-frontend is a client of herdr-core and reads nothing of Herdr app's (`AGENTS.md`).
-//! The Agents list's times are in `agents.json` beside it.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -14,20 +6,15 @@ use serde_json::{Map, Value, json};
 
 use crate::home::Home;
 
-/// The shared state's file in the state folder.
 pub const SHARED: &str = "shared.json";
-/// The Agents list's times in the state folder (`eli-agents`' `changed`).
 pub const TIMES: &str = "agents.json";
 
-/// The sidebar's width, as Eli's saved layout has it (`feature-inventory.md` §1).
 pub const SIDEBAR_PX: f32 = 366.0;
-/// The range a divider drag keeps it in (`cfg/layouts/eli.json` `min`, `max`).
 pub const SIDEBAR_MIN: f32 = 200.0;
 pub const SIDEBAR_MAX: f32 = 600.0;
 pub const SIDEBAR_PX_KEY: &str = "sidebar.px";
 pub const SIDEBAR_HIDDEN_KEY: &str = "sidebar.hidden";
 
-/// The values, as JSON, by key.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shared {
     values: Map<String, Value>,
@@ -41,7 +28,6 @@ fn object(text: &str) -> Option<Map<String, Value>> {
 }
 
 impl Shared {
-    /// The state folder's `shared.json`; the defaults when there is none (or no home).
     pub fn load(home: Option<&Path>) -> Shared {
         let values = home
             .and_then(|home| std::fs::read_to_string(home.join(SHARED)).ok())
@@ -58,7 +44,6 @@ impl Shared {
         self.get(key).and_then(Value::as_str)
     }
 
-    /// Sets a key (`null` too, as Herdr app's `setShared` keeps it). True when it changed.
     pub fn set(&mut self, key: &str, value: Value) -> bool {
         if self.values.get(key) == Some(&value) {
             return false;
@@ -71,12 +56,10 @@ impl Shared {
         serde_json::to_string_pretty(&self.values).expect("JSON values always serialize")
     }
 
-    /// How the Agents list sorts.
     pub fn sort(&self) -> agents::Sort {
         agents::Sort::parse(self.str(agents::SORT_KEY))
     }
 
-    /// The machines whose agents the list leaves out (`""` is this computer).
     pub fn hidden_machines(&self) -> BTreeSet<String> {
         self.get(agents::HIDDEN_MACHINES_KEY)
             .and_then(Value::as_array)
@@ -88,7 +71,6 @@ impl Shared {
             .unwrap_or_default()
     }
 
-    /// Each space's color, by id.
     pub fn space_colors(&self) -> BTreeMap<String, String> {
         self.get(agents::SPACE_COLORS_KEY)
             .and_then(Value::as_object)
@@ -100,7 +82,6 @@ impl Shared {
             .unwrap_or_default()
     }
 
-    /// The sidebar's width, kept in range.
     pub fn sidebar_px(&self) -> f32 {
         self.get(SIDEBAR_PX_KEY)
             .and_then(Value::as_f64)
@@ -114,7 +95,6 @@ impl Shared {
     }
 }
 
-/// A sidebar width in its range.
 pub fn clamp_sidebar(px: f32) -> f32 {
     if px.is_finite() {
         px.clamp(SIDEBAR_MIN, SIDEBAR_MAX)
@@ -123,7 +103,6 @@ pub fn clamp_sidebar(px: f32) -> f32 {
     }
 }
 
-/// The Agents list's times: the state folder's `agents.json`, else none.
 pub fn load_times(home: Option<&Path>) -> BTreeMap<String, Changed> {
     home.and_then(|home| std::fs::read_to_string(home.join(TIMES)).ok())
         .and_then(|text| object(&text))
@@ -131,12 +110,10 @@ pub fn load_times(home: Option<&Path>) -> BTreeMap<String, Changed> {
         .unwrap_or_default()
 }
 
-/// `agents.json`'s text.
 pub fn times_json(times: &BTreeMap<String, Changed>) -> String {
     serde_json::to_string_pretty(&json!({ "changed": times })).expect("times always serialize")
 }
 
-/// Writes the shared state to the state folder in the background.
 pub fn save(home: Option<&Home>, shared: &Shared) {
     if let Some(home) = home {
         home.save(SHARED, shared.to_json());

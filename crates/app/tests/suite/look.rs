@@ -1,7 +1,3 @@
-//! The look and settings through Rune's real runtime with no window (`docs/settings.md`): Eli's
-//! defaults, the arctic theme on the shell, zoom and its keys (saved as state, never in
-//! `settings.json`), and live reload from an isolated home.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -29,7 +25,6 @@ fn element(rt: &Runtime<State>, key: &str) -> ElementInfo {
         .unwrap_or_else(|| panic!("no element keyed {key}"))
 }
 
-/// A scratch herdr-frontend home, never the real one.
 fn scratch(name: &str) -> PathBuf {
     let dir =
         std::env::temp_dir().join(format!("herdr-frontend-look-{name}-{}", std::process::id()));
@@ -38,7 +33,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// The app on the demo core with its home at `home`, as `live` makes it but on a fake core.
 fn runtime_at(home: &Path) -> Runtime<State> {
     runtime_in(Home::at(home))
 }
@@ -53,7 +47,6 @@ fn runtime_in(home: Home) -> Runtime<State> {
     rt
 }
 
-/// Within half a device pixel at zoom 1.1 on a 2x display.
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.25
 }
@@ -75,16 +68,12 @@ fn with_no_settings_file_the_window_is_elis_arctic_at_zoom_1_1() {
     assert_eq!(rt.state.config.settings, Settings::default());
     assert_eq!(rt.zoom(), 1.1);
 
-    // Rune's zoom: the view lays out in 1 / 1.1 as many points, and the layout's sizes stay as
-    // designed in them.
     let root = element(&rt, "root");
     assert!(
         (root.rect[2] - SIZE.0 / 1.1).abs() < 0.01,
         "{:?}",
         root.rect
     );
-    // (Rune snaps them to the zoomed scale's device pixels.) The top row is 38 pt less what it
-    // lends the panes for a row, which depends on the font this machine has.
     let brand = element(&rt, "brand");
     let column = element(&rt, "work").rect[3];
     let bar = rt.state.top_bar(column, 2.0 * 1.1).height;
@@ -94,11 +83,8 @@ fn with_no_settings_file_the_window_is_elis_arctic_at_zoom_1_1() {
         brand.rect
     );
 
-    // Arctic's panels and terminals. The window clears to the terminals' background and draws
-    // no fill for it: the root, the tab area and a pane on it draw none of their own.
     let arctic = Theme::arctic().chrome();
     let background = rt.state.background();
-    // (The clear color is sRGB-encoded, as the hex is.)
     let hex = background.hex();
     let channel =
         |i: usize| f32::from(u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap()) / 255.0;
@@ -110,7 +96,6 @@ fn with_no_settings_file_the_window_is_elis_arctic_at_zoom_1_1() {
     assert_eq!(element(&rt, "window").fill, background.alpha(0.0));
     assert_eq!(element(&rt, "root").fill.a, 0.0);
     assert_eq!(element(&rt, "sidebar").fill, arctic.chrome);
-    // Only the gaps between split panes are the border color.
     assert_eq!(element(&rt, "main").fill.a, 0.0);
     assert_eq!(element(&rt, "pane-pn-1").fill.a, 0.0);
     assert_eq!(element(&rt, "gap-0").fill, arctic.border);
@@ -124,8 +109,6 @@ fn with_no_settings_file_the_window_is_elis_arctic_at_zoom_1_1() {
     assert_eq!(colors.background, terminal::Rgb::new(0x1e, 0x1e, 0x1e));
     assert_eq!(colors.foreground, terminal::Rgb::new(0xd4, 0xd4, 0xd4));
 
-    // Operator Mono at 17 pt where it's installed; JetBrains Mono, with status saying why, where
-    // it isn't.
     assert_eq!(rt.state.font.points, 17.0);
     let status = rt.state.window_status();
     assert_eq!(status["zoom"], 1.1);
@@ -179,7 +162,6 @@ fn the_zoom_keys_zoom_everything_and_save_it_as_state() {
         "{:?}",
         root.rect
     );
-    // The terminals' cell follows the zoom (in whole device pixels), and the core hears it.
     let cell_after = rt.state.display().cell;
     assert!(cell_after.unwrap()[1] > cell_before.unwrap()[1]);
 
@@ -197,14 +179,12 @@ fn the_zoom_keys_zoom_everything_and_save_it_as_state() {
         frames(&mut rt, 2);
         assert_eq!(rt.zoom(), zoom, "{command:?}");
     }
-    // Saved in the state folder, over the settings' zoom it stepped from.
     until(&mut rt, "zoom.json to be written", |_| {
         std::fs::read_to_string(state.join("zoom.json")).is_ok_and(|t| t.contains("1.3"))
     });
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(state.join("zoom.json")).unwrap()).unwrap();
     assert_eq!(saved, serde_json::json!({"zoom": 1.3, "settings": 1.1}));
-    // The config folder is never written: settings.json is as it was, and nothing is added.
     std::thread::sleep(Duration::from_millis(1500));
     frames(&mut rt, 3);
     assert_eq!(rt.zoom(), 1.3);
@@ -223,19 +203,16 @@ fn the_zoom_keys_zoom_everything_and_save_it_as_state() {
         "keys.json: the defaults, made once"
     );
 
-    // The next run opens at the saved zoom.
     drop(rt);
     let mut rt = runtime_in(Home::split(&config, &state));
     assert_eq!(rt.zoom(), 1.3);
 
-    // An edited settings.json zoom is the zoom again, and the next run starts there.
     std::fs::write(config.join("settings.json"), r#"{"zoom": 0.9}"#).unwrap();
     until(&mut rt, "the new settings zoom", |rt| rt.zoom() == 0.9);
     drop(rt);
     let mut rt = runtime_in(Home::split(&config, &state));
     assert_eq!(rt.zoom(), 0.9);
 
-    // Edited between runs too: a zoom set over 0.9, then settings.json says 1.1.
     rt.state.step(3.0, Action::App(AppCommand::ZoomIn));
     assert_eq!(rt.state.zoom(), 1.0);
     let saved = |zoom: f64, settings: f64| {
@@ -255,7 +232,6 @@ fn the_zoom_keys_zoom_everything_and_save_it_as_state() {
     std::fs::write(config.join("settings.json"), r#"{"zoom": 1.1}"#).unwrap();
     let rt = runtime_in(Home::split(&config, &state));
     assert_eq!(rt.zoom(), 1.1);
-    // The stale zoom is gone, so going back to 0.9 doesn't bring its 1.0 back.
     saved(1.1, 1.1);
     drop(rt);
     std::fs::write(config.join("settings.json"), r#"{"zoom": 0.9}"#).unwrap();
@@ -290,7 +266,6 @@ fn settings_and_theme_files_reload_live() {
         "taller rows"
     );
 
-    // A theme of the home's own, and an override from the settings.
     std::fs::create_dir_all(home.join("themes")).unwrap();
     std::fs::write(
         home.join("themes/mine.json"),
@@ -313,7 +288,6 @@ fn settings_and_theme_files_reload_live() {
             .is_some_and(|p| p.snapshot.colors.background == terminal::Rgb::new(0x10, 0x10, 0x10))
     });
 
-    // A broken file keeps what the window has, and says so.
     std::fs::write(home.join("settings.json"), "{ broken").unwrap();
     until(&mut rt, "the broken file", |rt| {
         rt.state
@@ -330,7 +304,6 @@ fn settings_and_theme_files_reload_live() {
 fn a_pane_fills_its_background_only_where_its_program_set_another() {
     let home = scratch("osc11");
     let fake = demo_core();
-    // `t2`'s program sets its own background (OSC 11), as a full-screen program may.
     fake.core()
         .screens
         .get_mut("t2")
@@ -348,7 +321,6 @@ fn a_pane_fills_its_background_only_where_its_program_set_another() {
             .is_some_and(|p| p.snapshot.colors.background == terminal::Rgb::new(0x40, 0, 0))
     });
     assert_eq!(element(&rt, "pane-pn-2").fill.hex(), "#400000ff");
-    // The others show the tab area's, under them.
     assert_eq!(element(&rt, "pane-pn-1").fill.a, 0.0);
     assert_eq!(element(&rt, "pane-pn-3").fill.a, 0.0);
 }

@@ -31,7 +31,9 @@ Source files: ported from Herdr app at tag
 [v0.1.18](https://github.com/herdrdev/herdr-app/tree/9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c)
 (`9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c`; Herdr app paths below are at that revision) and
 modified for herdr-frontend: rewritten onto its own types and crates, split differently, and
-changed where its design differs. Each carries a notice saying so.
+changed where its design differs. The files that hold code copied from it with few changes
+(`crates/terminal/src/links.rs`, `crates/herdr-shared/src/tree.rs`, `crates/app/src/control.rs`,
+`crates/model/src/control.rs` and `crates/herdr-client/src/transport.rs`) carry a notice saying so.
 
 | File | Ported from (Herdr app path, functions) |
 | ---- | --------------------------------------- |
@@ -98,7 +100,7 @@ Assets and data files:
 | File | Copied from | Changed? |
 | ---- | ----------- | -------- |
 | `assets/programs/herdr.json` | [`defaults/programs.json`](https://github.com/herdrdev/herdr-app/blob/1180a5cec3b8bd4dfebf4a9b217ab8cb59a96ffa/defaults/programs.json) at [`1180a5c`](https://github.com/herdrdev/herdr-app/tree/1180a5cec3b8bd4dfebf4a9b217ab8cb59a96ffa) | Unchanged |
-| `crates/model/src/keys.json` | [`defaults/keys.macos.json`](https://github.com/herdrdev/herdr-app/blob/9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c/defaults/keys.macos.json) at v0.1.18 | Modified: Eli's edits and added bindings (`layout:eli`, `mod:copy-mode` and the global keys he added). JSON holds no comment, so this row is its notice. |
+| `crates/model/src/keys.json` | [`defaults/keys.macos.json`](https://github.com/herdrdev/herdr-app/blob/9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c/defaults/keys.macos.json) at v0.1.18 | Modified: Eli's edits and added bindings (`layout:eli`, `mod:copy-mode` and the global keys he added). |
 | `assets/icons/` | [`defaults/icons/`](https://github.com/herdrdev/herdr-app/tree/1180a5cec3b8bd4dfebf4a9b217ab8cb59a96ffa/defaults/icons) at `1180a5c` | Unchanged, except the last line of `LICENSES.md`, which now points here. The icons' own licenses are under "Icons" below. |
 
 ## Ghostty (MIT)

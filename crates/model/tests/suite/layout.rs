@@ -1,6 +1,3 @@
-//! Tabs, spaces and panes through `Model::step`, against a fake core: what is written to the
-//! shared document, which calls go to the core, and what this screen shows after.
-
 use crate::support;
 
 use herdr_proto::{CloseReason, ErrorKind, Reason, StatusState};
@@ -10,7 +7,6 @@ use model::{Action, Effect, Event, Focus, Geometry, Level, Mode, PopupAction, Re
 use serde_json::json;
 use support::*;
 
-/// One space, tabs tb1 (p1: t1), tb2 (p2: t2), tb3 (p3: t3).
 fn three_tabs() -> Core {
     Core::new(
         doc(vec![space(
@@ -37,7 +33,6 @@ fn shown(m: &model::Model) -> Option<String> {
 fn connecting_reads_the_layout_and_focuses_the_first_pane() {
     let mut core = three_tabs();
     let mut m = model::Model::new(HOME);
-    // Connected comes once subscribed, so the layout is read at once.
     let fx = drive(&mut m, &mut core, Event::Connected);
     let focus: Vec<&Effect> = fx
         .iter()
@@ -73,7 +68,6 @@ fn nothing_is_read_or_written_while_disconnected() {
     let fx = m.step(1.0, Event::Tick);
     assert!(!fx.iter().any(|e| matches!(e, Effect::Doc { .. })));
     let fx = m.step(m.now(), Action::TabNew);
-    // The layout isn't read, so no terminal starts: it would be left without a pane.
     assert!(!fx.iter().any(|e| matches!(e, Effect::Call { .. })));
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Event::Lost);
@@ -167,7 +161,6 @@ fn splitting_puts_the_new_pane_beside_the_focused_one_and_focuses_it() {
     assert_eq!(panes[0], "p1");
     assert_eq!(m.focused_pane().as_deref(), Some(panes[1]));
     assert_eq!(core.runs()[0].labels["herdr.tab"], "tb1");
-    // Down in the new pane wraps it in a column.
     drive(&mut m, &mut core, Action::PaneSplit(Split::Down));
     let doc = core.doc(None);
     let root = &doc.tab("tb1").unwrap().root;
@@ -229,11 +222,9 @@ fn closing_the_first_tab_shows_the_new_first_and_settled_and_agent_tabs_are_skip
     );
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::TabClose);
-    // tb2 is an agent's tab (hidden), so the nearest shown one to the right.
     assert_eq!(shown(&m).as_deref(), Some("tb3"));
     drive(&mut m, &mut core, Action::ShowTab("tb4".into()));
     let mut m2 = m.clone();
-    // tb3 settled: closing tb4 skips it and tb2 (an agent's), and there's nothing to the right.
     drive(&mut m2, &mut core, Action::FocusPane("p4".into()));
     let mut view = m2.view().clone();
     view.settle("tb3", 1);
@@ -247,7 +238,6 @@ fn closing_the_first_tab_shows_the_new_first_and_settled_and_agent_tabs_are_skip
     drive(&mut m3, &mut core3, snapshot);
     assert_eq!(shown(&m3).as_deref(), Some("tb4"));
     drive(&mut m3, &mut core3, Action::TabClose);
-    // No shown, unsettled tab either side: the slot rule's pick stands.
     assert_eq!(shown(&m3).as_deref(), Some("tb3"));
 }
 
@@ -278,7 +268,6 @@ fn closing_an_agents_tab_focuses_the_next_agent_across_spaces() {
     assert_eq!(m.focused_terminal(), Some("a3"));
 }
 
-/// sp1: tb1 (t1), tb2 (t2), tbq (the Review Queue, r1: hidden), tb4 (t4); sp2: tb9 (t9).
 fn review_queue() -> Core {
     let mut queue = shell("r1", "/");
     queue.labels.insert(model::REVIEW_LABEL.into(), "1".into());
@@ -305,9 +294,6 @@ fn review_queue() -> Core {
     )
 }
 
-/// A program starts `terminal` labeled for a new tab `tab` of `space` (`hc run --label
-/// herdr.space=… --label herdr.tab=…`, as review's `openFrontendTab` does), and this screen
-/// places it.
 fn opened_by_a_program(
     m: &mut model::Model,
     core: &mut Core,
@@ -330,8 +316,6 @@ fn opened_by_a_program(
     assert!(core.doc(None).tab(tab).is_some(), "{tab} placed");
 }
 
-/// The Review Queue shown, then `d` on it: the Diff tab (tbD, d1) goes after it, and review
-/// focuses it.
 fn diff_opened_from_the_queue() -> (model::Model, Core) {
     let mut core = review_queue();
     let mut m = connected(&mut core);
@@ -355,20 +339,17 @@ fn diff_opened_from_the_queue() -> (model::Model, Core) {
 
 #[test]
 fn a_tab_review_opened_goes_back_to_the_review_queue_however_it_closes() {
-    // The close-tab key: the review's tab is hidden, so the left rule alone would show tb2.
     let (mut m, mut core) = diff_opened_from_the_queue();
     key(&mut m, &mut core, "cmd-w", false);
     assert_eq!(core.kills(), ["d1"]);
     assert_eq!(shown(&m).as_deref(), Some("tbq"));
     assert_eq!(m.focused_terminal(), Some("r1"));
 
-    // Closing its pane (`pane.close`, the close-pane key).
     let (mut m, mut core) = diff_opened_from_the_queue();
     drive(&mut m, &mut core, Action::PaneClose);
     assert_eq!(core.kills(), ["d1"]);
     assert_eq!(shown(&m).as_deref(), Some("tbq"));
 
-    // The program inside exits on its own.
     let (mut m, mut core) = diff_opened_from_the_queue();
     core.terminals.get_mut("d1").unwrap().state = herdr_proto::TerminalState::Finished;
     drive(
@@ -385,8 +366,6 @@ fn a_tab_review_opened_goes_back_to_the_review_queue_however_it_closes() {
     assert!(core.doc(None).tab("tbD").is_none(), "its tab goes");
     assert_eq!(shown(&m).as_deref(), Some("tbq"));
 
-    // The review command is an agent (Pi): its tab goes back to the queue too, not to the next
-    // agent.
     opened_by_a_program(
         &mut m,
         &mut core,
@@ -404,11 +383,9 @@ fn a_tab_review_opened_goes_back_to_the_review_queue_however_it_closes() {
 fn a_program_opened_tab_falls_back_to_the_left_rule_without_its_opener() {
     let mut core = review_queue();
     let mut m = connected(&mut core);
-    // Opened in a space not shown: nothing was opened from there.
     opened_by_a_program(&mut m, &mut core, shell("b1", "/"), "sp2", "tbB");
     assert!(!m.view().tabs.contains_key("tbB"), "no opener");
 
-    // Opened from the queue, which closes first.
     drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
     opened_by_a_program(&mut m, &mut core, shell("d1", "/"), "sp1", "tbD");
     drive(&mut m, &mut core, Action::TabClose);
@@ -421,7 +398,6 @@ fn a_program_opened_tab_falls_back_to_the_left_rule_without_its_opener() {
         "the nearest shown tab to its left"
     );
 
-    // Opened from tb1, which is settled since: the left rule, which skips it, too.
     drive(&mut m, &mut core, Action::ShowTab("tb1".into()));
     opened_by_a_program(&mut m, &mut core, shell("e1", "/"), "sp1", "tbE");
     assert_eq!(
@@ -454,9 +430,6 @@ fn a_program_opened_tab_falls_back_to_the_left_rule_without_its_opener() {
     );
 }
 
-/// `terminal` labeled for a new tab `tab` of sp1, the way review opens its Diff tab: named
-/// `Diff` and focused from the Review Queue (`--label herdr.tab_name=Diff --label
-/// herdr.focus_from=r1`).
 fn diff_terminal(address: &str) -> herdr_proto::Terminal {
     let mut t = shell(address, "/");
     t.labels.insert("herdr.tab_name".into(), "Diff".into());
@@ -464,8 +437,6 @@ fn diff_terminal(address: &str) -> herdr_proto::Terminal {
     t
 }
 
-/// Another client (Herdr app, another Horde) places `terminal` in a new tab `tab` of sp1, after
-/// tbq, unnamed; the event that tells `m` about the terminal and the layout write together.
 fn placed_elsewhere(core: &mut Core, mut terminal: herdr_proto::Terminal, tab_id: &str) -> Event {
     terminal.labels.insert("herdr.space".into(), "sp1".into());
     terminal.labels.insert("herdr.tab".into(), tab_id.into());
@@ -485,8 +456,6 @@ fn placed_elsewhere(core: &mut Core, mut terminal: herdr_proto::Terminal, tab_id
 
 #[test]
 fn focus_from_focuses_the_new_tab_only_from_the_tab_holding_the_terminal_it_names() {
-    // On the Review Queue: the Diff tab takes focus, and closes back to the queue when its
-    // program quits, with nothing calling `agent.focus`.
     let mut core = review_queue();
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
@@ -509,15 +478,12 @@ fn focus_from_focuses_the_new_tab_only_from_the_tab_holding_the_terminal_it_name
     assert!(core.doc(None).tab("tbD").is_none(), "its tab goes");
     assert_eq!(shown(&m).as_deref(), Some("tbq"));
 
-    // On another tab of the same space: placed, focus stays.
     drive(&mut m, &mut core, Action::ShowTab("tb1".into()));
     opened_by_a_program(&mut m, &mut core, diff_terminal("d2"), "sp1", "tbE");
     assert_eq!(shown(&m).as_deref(), Some("tb1"));
-    // On another space: the same.
     drive(&mut m, &mut core, Action::ShowTab("tb9".into()));
     opened_by_a_program(&mut m, &mut core, diff_terminal("d3"), "sp1", "tbF");
     assert_eq!(shown(&m).as_deref(), Some("tb9"));
-    // Naming a terminal no pane shows, or none at all, takes no focus either.
     drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
     let mut gone = shell("d4", "/");
     gone.labels.insert("herdr.focus_from".into(), "t404".into());
@@ -528,13 +494,11 @@ fn focus_from_focuses_the_new_tab_only_from_the_tab_holding_the_terminal_it_name
 #[test]
 fn focus_from_moves_only_the_windows_on_the_named_tab_whoever_places_it() {
     let mut core = review_queue();
-    // Two windows on the Review Queue, one on tb1.
     let mut on_queue = connected(&mut core);
     drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
     let mut also_on_queue = on_queue.clone();
     let mut elsewhere = connected(&mut core);
     drive(&mut elsewhere, &mut core, Action::ShowTab("tb1".into()));
-    // Herdr app places it: every Horde window learns of it from the layout.
     let event = placed_elsewhere(&mut core, diff_terminal("d1"), "tbD");
     for m in [&mut on_queue, &mut also_on_queue, &mut elsewhere] {
         drive(m, &mut core, event.clone());
@@ -545,7 +509,6 @@ fn focus_from_moves_only_the_windows_on_the_named_tab_whoever_places_it() {
     assert_eq!(shown(&elsewhere).as_deref(), Some("tb1"));
     assert!(!elsewhere.view().tabs.contains_key("tbD"), "no opener");
 
-    // One window places it; the other hears of it from the layout write.
     let mut core = review_queue();
     let mut placer = connected(&mut core);
     drive(&mut placer, &mut core, Action::ShowTab("tb1".into()));
@@ -564,17 +527,14 @@ fn focus_from_moves_only_the_windows_on_the_named_tab_whoever_places_it() {
 
 #[test]
 fn tab_name_names_a_new_tab_once_and_a_persons_rename_wins() {
-    // Placed here: the tab is written with the name.
     let mut core = review_queue();
     let mut m = connected(&mut core);
     opened_by_a_program(&mut m, &mut core, diff_terminal("d1"), "sp1", "tbD");
     assert_eq!(core.doc(None).tab("tbD").unwrap().name, "Diff");
 
-    // Placed unnamed by Herdr app: this screen names it.
     let event = placed_elsewhere(&mut core, diff_terminal("d2"), "tbE");
     drive(&mut m, &mut core, event);
     assert_eq!(core.doc(None).tab("tbE").unwrap().name, "Diff");
-    // A person renames it, then clears the name: neither is undone.
     for name in ["mine", ""] {
         let mut value = core.docs[&None].0.clone();
         let tabs = value["spaces"][0]["tabs"].as_array_mut().unwrap();
@@ -587,7 +547,6 @@ fn tab_name_names_a_new_tab_once_and_a_persons_rename_wins() {
         assert_eq!(core.doc(None).tab("tbE").unwrap().name, name);
     }
 
-    // A terminal that joins a tab that's there, or a tab already named, renames nothing.
     let mut joins = diff_terminal("d3");
     joins.labels.insert("herdr.tab_name".into(), "other".into());
     let event = placed_elsewhere(&mut core, shell("d9", "/"), "tbN");
@@ -622,14 +581,10 @@ fn tab_name_names_a_new_tab_once_and_a_persons_rename_wins() {
 
 #[test]
 fn labels_on_tabs_already_there_at_startup_change_nothing() {
-    // A Diff tab left unnamed from before, with the Review Queue shown: reading the layout isn't
-    // a landing.
     let mut core = review_queue();
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
-    // Placed while no Horde ran: unnamed, and the window never saw it land.
     let _ = placed_elsewhere(&mut core, diff_terminal("d1"), "tbD");
-    // The terminals are known before the layout is read, as with a machine that connects late.
     let mut fresh = model::Model::with_view(HOME, m.saved_view());
     core.down.push(None);
     drive(&mut fresh, &mut core, Event::Connected);
@@ -650,8 +605,6 @@ fn shown_space(m: &model::Model) -> Option<String> {
     m.active_space().map(|s| s.id.clone())
 }
 
-/// A `terminal.label` call on `address` sets `label` to `value` (`""` removes it), and the core
-/// tells `m` about it.
 fn labelled(core: &mut Core, address: &str, label: &str, value: &str) -> Event {
     let t = core.terminals.get_mut(address).unwrap();
     if value.is_empty() {
@@ -665,9 +618,6 @@ fn labelled(core: &mut Core, address: &str, label: &str, value: &str) -> Event {
     })
 }
 
-/// repos starts `terminal` labeled for a new space `space_id` and writes the space with it as
-/// its first tab `tab_id`; the event that tells `m` about the terminal and the layout write
-/// together.
 fn new_space_elsewhere(
     core: &mut Core,
     mut terminal: herdr_proto::Terminal,
@@ -693,7 +643,6 @@ fn new_space_elsewhere(
     Event::Terminals(update)
 }
 
-/// A worktree's shell, labeled to show from the Review Queue's terminal.
 fn worker_from_queue() -> herdr_proto::Terminal {
     let mut t = shell("w1", "/");
     t.labels.insert("herdr.focus_from".into(), "r1".into());
@@ -702,7 +651,6 @@ fn worker_from_queue() -> herdr_proto::Terminal {
 
 #[test]
 fn focus_from_on_a_new_space_shows_it_only_from_the_tab_holding_the_named_terminal() {
-    // repos writes the space itself: every window learns of it from the layout.
     let mut core = review_queue();
     let mut on_queue = connected(&mut core);
     drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
@@ -720,7 +668,6 @@ fn focus_from_on_a_new_space_shows_it_only_from_the_tab_holding_the_named_termin
     assert_eq!(shown(&elsewhere).as_deref(), Some("tb2"));
     assert_eq!(shown(&other_space).as_deref(), Some("tb9"));
 
-    // The window places the terminal itself, adoption making the space: the same.
     let mut core = review_queue();
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::FocusAgent("r1".into()));
@@ -747,8 +694,6 @@ fn close_to_focuses_the_named_terminal_when_the_shown_tab_closes() {
         "the label moves nothing"
     );
 
-    // tb1 closes elsewhere: the window on it goes to t9, in another space; the slot rule would
-    // have shown tb2.
     let mut value = core.docs[&None].0.clone();
     value["spaces"][0]["tabs"]
         .as_array_mut()
@@ -762,8 +707,6 @@ fn close_to_focuses_the_named_terminal_when_the_shown_tab_closes() {
     assert_eq!(on_tab.focused_terminal(), Some("t9"));
     assert_eq!(shown(&elsewhere).as_deref(), Some("tb2"));
 
-    // Closed from the window, ahead of the tab's opener: review's Diff tab goes to tb4, not
-    // back to the queue.
     let (mut m, mut core) = diff_opened_from_the_queue();
     let event = labelled(&mut core, "d1", "herdr.close_to", "t4");
     drive(&mut m, &mut core, event);
@@ -771,7 +714,6 @@ fn close_to_focuses_the_named_terminal_when_the_shown_tab_closes() {
     assert_eq!(core.kills(), ["d1"]);
     assert_eq!(shown(&m).as_deref(), Some("tb4"));
 
-    // Naming a terminal no pane shows: the usual rules, back to the opener.
     let (mut m, mut core) = diff_opened_from_the_queue();
     let event = labelled(&mut core, "d1", "herdr.close_to", "t404");
     drive(&mut m, &mut core, event);
@@ -781,8 +723,6 @@ fn close_to_focuses_the_named_terminal_when_the_shown_tab_closes() {
 
 #[test]
 fn close_to_holds_when_the_space_and_its_terminal_go_in_one_batch() {
-    // repos closes the space it runs in: it labels its own terminal, the core drops the
-    // terminal, and the layout write without the space is read after.
     let mut core = review_queue();
     let mut on_space = connected(&mut core);
     drive(&mut on_space, &mut core, Action::ShowTab("tb9".into()));
@@ -805,7 +745,6 @@ fn close_to_holds_when_the_space_and_its_terminal_go_in_one_batch() {
     for m in [&mut on_space, &mut elsewhere] {
         drive(m, &mut core, Event::Terminals(update.clone()));
     }
-    // Without the label, sp1 would show its selected tab, tb1.
     assert_eq!(shown(&on_space).as_deref(), Some("tbq"));
     assert_eq!(on_space.focused_terminal(), Some("r1"));
     assert_eq!(shown(&elsewhere).as_deref(), Some("tb1"));
@@ -826,7 +765,6 @@ fn a_changed_focus_from_on_a_placed_terminal_focuses_it_only_from_the_tab_holdin
     assert_eq!(on_queue.focused_terminal(), Some("t9"));
     assert_eq!(shown(&elsewhere).as_deref(), Some("tb2"));
 
-    // Back on the queue: the same value again is no change; a new nonce asks again.
     drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
     let event = labelled(&mut core, "t9", "herdr.focus_from", "r1#n1");
     drive(&mut on_queue, &mut core, event);
@@ -835,7 +773,6 @@ fn a_changed_focus_from_on_a_placed_terminal_focuses_it_only_from_the_tab_holdin
     drive(&mut on_queue, &mut core, event);
     assert_eq!(on_queue.focused_terminal(), Some("t9"));
 
-    // A plain id works too, and a label removed asks nothing.
     drive(&mut on_queue, &mut core, Action::FocusAgent("r1".into()));
     let event = labelled(&mut core, "t4", "herdr.focus_from", "r1");
     drive(&mut on_queue, &mut core, event);
@@ -845,7 +782,6 @@ fn a_changed_focus_from_on_a_placed_terminal_focuses_it_only_from_the_tab_holdin
     drive(&mut on_queue, &mut core, event);
     assert_eq!(shown(&on_queue).as_deref(), Some("tbq"));
 
-    // A window that starts with the labels already there stays where it was.
     let mut fresh = model::Model::with_view(HOME, on_queue.saved_view());
     drive(&mut fresh, &mut core, Event::Connected);
     let snapshot = core.snapshot();
@@ -879,11 +815,9 @@ fn closing_a_spaces_last_tab_asks_and_confirming_closes_the_space() {
     assert_eq!(confirm.then, Confirmed::CloseSpace("sp1".into()));
     assert!(fx.contains(&Effect::Focus(Focus::Popup)));
     assert!(core.kills().is_empty(), "nothing closes before confirming");
-    // Esc cancels.
     key(&mut m, &mut core, "escape", false);
     assert_eq!(*m.mode(), Mode::Normal);
     assert_eq!(core.doc(None).spaces.len(), 2);
-    // Enter confirms.
     drive(&mut m, &mut core, Action::SpaceClose);
     key(&mut m, &mut core, "enter", false);
     let doc = core.doc(None);
@@ -1043,7 +977,6 @@ fn tab_keys_on_an_agents_tab_move_through_the_agents() {
     );
     drive(&mut m, &mut core, Action::TabNext);
     assert_eq!(m.focused_terminal(), Some("a2"), "wraps");
-    // The published order decides.
     drive(
         &mut m,
         &mut core,
@@ -1066,7 +999,6 @@ fn renaming_a_tab_prompts_with_its_name_and_writes_it_trimmed() {
     };
     assert_eq!(prompt.rename, Rename::Tab("tb1".into()));
     assert_eq!(prompt.value, "");
-    // Typing goes to the field, not the terminal or the keymap.
     let fx = m.step(m.now(), Event::key(model::Chord::char('w'), true));
     assert!(!fx.handled);
     drive(
@@ -1077,7 +1009,6 @@ fn renaming_a_tab_prompts_with_its_name_and_writes_it_trimmed() {
     key(&mut m, &mut core, "enter", false);
     assert_eq!(core.doc(None).tab("tb1").unwrap().name, "work");
     assert_eq!(*m.mode(), Mode::Normal);
-    // A second rename press closes the prompt instead of stacking.
     key(&mut m, &mut core, "ctrl-g r", true);
     assert!(matches!(m.mode(), Mode::Popup(PopupState::Prompt(p)) if p.value == "work"));
     key(&mut m, &mut core, "f2", false);
@@ -1146,8 +1077,6 @@ fn moving_a_tab_and_dragging_a_divider_write_the_document() {
     );
 }
 
-/// a | b
-///   | c
 fn three_panes() -> Core {
     Core::new(
         doc(vec![space(
@@ -1200,12 +1129,10 @@ fn focus_by_direction_prefers_the_pane_last_focused_along_the_edge() {
         Some("c"),
         "nothing further right"
     );
-    // Ctrl+L without the Neovim label is the same move.
     key(&mut m, &mut core, "ctrl-h", true);
     assert_eq!(m.focused_pane().as_deref(), Some("a"));
 }
 
-/// `three_panes`, laid out 201 × 201 with a 1 pt gap: a is 100 wide, b and c 100 × 100.
 fn three_panes_laid_out() -> (Core, model::Model) {
     let mut core = three_panes();
     let mut m = connected(&mut core);
@@ -1261,13 +1188,11 @@ fn neovim_panes_hand_ctrl_hjkl_to_neovim_over_its_server() {
             None
         )]
     );
-    // Neovim took the key (it exited 0): the pane doesn't move, nothing else is said.
     assert_eq!(m.focused_pane().as_deref(), Some("a"));
     assert!(
         fx.iter()
             .all(|e| !matches!(e, Effect::Toast(_) | Effect::NotYet(_)))
     );
-    // Never through `hc keys`, nor any other call.
     assert_eq!(core.calls.len(), 1);
     key(&mut m, &mut core, "ctrl-j", true);
     assert_eq!(core.execs()[1].0[4], "<C-j>");
@@ -1288,13 +1213,10 @@ fn neovim_at_its_edge_asks_for_the_pane_move_once_and_only_while_focused() {
         Some("b"),
         "the edge request moves"
     );
-    // The same request again, as part of another change, is not a new one.
     drive(&mut m, &mut core, Action::FocusPane("a".into()));
     let again = core.label_elsewhere("ta", "other", "x");
     drive(&mut m, &mut core, again);
     assert_eq!(m.focused_pane().as_deref(), Some("a"));
-    // A request from a terminal that isn't focused is noted, never acted on, even once its
-    // pane is focused again.
     let elsewhere = core.label_elsewhere("tc", label, "4242:2000:left");
     drive(&mut m, &mut core, elsewhere);
     assert_eq!(m.focused_pane().as_deref(), Some("a"));
@@ -1302,13 +1224,11 @@ fn neovim_at_its_edge_asks_for_the_pane_move_once_and_only_while_focused() {
     let unrelated = core.label_elsewhere("tc", "other", "y");
     drive(&mut m, &mut core, unrelated);
     assert_eq!(m.focused_pane().as_deref(), Some("c"));
-    // Requests that aren't the form Neovim writes do nothing.
     for bad in ["4242:3000:sideways", "right", "a:b:up", "1:2:up:3"] {
         let event = core.label_elsewhere("tc", label, bad);
         drive(&mut m, &mut core, event);
         assert_eq!(m.focused_pane().as_deref(), Some("c"), "{bad:?}");
     }
-    // One already set when the terminal first shows up is old: not replayed on connecting.
     let mut core = with_editor(three_panes());
     core.terminals
         .get_mut("ta")
@@ -1327,7 +1247,6 @@ fn a_labeled_neovim_that_is_gone_loses_its_label_and_the_pane_moves() {
     key(&mut m, &mut core, "ctrl-l", true);
     assert_eq!(m.focused_pane().as_deref(), Some("b"));
     assert_eq!(core.terminals["ta"].label(model::EDITOR_LABEL), None);
-    // Without the label, the next Ctrl+H is a plain move.
     key(&mut m, &mut core, "ctrl-h", true);
     assert_eq!(m.focused_pane().as_deref(), Some("a"));
     assert_eq!(core.execs().len(), 1);
@@ -1395,11 +1314,9 @@ fn a_remote_neovim_gets_its_keys_on_its_own_machine() {
 #[test]
 fn without_a_cell_a_keyboard_resize_moves_the_nearest_divider_forty_points() {
     let (mut core, mut m) = three_panes_laid_out();
-    // a | col: the divider after a goes 40 right: a 140, the column 60.
     key(&mut m, &mut core, "alt-shift-l", true);
     assert_eq!(weight(&core, "a"), Some(herdr_shared::Size::Weight(1.4)));
     assert_eq!(weight(&core, "col"), Some(herdr_shared::Size::Weight(0.6)));
-    // From the column's side, left moves the same divider left.
     drive(&mut m, &mut core, Action::FocusPane("b".into()));
     key(&mut m, &mut core, "alt-shift-h", true);
     let a = match weight(&core, "a") {
@@ -1407,15 +1324,12 @@ fn without_a_cell_a_keyboard_resize_moves_the_nearest_divider_forty_points() {
         other => panic!("{other:?}"),
     };
     assert!((a - 1.0).abs() < 1e-4, "{a}");
-    // b / c: down moves their divider down.
     key(&mut m, &mut core, "alt-shift-j", true);
     assert_eq!(weight(&core, "b"), Some(herdr_shared::Size::Weight(1.4)));
-    // a has nothing split above or below it: no write.
     drive(&mut m, &mut core, Action::FocusPane("a".into()));
     let version = core.version(None);
     key(&mut m, &mut core, "alt-shift-j", true);
     assert_eq!(core.version(None), version);
-    // Nor while zoomed.
     drive(&mut m, &mut core, Action::PaneZoom);
     key(&mut m, &mut core, "alt-shift-l", true);
     assert_eq!(core.version(None), version);
@@ -1425,7 +1339,6 @@ fn without_a_cell_a_keyboard_resize_moves_the_nearest_divider_forty_points() {
 #[test]
 fn keyboard_resizes_step_whole_cells_and_panes_stay_whole_cells() {
     let (mut core, mut m) = three_panes_laid_out();
-    // 7 × 15 cells (Operator Mono's shape): a steps 5 columns, b / c 2 rows.
     drive(
         &mut m,
         &mut core,
@@ -1453,7 +1366,6 @@ fn keyboard_resizes_step_whole_cells_and_panes_stay_whole_cells() {
         assert!(((now - a).abs() - 35.0).abs() < 1e-3, "{a} to {now}");
         a = now;
     }
-    // Down a column the bottom pane is whole rows, and b, at the top, takes the rest.
     drive(&mut m, &mut core, Action::FocusPane("b".into()));
     let mut c = rect(&m, "c").h;
     assert!(whole(c, 15.0), "{c}");
@@ -1476,7 +1388,6 @@ fn dragging_a_divider_follows_the_pointer_and_writes_the_sizes() {
         (dividers[0].container.as_str(), dividers[0].index),
         ("tb1", 0)
     );
-    // Move it to 50: a gets a quarter of the 200 it shares with the column.
     drive(
         &mut m,
         &mut core,
@@ -1490,7 +1401,6 @@ fn dragging_a_divider_follows_the_pointer_and_writes_the_sizes() {
     assert_eq!(weight(&core, "col"), Some(herdr_shared::Size::Weight(1.5)));
     let rects = m.pane_rects();
     assert_eq!(rects[0], ("a".into(), Rect::new(0.0, 0.0, 50.0, 201.0)));
-    // Where it already is: nothing to write.
     let version = core.version(None);
     drive(
         &mut m,
@@ -1533,7 +1443,6 @@ fn dropping_a_panes_grip_swaps_in_the_middle_and_places_beside_at_an_edge() {
         Some("a"),
         "the moved pane is focused"
     );
-    // b dropped on the bottom edge of c: below it, in a column with it.
     drive(
         &mut m,
         &mut core,
@@ -1553,7 +1462,6 @@ fn dropping_a_panes_grip_swaps_in_the_middle_and_places_beside_at_an_edge() {
     for pane in ["a", "b", "c"] {
         assert_eq!(doc.address_of(pane), Some(format!("t{pane}").as_str()));
     }
-    // Not while zoomed.
     drive(&mut m, &mut core, Action::PaneZoom);
     assert!(!m.pane_movable("b"));
     let version = core.version(None);
@@ -1567,7 +1475,6 @@ fn dropping_a_panes_grip_swaps_in_the_middle_and_places_beside_at_an_edge() {
         },
     );
     assert_eq!(core.version(None), version);
-    // Nor in a one-pane tab.
     let mut core = three_tabs();
     let m = connected(&mut core);
     assert!(!m.pane_movable("p1"));
@@ -1582,21 +1489,17 @@ fn zoom_shows_one_pane_moves_with_focus_and_ends_with_one_pane_left() {
     assert_eq!(m.view().zoomed_in(&tab).as_deref(), Some("a"));
     assert_eq!(m.visible_terminals(), ["ta"]);
     assert_eq!(m.pane_rects().len(), 1);
-    // Focus by direction looks at the whole tab, and the zoom follows.
     key(&mut m, &mut core, "cmd-alt-right", true);
     let tab = m.shown_tab().unwrap().clone();
     assert_eq!(m.view().zoomed_in(&tab).as_deref(), Some("b"));
-    // Again: unzoom.
     key(&mut m, &mut core, "cmd-shift-enter", true);
     let tab = m.shown_tab().unwrap().clone();
     assert_eq!(m.view().zoomed_in(&tab), None);
-    // A one-pane tab doesn't zoom.
     let mut core = three_tabs();
     let mut m = connected(&mut core);
     key(&mut m, &mut core, "cmd-shift-enter", true);
     let tab = m.shown_tab().unwrap().clone();
     assert_eq!(m.view().zoomed_in(&tab), None);
-    // A zoom ends when the tab is back to one pane.
     let mut core = Core::new(
         doc(vec![space("sp1", vec![tab_two()])]),
         vec![shell("t1", "/"), shell("t2", "/")],
@@ -1631,7 +1534,6 @@ fn swapping_moves_the_pane_not_the_focus() {
     assert_eq!(order, ["b", "a", "c"]);
     assert_eq!(m.focused_pane().as_deref(), Some("a"));
     assert_eq!(core.version(None), 2);
-    // a is in b's old place now, at the top of the column: nothing above it, so no write.
     key(&mut m, &mut core, "cmd-alt-shift-up", true);
     assert_eq!(core.version(None), 2);
 }
@@ -1641,7 +1543,6 @@ fn another_clients_edit_shows_and_view_choices_survive_where_their_ids_do() {
     let mut core = three_tabs();
     let mut m = connected(&mut core);
     drive(&mut m, &mut core, Action::ShowTab("tb3".into()));
-    // Herdr app closes tb2 and renames tb3.
     let mut value = core.docs[&None].0.clone();
     let tabs = value["spaces"][0]["tabs"].as_array_mut().unwrap();
     tabs.remove(1);
@@ -1650,7 +1551,6 @@ fn another_clients_edit_shows_and_view_choices_survive_where_their_ids_do() {
     drive(&mut m, &mut core, event);
     assert_eq!(shown(&m).as_deref(), Some("tb3"));
     assert_eq!(m.shown_tab().unwrap().name, "renamed");
-    // Then closes the tab this screen shows: the one to its left.
     let mut value = core.docs[&None].0.clone();
     value["spaces"][0]["tabs"].as_array_mut().unwrap().remove(1);
     let event = core.write_elsewhere(None, value);
@@ -1662,7 +1562,6 @@ fn another_clients_edit_shows_and_view_choices_survive_where_their_ids_do() {
 fn an_edit_racing_another_clients_write_is_replayed_on_its_copy() {
     let mut core = three_tabs();
     let mut m = connected(&mut core);
-    // Herdr app renames tb1, but this screen hasn't heard yet.
     let mut value = core.docs[&None].0.clone();
     value["spaces"][0]["tabs"][0]["name"] = json!("theirs");
     core.docs.insert(None, (value, 2));
@@ -1683,7 +1582,6 @@ fn an_edit_racing_another_clients_write_is_replayed_on_its_copy() {
 fn an_edit_another_clients_write_overtook_gives_way_without_a_toast() {
     let mut core = three_tabs();
     let mut m = connected(&mut core);
-    // Herdr app closes tb3, but this screen hasn't heard yet and moves it.
     let mut value = core.docs[&None].0.clone();
     value["spaces"][0]["tabs"].as_array_mut().unwrap().remove(2);
     core.docs.insert(None, (value, 2));
@@ -1722,7 +1620,6 @@ fn a_layout_that_cant_be_read_says_so_only_when_an_edit_is_made() {
     let mut m = connected(&mut core);
     core.down.push(None);
     core.down_kind = ErrorKind::NeedsUpdate;
-    // A resync reads the layout again, and the read fails.
     let snapshot = core.snapshot();
     let fx = drive(&mut m, &mut core, snapshot);
     assert!(
@@ -1764,7 +1661,6 @@ fn edits_to_an_unreadable_layout_are_refused_with_a_toast() {
         "no such tab yet: {fx:?}"
     );
     let mut m = connected(&mut core);
-    // A newer version is announced, but reading it fails: the last copy stays shown.
     core.down.push(None);
     let value = core.docs[&None].0.clone();
     let event = core.write_elsewhere(None, value);
@@ -1788,7 +1684,6 @@ fn edits_to_an_unreadable_layout_are_refused_with_a_toast() {
             .any(|e| matches!(e, Effect::Toast(t) if t.title == "Layout unavailable"))
     );
     assert_eq!(tab_ids(&core.doc(None), "sp1"), ["tb1", "tb2", "tb3"]);
-    // Launches are refused before starting a terminal the layout couldn't take.
     for action in [
         Action::TabNew,
         Action::PaneSplit(Split::Right),
@@ -1829,7 +1724,6 @@ fn a_machine_whose_reads_fail_waits_before_reading_again() {
 fn a_newer_layout_the_core_refuses_to_read_is_not_read_again_until_news() {
     let mut core = three_tabs();
     let mut m = connected(&mut core);
-    // Another client writes, and the core announces it, but refuses doc.get from here on.
     core.down.push(None);
     core.down_kind = ErrorKind::NeedsUpdate;
     let value = core.docs[&None].0.clone();
@@ -1845,7 +1739,6 @@ fn a_newer_layout_the_core_refuses_to_read_is_not_read_again_until_news() {
     core.now = model::RETRY * 3.0;
     drive(&mut m, &mut core, Event::Tick);
     assert_eq!(core.reads, reads + 1, "not on a timer either");
-    // News reads again: here the update is done.
     core.down.clear();
     let value = core.docs[&None].0.clone();
     let event = core.write_elsewhere(None, value);
@@ -1896,7 +1789,6 @@ fn a_pane_whose_stream_ends_goes() {
 fn a_terminal_started_here_that_fails_at_once_says_so_with_its_last_lines() {
     let mut core = three_tabs();
     let mut m = connected(&mut core);
-    // The program exits: the core's record says so, and its stream closes.
     let ended = |core: &mut Core, address: &str, code, finished_ms| {
         if let Some(t) = core.terminals.get_mut(address) {
             t.state = herdr_proto::TerminalState::Finished;
@@ -1935,7 +1827,6 @@ fn a_terminal_started_here_that_fails_at_once_says_so_with_its_last_lines() {
     );
     assert_eq!(tab_ids(&core.doc(None), "sp1").len(), 3, "its tab goes");
 
-    // A program that ran a while, exited 0, or wasn't started here closes quietly.
     for (code, finished) in [(1, 2_500), (0, 100)] {
         drive(&mut m, &mut core, Action::TabNew);
         let address = m.focused_terminal().unwrap().to_owned();
@@ -1955,8 +1846,6 @@ fn a_pane_whose_terminal_is_missing_goes_once_the_core_says_so() {
         vec![shell("t1", "/"), shell("t2", "/")],
     );
     let mut m = connected(&mut core);
-    // t2 vanishes: still known to the core (not closed), so its pane stays and isn't asked about
-    // again until it's live again.
     let t2 = core.terminals.get_mut("t2").unwrap();
     t2.state = herdr_proto::TerminalState::Finished;
     t2.reason = Some(Reason::HostShutdown);
@@ -1975,7 +1864,6 @@ fn a_pane_whose_terminal_is_missing_goes_once_the_core_says_so() {
     assert_eq!(core.doc(None).tab("tb1").unwrap().root.panes().len(), 2);
     drive(&mut m, &mut core, update);
     assert_eq!(gets(&core), 1, "not asked again");
-    // Gone from the core: the pane goes.
     core.terminals.remove("t2");
     let update = Event::Terminals(model::TerminalUpdate {
         resynced: true,

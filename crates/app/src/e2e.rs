@@ -1,19 +1,3 @@
-//! What the end-to-end harness (`docs/e2e.md`) asks of a real window, beyond `ls | do | status`:
-//! keys sent to the app itself, the element tree it last drew, and its window number for
-//! `screencapture -l`.
-//!
-//! A window serves these only when it starts with `HORDE_E2E=1` ([`enabled`]); any other
-//! window answers them as unknown requests. They come in on the control socket
-//! (`crate::control`), one JSON line each way:
-//!
-//! - `{"keys": "ctrl-g s"}`: chords in `keys.json` syntax, pressed in order.
-//! - `{"type": "echo hi\n"}`: text typed a character at a time (`\n` is Return).
-//! - `{"tree": true}`: the element tree of the last frame the window drew ([`Tap`]).
-//! - `{"window": true}`: `{"window": <CGWindowID or null>, "pid": <pid>}`.
-//!
-//! Keys go through `Tx::send_key`, so they reach the window as typed keys do: the focused
-//! element's handlers, then `AppSpec::on_key`. Nothing is sent to the OS.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -21,24 +5,16 @@ use model::{Chord, Key as ModelKey};
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Map, Value, json};
 
-/// Turns the harness requests on.
 pub const VAR: &str = "HORDE_E2E";
 
-/// The requests only a harness window serves.
 pub const REQUESTS: [&str; 4] = ["keys", "type", "tree", "window"];
 
-/// Whether this process was started by the harness: `HORDE_E2E=1`.
 pub fn enabled() -> bool {
     std::env::var(VAR).is_ok_and(|v| v == "1")
 }
 
-/// Seconds between dead-space sweeps in a harness window, in place of the 30 s a person's has
-/// (`model::dead_spaces`), so `03-spaces` sees a deleted folder's space close in seconds. Read
-/// only with [`VAR`] set.
 pub const SWEEP_VAR: &str = "HORDE_E2E_SWEEP_EVERY";
 
-/// The harness's dead-space sweep interval ([`SWEEP_VAR`]): `None` outside the harness, or when
-/// it isn't a positive number of seconds.
 pub fn dead_space_sweep() -> Option<f64> {
     if !enabled() {
         return None;
@@ -50,12 +26,10 @@ pub fn dead_space_sweep() -> Option<f64> {
         .filter(|s| s.is_finite() && *s > 0.0)
 }
 
-/// Whether `cmd` is one of the harness requests.
 pub fn is_request(cmd: &Value) -> bool {
     REQUESTS.iter().any(|name| cmd.get(name).is_some())
 }
 
-/// The key events a `keys` or `type` request asks for.
 pub fn key_events(cmd: &Value) -> Result<Vec<KeyEvent>, String> {
     if let Some(keys) = cmd.get("keys") {
         let keys = keys
@@ -71,8 +45,6 @@ pub fn key_events(cmd: &Value) -> Result<Vec<KeyEvent>, String> {
     Err("expected keys or type".into())
 }
 
-/// One chord as the window would get it on macOS: Cmd chords as `Key::Command` with Cmd and the
-/// logo key held, Ctrl and Alt with the character, Shift with the shifted letter.
 pub fn key_event(chord: &Chord) -> KeyEvent {
     let m = chord.mods;
     let mods = Mods {
@@ -107,7 +79,6 @@ pub fn key_event(chord: &Chord) -> KeyEvent {
     KeyEvent { key, mods }
 }
 
-/// One typed character: Return for a newline, Tab for a tab, else the text itself.
 fn typed(c: char) -> KeyEvent {
     let key = match c {
         '\n' | '\r' => Key::Enter,
@@ -120,13 +91,10 @@ fn typed(c: char) -> KeyEvent {
     }
 }
 
-/// The element tree of the last frame the window drew, kept by `App::on_frame_drawn`. Only
-/// windows draw frames, so a headless run never has one.
 #[derive(Clone, Default)]
 pub struct Tap(Rc<RefCell<Option<Value>>>);
 
 impl Tap {
-    /// Keeps the tree of the frame `rt` just presented.
     pub fn record<S>(&self, rt: &Runtime<S>) {
         let elements: Vec<Value> = rt.elements().iter().map(element).collect();
         let mut tap = self.0.borrow_mut();
@@ -143,13 +111,11 @@ impl Tap {
         }));
     }
 
-    /// The last drawn frame's tree, or `None` before the first frame.
     pub fn tree(&self) -> Option<Value> {
         self.0.borrow().clone()
     }
 }
 
-/// One element as `--tree` writes it: its path, key, role, text, place and colors.
 fn element(e: &ElementInfo) -> Value {
     let r2 = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
     let mut v = Map::new();

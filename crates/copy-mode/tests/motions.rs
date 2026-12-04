@@ -1,10 +1,6 @@
-//! Copy mode's keys over fixture buffers: the grammar reads the keys, the engine runs each
-//! command, as the model and the terminal's worker do.
-
 use copy_mode::fixture::Fixture;
 use copy_mode::{Key, Pos, Range, Session, Vim, Visual};
 
-/// The keys in Vim's notation: characters, and `<Esc>`, `<CR>`, `<BS>`, `<C-x>`.
 fn keys(text: &str) -> Vec<Key> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -43,7 +39,6 @@ fn keys(text: &str) -> Vec<Key> {
     out
 }
 
-/// A copy mode over a fixture: what it did, as the terminal would see it.
 struct Copy {
     buffer: Fixture,
     vim: Vim,
@@ -69,7 +64,6 @@ impl Copy {
         Copy::new(Fixture::new(cols, lines), at)
     }
 
-    /// Types `text`; the view follows the cursor, as the terminal scrolls it.
     fn keys(&mut self, text: &str) -> &mut Copy {
         for key in keys(text) {
             assert!(!self.left, "a key after copy mode ended: {text}");
@@ -85,7 +79,6 @@ impl Copy {
                 }
                 self.message = out.message;
             }
-            // A yank ends copy mode once something was copied, as the model hears it.
             self.left |= step.leave || (step.yanks() && copied);
         }
         self
@@ -115,13 +108,11 @@ impl Copy {
         (self.session.cursor.row, self.session.cursor.col)
     }
 
-    /// The selection's text.
     fn selected(&self) -> Option<String> {
         self.session.selection(80).map(|r| self.text(r))
     }
 }
 
-/// Types `text` from `at` and says where the cursor ends.
 fn after(lines: &[&str], at: (usize, usize), text: &str) -> (usize, usize) {
     Copy::lines(80, lines, at).keys(text).at()
 }
@@ -137,7 +128,6 @@ fn hjkl_move_by_cells_and_rows_with_counts_keeping_the_column() {
     assert_eq!(after(&lines, (3, 2), "10k"), (0, 2));
     assert_eq!(after(&lines, (0, 0), "9j"), (3, 0), "stops at the last row");
     assert_eq!(after(&lines, (0, 0), "<Down><Right><Up><Left>"), (0, 0));
-    // The column is kept across a shorter row, and `$` sticks to rows' ends.
     let mut c = Copy::lines(80, &lines, (3, 12));
     assert_eq!(c.keys("2k").at(), (1, 12));
     assert_eq!(c.keys("k").at(), (0, 12));
@@ -193,14 +183,12 @@ fn small_words_stop_at_punctuation_and_big_words_at_blanks() {
     assert_eq!(after(&lines, (1, 0), "ge"), (0, 14));
     assert_eq!(after(&lines, (0, 12), "ge"), (0, 11));
     assert_eq!(after(&lines, (0, 12), "gE"), (0, 6));
-    // The last word: `w` stops on the last character.
     assert_eq!(after(&lines, (2, 7), "5w"), (2, 11));
     assert_eq!(after(&lines, (0, 0), "5b"), (0, 0));
 }
 
 #[test]
 fn words_run_on_across_a_soft_wrap() {
-    // Ten columns: "one two three four" wraps after "one two th".
     let c = Copy::lines(10, &["one two three four", "five"], (0, 4));
     assert_eq!(
         c.buffer.clone().text(Pos::new(0, 0), Pos::new(1, 9)),
@@ -213,14 +201,12 @@ fn words_run_on_across_a_soft_wrap() {
     assert_eq!(c.keys("w").at(), (2, 0));
     assert_eq!(c.keys("b").at(), (1, 4));
     assert_eq!(c.keys("b").at(), (0, 8));
-    // `$` and `0` go by the row, as j and k do.
     assert_eq!(c.keys("$").at(), (0, 9));
     assert_eq!(c.keys("j0").at(), (1, 0));
 }
 
 #[test]
 fn wide_characters_are_one_place_for_the_cursor() {
-    // 日本 takes four cells.
     let mut c = Copy::lines(20, &["a日本b c"], (0, 0));
     assert_eq!(c.keys("l").at(), (0, 1));
     assert_eq!(c.keys("l").at(), (0, 3));
@@ -283,7 +269,6 @@ fn find_and_till_along_the_line_with_repeats() {
         "not on the line: no move"
     );
     assert_eq!(after(&lines, (0, 0), "fe"), (0, 0), "only this line");
-    // Past the line's text, as at a prompt: T lands just after the match.
     assert_eq!(after(&lines, (1, 6), "Tf"), (1, 3));
     assert_eq!(after(&lines, (1, 6), "Ff"), (1, 2));
     assert_eq!(after(&lines, (1, 6), "T,"), (1, 2));
@@ -412,7 +397,6 @@ fn search_forward_and_back_with_n_and_n_wrapping() {
     );
     assert_eq!(c.keys("gg3/error<CR>").at(), (0, 0), "the third, wrapping");
     assert_eq!(c.keys("gg2?<CR>").at(), (2, 0), "a count before ? too");
-    // The prompt edits.
     assert_eq!(c.keys("gg/fx<BS>ine<CR>").at(), (1, 0));
     assert_eq!(c.keys("/abc<C-u>three<CR>").at(), (3, 6));
     assert_eq!(c.keys("/zzz<Esc>").at(), (3, 6), "Esc cancels the search");
@@ -557,7 +541,6 @@ fn repeating_a_text_object_grows_the_selection() {
         let anchor = c.session.anchor.unwrap();
         ((anchor.row, anchor.col), c.at())
     };
-    // Blanks are a word to iw, as in Vim: the second iw takes them, the third the next word.
     assert_eq!(grown((0, 5), "viw"), ((0, 4), (0, 6)));
     assert_eq!(grown((0, 5), "viwiw"), ((0, 4), (0, 7)));
     assert_eq!(grown((0, 5), "viwiwiw"), ((0, 4), (0, 12)));
@@ -571,7 +554,6 @@ fn repeating_a_text_object_grows_the_selection() {
         ((0, 7), (0, 12)),
         "back from the other end"
     );
-    // Brackets: one level out each time.
     assert_eq!(grown((2, 6), "va("), ((2, 5), (2, 7)));
     assert_eq!(grown((2, 6), "va(a("), ((2, 1), (2, 11)));
     assert_eq!(grown((2, 6), "vi(i("), ((2, 2), (2, 10)));
@@ -580,10 +562,8 @@ fn repeating_a_text_object_grows_the_selection() {
         ((2, 1), (2, 11)),
         "nothing further out"
     );
-    // Paragraphs: the empty line after, then the next paragraph.
     assert_eq!(grown((2, 0), "vipip"), ((2, 0), (4, 79)));
     assert_eq!(grown((2, 0), "vipipip"), ((2, 0), (5, 79)));
-    // A selection on one row is where a paragraph starts, however many cells it spans.
     let para = ["one two", "three four", "five six", "", "next"];
     for keys in ["vip", "vlip", "vwip", "Vlip"] {
         let mut c = Copy::lines(80, &para, (2, 0));
@@ -591,12 +571,10 @@ fn repeating_a_text_object_grows_the_selection() {
         let anchor = c.session.anchor.unwrap();
         assert_eq!((anchor.row, c.at().0), (0, 2), "{keys}");
     }
-    // One line soft-wrapped over two rows is still one line.
     let mut c = Copy::lines(10, &["first", "aaaa bbbb cccc", "", "next"], (1, 5));
     c.keys("vwip");
     let anchor = c.session.anchor.unwrap();
     assert_eq!((anchor.row, c.at().0), (0, 2), "vwip across the wrap");
-    // Quotes have nothing bigger: the selection stays.
     let mut c = Copy::lines(80, &[r#"say "hi there" now"#], (0, 6));
     c.keys("vi\"i\"");
     assert_eq!(c.selected().as_deref(), Some("hi there"));
@@ -670,7 +648,6 @@ fn y_with_a_motion_or_an_object_yanks_without_selecting() {
     assert_eq!(yank((0, 5), "yaw"), some("two"));
     assert_eq!(yank((0, 0), "y/fi<CR>"), some("one two three\nfour"));
     assert_eq!(yank((0, 0), "yl"), some("o"));
-    // A yank that finds nothing stays in copy mode and says so.
     let stays = |at: (usize, usize), keys: &str| {
         let mut c = Copy::lines(80, &lines, at);
         c.keys(keys);
@@ -691,7 +668,6 @@ fn y_with_a_motion_or_an_object_yanks_without_selecting() {
         (Some("six"), true),
         "then one that works"
     );
-    // Esc drops the y.
     let mut c = Copy::lines(80, &lines, (0, 4));
     c.keys("y<Esc>w");
     assert_eq!((c.at(), c.left), ((0, 8), false));

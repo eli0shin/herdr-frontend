@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for scripts/rerun-unacquired, in place of trying its workflow, which can't run on a PR:
-what it decides for each fixture in scripts/fixtures/rerun-unacquired (the jobs API's and the
-annotations API's JSON, real runs' or built from them, each saying which), and how it re-runs,
-waits and stops.
-`just test` runs it."""
 
 import copy
 import importlib.machinery
@@ -17,7 +12,6 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 FIXTURES = SCRIPTS / "fixtures" / "rerun-unacquired"
 
-# Loading the script would leave a __pycache__ in scripts/.
 sys.dont_write_bytecode = True
 _loader = importlib.machinery.SourceFileLoader(
     "rerun_unacquired", str(SCRIPTS / "rerun-unacquired")
@@ -45,10 +39,8 @@ class Fixtures(unittest.TestCase):
 
 
 class FakeGitHub:
-    """A run whose attempts are fixtures: a re-run starts the next, done on the second look."""
 
     def __init__(self, attempts, newest_run_id=None, refuse_after=None):
-        # attempts: one fixture per attempt, the first being the event's.
         self.attempts = attempts
         self.attempt = 1
         self.running = False
@@ -61,7 +53,6 @@ class FakeGitHub:
 
     def run(self, run_id):
         if self.running:
-            # The first look after a re-run sees it running; the next sees it done.
             self.running = False
             return {**self._fixture()["run"], "run_attempt": self.attempt, "status": "in_progress"}
         return {**self._fixture()["run"], "run_attempt": self.attempt, "status": "completed"}
@@ -97,7 +88,6 @@ class FakeGitHub:
 
 
 def succeeded(f):
-    """The fixture's run with every job passed, as a re-run that got its runner."""
     f = copy.deepcopy(f)
     for job in f["jobs"]["jobs"]:
         if job["conclusion"] != "skipped":
@@ -137,7 +127,6 @@ class Handle(unittest.TestCase):
         self.assertEqual(gh.attempt, 3)
         self.assertIn("Started attempt 2", out)
         self.assertIn("Started attempt 3", out)
-        # It waited for attempt 2, and not for attempt 3, which nothing re-runs.
         self.assertEqual(len(sleeps), 2)
 
     def test_stops_once_a_rerun_gets_its_runner(self):

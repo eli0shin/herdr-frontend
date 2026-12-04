@@ -3,19 +3,6 @@
 // (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
 // THIRD-PARTY-NOTICES.md.
 
-//! The control surface Eli's tools drive (`docs/cli.md`): `herdr-frontend ls | do | status`,
-//! compatible with `herdr-app ls | do | status` for the commands those tools use.
-//!
-//! - [`Model::ls`] and [`Model::status`] read the model; they change nothing.
-//! - A `do` command is a [`Call`], stepped like any other input. Its answer comes back as
-//!   [`Effect::Answer`], in the same step or, for `space.new`, once `terminal.run` returned the
-//!   new terminal.
-//!
-//! Arguments follow herdr-app's rules (`app:src/commands.rs`): unknown names fail and list the
-//! valid ones, target ids must be strings, null means omitted, and a required argument that is
-//! missing or blank fails. A script is never asked anything: a rename without a name and a close
-//! without `confirmed` fail instead of opening a dialog.
-
 use herdr_shared::{Intent, Layout, Node, fresh_id_on, machine_of};
 use serde_json::{Map, Value, json};
 
@@ -25,14 +12,11 @@ use crate::mode::{Mode, PopupState};
 use crate::model::{Launch, Model};
 use crate::world::{SpaceExt, tab_name};
 
-/// The layout herdr-frontend shows: Eli's, the only one (`AGENTS.md` scope).
 pub const LAYOUT: &str = "eli";
 
-/// Matches a `do` call's answer to the call ([`Effect::Answer`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CallId(pub u64);
 
-/// One `do <command> <args>` from a tool. `args` is an object, or null for none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     pub id: CallId,
@@ -40,14 +24,12 @@ pub struct Call {
     pub args: Value,
 }
 
-/// One argument of a [`Command`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arg {
     pub name: &'static str,
     pub required: bool,
 }
 
-/// A command `do` serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Command {
     pub name: &'static str,
@@ -69,7 +51,6 @@ const fn opt(name: &'static str) -> Arg {
     }
 }
 
-/// Every command `do` serves, with herdr-app's argument names (`app:src/commands.rs`).
 pub const COMMANDS: &[Command] = &[
     Command {
         name: "space.new",
@@ -140,12 +121,10 @@ pub const COMMANDS: &[Command] = &[
     },
 ];
 
-/// The command called `name`.
 pub fn find(name: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.name == name)
 }
 
-/// The commands as data, for `herdr-frontend commands` (herdr-app's `commands` shape).
 pub fn listing() -> Value {
     Value::Array(
         COMMANDS
@@ -162,8 +141,6 @@ pub fn listing() -> Value {
     )
 }
 
-/// Rejects misspelled arguments and non-string target ids before a command can fall back to
-/// the current target (`app:src/commands.rs` `validate_args`).
 pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
     let valid = if c.args.is_empty() {
         "none".to_owned()
@@ -207,7 +184,6 @@ pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
     }
 }
 
-/// The first required argument that's missing; blank strings count as missing.
 fn missing(c: &Command, args: &Value) -> Option<&'static str> {
     c.args
         .iter()
@@ -220,8 +196,6 @@ fn missing(c: &Command, args: &Value) -> Option<&'static str> {
         })
 }
 
-/// `name:value`, as keys name commands: the value fills the first argument, and a number fills
-/// `index` where there is one (`app:src/commands.rs` `shorthand`).
 fn shorthand(c: &Command, value: &str) -> Value {
     let index = value
         .parse::<u64>()
@@ -234,7 +208,6 @@ fn shorthand(c: &Command, value: &str) -> Value {
     }
 }
 
-/// Reads a call's command and arguments: the command it names and its arguments, checked.
 fn resolve(name: &str, args: Value) -> Result<(&'static Command, Value), String> {
     if let Some((head, value)) = name.split_once(':')
         && let Some(c) = find(head)
@@ -264,7 +237,6 @@ fn owned(args: &Value, key: &str) -> Option<String> {
     arg(args, key).map(str::to_owned)
 }
 
-/// Whether a new space is shown: `focus`, true when omitted; `None` when it isn't a boolean.
 fn focus(args: &Value) -> Option<bool> {
     match args.get("focus") {
         None | Some(Value::Null) => Some(true),
@@ -277,8 +249,6 @@ fn ok() -> Value {
 }
 
 impl Model {
-    /// `herdr-frontend ls`: spaces, their tabs and terminals, in herdr-app's shape
-    /// (`app:src/window.rs` `world`). Sub-agents are listed under the terminal that started them.
     pub fn ls(&self) -> Value {
         let world = &self.world;
         let terminal = |pane: &str, address: &str| {
@@ -345,9 +315,6 @@ impl Model {
         json!({ "spaces": spaces, "recent": recent })
     }
 
-    /// `herdr-frontend status`: what this screen shows, in herdr-app's shape
-    /// (`app:src/window.rs` `control`), less what only the window knows (`zoom`, `font_size`,
-    /// `ui_font_size` and file errors), which the app adds.
     pub fn status(&self) -> Map<String, Value> {
         let mut overlays: Vec<&str> = match &self.mode {
             Mode::Popup(PopupState::List(list)) => vec![list.popup.as_str()],
@@ -358,7 +325,6 @@ impl Model {
             Mode::Copy(_) => vec!["copy-mode"],
             Mode::Normal | Mode::Prefix { .. } => vec![],
         };
-        // Herdr app's id for the peek's dialog, under any popup opened over it.
         if self.peek.is_some() {
             overlays.insert(0, "terminal-peek");
         }
@@ -393,8 +359,6 @@ impl Model {
         status
     }
 
-    /// The agent on screen: the focused terminal when it is one, else the first in the agent
-    /// order (`app:src/window.rs` `shown_agent`).
     fn shown_agent(&self) -> Option<String> {
         self.focused_terminal()
             .filter(|a| self.attention.displayed(a).is_some())
@@ -402,7 +366,6 @@ impl Model {
             .or_else(|| self.agent_order().into_iter().next())
     }
 
-    /// Runs a `do` call. Every call is answered exactly once, now or after its launch.
     pub(crate) fn control(&mut self, call: Call, fx: &mut Effects) {
         let id = call.id;
         let answer = match resolve(&call.name, call.args) {
@@ -414,7 +377,6 @@ impl Model {
         }
     }
 
-    /// One checked command. `None`: the answer comes later (a launch under way).
     fn command(
         &mut self,
         id: CallId,
@@ -494,8 +456,6 @@ impl Model {
         })
     }
 
-    /// `space.new`: starts its terminal, and answers `{space, tab, terminal}` once the space is
-    /// in the layout (`app:src/window.rs` `new_space`).
     fn control_new_space(
         &mut self,
         id: CallId,
@@ -511,13 +471,11 @@ impl Model {
                 "space.new: argv and task are not served by Horde yet".into()
             ));
         }
-        // Scripts get this computer unless they name a machine.
         let machine = owned(a, "machine").filter(|m| !m.is_empty());
         if let Err(error) = self.layout_ready_for(machine.as_deref()) {
             return Some(Err(error));
         }
         let m = machine.as_deref();
-        // The focused terminal's folder only means something on its own machine.
         let here = self
             .focused_terminal()
             .filter(|t| machine_of(t) == m)
@@ -543,8 +501,6 @@ impl Model {
         None
     }
 
-    /// `space.close`: needs `confirmed: true`, since it ends the space's terminals and a script
-    /// can't be asked.
     fn control_close_space(&mut self, a: &Value, fx: &mut Effects) -> Result<Value, String> {
         let space = owned(a, "id")
             .or_else(|| self.active_space().map(|s| s.id.clone()))
@@ -560,9 +516,6 @@ impl Model {
         Ok(ok())
     }
 
-    /// `pane.close`: a tab's last pane closes the tab; a space's last pane would close the
-    /// space, which needs `space.close` with `confirmed` (`app:src/window.rs` `pane.close`,
-    /// `tab.close`).
     fn control_close_pane(&mut self, a: &Value, fx: &mut Effects) -> Result<Value, String> {
         let pane = owned(a, "pane")
             .or_else(|| self.focused_pane())
@@ -596,8 +549,6 @@ impl Model {
         Ok(ok())
     }
 
-    /// Whether a machine's layout can take an edit now (`app:src/window.rs`
-    /// `require_document`); when not, why. Edits and launches need the core connection too.
     fn layout_ready_for(&self, machine: Option<&str>) -> Result<(), String> {
         if !self.connected {
             return Err("Horde is not connected to herdr-core".into());
@@ -619,7 +570,6 @@ impl Model {
         }
     }
 
-    /// The new space's first pane is in the layout: answers its call, if a call started it.
     pub(crate) fn launched_space(
         &mut self,
         space: &str,
@@ -641,7 +591,6 @@ impl Model {
     }
 }
 
-/// Pushes a call's answer: its result, or `{error}`.
 pub(crate) fn answer_call(fx: &mut Effects, id: CallId, result: Result<Value, String>) {
     let reply = result.unwrap_or_else(|error| json!({ "error": error }));
     fx.push(Effect::Answer { id, reply });

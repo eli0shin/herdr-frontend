@@ -1,8 +1,3 @@
-//! Machines (`feature-inventory.md` §9, `docs/machines.md`) through Rune's real runtime with no
-//! window, on the fake core with other machines ([`fixtures::machines_core`]): another machine's
-//! spaces and agents, the machine filter and the hidden list it keeps, "Review on", the Machines
-//! dialog and its menu, and adding a machine.
-
 use std::path::{Path, PathBuf};
 
 use herdr_frontend::config::settings::Settings;
@@ -31,12 +26,10 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A runtime on the machines core with its own home, settled and laid out.
 fn runtime(name: &str) -> (Runtime<State>, Fake, PathBuf) {
     runtime_on(name, machines_core())
 }
 
-/// A runtime on `fake` with its own home, settled and laid out.
 fn runtime_on(name: &str, fake: Fake) -> (Runtime<State>, Fake, PathBuf) {
     let dir = scratch(name);
     let mut rt = app().headless_runtime(SIZE, Env::new(true, 2.0));
@@ -102,7 +95,6 @@ fn type_text(rt: &mut Runtime<State>, text: &str) {
     }
 }
 
-/// `ctrl-g` then `c`.
 fn prefixed(rt: &mut Runtime<State>, c: char) {
     let ctrl = Mods {
         ctrl: true,
@@ -134,7 +126,6 @@ fn open(rt: &mut Runtime<State>, popup: Popup) {
     frames(rt, 2);
 }
 
-/// The Agents list's agents, in order.
 fn agents(rt: &Runtime<State>) -> Vec<String> {
     rt.state
         .list
@@ -147,8 +138,6 @@ fn agents(rt: &Runtime<State>) -> Vec<String> {
         .collect()
 }
 
-/// Waits for the saver thread to write `want` as the hidden machines in the home's
-/// `shared.json` (it writes off the UI thread, so an older value may be there first).
 fn assert_hidden(dir: &Path, want: Value) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let file = dir.join("home").join(SHARED);
@@ -191,7 +180,6 @@ fn another_machines_spaces_and_agents_show_beside_this_ones() {
         world.machine(Some("work-mac")).is_none(),
         "temporary machines are left out"
     );
-    // devbox's Claude is listed, with its machine on line 2.
     assert!(agents(&rt).contains(&"devbox/t1".to_owned()));
     let row = rt
         .state
@@ -204,7 +192,6 @@ fn another_machines_spaces_and_agents_show_beside_this_ones() {
         })
         .unwrap();
     assert_eq!(row.machine.as_deref(), Some("devbox"));
-    // Its sub-agent names devbox by its host (`host-devbox/t1`) and still nests under it.
     let rows = &rt.state.list.rows;
     let at = rows
         .iter()
@@ -215,7 +202,6 @@ fn another_machines_spaces_and_agents_show_beside_this_ones() {
         "{:?}",
         rows.get(at + 1)
     );
-    // Showing devbox's space names it at the tab bar's end.
     rt.state
         .step(0.0, model::Action::ShowSpace("devbox/sp-api".into()));
     rt.state.settle();
@@ -243,7 +229,6 @@ fn the_machine_filter_lists_machines_and_space_hides_one_in_the_shared_state() {
     assert!(has(&rt, "am-offline"), "omarchy needs a login");
     assert!(!has(&rt, "am-only"), "not on \"All machines\"");
 
-    // j, j: devbox, "⏎ only" on it; Space hides it and the filter stays.
     letter(&mut rt, 'j');
     letter(&mut rt, 'j');
     assert_eq!(list(&rt).cursor, 2);
@@ -252,24 +237,19 @@ fn the_machine_filter_lists_machines_and_space_hides_one_in_the_shared_state() {
     assert_eq!(list(&rt).popup, Popup::AgentMachines);
     assert_hidden(&dir, serde_json::json!(["devbox"]));
     assert!(!agents(&rt).contains(&"devbox/t1".to_owned()));
-    // Its agents are still tracked: a remote agent keeps its time while hidden.
     assert!(rt.state.agents.changed.contains_key("devbox/t1"));
-    // The header button says so.
     assert_eq!(text_of(&rt, "ag-machines-hidden"), "1 hidden");
 
-    // k up to this computer, Enter: only it shows, and the filter closes.
     letter(&mut rt, 'k');
     key(&mut rt, Key::Enter);
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
     assert_hidden(&dir, serde_json::json!(["devbox", "omarchy"]));
 
-    // "All machines" shows every one again: the key is null, as the mod stores it.
     prefixed(&mut rt, '/');
     key(&mut rt, Key::Enter);
     assert_hidden(&dir, Value::Null);
     assert!(agents(&rt).contains(&"devbox/t1".to_owned()));
 
-    // q closes.
     prefixed(&mut rt, '/');
     letter(&mut rt, 'q');
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
@@ -299,7 +279,6 @@ fn ctrl_g_slash_on_the_review_picks_the_machine_whose_review_shows() {
         "this computer's review shows"
     );
     assert_eq!(list(&rt).cursor, 0, "on the review shown");
-    // A click on devbox: none runs there, so one starts in its space, which names it.
     click(&mut rt, "review-on-1");
     assert_eq!(*rt.state.model.mode(), Mode::Normal);
     let run = fake
@@ -319,7 +298,6 @@ fn ctrl_g_slash_on_the_review_picks_the_machine_whose_review_shows() {
     );
     assert_eq!(text_of(&rt, "tab-machine-name"), "devbox");
     assert_eq!(rt.state.model.view().reviewed.as_deref(), Some("devbox"));
-    // Off the review, ctrl-g / is the machine filter.
     rt.state.step(0.0, model::Action::FocusPane("pn-1".into()));
     rt.state.settle();
     frames(&mut rt, 2);
@@ -352,7 +330,6 @@ fn the_header_button_opens_the_filter_and_a_click_toggles_a_row() {
 fn a_hidden_machine_known_only_from_the_list_stays_until_shown() {
     let (mut rt, fake, _) = runtime("gone");
     rt.state.set_hidden_machines(["old-box".to_owned()].into());
-    // omarchy is forgotten elsewhere; devbox drops.
     fake.set_machines(vec![machine("devbox", "devbox", MachineState::Unreachable)]);
     rt.state.settle();
     open(&mut rt, Popup::AgentMachines);
@@ -363,7 +340,6 @@ fn a_hidden_machine_known_only_from_the_list_stays_until_shown() {
         labels,
         ["All machines", "This computer", "devbox", "old-box"]
     );
-    // Both are offline: devbox is unreachable, old-box isn't added.
     let offline = rt
         .elements()
         .into_iter()
@@ -401,7 +377,6 @@ fn the_machines_dialog_shows_each_line_and_what_a_machine_needs() {
 fn a_machines_menu_connects_copies_renames_and_removes() {
     let (mut rt, fake, _) = runtime("menu");
     open(&mut rt, Popup::Machines);
-    // omarchy's menu.
     key(&mut rt, Key::Down);
     key(&mut rt, Key::Down);
     key(&mut rt, Key::Enter);
@@ -419,7 +394,6 @@ fn a_machines_menu_connects_copies_renames_and_removes() {
             "Remove"
         ]
     );
-    // Connect now: dialed, and back to the dialog, where it now reads connected.
     key(&mut rt, Key::Enter);
     assert_eq!(
         machine_calls(&fake),
@@ -428,8 +402,6 @@ fn a_machines_menu_connects_copies_renames_and_removes() {
     assert_eq!(list(&rt).popup, Popup::Machines);
     assert!(text_of(&rt, "machine-detail-2").contains("connected"));
 
-    // The dialog came back on omarchy. Copy the linger command: on the clipboard, and a
-    // toast says so. Connected now, it needs no login.
     assert_eq!(list(&rt).cursor, 2);
     key(&mut rt, Key::Enter);
     assert_eq!(menu_item(&rt, "Copy sudo loginctl enable-linger -- eli"), 0);
@@ -441,13 +413,11 @@ fn a_machines_menu_connects_copies_renames_and_removes() {
     );
     assert_eq!(list(&rt).popup, Popup::Machines);
 
-    // Rename: the prompt holds its name; a new one is sent.
     key(&mut rt, Key::Enter);
     let rename = menu_item(&rt, "Rename");
     move_to(&mut rt, rename);
     key(&mut rt, Key::Enter);
     assert_eq!(text_of(&rt, "prompt-title"), "Rename machine");
-    // Select-all then type over it.
     press(
         &mut rt,
         Key::Command('a'),
@@ -469,8 +439,6 @@ fn a_machines_menu_connects_copies_renames_and_removes() {
     assert!(toasts(&rt).contains(&("Renamed omarchy to arch".into(), String::new())));
     assert!(rt.state.model.world().machine(Some("arch")).is_some());
 
-    // Remove asks first; confirming forgets it. The dialog opens on it under its new name,
-    // which now sorts first.
     open(&mut rt, Popup::Machines);
     assert_eq!(text_of(&rt, "machine-name-1"), "arch");
     assert_eq!(list(&rt).cursor, 1);
@@ -542,7 +510,6 @@ fn adding_a_machine_lists_the_ssh_hosts_not_added_yet_and_adds_the_one_picked() 
     open(&mut rt, Popup::MachineAdd);
     assert_eq!(focused(&rt).as_deref(), Some("popup-filter"));
     assert_eq!(text_of(&rt, "add-heading"), "From your ssh config");
-    // devbox is added already.
     assert_eq!(text_of(&rt, "add-name-0"), "box");
     assert_eq!(text_of(&rt, "add-name-1"), "vps");
     assert_eq!(list(&rt).rows, 2);
@@ -553,7 +520,6 @@ fn adding_a_machine_lists_the_ssh_hosts_not_added_yet_and_adds_the_one_picked() 
     assert!(rt.state.model.world().machine(Some("box")).is_some());
     assert_eq!(text_of(&rt, "add-name-0"), "vps", "box is added now");
 
-    // A target typed in: "Add can@10.0.0.9", added, the field emptied.
     type_text(&mut rt, "can@10.0.0.9");
     assert_eq!(text_of(&rt, "add-name-0"), "Add can@10.0.0.9");
     key(&mut rt, Key::Enter);
@@ -595,7 +561,6 @@ fn an_add_that_needs_answers_says_what_to_run_and_enter_copies_it() {
     assert_eq!(machine_calls(&fake).len(), 1, "Enter copies instead");
     assert!(toasts(&rt).contains(&("Copied".into(), "hc machine add vps".into())));
 
-    // Done in a terminal: opening the dialog again tries again.
     fake.core().machine_fails.clear();
     key(&mut rt, Key::Escape);
     open(&mut rt, Popup::MachineAdd);

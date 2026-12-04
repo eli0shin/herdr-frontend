@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# Builds the release download: Horde.app for Apple silicon (scripts/bundle-macos) in a
-# .dmg, with a SHA-256 file beside it, in <out-dir> (default target/dist). The release artifacts
-# workflow runs it on a macOS runner; `just package` runs it here. docs/release.md "Artifacts" has
-# the whole flow.
-#
-# Signing comes from the environment, under the release secrets' names:
-#   DEVELOPMENT_ID_CERTIFICATE_BASE64    the Developer ID Application certificate and key, a .p12
-#   DEVELOPMENT_ID_CERTIFICATE_PASSWORD  the .p12's password
-#   DEVELOPER_ID_APPLICATION_IDENTITY    "Developer ID Application: <name> (<team ID>)"
-#   APPLE_TEAM_ID                        the 10-character team ID
-#   NOTARY_APPLE_ID                      the Apple ID notarytool signs in with
-#   NOTARY_APP_SPECIFIC_PASSWORD         an app-specific password for that Apple ID
-# With all six, the app and the .dmg are signed with the Developer ID (hardened runtime, secure
-# timestamp), notarized and stapled. With none, the app is signed ad hoc, still with the hardened
-# runtime, and the .dmg isn't signed: the app runs the same, but Gatekeeper stops a downloaded copy. Some but not all of them
-# is an error. RELEASE_SKIP_NOTARIZE=1 signs with the Developer ID and, instead of notarizing,
-# only logs what it would submit and staple, in the real order (scripts/release-signing-dry-run
-# checks it).
-#
-# Prints the .dmg's and the SHA-256 file's paths. On GitHub Actions it also writes `dmg`, `sha256`
-# and `signing` (notarized, ad-hoc, or signed-not-notarized) to $GITHUB_OUTPUT.
 set -euo pipefail
 
 [[ $(uname -s) == Darwin ]] || { echo 'release-macos needs macOS.' >&2; exit 1; }
@@ -36,8 +15,6 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [[ -n $version ]] || fail 'no version in Cargo.toml'
 name=horde-$version-macos
 entitlements=assets/macos/herdr-frontend.entitlements
-
-# --- Which signing -----------------------------------------------------------------------------
 
 secrets=(
     DEVELOPMENT_ID_CERTIFICATE_BASE64
@@ -60,8 +37,6 @@ else
     fail "only some signing secrets are set; missing: ${missing[*]} (scripts/bootstrap-release-secrets sets them all)"
 fi
 step "signing: $signing"
-
-# --- The Developer ID in a temporary keychain --------------------------------------------------
 
 tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/horde-release.XXXXXX")
 keychain=$tmp/signing.keychain-db
@@ -100,8 +75,6 @@ if [[ $signing != ad-hoc ]]; then
     keychain_created=1
     security set-keychain-settings -lut 7200 "$keychain"
     security unlock-keychain -p "$keychain_password" "$keychain"
-    # codesign looks up the certificate chain through the search list, so the keychain joins it
-    # until the script exits.
     while IFS= read -r entry; do
         entry=${entry#"${entry%%[![:space:]]*}"}
         [[ -n $entry ]] && search_list+=("${entry//\"/}")
@@ -116,8 +89,6 @@ if [[ $signing != ad-hoc ]]; then
         fail 'the certificate did not import: check DEVELOPMENT_ID_CERTIFICATE_PASSWORD'
     rm -f "$tmp/certificate.p12"
     security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
-    # A real Developer ID must be valid (-v: trusted and unexpired). The dry run's self-signed
-    # certificate never is, so it only has to be there.
     if [[ $signing == notarized ]]; then
         security find-identity -v -p codesigning "$keychain" | grep -Fq "\"$identity\"" ||
             fail "the certificate holds no valid code-signing identity \"$identity\""
@@ -135,7 +106,6 @@ if [[ $signing != ad-hoc ]]; then
     fi
 fi
 
-# Signs with the Developer ID (secure timestamp) or ad hoc (no timestamp).
 sign() {
     if [[ $identity == - ]]; then
         codesign --force --sign - --timestamp=none "$@"
@@ -144,10 +114,6 @@ sign() {
     fi
 }
 
-# Submits <file> to the notary service and waits for its verdict; on Accepted, staples the ticket to
-# <target>: the .dmg itself, or the .app a zip was made from, since stapler can't staple a zip.
-# notarytool sometimes crashes mid-upload (SIGBUS) with no verdict, so that is retried once. With
-# RELEASE_SKIP_NOTARIZE=1 it checks the same arguments and logs them instead.
 notarize() {
     local file=$1 target=$2 json status id
     [[ -e $file ]] || fail "nothing to notarize at $file"
@@ -167,7 +133,6 @@ notarize() {
         id=$(plutil -extract id raw -o - - <<<"$json" 2>/dev/null || true)
         step "notarytool: ${id:-no submission} ${status:-no verdict}"
         if [[ -n $id && -n $status ]]; then
-            # The log lists the problems on a rejection, and warnings even on acceptance.
             xcrun notarytool log "$id" --keychain-profile "$profile" --keychain "$keychain" >&2 || true
         fi
         case $status in
@@ -181,8 +146,6 @@ notarize() {
     done
     fail "notarization of $(basename "$file") got no verdict"
 }
-
-# --- The app -----------------------------------------------------------------------------------
 
 app=$(scripts/bundle-macos)
 mkdir -p "$out"
@@ -206,8 +169,6 @@ if [[ $signing == notarized ]]; then
     grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<<"$details" || fail "the app is not signed for team $APPLE_TEAM_ID"
 fi
 if [[ $identity != - ]]; then
-    # The zip only carries the app to the notary service; the ticket is stapled to the app, before
-    # the .dmg is made from it.
     ditto -c -k --keepParent "$app" "$tmp/horde.zip"
     notarize "$tmp/horde.zip" "$app"
 fi
@@ -215,9 +176,6 @@ if [[ $signing == notarized ]]; then
     spctl --assess --type execute --verbose=4 "$app"
 fi
 
-# --- The .dmg ----------------------------------------------------------------------------------
-
-# The app beside an Applications link, to drag it into.
 ln -s /Applications "$stage/Applications"
 dmg=$out/$name.dmg
 step "creating $dmg"
@@ -232,7 +190,6 @@ if [[ $signing == notarized ]]; then
     spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
 fi
 
-# What's inside, as a download would open it.
 hdiutil verify "$dmg" >&2
 mkdir -p "$mount"
 hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$mount" >/dev/null

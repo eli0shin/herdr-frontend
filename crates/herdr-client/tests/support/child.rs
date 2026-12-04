@@ -1,17 +1,3 @@
-//! Child processes for tests: their output goes to files instead of pipes, and one still running
-//! when the test lets go of it (a timeout, a failed assertion) is killed.
-//!
-//! On macOS a pipe is made close-on-exec only after it is made (`pipe`, then `fcntl`: there is no
-//! `pipe2`), so a child that another thread spawns in between inherits its write end. Reading the
-//! pipe to its end then waits for that other child to exit as well. When that child is a window's
-//! own `hc connect`, which lives until the test drops the window, the read never ends: the test
-//! hangs with its core running. Files are opened close-on-exec at once, and reading one never
-//! waits for a writer. Children start under herdr-client's spawn lock
-//! ([`herdr_client::process::spawn`]), so none inherits a socket the test is making.
-//!
-//! Each child is the test's that started it (its thread, [`owned`]): a test that hangs has its
-//! own children killed ([`kill_owned`]), never another test's in the same process.
-
 #![allow(dead_code)]
 
 use std::fs::File;
@@ -24,14 +10,12 @@ use std::time::{Duration, Instant};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-/// The children running, by process id, with the thread (the test) that started each.
 static RUNNING: Mutex<Vec<(u32, ThreadId)>> = Mutex::new(Vec::new());
 
 fn running() -> MutexGuard<'static, Vec<(u32, ThreadId)>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A running child whose stdout and stderr go to scratch files, removed when it's dropped.
 pub struct Captured {
     child: Child,
     files: [PathBuf; 2],
@@ -39,7 +23,6 @@ pub struct Captured {
 }
 
 impl Captured {
-    /// Spawns `command`, its stdin `/dev/null`.
     pub fn spawn(command: &mut Command) -> std::io::Result<Captured> {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let base = format!("/tmp/hfo-{}-{n}", std::process::id());
@@ -74,12 +57,10 @@ impl Captured {
         self.child.id()
     }
 
-    /// Its exit status, once it has exited.
     pub fn try_wait(&mut self) -> Option<ExitStatus> {
         if self.status.is_none() {
             self.status = self.child.try_wait().ok().flatten();
             if self.status.is_some() {
-                // Reaped: its id may go to another process.
                 let id = self.child.id();
                 running().retain(|(pid, _)| *pid != id);
             }
@@ -87,7 +68,6 @@ impl Captured {
         self.status
     }
 
-    /// What it has printed so far.
     pub fn printed(&self) -> (String, String) {
         let read = |file: &PathBuf| {
             String::from_utf8_lossy(&std::fs::read(file).unwrap_or_default()).into_owned()
@@ -95,7 +75,6 @@ impl Captured {
         (read(&self.files[0]), read(&self.files[1]))
     }
 
-    /// Its output, killing it first if it still runs.
     pub fn finish(mut self) -> Output {
         let status = match self.try_wait() {
             Some(status) => status,
@@ -128,8 +107,6 @@ impl Drop for Captured {
     }
 }
 
-/// Runs `command` to its end, calling `tick` between checks. `Err` holds what it printed when
-/// it was still running after `timeout` and was killed.
 pub fn run_for(
     command: &mut Command,
     timeout: Duration,
@@ -147,12 +124,8 @@ pub fn run_for(
     Ok(child.finish())
 }
 
-/// How long [`output`] lets a child run.
 const OUTPUT_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Runs `command` to its end and returns its output, as `Command::output` does, but started under
-/// the spawn lock with its output in files ([`Captured`]), so no other test's child holds its
-/// pipes and it holds no other test's sockets. Fails the test when it still runs after 5 min.
 pub fn output(command: &mut Command) -> Output {
     run_for(command, OUTPUT_TIMEOUT, || {
         std::thread::sleep(Duration::from_millis(2))
@@ -160,7 +133,6 @@ pub fn output(command: &mut Command) -> Output {
     .unwrap_or_else(|out| panic!("{command:?} still ran after {OUTPUT_TIMEOUT:?}: {out:?}"))
 }
 
-/// `pid ppid command` for every process, from `ps`.
 fn processes() -> Vec<(u32, u32, String)> {
     let mut ps = Command::new("/bin/ps");
     ps.args(["-A", "-o", "pid=,ppid=,command="]);
@@ -180,12 +152,10 @@ fn processes() -> Vec<(u32, u32, String)> {
         .collect()
 }
 
-/// Process `pid` and its children and theirs, as `pid command` lines, `ps` itself left out.
 pub fn tree(pid: u32) -> Vec<(u32, String)> {
     trees(&processes(), [pid])
 }
 
-/// The children the test on `thread` started that still run, and theirs, as `pid command` lines.
 pub fn owned(thread: ThreadId) -> Vec<(u32, String)> {
     let started: Vec<u32> = running()
         .iter()
@@ -195,7 +165,6 @@ pub fn owned(thread: ThreadId) -> Vec<(u32, String)> {
     trees(&processes(), started)
 }
 
-/// `roots` that are in `all`, and their descendants.
 fn trees(all: &[(u32, u32, String)], roots: impl IntoIterator<Item = u32>) -> Vec<(u32, String)> {
     let mut found = Vec::new();
     let mut parents = Vec::new();
@@ -216,8 +185,6 @@ fn trees(all: &[(u32, u32, String)], roots: impl IntoIterator<Item = u32>) -> Ve
     found
 }
 
-/// The processes whose command line names `needle` (a core's scratch folder, say), as
-/// `pid command` lines.
 pub fn naming(needle: &str) -> Vec<(u32, String)> {
     processes()
         .into_iter()
@@ -226,12 +193,10 @@ pub fn naming(needle: &str) -> Vec<(u32, String)> {
         .collect()
 }
 
-/// Kills the children the test on `thread` started, and theirs ([`owned`]).
 pub fn kill_owned(thread: ThreadId) {
     kill(owned(thread).into_iter().map(|(pid, _)| pid));
 }
 
-/// Sends SIGKILL to `pids`.
 pub fn kill(pids: impl IntoIterator<Item = u32>) {
     let pids: Vec<String> = pids.into_iter().map(|pid| pid.to_string()).collect();
     if pids.is_empty() {

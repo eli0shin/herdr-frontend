@@ -1,23 +1,3 @@
-//! Scenarios (`tests/e2e/scenarios/*.json`, `docs/e2e.md` "Scenarios"): steps run on both apps,
-//! each followed by a full-window screenshot and dumps of what the app reports.
-//!
-//! A step can, in this order:
-//!
-//! - change the core both apps share: `status` (a fake agent's new status), `adopt` (a labeled
-//!   terminal the apps must place), `send` (`hc send` a line to a terminal);
-//! - drive the app: `do` (with `args`) runs through each app's CLI; `keys` and `type` go to
-//!   herdr-frontend's window; `herdr-app` replaces what Herdr app does (`{"do", "args"}`, or
-//!   `{"skip": why}`); `restart` quits the app and opens it again on the same home;
-//!   `launch_from_exec` does too, the way `open` does from inside an `hc exec`, then ends the
-//!   exec, and herdr-frontend must keep running;
-//! - wait `wait` more seconds before the capture (Herdr app waits the `herdr-app` part's `wait`
-//!   instead, when it gives one: its timers aren't the harness's);
-//! - `expect` what herdr-frontend's window then shows (`shows`, `hides`), checked against the
-//!   element tree of the frame it drew.
-//!
-//! herdr-frontend must do every step: a step it refuses, a capture that fails or an `expect` it
-//! doesn't meet fails the run ([`failures`]). A step Herdr app refuses is only reported.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -32,11 +12,9 @@ use crate::seed::World;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
-    /// The file's name without `.json`: the scenario's folder in the run.
     #[serde(skip)]
     pub id: String,
     pub title: String,
-    /// The `feature-inventory.md` section it covers (`§3`).
     pub inventory: String,
     #[serde(default)]
     pub notes: String,
@@ -75,8 +53,6 @@ pub struct Step {
     pub expect: Option<Expect>,
 }
 
-/// What herdr-frontend's window shows after the step: each `shows` is in the text or label of
-/// an element of the frame it drew, and no `hides` is.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Expect {
@@ -109,7 +85,6 @@ pub struct Send {
     pub text: String,
 }
 
-/// Every scenario in `dir`, by file name.
 pub fn load(dir: &Path) -> Result<Vec<Scenario>, String> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -134,8 +109,6 @@ pub fn load(dir: &Path) -> Result<Vec<Scenario>, String> {
 }
 
 impl Step {
-    /// What the format can't say: keys that read, a `herdr-app` part that is `do`, `skip` or
-    /// `wait`, and `do` alone or keys alone for herdr-frontend.
     fn check(&self) -> Result<(), String> {
         if let Some(keys) = &self.keys {
             herdr_frontend::e2e::key_events(&json!({ "keys": keys }))?;
@@ -179,8 +152,6 @@ impl Step {
         Ok(())
     }
 
-    /// The seconds `which` waits after the step: the `herdr-app` part's `wait` for Herdr app
-    /// when it gives one, else `wait`.
     fn wait_for(&self, which: Which) -> f64 {
         let own = match which {
             Which::HerdrApp => self.herdr_app.as_ref().and_then(|o| o["wait"].as_f64()),
@@ -190,15 +161,11 @@ impl Step {
     }
 }
 
-/// How one app run goes: where its files land and how long Herdr app gets to settle.
 pub struct Run<'a> {
     pub dir: &'a Path,
     pub settle: Duration,
 }
 
-/// Runs `scenario`'s steps on `app`, after a first capture of where it starts. Returns one shot
-/// per step taken (the start first), and why the run stopped early: the window ended, or didn't
-/// open again after a `restart`. A step the app refuses is only marked in its shot.
 pub fn run(
     run: &Run,
     scenario: &Scenario,
@@ -226,7 +193,6 @@ pub fn run(
             done.push("quit and opened again".into());
         }
         if step.launch_from_exec {
-            // Herdr app is the screenshots' reference: it opens again directly.
             let reopened = match app.which {
                 Which::Frontend => app.launch_from_exec(core),
                 Which::HerdrApp => app
@@ -270,7 +236,6 @@ pub fn run(
     (shots, None)
 }
 
-/// The step's records for the report: name and note.
 pub fn records(scenario: &Scenario) -> Vec<StepRecord> {
     let start = StepRecord {
         name: "start".into(),
@@ -286,7 +251,6 @@ pub fn records(scenario: &Scenario) -> Vec<StepRecord> {
         .collect()
 }
 
-/// A step's changes to the core both apps share. Returns what was done.
 fn change_core(step: &Step, core: &Core, world: &mut World) -> Result<Vec<String>, String> {
     let mut done = Vec::new();
     if let Some(s) = &step.status {
@@ -315,7 +279,6 @@ fn change_core(step: &Step, core: &Core, world: &mut World) -> Result<Vec<String
     Ok(done)
 }
 
-/// A step's part for the app. Returns what was done and whether the app did it.
 fn drive(
     step: &Step,
     app: &App,
@@ -325,7 +288,6 @@ fn drive(
     let mut done = Vec::new();
     let mut ok = true;
     let (command, args) = match (app.which, &step.herdr_app) {
-        // A `herdr-app` part with only a `wait` leaves the step's own `do`.
         (Which::HerdrApp, Some(over)) if over.get("skip").is_some() || over.get("do").is_some() => {
             if let Some(why) = over.get("skip") {
                 done.push(format!("skipped: {}", why.as_str().unwrap_or("")));
@@ -364,9 +326,6 @@ fn drive(
     Ok((done, ok))
 }
 
-/// Lets the window settle and show what `expect` asks for (up to the settle time), then saves its
-/// screenshot and what it reports: `ls` and `status` for both, and herdr-frontend's element
-/// tree, which it checks against `expect`.
 #[allow(clippy::too_many_arguments)]
 fn capture(
     run: &Run,
@@ -418,7 +377,6 @@ fn capture(
     shot
 }
 
-/// What of `expect` the drawn `tree` doesn't show.
 fn unmet(expect: &Expect, tree: &Value) -> Vec<String> {
     let texts: Vec<&str> = tree["elements"]
         .as_array()
@@ -441,8 +399,6 @@ fn unmet(expect: &Expect, tree: &Value) -> Vec<String> {
     missing.chain(present).collect()
 }
 
-/// Why herdr-frontend's capture after step `name` fails the run: it refused the step, or the
-/// capture had errors (no screenshot, no tree, an `expect` not met).
 pub fn failures(name: &str, shot: &Shot) -> Vec<String> {
     let refused = (!shot.ok).then(|| format!("step {name:?}: not done: {}", shot.action));
     refused
@@ -456,7 +412,6 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// A file-name-safe form of a step name.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {

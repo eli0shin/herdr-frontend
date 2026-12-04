@@ -1,19 +1,7 @@
-//! Eli's filter matching, shared by every popup that filters as you type: a port of
-//! `cfg/mods/space-picker/match.js` (`rankSpaces`, `scoreTerm`, `scoreField`, `wordStart`,
-//! `displayPath`).
-//!
-//! fzf-like: every space-separated term must match somewhere, in any order, and a term's letters
-//! match in order. The item's name counts most, then its other fields. Within a field a whole
-//! word beats scattered letters, a match at a word start beats one mid-word, and shorter fields
-//! win. Ties keep the items' order.
-
-/// The query's terms: lowercased, split on whitespace.
 pub fn terms(query: &str) -> Vec<String> {
     query.split_whitespace().map(str::to_lowercase).collect()
 }
 
-/// One item's score for every term (higher is better), or `None` when a term matches nowhere.
-/// `name` counts above `others`.
 pub fn score(terms: &[String], name: &str, others: &[&str]) -> Option<i64> {
     let name = name.to_lowercase();
     let others: Vec<String> = others
@@ -28,8 +16,6 @@ pub fn score(terms: &[String], name: &str, others: &[&str]) -> Option<i64> {
     Some(total)
 }
 
-/// The indices of the items every term matches, best first; ties keep their order. With no
-/// terms, every item in order. `fields` gives an item's name and its other fields.
 pub fn rank<T>(
     query: &str,
     items: &[T],
@@ -52,7 +38,6 @@ pub fn rank<T>(
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
-/// A folder as the popups show it: `~` for the home folder and what is under it.
 pub fn display_path(path: &str, home: &str) -> String {
     if !home.is_empty() {
         if path == home {
@@ -74,7 +59,6 @@ fn score_term(term: &str, name: &str, others: &[String]) -> Option<i64> {
     others.iter().filter_map(|f| score_field(term, f)).max()
 }
 
-/// Higher is better; `None` when the term's letters aren't all in the field, in order.
 fn score_field(term: &str, field: &str) -> Option<i64> {
     let chars: Vec<char> = field.chars().collect();
     let len = chars.len() as i64;
@@ -94,7 +78,6 @@ fn score_field(term: &str, field: &str) -> Option<i64> {
         };
         return Some(1000 + place + whole - len.min(100));
     }
-    // In-order letters: runs and word starts score higher ("pf" finds photo-frame).
     let mut score = 0;
     let mut last: Option<usize> = None;
     let mut run = 0;
@@ -112,7 +95,6 @@ fn score_field(term: &str, field: &str) -> Option<i64> {
     Some(score)
 }
 
-/// Where `needle` first starts in `hay` at or after `from`, in characters.
 fn find(hay: &[char], needle: &[char], from: usize) -> Option<usize> {
     if needle.is_empty() {
         return Some(from.min(hay.len()));
@@ -149,7 +131,6 @@ mod tests {
             ranked("app", &["xappx", "my-app-two", "app-x", "app", "a-p-p"]),
             ["app", "app-x", "my-app-two", "xappx", "a-p-p"]
         );
-        // Scattered letters at word starts: "pf" finds photo-frame.
         assert_eq!(
             ranked("pf", &["profile", "photo-frame"]),
             ["photo-frame", "profile"]
@@ -170,7 +151,6 @@ mod tests {
         let items = [("api", "~/code/web"), ("web", "~/code/api")];
         let order = rank("web", &items, |(n, f)| (n.to_string(), vec![f.to_string()]));
         assert_eq!(order, [1, 0]);
-        // A term found only in another field still matches.
         assert_eq!(
             rank("code", &items, |(n, f)| (
                 n.to_string(),

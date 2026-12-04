@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# ios-profile [udid]: prints the path of a development provisioning profile for com.eli0shin.horde under
-# the team (HERDR_IOS_TEAM, default GY6L5GL2Z7), asking Xcode to make or refresh one when there's
-# none that's current. Xcode signs in with the Apple ID in its Settings › Accounts; it registers
-# the devices connected now (`-allowProvisioningDeviceRegistration`), so a new iPhone or iPad gets
-# into the profile once it's plugged in or paired. See docs/ios.md "Building and installing".
-#
-# Xcode only makes profiles for a project, so this writes a stub one into target/ios/provision/
-# with the app's identifier and team and builds it once. Nothing of the stub ships.
 set -euo pipefail
 
+(($# <= 1)) || { echo 'usage: scripts/ios-profile [udid]' >&2; exit 2; }
 [[ $(uname -s) == Darwin ]] || { echo 'ios-profile needs macOS with Xcode.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
@@ -16,8 +9,6 @@ team=${HERDR_IOS_TEAM:-GY6L5GL2Z7}
 bundle_id=com.eli0shin.horde
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 
-# The newest current profile for the app's identifier and team, with `$1` (a device's UDID) in
-# it when given.
 find_profile() {
     local want=$1 best= best_date=
     [[ -d $profiles ]] || return 1
@@ -29,8 +20,6 @@ find_profile() {
         plist=$(security cms -D -i "$f" 2>/dev/null) || continue
         local app expires
         app=$(plutil -extract Entitlements.application-identifier raw -o - - <<<"$plist" 2>/dev/null) || continue
-        # The app's own, or the team's wildcard profile (`TEAM.*`), which Xcode makes for an app
-        # with no capabilities of its own.
         [[ $app == "$team.$bundle_id" || $app == "$team.*" ]] || continue
         expires=$(plutil -extract ExpirationDate raw -o - - <<<"$plist" 2>/dev/null) || continue
         [[ $expires > $now ]] || continue

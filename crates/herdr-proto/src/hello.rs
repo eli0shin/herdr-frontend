@@ -1,5 +1,3 @@
-//! The handshake, the core's capabilities, and the compatibility check (§1.2, §6).
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -8,14 +6,10 @@ use crate::methods::AttachResult;
 use crate::rpc::{Call, Request};
 use crate::types::{CoreInfo, Extra, is_false};
 
-/// The protocol generation this crate speaks.
 pub const GENERATION: u32 = 1;
 
-/// The oldest core herdr-frontend supports: the first with the `docs` subscription filter and the
-/// reconnect-size fix (`herdr-core-protocol.md` §6).
 pub const MIN_CORE: Version = Version::new(0, 1, 22);
 
-/// `hello.features` words (`core:crates/herdr-core/src/api.rs`).
 pub mod feature {
     pub const FRAMED: &str = "framed";
     pub const ATTACH: &str = "attach";
@@ -28,7 +22,6 @@ pub mod feature {
     pub const PUT_CHUNKS: &str = "put_chunks";
 }
 
-/// `hello` params. `HelloParams::framed()` is what a viewer sends.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HelloParams {
@@ -36,13 +29,10 @@ pub struct HelloParams {
     pub framed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub generation: Option<u32>,
-    /// Only for another core dialing in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub core: Option<CoreInfo>,
-    /// Only for another core dialing in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub calls_you: Option<String>,
-    /// Only for another core dialing in.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
     #[serde(flatten)]
@@ -50,8 +40,6 @@ pub struct HelloParams {
 }
 
 impl HelloParams {
-    /// `{framed: true, generation: 1}`: switch to framed mode, and fail with
-    /// `unsupported_generation` rather than talk past a core of another generation.
     pub fn framed() -> Self {
         HelloParams {
             framed: true,
@@ -66,15 +54,12 @@ impl Call for HelloParams {
     type Result = Hello;
 }
 
-/// The plain-mode line that opens a framed connection: request id 0, then `\n`. The reply is
-/// one line too; after it, the connection is framed.
 pub fn hello_line() -> Vec<u8> {
     let mut line = Request::new(0, HelloParams::framed()).to_bytes();
     line.push(b'\n');
     line
 }
 
-/// The reply to `hello`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hello {
@@ -91,7 +76,6 @@ pub struct Hello {
     pub extra: Extra,
 }
 
-/// The login session a core runs in.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LoginSession {
@@ -103,8 +87,6 @@ pub struct LoginSession {
     pub extra: Extra,
 }
 
-/// What the core supports, from `hello.features`. A stream may use a feature only when its
-/// attach reply confirms it too ([`StreamCaps`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {
     pub framed: bool,
@@ -114,13 +96,9 @@ pub struct Capabilities {
     pub automatic_input: bool,
 }
 
-/// What one attach stream may use: the feature in `hello` *and* in the attach reply, since every
-/// hop on the path to a remote terminal must support it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StreamCaps {
-    /// Send engine replies as AUTOMATIC_INPUT; otherwise as DATA.
     pub automatic_input: bool,
-    /// The core sends RESIZE before repaints; otherwise follow `size` events.
     pub resize_notifications: bool,
 }
 
@@ -133,16 +111,11 @@ impl Capabilities {
     }
 }
 
-/// Why a core can't serve this client.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mismatch {
-    /// A newer generation than this client speaks: update herdr-frontend.
     NewerGeneration { generation: u32 },
-    /// An older generation: update the core.
     OlderGeneration { generation: u32 },
-    /// Older than the oldest supported core, or a version that doesn't parse: update the core.
     TooOld { have: String, need: Version },
-    /// Methods the client calls are missing (an unusual build): update the core.
     MissingMethods(Vec<String>),
 }
 
@@ -182,7 +155,6 @@ impl Hello {
         self.features.iter().any(|f| f == feature)
     }
 
-    /// The core's version, if it parses.
     pub fn version(&self) -> Option<Version> {
         Version::parse(&self.version)
     }
@@ -197,8 +169,6 @@ impl Hello {
         }
     }
 
-    /// The check to make at connect, for the local core and every machine: the generation, the
-    /// minimum version, and the methods the client calls.
     pub fn check(&self, min: Version, uses: &[&str]) -> Result<(), Mismatch> {
         if self.generation > GENERATION {
             return Err(Mismatch::NewerGeneration {
@@ -228,8 +198,6 @@ impl Hello {
     }
 }
 
-/// A numeric `major.minor.patch`, compared as numbers. Pre-release and build suffixes are ignored,
-/// as herdr-app ignores them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version {
     pub major: u64,
@@ -246,7 +214,6 @@ impl Version {
         }
     }
 
-    /// Parses `0.1.22`, `hc 0.1.22` or `0.1.22-rc.1`. A missing minor or patch is 0.
     pub fn parse(text: &str) -> Option<Version> {
         let text = text.trim();
         let text = text.strip_prefix("hc ").unwrap_or(text).trim();

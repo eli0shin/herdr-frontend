@@ -6,23 +6,18 @@ on:
 
 permissions: {}
 
-# One run at a time, each push's in turn. None is cancelled: a run still waiting can be the one
-# that tags a merged version PR, and a later run never tags that version.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
   queue: max
 
 jobs:
-  # With changesets on main, opens or updates the "chore: version packages" PR. Once that PR
-  # merges there are none left, so the next run tags the new version and creates its GitHub
-  # Release from CHANGELOG.md (docs/release.md).
   version:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # the version branch, the tag and the release
-      pull-requests: write # the version PR
-      actions: write # starting the version check on the version PR
+      contents: write
+      pull-requests: write
+      actions: write
     outputs:
       published: ${{ steps.changesets.outputs.published }}
       tag: ${{ steps.release.outputs.tag }}
@@ -34,24 +29,17 @@ jobs:
       - name: install
         run: bun install --frozen-lockfile
       - name: versions agree
-        # package.json, Cargo.toml and Cargo.lock carry one version; never tag a main where they don't.
         run: scripts/sync-version --check
       - name: version PR or release
         id: changesets
         uses: changesets/action@v2
         with:
-          # `changeset version`, then the version copied into Cargo.toml and Cargo.lock.
           version-script: bun run version-packages
-          # The package is private, so this only tags v<version>; the action pushes the tag and
-          # creates the release.
           publish-script: bunx changeset git-tag
           pr-title: "chore: version packages"
           commit-message: "chore: version packages"
           create-github-releases: true
       - name: version check on the version PR
-        # A push or PR made with GITHUB_TOKEN starts no workflows, but a dispatch does: run the
-        # version check on the version branch so the version PR's head commit gets its check. It
-        # is that PR's only check: the PR changes no code, so ci.yml doesn't run there.
         if: steps.changesets.outputs.pr-number != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,19 +49,12 @@ jobs:
         if: steps.changesets.outputs.published == 'true'
         run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
-  # The release's macOS and Linux builds and uploads, and its TestFlight upload. A release created
-  # with GITHUB_TOKEN starts no `release` workflow, so the run that created it calls the artifacts
-  # workflow itself.
   artifacts:
     needs: version
     if: needs.version.outputs.published == 'true'
     uses: ./.github/workflows/release-artifacts.yml
     with:
       tag: ${{ needs.version.outputs.tag }}
-    # Signing and notarization (docs/release.md "Signing"). They're secrets of the signed-release
-    # environment, which the called workflow's macos job names and so receives; a called workflow
-    # still only gets the secrets its caller passes by name. Without them the build is signed ad hoc.
-    # The App Store Connect API key is for the TestFlight upload; without it there's none.
     secrets:
       DEVELOPMENT_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_BASE64 }}
       DEVELOPMENT_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_PASSWORD }}
@@ -85,4 +66,4 @@ jobs:
       APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
       APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
     permissions:
-      contents: write # uploading to the release and editing its notes
+      contents: write

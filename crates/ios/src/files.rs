@@ -1,14 +1,5 @@
-//! What the clipboard or a picker hands over, as files for a terminal on another machine
-//! (`docs/send-files.md` "On iOS"): which of an item's types to read, the name it goes under, and
-//! when an image is made into a JPEG an agent can read, or made smaller to fit.
-//!
-//! Plain on purpose: no UIKit here, so it's tested on every platform.
-
-/// The largest file the core takes, in bytes.
 pub const MAX_BYTES: u64 = herdr_frontend::link::PUT_MAX_BYTES;
 
-/// Types an item may have that aren't a file to send: where it came from, or text, which a paste
-/// pastes as text.
 const NOT_FILES: [&str; 9] = [
     "public.url",
     "public.file-url",
@@ -21,8 +12,6 @@ const NOT_FILES: [&str; 9] = [
     "public.rtf",
 ];
 
-/// Type prefixes that aren't the file either: what Photos (its id in the library) and Files
-/// (its node for the file) add to an item, and unregistered types.
 const NOT_FILE_PREFIXES: [&str; 4] = [
     "dyn.",
     "com.apple.mobileslideshow.",
@@ -30,7 +19,6 @@ const NOT_FILE_PREFIXES: [&str; 4] = [
     "com.apple.coredevice.",
 ];
 
-/// Image types agents read as they are (Claude's: PNG, JPEG, GIF, WebP), by type and extension.
 const READABLE: [(&str, &str); 4] = [
     ("public.png", "png"),
     ("public.jpeg", "jpg"),
@@ -38,8 +26,6 @@ const READABLE: [(&str, &str); 4] = [
     ("org.webmproject.webp", "webp"),
 ];
 
-/// Which of an item's `types` (best first, as `registeredTypeIdentifiers` lists them) to read:
-/// for an image, one agents read as it is when it has one, else its best that is a file.
 pub fn type_to_read(types: &[String], image: bool) -> Option<&str> {
     let readable = READABLE
         .iter()
@@ -57,25 +43,17 @@ pub fn type_to_read(types: &[String], image: bool) -> Option<&str> {
     .map(String::as_str)
 }
 
-/// Whether a file with this extension is an image, made a JPEG when agents can't read it as it
-/// is or when it's too big (a picked file has its extension, not its item's types).
 pub fn image_extension(extension: &str) -> bool {
     const OTHERS: [&str; 5] = ["heic", "heif", "tif", "tiff", "bmp"];
     let extension = extension.to_ascii_lowercase();
     readable_image(&extension) || OTHERS.contains(&extension.as_str())
 }
 
-/// Whether an image with this extension goes as it is: agents can't read the others (HEIC,
-/// TIFF), which go as JPEG.
 pub fn readable_image(extension: &str) -> bool {
     let extension = extension.to_ascii_lowercase();
     extension == "jpeg" || READABLE.iter().any(|(_, e)| *e == extension)
 }
 
-/// The name a file goes under. `suggested` is what the item calls itself, which may have no
-/// extension; `file` is the name of the copy it was read from, which has its type's;
-/// `fallback` (a stamp) names it when neither does. `extension` replaces whatever it had (an
-/// image made into a JPEG).
 pub fn file_name(
     suggested: Option<&str>,
     file: Option<&str>,
@@ -86,7 +64,6 @@ pub fn file_name(
         let s = s.trim().replace(['/', '\0'], "_");
         (!s.is_empty() && s != "." && s != "..").then_some(s)
     };
-    // A name's stem and extension, when it has one (`.bashrc` has none).
     let split = |n: &str| {
         n.rsplit_once('.')
             .filter(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
@@ -110,13 +87,8 @@ pub fn file_name(
     }
 }
 
-/// How an image too big to send is made to fit: the JPEG qualities to try in turn, then each
-/// size (a fraction of the long side) at the last quality.
 pub const QUALITIES: [f64; 3] = [0.9, 0.75, 0.6];
 
-/// How much smaller to make an image that came to `bytes` at its size, so it lands under
-/// [`MAX_BYTES`]: JPEG bytes go with the area, so the side goes with the square root, with a
-/// margin.
 pub fn shrink(bytes: u64) -> f64 {
     (MAX_BYTES as f64 / bytes as f64).sqrt().min(1.0) * 0.9
 }
@@ -135,7 +107,6 @@ mod tests {
         assert_eq!(type_to_read(&photo, true), Some("public.jpeg"));
         let heic = types(&["public.heic"]);
         assert_eq!(type_to_read(&heic, true), Some("public.heic"));
-        // A file goes as it is.
         assert_eq!(type_to_read(&photo, false), Some("public.heic"));
     }
 
@@ -160,7 +131,6 @@ mod tests {
             "public.heic",
         ]);
         assert_eq!(type_to_read(&id_first, false), Some("public.heic"));
-        // A file copied in Files: its node in Files comes first, then the file's own type.
         let copied = types(&[
             "com.apple.DocumentManager.FINode.File",
             "com.apple.macbinary-archive",

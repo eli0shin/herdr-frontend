@@ -1,12 +1,3 @@
-//! Every terminal an events subscription describes, kept current by applying its notifications
-//! (`herdr-core-protocol.md` §2 "Events"; `core:schema/README.md` "Events").
-//!
-//! This is for an unfiltered subscription, which is what a full client makes. With a label
-//! filter the core also stops describing terminals that no longer match; that isn't modelled.
-//!
-//! Events carry only the fields their rows name, so fields no event carries (such as `status_ms`)
-//! keep the value of the last whole record: the snapshot, `created`, `restarted` or `missed`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use indexmap::IndexMap;
@@ -15,37 +6,23 @@ use crate::event::{Ended, Event, EventData, Notification, Snapshot};
 use crate::methods::SubscribeResult;
 use crate::types::{Labels, Terminal, TerminalState};
 
-/// The label holding the last turn a person looked at (`herdr-core-protocol.md` §3.4).
 pub const SEEN_LABEL: &str = "herdr.seen";
 
-/// A document, by machine (`None` for this core) and name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DocKey {
     pub machine: Option<String>,
     pub name: String,
 }
 
-/// What applying notifications changed. Apply a batch into one `Changes` to coalesce it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
-    /// A `missed` snapshot replaced everything: read every document again.
     pub resynced: bool,
-    /// Terminals added or changed, still in the set.
     pub updated: BTreeSet<String>,
-    /// Terminals no longer in the set.
     pub removed: BTreeSet<String>,
-    /// Terminals with a new program to reattach to.
     pub restarted: BTreeSet<String>,
-    /// Terminals whose turn ended, with the new turn. The seen decision happens here.
     pub turns: BTreeMap<String, u64>,
-    /// The highest `herdr.seen` that went by for each terminal, so a raise isn't hidden by a later,
-    /// lower write in the same batch. A resync can't tell; check `resynced`.
     pub seen: BTreeMap<String, u64>,
-    /// Documents that changed, with the highest version announced.
     pub docs: BTreeMap<DocKey, u64>,
-    /// Every `size` event, in order: the terminal and its new `cols` × `rows`. The records hold
-    /// only the last; a viewer that resized for a grid it took needs each one to tell its own
-    /// events from another viewer's. A resync can't tell; check `resynced`.
     pub sizes: Vec<(String, u16, u16)>,
 }
 
@@ -74,7 +51,6 @@ impl Changes {
     }
 }
 
-/// The subscription's terminals, in the core's order, and the last `seq` applied.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerminalSet {
     seq: u64,
@@ -82,8 +58,6 @@ pub struct TerminalSet {
 }
 
 impl TerminalSet {
-    /// From a snapshot: the subscribe reply, or a `missed`. After a reconnect, start again from
-    /// the new subscription's snapshot, since `seq` restarts with each core process.
     pub fn new(seq: u64, terminals: Vec<Terminal>) -> Self {
         let terminals = terminals
             .into_iter()
@@ -92,7 +66,6 @@ impl TerminalSet {
         TerminalSet { seq, terminals }
     }
 
-    /// The last `seq` applied.
     pub fn seq(&self) -> u64 {
         self.seq
     }
@@ -105,12 +78,10 @@ impl TerminalSet {
         self.terminals.contains_key(address)
     }
 
-    /// Every terminal, live and finished, in the core's order.
     pub fn iter(&self) -> impl Iterator<Item = &Terminal> {
         self.terminals.values()
     }
 
-    /// The live terminals, which is what herdr-app shows.
     pub fn live(&self) -> impl Iterator<Item = &Terminal> {
         self.iter().filter(|t| t.is_live())
     }
@@ -123,14 +94,12 @@ impl TerminalSet {
         self.terminals.is_empty()
     }
 
-    /// Applies one notification.
     pub fn apply(&mut self, notification: Notification) -> Changes {
         let mut changes = Changes::default();
         self.apply_into(notification, &mut changes);
         changes
     }
 
-    /// Applies one notification, adding what changed to `changes`.
     pub fn apply_into(&mut self, notification: Notification, changes: &mut Changes) {
         match notification {
             Notification::Event(event) => self.apply_event(event, changes),
@@ -139,7 +108,6 @@ impl TerminalSet {
         }
     }
 
-    /// Replaces everything with a fresh snapshot. Events at or below its `seq` are then dropped.
     fn resync(&mut self, snapshot: Snapshot, changes: &mut Changes) {
         let fresh = TerminalSet::new(snapshot.seq, snapshot.terminals);
         for address in self.terminals.keys().filter(|a| !fresh.contains(a)) {
@@ -241,7 +209,6 @@ impl TerminalSet {
         }
     }
 
-    /// Adds a record, or replaces it in place.
     fn put(&mut self, address: &str, mut record: Terminal, changes: &mut Changes) {
         address.clone_into(&mut record.address);
         match self.terminals.get_mut(address) {
@@ -253,7 +220,6 @@ impl TerminalSet {
         changes.update(address);
     }
 
-    /// Changes a terminal the set holds. Events about other terminals change nothing.
     fn edit(&mut self, address: &str, changes: &mut Changes, f: impl FnOnce(&mut Terminal)) {
         if let Some(terminal) = self.terminals.get_mut(address) {
             f(terminal);
@@ -479,7 +445,6 @@ mod tests {
         assert_eq!((t.cols, t.rows), (120, 40));
     }
 
-    /// A batch keeps every size it went through, in order, though the record keeps the last.
     #[test]
     fn a_batch_lists_every_size_in_order() {
         let mut set = set(&["t1"]);
@@ -629,8 +594,6 @@ mod tests {
 
     #[test]
     fn missed_with_a_lower_seq_still_resyncs() {
-        // A machine's subscription coming back reaches local subscribers as `missed` with this
-        // core's seq; the snapshot is the truth either way.
         let mut set = set(&["t1"]);
         let changes = set.apply(notification(
             json!({"method": "missed", "params": {"seq": 4, "terminals": []}}),

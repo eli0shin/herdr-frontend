@@ -1,7 +1,3 @@
-//! Rearranging and resizing panes with the mouse, on the demo core through Rune's real runtime
-//! with no window: a divider's handle drags the split (and a cancelled drag puts it back), a
-//! pane's top-edge grip drops it onto another pane, and a zoomed tab's pill says " Z".
-
 use herdr_frontend::fixtures::demo_core;
 use herdr_frontend::link::Fake;
 use herdr_frontend::{SIZE, State, app};
@@ -24,7 +20,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     }
 }
 
-/// An element on screen (not one playing its exit transition).
 fn find(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -35,7 +30,6 @@ fn element(rt: &Runtime<State>, key: &str) -> ElementInfo {
     find(rt, key).unwrap_or_else(|| panic!("no element keyed {key}"))
 }
 
-/// Equal to within the rounding of drawing at a zoom.
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.05
 }
@@ -62,7 +56,6 @@ fn size_of(fake: &Fake, id: &str) -> Option<Size> {
         .size()
 }
 
-/// The pointer moves to `to` in a few steps, with frames between, as a hand does.
 fn glide(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
     for i in 1..=4 {
         let t = i as f32 / 4.0;
@@ -76,7 +69,6 @@ fn dragging_a_divider_resizes_the_panes_beside_it_and_writes_the_sizes() {
     let (mut rt, fake) = runtime();
     let before = element(&rt, "pane-pn-1").rect;
     let handle = element(&rt, "divider-tb-work-0");
-    // A 6 pt handle centered on the 1 pt gap after pn-1.
     assert!(near(handle.rect[2], 6.0), "{:?}", handle.rect);
     assert!(near(handle.rect[0] + 3.0, before[0] + before[2] + 0.5));
     let from = center(&handle);
@@ -88,8 +80,6 @@ fn dragging_a_divider_resizes_the_panes_beside_it_and_writes_the_sizes() {
     rt.state.settle();
     frames(&mut rt, 2);
 
-    // It lands on the cell boundary nearest the pointer: pn-1 is whole cells, its grid filling
-    // it to the divider.
     let after = element(&rt, "pane-pn-1").rect;
     let grid = rt
         .elements()
@@ -99,7 +89,6 @@ fn dragging_a_divider_resizes_the_panes_beside_it_and_writes_the_sizes() {
         .rect;
     let cols = rt.state.viewers["t1"].pane.as_ref().unwrap().snapshot.cols;
     let cell = grid[2] / f32::from(cols);
-    // (Within a device pixel at the zoom, which Rune snaps both to.)
     assert!((grid[2] - after[2]).abs() < 0.5, "{grid:?} in {after:?}");
     assert!(
         (after[2] - (before[2] + 100.0)).abs() <= cell / 2.0 + 0.5,
@@ -128,12 +117,10 @@ fn a_cancelled_divider_drag_puts_the_sizes_back() {
     frames(&mut rt, 2);
     rt.state.settle();
     frames(&mut rt, 2);
-    // Where it goes back to (Rune eases a cancelled drag back into place).
     let back = element(&rt, "pane-pn-2").target;
     assert!(near_rect(back, before), "{back:?} {before:?}");
     assert_eq!(size_of(&fake, "pn-2"), Some(Size::Weight(1.0)));
 
-    // Cancelled before it moved, or a click: nothing was written, so nothing is.
     let writes = fake.core().writes;
     let from = center(&element(&rt, "divider-tb-work-0"));
     rt.pointer_down(from.0, from.1);
@@ -152,8 +139,6 @@ fn a_cancelled_divider_drag_puts_the_sizes_back() {
 #[test]
 fn a_divider_drag_on_a_layout_that_cant_take_it_says_so_once_and_does_nothing() {
     let (mut rt, fake) = runtime();
-    // The connection comes back while the machine's layout can't be read: the last one read
-    // stays shown, but it takes no edits.
     fake.core().docs_down = true;
     fake.drop_connection();
     frames(&mut rt, 3);
@@ -196,18 +181,15 @@ fn a_panes_grip_shows_on_its_top_edge_and_drops_it_onto_another_pane() {
         find(&rt, "grip-pn-1").is_none(),
         "no grip until the pointer is there"
     );
-    // Anywhere along the top edge shows the grip, centered.
     rt.pointer_move(pane[0] + 40.0, pane[1] + 5.0);
     frames(&mut rt, 2);
     let grip = element(&rt, "grip-pn-1");
     assert!(near(grip.rect[2], 28.0));
     assert!(near(center(&grip).0, pane[0] + pane[2] / 2.0));
-    // Lower down, it goes.
     rt.pointer_move(pane[0] + 40.0, pane[1] + 60.0);
     frames(&mut rt, 2);
     assert!(find(&rt, "grip-pn-1").is_none());
 
-    // Drag it to the middle of pn-3: the preview covers pn-3, and the drop swaps them.
     rt.pointer_move(pane[0] + 40.0, pane[1] + 5.0);
     frames(&mut rt, 2);
     let from = center(&element(&rt, "grip-pn-1"));
@@ -233,7 +215,6 @@ fn a_panes_grip_shows_on_its_top_edge_and_drops_it_onto_another_pane() {
 fn a_press_on_a_panes_top_edge_still_reaches_its_terminal() {
     let (mut rt, _) = runtime();
     assert_eq!(rt.state.model.focused_pane().as_deref(), Some("pn-1"));
-    // Inside pn-2's top strip but off its grip: the grip shows, and the press focuses the pane.
     let pane = element(&rt, "pane-pn-2").rect;
     let at = (pane[0] + 10.0, pane[1] + 4.0);
     rt.pointer_move(at.0, at.1);
@@ -254,7 +235,6 @@ fn a_grip_dropped_on_an_edge_places_the_pane_beside() {
     let from = center(&element(&rt, "grip-pn-3"));
     rt.pointer_down(from.0, from.1);
     rt.frame(1.0 / 60.0);
-    // The left edge of pn-1.
     let target = element(&rt, "pane-pn-1").rect;
     let to = (target[0] + 10.0, target[1] + target[3] / 2.0);
     glide(&mut rt, from, to);
@@ -287,7 +267,6 @@ fn a_short_press_on_the_grip_moves_nothing_and_a_zoomed_tab_has_no_grip() {
     rt.state.settle();
     assert_eq!(fake.core().writes, writes);
 
-    // Zoomed: one pane drawn, no dividers, no grip, and the pill says so.
     rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods {

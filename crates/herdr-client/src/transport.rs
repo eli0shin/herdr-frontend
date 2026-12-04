@@ -3,16 +3,6 @@
 // (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
 // THIRD-PARTY-NOTICES.md.
 
-//! How a connection reaches a core (`herdr-core-protocol.md` §1 "Transports").
-//!
-//! - [`HcCommand`]: an `hc connect` child, whose stdin and stdout carry the protocol. This is
-//!   herdr-app's choice and the default: it starts the core when none runs, applies the session,
-//!   `HC_SOCKET` and config `socket` rules, and on macOS repairs a core left from an earlier login.
-//! - [`Transport::Socket`]: the core's Unix socket directly. There is no autostart and no login
-//!   repair; [`socket_path`] reimplements the path rules.
-//! - `Transport::Ssh` (feature `ssh`): `hc connect` on another machine, through SSH
-//!   (`crate::ssh`), for the iOS app.
-
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,27 +14,19 @@ use herdr_proto::Version;
 
 use crate::error::{Error, StartupError};
 
-/// Stderr kept from `hc connect`: enough for its startup error and any warnings.
 const STDERR_KEEP: usize = 64 * 1024;
 
-/// What a terminal that resumes programs (OSC 7577) gives its first process to sign reports with.
 const RESUME_TOKEN: &str = "OSC7577_TOKEN";
 
-/// Where a connection goes.
 #[derive(Clone, Debug)]
 pub enum Transport {
-    /// An `hc connect` child process.
     Hc(HcCommand),
-    /// The core's Unix socket.
     #[cfg(unix)]
     Socket(PathBuf),
-    /// `hc connect` on a machine through SSH (`crate::ssh`).
     #[cfg(all(feature = "ssh", unix))]
     Ssh(crate::ssh::Target),
 }
 
-/// How to run `hc connect`: which binary, and the environment changes it gets (an isolated
-/// session for tests, say).
 #[derive(Clone, Debug)]
 pub struct HcCommand {
     program: PathBuf,
@@ -61,7 +43,6 @@ impl HcCommand {
         }
     }
 
-    /// The `hc` [`find_hc`] finds, else plain `hc` on `PATH`.
     pub fn found() -> Self {
         HcCommand::new(find_hc(None).unwrap_or_else(|| PathBuf::from("hc")))
     }
@@ -70,26 +51,21 @@ impl HcCommand {
         &self.program
     }
 
-    /// `--session <name>`, like `HC_SESSION`.
     pub fn session(mut self, name: impl Into<String>) -> Self {
         self.session = Some(name.into());
         self
     }
 
-    /// Sets a variable for the child.
     pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.env.push((key.into(), Some(value.into())));
         self
     }
 
-    /// Removes a variable the child would inherit.
     pub fn env_remove(mut self, key: impl Into<OsString>) -> Self {
         self.env.push((key.into(), None));
         self
     }
 
-    /// The command for `hc <args>` under this environment, such as `hc server stop` for an
-    /// isolated test core.
     pub fn command<I, S>(&self, args: I) -> Command
     where
         I: IntoIterator<Item = S>,
@@ -102,9 +78,6 @@ impl HcCommand {
                 None => command.env_remove(key),
             };
         }
-        // The resume token of the terminal herdr-frontend was started from, if any, belongs to
-        // that terminal alone (OSC 7577, `docs/research/osc-7577.md`). A core that `hc connect`
-        // starts would hand it to every terminal it runs.
         command.env_remove(RESUME_TOKEN);
         command.args(args);
         command
@@ -153,9 +126,6 @@ impl Transport {
         self.open_until(&|| false)
     }
 
-    /// Opens it, giving up with `Closed` once `stopped` says so (the supervisor is shutting down)
-    /// where opening can take long: an SSH dial waits up to its timeout for a machine that
-    /// doesn't answer.
     #[cfg_attr(not(all(feature = "ssh", unix)), allow(unused_variables))]
     pub(crate) fn open_until(&self, stopped: &dyn Fn() -> bool) -> Result<Opened, Error> {
         match self {
@@ -184,18 +154,14 @@ impl Transport {
     }
 }
 
-/// An open transport, before the handshake.
 pub(crate) struct Opened {
     pub read: Box<dyn Read + Send>,
     pub write: Box<dyn Write + Send>,
     pub closer: Box<dyn Closer>,
     pub stderr: Option<StderrLog>,
-    /// This device's address the connection leaves from, for one over the network (an SSH
-    /// dial's TCP socket).
     pub local: Option<std::net::IpAddr>,
 }
 
-/// Ends a transport so its reader sees the end of the stream.
 pub(crate) trait Closer: Send {
     fn close(&mut self);
 }
@@ -227,7 +193,6 @@ impl Closer for SocketCloser {
     }
 }
 
-/// What `hc connect` writes on stderr, kept by its own thread (the startup error, warnings).
 #[derive(Clone)]
 pub(crate) struct StderrLog {
     text: Arc<Mutex<Vec<u8>>>,
@@ -264,7 +229,6 @@ impl StderrLog {
             .into_owned()
     }
 
-    /// The startup error, once stderr has closed (or `timeout` passed).
     pub fn startup_error(&self, timeout: Duration) -> Option<StartupError> {
         if let Some(done) = self
             .done
@@ -278,8 +242,6 @@ impl StderrLog {
     }
 }
 
-/// `hc X.Y.Z` from `bin --version`, if `bin` is herdr-core and runs. Some window managers ship an
-/// unrelated `hc`, which this rejects.
 pub fn hc_version(bin: &Path) -> Option<Version> {
     let out = crate::process::output(
         Command::new(bin).arg("--version"),
@@ -294,10 +256,6 @@ pub fn hc_version(bin: &Path) -> Option<Version> {
         .flatten()
 }
 
-/// Finds herdr-core the way herdr-app does (`app:src/core_bin.rs`): `configured` (a setting),
-/// then this process's `PATH`, then the usual install places, then the login shell's `PATH`,
-/// since an app opened from the Dock doesn't inherit the shell's. A candidate counts only if
-/// [`hc_version`] accepts it.
 pub fn find_hc(configured: Option<&Path>) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let pick = |candidates: Vec<PathBuf>| {
@@ -334,8 +292,6 @@ fn names(dir: &Path) -> [PathBuf; 2] {
     [dir.join("herdr-core"), dir.join("hc")]
 }
 
-/// Where programs are usually installed, past `PATH`, which an app opened from the Dock lacks:
-/// herdr-core's own installer (`~/.local/bin`), Homebrew, mise, Nix, cargo, and the macOS bundle.
 pub fn usual_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![
         home.join(".local/bin"),
@@ -353,17 +309,12 @@ pub fn usual_dirs(home: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The `PATH` the login shell sets up, or `None` if it doesn't answer within 3 s.
 fn login_shell_path() -> Option<OsString> {
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
     let mut command = Command::new(shell);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // Shells can open /dev/tty even with stdin redirected: in a session of its own, the shell
-        // can't stop this process's group when it runs as a background job (as herdr-app's
-        // `spawn::detached_command` does).
-        // SAFETY: setsid is async-signal-safe and runs only in the new child.
         unsafe {
             command.pre_exec(|| {
                 if libc::setsid() == -1 {
@@ -373,27 +324,18 @@ fn login_shell_path() -> Option<OsString> {
             });
         }
     }
-    // In a scratch file, the answer doesn't wait for a program the profile starts and leaves
-    // running.
     command.args(["-lc", "printf 'herdr-path[%s]herdr-path' \"$PATH\""]);
     let out =
         crate::process::output(&mut command, &std::env::temp_dir(), Duration::from_secs(3)).ok()?;
     login_path_answer(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// The `PATH` inside the probe's frame (`app:src/core_bin.rs` `login_path_answer`): a chatty
-/// profile prints around it, and a shell that doesn't speak sh (nushell) answers an error,
-/// nothing, or `$PATH` literally.
 fn login_path_answer(out: &str) -> Option<OsString> {
     let (_, rest) = out.split_once("herdr-path[")?;
     let (path, _) = rest.rsplit_once("]herdr-path")?;
     (!path.is_empty() && path != "$PATH").then(|| path.into())
 }
 
-/// The core's client socket for this environment (`core:crates/herdr-core/src/paths.rs`,
-/// `core:docs/security.md` "State and endpoints"): `HC_SOCKET`, else `socket` in the core's
-/// config, else `<runtime>/herdr-core/<session>.sock`, where the runtime dir is
-/// `XDG_RUNTIME_DIR`, else `/run/user/<uid>` if it exists, else the session's state directory.
 #[cfg(unix)]
 pub fn socket_path() -> Result<PathBuf, Error> {
     socket_path_in(&|key| std::env::var_os(key).filter(|v| !v.is_empty()))
@@ -430,7 +372,6 @@ fn socket_path_in(var: &dyn Fn(&str) -> Option<OsString>) -> Result<PathBuf, Err
         return Ok(socket);
     }
     let run = var("XDG_RUNTIME_DIR").map(PathBuf::from).or_else(|| {
-        // SAFETY: getuid has no preconditions and can't fail.
         let uid = unsafe { libc::getuid() };
         Some(PathBuf::from(format!("/run/user/{uid}"))).filter(|p| p.is_dir())
     });
@@ -438,7 +379,6 @@ fn socket_path_in(var: &dyn Fn(&str) -> Option<OsString>) -> Result<PathBuf, Err
     Ok(dir.join(format!("{session}.sock")))
 }
 
-/// `socket` in the core's config file, if it is there and readable.
 #[cfg(unix)]
 fn config_socket(config: &Path) -> Option<PathBuf> {
     #[derive(serde::Deserialize)]
@@ -532,7 +472,6 @@ mod tests {
                 "{path:?}"
             );
         }
-        // What nushell answers, a shell that printed nothing, and an unexpanded PATH.
         for garbage in [
             "Error: nu::parser::missing_flag_param",
             "",
@@ -547,8 +486,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_version_is_read_once_hc_exits_even_if_its_stdout_stays_open() {
-        // A child of `hc` that keeps its stdout, as another thread's child does when it inherits
-        // the pipe: the pipe's end comes only when that child exits.
         use std::os::unix::fs::PermissionsExt;
         let fake = std::env::temp_dir().join(format!("hc-held-{}", std::process::id()));
         std::fs::write(&fake, "#!/bin/sh\necho 'hc 0.1.22'\n(sleep 3) &\n").unwrap();

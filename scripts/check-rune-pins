@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Check that every Rune line in Cargo.toml and Cargo.lock agrees with Rune's own patch list at the
-# pinned rev (docs/research/rune.md §1). Fetches Rune's root Cargo.toml at that rev from GitHub.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

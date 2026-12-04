@@ -1,12 +1,3 @@
-//! Embeds the bundled program icons (`assets/icons/*.svg`, `assets/program-icons/*.svg`) as
-//! `ICONS: &[(&str, &[u8])]`, keyed by the home-relative path `programs.json` names them by
-//! (`icons/pi.svg`), for `src/config/programs.rs`.
-//!
-//! With `HERDR_NO_DRAWN_FRAMES` set (the macOS CI job), it sets `cfg(no_drawn_frames)`, which
-//! leaves out the tests that compare frames dumped frame by frame (`tests/suite/switching.rs`,
-//! `tests/suite/no_animations.rs`): GitHub's macOS runners draw on a virtual machine's GPU, where
-//! Rune's Metal backend loses glyphs a few frames in (`docs/research/rune.md` §7).
-
 use std::path::Path;
 
 fn main() {
@@ -39,7 +30,7 @@ fn main() {
         }
     }
     let code = format!(
-        "/// Every bundled icon, by its home-relative path.\npub const ICONS: &[(&str, &[u8])] = &[\n{}\n];\n",
+        "pub const ICONS: &[(&str, &[u8])] = &[\n{}\n];\n",
         lines.join("\n")
     );
     let out = Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join("icons.rs");

@@ -1,12 +1,3 @@
-//! Another machine through the local core (`feature-inventory.md` §9, `docs/machines.md`),
-//! against real, isolated herdr-cores: the local one has a second isolated core added as the
-//! machine `devbox` (`hc machine add --via`, a fake second machine on this computer). The app
-//! reads devbox's own `herdr-app` document, draws and types into its terminal, lists its agent
-//! under the machine filter, shows its line in the Machines dialog, and renames and forgets it.
-//!
-//! Both cores are `test-*` sessions with scratch dirs under `/tmp`, never the person's. Without
-//! an `hc` the test skips, except under CI.
-
 use std::time::{Duration, Instant};
 
 use crate::support::IsolatedCore;
@@ -82,7 +73,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
         String::from_utf8_lossy(&added.stderr)
     );
 
-    // On devbox: an agent working, then echoing what's typed; its layout there holds it.
     let conn = Connection::open(&here.transport(), &ConnectOptions::default()).expect("connect");
     let script = "printf '\\033]7501;state=working:app=claude\\033\\\\'; \
                   printf 'remote-ready\\n'; exec cat";
@@ -106,7 +96,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
         })
         .wait()
         .expect("doc.get on devbox");
-    // Its document holds bare ids, as every machine's does.
     let doc = json!({"spaces": [{
         "id": "sp-r", "name": "remote", "folder": "/tmp",
         "tabs": [tab("tb-r", "work", split("tb-r", "row", vec![pane("pn-r", local)]))],
@@ -125,7 +114,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
     rt.state.with_settings(Settings::fixture());
     rt.state.connect(Box::new(Live::new(here.transport())));
 
-    // devbox's space shows after this computer's (it has none), its ids qualified.
     until(&mut rt, "devbox's layout", |rt| {
         rt.state.model.world().space("devbox/sp-r").is_some()
     });
@@ -137,8 +125,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
     let hello = rt.state.hello.clone().expect("the local core's hello");
     assert!(!hello.core.id.is_empty());
 
-    // Its pane is focused and takes the size; typing reaches the program over there, and its
-    // echo comes back.
     until(&mut rt, "devbox's pane to be in use", |rt| {
         rt.state.in_use() == Some(address.as_str())
     });
@@ -153,7 +139,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
         text_of(rt, &address).contains("over-there")
     });
 
-    // The machine filter: devbox is up, with its agent.
     until(&mut rt, "devbox's agent in the list", |rt| {
         rt.state.list.machines.get("devbox") == Some(&1)
     });
@@ -163,7 +148,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
     });
     assert_eq!(label(&rt, "am-count-2").as_deref(), Some("1 agent"));
     assert!(label(&rt, "am-offline").is_none(), "devbox is connected");
-    // Space on devbox hides its agent.
     rt.state.step(0.0, model::Event::PopupCursor(2));
     rt.state
         .step(0.0, Action::Popup(model::PopupAction::Toggle));
@@ -173,7 +157,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
     assert!(rt.state.shared.hidden_machines().contains("devbox"));
     rt.state.step(0.0, Action::Popup(model::PopupAction::Close));
 
-    // The Machines dialog: devbox's line and the hc version both cores run.
     rt.state.step(0.0, Action::Open(Popup::Machines));
     until(&mut rt, "the Machines dialog", |rt| {
         label(rt, "machine-name-1").as_deref() == Some("devbox")
@@ -190,7 +173,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
     );
     rt.state.step(0.0, Action::Popup(model::PopupAction::Close));
 
-    // Connect now answers for a connected machine too.
     rt.state.step(
         0.0,
         Action::Machine(MachineAction::Connect("devbox".into())),
@@ -200,7 +182,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
     });
     assert!(rt.state.toasts.shown.is_empty(), "connecting worked");
 
-    // A target ssh can't reach fails, and the add dialog says why.
     rt.state.step(
         0.0,
         Action::Machine(MachineAction::Add(
@@ -225,7 +206,6 @@ fn another_machines_layout_terminals_and_line_come_through_the_local_core() {
             .is_none()
     );
 
-    // Rename, then forget it: the core's list follows each, and its space goes with it.
     rt.state
         .step(0.0, Action::Machine(MachineAction::Rename("devbox".into())));
     rt.state

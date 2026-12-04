@@ -1,9 +1,3 @@
-//! The working rings' own layers (`herdr_frontend::spinners`), through Rune's real runtime with
-//! no window: where each layer goes against its row, at every zoom, with the sidebar hidden, in
-//! a list too short to show every row, and that they stay in their layers while a popup is open
-//! (Rune draws them then only where nothing can go over them). A ring that turns in a layer asks
-//! Rune for no frames, so its steps never present the window.
-
 use herdr_frontend::config::settings::Settings;
 use herdr_frontend::fixtures::busy_core;
 use herdr_frontend::over::{OVER, split_at};
@@ -12,7 +6,6 @@ use herdr_frontend::view::spinner::NATIVE;
 use herdr_frontend::{SIZE, State, app};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, MotionElement, Runtime};
 
-/// The app on the busy core at `zoom`, `size` points, its rings in layers or not, settled.
 fn busy(size: (f32, f32), zoom: f32, native: bool) -> Runtime<State> {
     let mut rt = app().headless_runtime(size, Env::new(true, 2.0));
     rt.state.native_spinners = native;
@@ -51,7 +44,6 @@ fn layers(rt: &Runtime<State>) -> Vec<Placement> {
     placements(rt, &mut Vec::new())
 }
 
-/// The boxes Rune laid out for the layers, on screen or not.
 fn boxes(rt: &Runtime<State>) -> Vec<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -59,7 +51,6 @@ fn boxes(rt: &Runtime<State>) -> Vec<ElementInfo> {
         .collect()
 }
 
-/// The nearest ancestor of `e` whose key starts with one of `prefixes`.
 fn ancestor<'a>(all: &'a [ElementInfo], e: &ElementInfo, prefixes: &[&str]) -> &'a ElementInfo {
     all.iter()
         .filter(|a| e.path.starts_with(&format!("{}/", a.path)))
@@ -106,7 +97,6 @@ fn each_layer_sits_on_its_ring_in_its_row_at_every_zoom() {
             assert_eq!(layer.opacity, 1.0);
             assert_eq!(layer.covered, None);
             assert_eq!(layer.tooltip, None);
-            // On its ring, 12 points square, in its sidebar row or tab pill.
             let ring = ancestor(&all, b, &["spinner", "tab-working"]);
             assert_eq!(ring.rect, b.rect);
             assert!((b.rect[2] - 12.0).abs() < 0.01);
@@ -124,8 +114,6 @@ fn each_layer_sits_on_its_ring_in_its_row_at_every_zoom() {
 
 #[test]
 fn rings_rune_draws_are_where_the_layers_would_be() {
-    // The same rows, drawn by Rune: each ring where its layer goes in the window that draws
-    // them natively.
     let native = busy(SIZE, 1.0, true);
     let rune = busy(SIZE, 1.0, false);
     let rings = |rt: &Runtime<State>| -> Vec<[f32; 4]> {
@@ -156,8 +144,6 @@ fn hiding_the_sidebar_takes_its_rings_layers_with_it() {
 
 #[test]
 fn a_layer_shows_only_what_the_agents_list_leaves_showing() {
-    // A window too short for every row: a row below the list's bottom has no layer, and every
-    // layer shows only inside the list.
     let rt = busy((SIZE.0, 150.0), 1.0, true);
     let all = rt.elements();
     let list = all
@@ -185,7 +171,6 @@ fn a_layer_shows_only_what_the_agents_list_leaves_showing() {
     }
 }
 
-/// The arcs of the rings Rune draws on screen.
 fn arcs(rt: &Runtime<State>) -> usize {
     rt.elements()
         .iter()
@@ -195,8 +180,6 @@ fn arcs(rt: &Runtime<State>) -> usize {
 
 #[test]
 fn the_rings_stay_in_their_layers_under_a_popup() {
-    // What's over the shell draws in a surface above the layers (`herdr_frontend::over`): the
-    // rings stay where they are, in their layers, and the frame splits at the popup.
     let mut rt = busy(SIZE, 1.0, true);
     rt.track_marks = true;
     frames(&mut rt, 1);
@@ -211,7 +194,6 @@ fn the_rings_stay_in_their_layers_under_a_popup() {
     press(&mut rt, Key::Command('p'), CMD);
     assert!(rt.state.model.mode().holds_keyboard(), "the picker is open");
     assert_eq!(layers(&rt), before, "the same layers, where they were");
-    // The picker's own rings are over the layers: Rune draws those.
     assert!(arcs(&rt) > 0, "the picker's rings");
     assert!(
         rt.elements()
@@ -244,9 +226,6 @@ fn rune_draws_the_rings_under_a_popup_where_there_is_no_surface_above_them() {
 
 #[test]
 fn turning_rings_in_layers_ask_rune_for_no_frames() {
-    // Rune's rings step by drawing the window again: each asks to be woken for its next step,
-    // about 13 times a second. Rings in layers step on their own: nothing loops in Rune's tree
-    // and nothing wakes it within the next second, so the window draws and presents nothing.
     for native in [false, true] {
         let mut rt = busy(SIZE, 1.0, native);
         let mut t = 3.0 / 60.0;
@@ -271,10 +250,6 @@ fn turning_rings_in_layers_ask_rune_for_no_frames() {
     }
 }
 
-/// Rune's `.help` tooltip over a ring is cut out of its layer, at Eli's zoom of 1.1: Rune
-/// reports it in the zoomed view's points, and the layers are in window points. The Agents list,
-/// short enough to scroll, is scrolled until a working row sits under the sort button, whose
-/// tooltip then covers its ring. Linux only, where Rune draws tooltips in the window.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
@@ -288,12 +263,10 @@ fn a_tooltip_over_a_ring_is_left_out_of_its_layer() {
             .rect
     };
     let [lx, ly, lw, lh] = find(&rt, "ag-list");
-    // To the list's end, which brings the first working row up under the brand row.
     for _ in 0..3 {
         rt.wheel_xy(lx + lw / 2.0, ly + lh / 2.0, 0.0, -40.0);
         frames(&mut rt, 1);
     }
-    // The scroll holds the rings in Rune for a moment (`spinners::SCROLL_HOLD`).
     std::thread::sleep(std::time::Duration::from_millis(250));
     rt.state.settle();
     frames(&mut rt, 3);

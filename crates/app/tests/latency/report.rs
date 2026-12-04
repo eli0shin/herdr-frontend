@@ -1,35 +1,21 @@
-//! What `just latency --idle` prints (`docs/latency.md` "At rest" and "While streaming"): each
-//! phase's cost as a table, then its frames. It needs no window, so
-//! `tests/suite/latency_harness.rs` checks it on phases made up in memory.
-
 use serde_json::Value;
 
-/// What the report calls the process that composites the screen (`gpu::compositor`).
 pub const COMPOSITOR: &str = if cfg!(target_os = "linux") {
     "compositor"
 } else {
     "WindowServer"
 };
 
-/// What one stretch of time cost.
 pub struct Phase {
     pub name: String,
     pub seconds: f64,
-    /// The measured app's GPU time, ms per second; `None` before the window opens.
     pub app_ms: Option<f64>,
     pub server_ms: f64,
     pub busy: f64,
-    /// The frames the window drew meanwhile, as the trace has them; `None` with no trace to read
-    /// them from (before the window opens, and in Ghostty), so they're unknown rather than none.
     pub frames: Option<Vec<Value>>,
-    /// The frames Rune logged meanwhile (`RUNE_FRAME_LOG`, in a build with the `frame-profile`
-    /// feature): what each one redrew.
     pub rune: Vec<Value>,
 }
 
-/// The phases as a table, and each phase's frames: how far apart they were drawn, what the GPU
-/// spent on each, and what each redrew. `window` is the window's size in pixels, for the share
-/// of it a frame redrew. A column nothing measured reads `-`.
 pub fn report(phases: &[Phase], window: Option<(f64, f64)>) -> String {
     let mut out = format!(
         "\nper second            frames drawn  shown  with output  app GPU ms  {:>19}  GPU busy\n",
@@ -107,8 +93,6 @@ pub fn report(phases: &[Phase], window: Option<(f64, f64)>) -> String {
     out
 }
 
-/// What Rune's logged frames redrew: how many it drew whole and why, and how much of the window
-/// the others redrew.
 fn redrawn(rune: &[Value], window: Option<(f64, f64)>) -> String {
     if rune.is_empty() {
         return String::new();
@@ -159,7 +143,6 @@ fn redrawn(rune: &[Value], window: Option<(f64, f64)>) -> String {
     out
 }
 
-/// A table's first line, its columns over [`row`]'s.
 pub fn header(title: &str) -> String {
     format!("{title:<45}p50     p90     max      n\n")
 }

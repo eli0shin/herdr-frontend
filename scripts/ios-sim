@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ios-sim [simulator]: builds Horde.app for the iOS simulator, boots the simulator
-# (default the iPad mini, by its name in `xcrun simctl list devices`), installs the app and opens
-# it there, in Xcode's Simulator (DeviceHub in newer Xcodes). See docs/ios.md "Building and installing".
 set -euo pipefail
 
 [[ $(uname -s) == Darwin ]] || { echo 'ios-sim needs macOS with Xcode.' >&2; exit 1; }
@@ -24,7 +21,6 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 
 app=$(scripts/bundle-ios sim)
 xcrun simctl boot "$udid" 2>/dev/null || true
-# The simulator's window: Simulator.app in older Xcodes, DeviceHub in newer ones.
 open -b com.apple.iphonesimulator --args -CurrentDeviceUDID "$udid" 2>/dev/null ||
     open -b com.apple.dt.Devices 2>/dev/null ||
     echo "ios-sim: no Simulator or DeviceHub app to show the simulator in; it runs headless" >&2

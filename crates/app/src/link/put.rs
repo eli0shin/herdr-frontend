@@ -1,12 +1,3 @@
-//! Files sent beside a terminal on its machine, for [`super::Link::put`]: one batch, on a thread of
-//! its own, reporting how far it got.
-//!
-//! A terminal on the core the app is connected to (`t7`) gets its files in pieces
-//! (`terminal.put_begin/chunk/finish`): each piece is a call of its own, so keys typed meanwhile
-//! go out between them, and each answer moves the progress on. A terminal the core reaches on
-//! another machine (`devbox/t7`) gets each file in one `terminal.put`, which that core relays in
-//! pieces of its own; its progress moves once per file.
-
 use std::time::Duration;
 
 use base64::Engine;
@@ -17,19 +8,12 @@ use herdr_proto::methods::{
 
 use super::{News, PutFailed, Upload};
 
-/// The largest file `terminal.put` takes (`herdr-core-protocol.md` §3).
 pub const MAX_BYTES: u64 = 8 << 20;
 
-/// The bytes in one `terminal.put_chunk` (the core takes up to 1 MB): small enough that keys
-/// typed while a file goes don't wait long behind a piece on a slow line.
 const CHUNK: usize = 256 << 10;
 
-/// How long a whole file in one `terminal.put` may take: the core relays it to another machine,
-/// over that machine's line.
 const WHOLE_FILE: Duration = Duration::from_secs(300);
 
-/// Sends batch `id`'s files beside `address`'s terminal, in order. `report` hears
-/// [`News::Sending`] as bytes go, then [`News::Put`] once.
 pub fn send(
     connection: &Connection,
     id: u64,
@@ -37,8 +21,6 @@ pub fn send(
     uploads: &[Upload],
     mut report: impl FnMut(News),
 ) {
-    // Each file's name and size, or why it can't go, before anything is sent: the total is
-    // known from the start. The bytes are read one file at a time.
     let files: Vec<Result<(&Upload, String, u64), PutFailed>> = uploads
         .iter()
         .map(|upload| check(upload).map(|(name, size)| (upload, name, size)))
@@ -89,7 +71,6 @@ pub fn send(
     });
 }
 
-/// An upload's name and size, or why it can't be sent.
 fn check(upload: &Upload) -> Result<(String, u64), PutFailed> {
     let Some(name) = upload.name() else {
         let shown = match upload {
@@ -119,7 +100,6 @@ fn check(upload: &Upload) -> Result<(String, u64), PutFailed> {
     }
 }
 
-/// An upload's bytes, read now.
 fn bytes(upload: &Upload) -> Result<std::borrow::Cow<'_, [u8]>, String> {
     match upload {
         Upload::File(path) => match std::fs::read(path) {
@@ -135,7 +115,6 @@ fn too_big() -> String {
     format!("it's over {} MB", MAX_BYTES >> 20)
 }
 
-/// One `terminal.put` with the whole file; where it landed.
 fn whole(connection: &Connection, address: &str, name: &str, data: &[u8]) -> Result<String, Error> {
     let put = TerminalPut {
         terminal: address.to_owned(),
@@ -149,8 +128,6 @@ fn whole(connection: &Connection, address: &str, name: &str, data: &[u8]) -> Res
         .map(|r| r.path)
 }
 
-/// The file in pieces; where it landed. `progress` hears the bytes the core has after each
-/// piece. A failure gives the transfer up, so the core removes what came.
 fn in_pieces(
     connection: &Connection,
     terminal: &str,
@@ -191,7 +168,6 @@ fn in_pieces(
             .map(|r| r.path)
     })();
     if sent.is_err() {
-        // Not waited on: a lost connection or terminal gives it up on the core's side anyway.
         drop(connection.call(TerminalPutAbort {
             transfer,
             ..Default::default()
@@ -200,7 +176,6 @@ fn in_pieces(
     sent
 }
 
-/// A failed call, in a few words for a toast.
 fn why(error: &Error) -> String {
     match error {
         Error::Rpc(e) if !e.message.is_empty() => e.message.clone(),

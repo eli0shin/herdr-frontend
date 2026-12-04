@@ -1,77 +1,35 @@
-// Portions of this file are ported from Herdr app (https://github.com/herdrdev/herdr-app at
-// v0.1.18, 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c), licensed under the Apache License 2.0
-// (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
-// THIRD-PARTY-NOTICES.md.
-
-//! One machine's layout document, kept in step with its core under compare-and-set
-//! (`herdr-core-protocol.md` §3 "Concurrency and versioning", rules 3-5).
-//!
-//! The `Mirror` does no I/O. Its machine's worker asks [`Mirror::next_round`] for the call to make
-//! (`doc.get` or `doc.set`), makes it, and hands the reply back to [`Mirror::finish_read`] or
-//! [`Mirror::finish_write`]. One round is in flight at a time.
-//!
-//! - It keeps the last document and version read or written.
-//! - Edits are [`Intent`]s. Each applies to what the screen shows at once; the next round writes
-//!   the projection at the known version, carrying every edit made since the last one.
-//! - On `conflict` it reads again and replays the intents on the fresh copy. Intents whose target
-//!   is gone are dropped and reported; after [`MAX_REPLAYS`] conflicts in a row the rest are too.
-//!   The screen then shows the core's copy. Nothing is said about either: Eli never asked to
-//!   hear about edits another screen's write overtook, and a notice for giving up showed often
-//!   with nothing actually wrong.
-//! - A failed round says nothing either. An edit made while the layout can't take one is refused
-//!   with [`EditError::Unavailable`], and the caller says why ([`Mirror::layout`]).
-//! - A `doc` event announcing a newer version, a `missed`, or a reconnect makes it read again.
-//! - It never writes in reaction to a read: only an edit someone made is written, and only when
-//!   it changes the document.
-
 use herdr_proto::methods::{DocGet, DocGetResult, DocSet, DocSetResult};
 use herdr_proto::rpc::{ErrorKind, RpcError};
 
 use crate::document::{DOCUMENT, Document};
 use crate::intent::Intent;
 
-/// Conflicts in a row before the edits still pending are given up.
 pub const MAX_REPLAYS: u32 = 5;
 
-/// Whether the machine's layout can be shown and edited.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Layout {
-    /// Not read yet.
     Loading,
     Ready,
-    /// The last call failed in a way the next round may not: the worker reads again at its own
-    /// pace. The last document read, if any, stays shown.
     Unavailable(String),
-    /// `needs_update` or `needs_login`: no rounds until a `doc` event, a `missed` or a reconnect,
-    /// as in herdr-app (it doesn't retry these on a timer).
     Blocked(String),
-    /// A document this crate can't read. It is never written; a `doc` event reads it again.
     Undecodable(String),
 }
 
-/// The call a round makes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Round {
     Read(DocGet),
     Write(DocSet),
 }
 
-/// What a finished round changed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
-    /// What [`Mirror::shown`] returns changed: redraw.
     pub changed: bool,
-    /// Edits given up: their target was gone on the fresh copy (or they were already in it, when
-    /// a write's reply was lost), or the conflicts didn't stop.
     pub dropped: Vec<Intent>,
 }
 
-/// Why an edit wasn't taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditError {
-    /// The layout isn't [`Layout::Ready`].
     Unavailable,
-    /// It does nothing to what is shown: its target is gone, or it is already there.
     NoEffect,
 }
 
@@ -84,18 +42,13 @@ enum Flight {
     },
 }
 
-/// One machine's `herdr-app` document.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mirror {
     machine: Option<String>,
-    /// The last document read or written, as the core stores it (unqualified).
     base: Option<Document>,
     version: u64,
-    /// The highest version a `doc` event announced.
     announced: u64,
-    /// `announced` when the round in flight started.
     asked: u64,
-    /// A `missed`, a reconnect or a failed call: read again.
     stale: bool,
     layout: Layout,
     flight: Option<Flight>,
@@ -104,7 +57,6 @@ pub struct Mirror {
 }
 
 impl Mirror {
-    /// The mirror of a machine's document (`None`: this core's own).
     pub fn new(machine: Option<String>) -> Self {
         Mirror {
             machine,
@@ -124,7 +76,6 @@ impl Mirror {
         self.machine.as_deref()
     }
 
-    /// The version of the last document read or written.
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -133,12 +84,10 @@ impl Mirror {
         &self.layout
     }
 
-    /// The last document read or written, as the core stores it.
     pub fn base(&self) -> Option<&Document> {
         self.base.as_ref()
     }
 
-    /// Edits not yet in a write.
     pub fn pending(&self) -> &[Intent] {
         &self.pending
     }
@@ -147,8 +96,6 @@ impl Mirror {
         self.flight.is_some()
     }
 
-    /// What the screen shows: the last document with the edits in flight and pending applied,
-    /// qualified for the machine. `None` before the first read.
     pub fn shown(&self) -> Option<Document> {
         let base = self.base.as_ref()?;
         let mut doc = match &self.flight {
@@ -161,7 +108,6 @@ impl Mirror {
         Some(doc)
     }
 
-    /// Takes an edit someone made. It shows at once and goes out with the next write.
     pub fn edit(&mut self, intent: Intent) -> Result<(), EditError> {
         if self.layout != Layout::Ready {
             return Err(EditError::Unavailable);
@@ -174,7 +120,6 @@ impl Mirror {
         Ok(())
     }
 
-    /// A `doc` event for this machine's `herdr-app` document.
     pub fn note_doc(&mut self, version: u64) {
         self.announced = self.announced.max(version);
         if matches!(self.layout, Layout::Blocked(_) | Layout::Undecodable(_)) {
@@ -182,13 +127,10 @@ impl Mirror {
         }
     }
 
-    /// A `missed`: read again.
     pub fn note_missed(&mut self) {
         self.stale = true;
     }
 
-    /// A new connection to the core. A round in flight on the old one is forgotten; its edits are
-    /// pending again (replaying them is harmless if the write went through: see [`Intent`]).
     pub fn reconnected(&mut self) {
         if let Some(Flight::Write { intents, .. }) = self.flight.take() {
             self.requeue(intents);
@@ -202,7 +144,6 @@ impl Mirror {
         self.base.is_none() || self.stale || self.announced > self.version
     }
 
-    /// The next call to make, if any. At most one is in flight.
     pub fn next_round(&mut self) -> Option<Round> {
         if self.flight.is_some() {
             return None;
@@ -225,7 +166,6 @@ impl Mirror {
         }
         let projection = self.shown()?.localized(self.machine());
         if self.base.as_ref() == Some(&projection) {
-            // The edits cancel out: nothing to write.
             self.pending.clear();
             self.replays = 0;
             return None;
@@ -244,7 +184,6 @@ impl Mirror {
         Some(round)
     }
 
-    /// The reply to a [`Round::Read`].
     pub fn finish_read(&mut self, result: Result<DocGetResult, RpcError>) -> Report {
         if self.flight != Some(Flight::Read) {
             return Report::default();
@@ -268,7 +207,6 @@ impl Mirror {
         self.layout = Layout::Ready;
         let dropped = self.rebase();
         if self.pending.is_empty() {
-            // Nothing left to replay: the next conflict starts a new count.
             self.replays = 0;
         }
         Report {
@@ -277,7 +215,6 @@ impl Mirror {
         }
     }
 
-    /// The reply to a [`Round::Write`].
     pub fn finish_write(&mut self, result: Result<DocSetResult, RpcError>) -> Report {
         let Some(Flight::Write {
             intents,
@@ -328,9 +265,6 @@ impl Mirror {
         };
         self.layout = match error.kind {
             ErrorKind::NeedsUpdate | ErrorKind::NeedsLogin => {
-                // The versions announced when the round started were refused: only news reads
-                // again, or a refused read of an announced version would repeat at once,
-                // forever. A version announced since is news: it reads once more.
                 self.stale = false;
                 if self.announced <= self.asked {
                     self.announced = self.announced.min(self.version);
@@ -342,7 +276,6 @@ impl Mirror {
         Report::default()
     }
 
-    /// Replays the pending edits on a new base; those that no longer apply are dropped.
     fn rebase(&mut self) -> Vec<Intent> {
         let Some(base) = &self.base else {
             return Vec::new();
@@ -444,7 +377,6 @@ mod tests {
         assert!(report.changed);
         assert_eq!(m.shown(), Some(Document::default()));
         assert_eq!(m.next_round(), None, "nothing to write");
-        // Another screen's copy, read after a doc event: shown, never written back.
         m.note_doc(3);
         assert!(matches!(m.next_round(), Some(Round::Read(_))));
         assert!(m.finish_read(read(one_space(), 3)).changed);
@@ -470,7 +402,6 @@ mod tests {
         assert!(m.finish_write(written(8)).dropped.is_empty());
         assert_eq!(m.version(), 8);
         assert_eq!(m.base().unwrap().to_value(), set.value);
-        // Our own write's doc event reads nothing.
         m.note_doc(8);
         assert_eq!(m.next_round(), None);
     }
@@ -499,7 +430,6 @@ mod tests {
         let _ = write(&mut m);
         assert_eq!(m.finish_write(Err(conflict())), Report::default());
         assert!(matches!(m.next_round(), Some(Round::Read(_))));
-        // The other screen renamed the space and added a tab.
         let mut fresh = one_space();
         fresh["spaces"][0]["name"] = json!("api");
         fresh["spaces"][0]["tabs"].as_array_mut().unwrap().push(json!({"id": "c2", "name": "", "root":
@@ -521,7 +451,6 @@ mod tests {
         let _ = write(&mut m);
         m.finish_write(Err(conflict()));
         m.next_round();
-        // The other screen closed the tab.
         let report = m.finish_read(read(json!({"spaces": []}), 2));
         assert_eq!(
             report.dropped,
@@ -538,7 +467,6 @@ mod tests {
         let _ = write(&mut m);
         m.finish_write(Err(conflict()));
         m.next_round();
-        // herdr-app adopted t2 first, in a pane of its own.
         let mut fresh = one_space();
         fresh["spaces"][0]["tabs"][0]["root"]["children"]
             .as_array_mut()
@@ -569,8 +497,6 @@ mod tests {
         assert!(m.pending().is_empty());
     }
 
-    /// `MAX_REPLAYS` conflicts, each ending with nothing left to write because the other screen
-    /// made the same edit; then a fresh edit's first conflict must not give it up.
     fn conflicts_then_a_fresh_edit(same_edit: impl Fn(&mut Mirror, &mut Value, u32)) {
         let mut m = ready(one_space(), 1);
         let mut version = 1;
@@ -650,14 +576,12 @@ mod tests {
         let mut m = ready(one_space(), 1);
         m.edit(split("x1", "x2", "t2")).unwrap();
         let set = write(&mut m);
-        // The write landed, but its reply was lost with the connection.
         m.reconnected();
         assert_eq!(m.pending().len(), 1);
         assert!(matches!(m.next_round(), Some(Round::Read(_))));
         m.finish_read(read(set.value, 2));
         assert_eq!(m.shown().unwrap().addresses(), ["t1", "t2"]);
         assert_eq!(m.next_round(), None, "already there: nothing to write");
-        // A reply from the old connection changes nothing.
         assert_eq!(m.finish_write(written(9)), Report::default());
         assert_eq!(m.version(), 2);
     }
@@ -734,7 +658,6 @@ mod tests {
         assert!(matches!(m.next_round(), Some(Round::Read(_))), "6 is news");
         m.finish_read(Err(e.clone()));
         assert_eq!(m.next_round(), None);
-        // The same while a write is in flight.
         let mut m = ready(one_space(), 4);
         m.edit(rename("c1", "x")).unwrap();
         let _ = write(&mut m);

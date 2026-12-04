@@ -1,16 +1,3 @@
-//! Closing spaces whose folder was deleted (`feature-inventory.md` §3, Eli's
-//! `cfg/mods/navigator-status/dead-spaces.js`). `gh pr merge --delete-branch`, a plain
-//! `git worktree remove` or `rm -rf` take a worktree away without telling anyone, so its space
-//! lingers with terminals in a folder that no longer exists.
-//!
-//! Every [`SWEEP_EVERY`] seconds (sooner under the end-to-end harness,
-//! [`crate::Model::set_dead_space_sweep`]), a space on this computer that isn't the shown one
-//! qualifies when it has live terminals, none of them reports a working agent, and its folder
-//! (home, for a space made without one) and each live terminal's folder are all gone. It must
-//! qualify on two sweeps in a row with the same folders before it closes, so a folder that is only
-//! briefly missing keeps its space. [`crate::Model`] runs the sweeps: one `machine.exec` checks
-//! every candidate's folders at once ([`check`]), and the model is read again when it answers.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use herdr_proto::methods::{ExecResult, MachineExec};
@@ -19,24 +6,17 @@ use herdr_shared::{labels, machine_of};
 
 use crate::world::World;
 
-/// How often the sweep runs, in seconds (the mod's `cx.timer.every(30000, …)`).
 pub const SWEEP_EVERY: f64 = 30.0;
-/// How long the folder check may take, in seconds; one that takes longer closes nothing.
 pub const CHECK_TIMEOUT: f64 = 10.0;
 
-/// Prints 1 for each folder that exists and 0 for each that doesn't, in order.
 const CHECK: &str = r#"for d; do if [ -d "$d" ]; then echo 1; else echo 0; fi; done"#;
 
-/// A space that qualifies now, with the folders it was found with.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Candidate {
-    /// Its own folder (home when it has none) first, then each terminal's, without repeats.
     pub folders: Vec<String>,
-    /// The folders, sorted: a space that qualifies with other folders starts over.
     pub key: String,
 }
 
-/// The spaces that qualify now, by id. `shown`: the space on screen, which never does.
 pub(crate) fn candidates(
     world: &World,
     shown: Option<&str>,
@@ -44,7 +24,6 @@ pub(crate) fn candidates(
 ) -> BTreeMap<String, Candidate> {
     let mut by_space: BTreeMap<&str, Vec<&herdr_proto::Terminal>> = BTreeMap::new();
     for t in world.live() {
-        // Only this computer's terminals: another machine's labels name its own spaces.
         if machine_of(&t.address).is_some() {
             continue;
         }
@@ -74,7 +53,6 @@ pub(crate) fn candidates(
                 .status
                 .as_ref()
                 .is_some_and(|s| s.state == StatusState::Working);
-            // The live folder when the core knows what runs there, else the launch folder.
             let cwd = t.foreground.as_ref().map_or(&t.cwd, |f| &f.cwd);
             if working || cwd.is_empty() {
                 return false;
@@ -95,7 +73,6 @@ pub(crate) fn candidates(
     found
 }
 
-/// The folders to check for `candidates`, each once.
 pub(crate) fn paths(candidates: &BTreeMap<String, Candidate>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     candidates
@@ -106,7 +83,6 @@ pub(crate) fn paths(candidates: &BTreeMap<String, Candidate>) -> Vec<String> {
         .collect()
 }
 
-/// The `machine.exec` that checks `paths` on this computer.
 pub(crate) fn check(paths: &[String]) -> MachineExec {
     let mut argv: Vec<String> = ["sh", "-c", CHECK, "sh"].map(str::to_owned).into();
     argv.extend(paths.iter().cloned());
@@ -117,8 +93,6 @@ pub(crate) fn check(paths: &[String]) -> MachineExec {
     }
 }
 
-/// Which of `paths` exist, from the check's answer; `None` when it failed or answered for a
-/// different number of folders.
 pub(crate) fn existing(
     paths: &[String],
     result: &Result<ExecResult, RpcError>,
@@ -135,14 +109,10 @@ pub(crate) fn existing(
     })
 }
 
-/// The sweep's memory between sweeps.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DeadSpaces {
-    /// Each space found dead on the last sweep, with its [`Candidate::key`] then.
     suspects: BTreeMap<String, String>,
-    /// When the next sweep is due; `None` until the first listing.
     pub due: Option<f64>,
-    /// Seconds between sweeps: [`SWEEP_EVERY`].
     pub every: f64,
 }
 
@@ -157,15 +127,10 @@ impl Default for DeadSpaces {
 }
 
 impl DeadSpaces {
-    /// Nothing qualified: no space is suspected any more.
     pub fn none(&mut self) {
         self.suspects.clear();
     }
 
-    /// A check came back. `before`: the spaces it checked; `after`: the spaces that qualify
-    /// now, since an agent may have started working, a terminal moved or the space been shown
-    /// while it ran. Returns the spaces to close (dead on this sweep and the last, with the same
-    /// folders), with their candidates; the spaces dead for the first time are remembered.
     pub fn judge(
         &mut self,
         before: BTreeMap<String, Candidate>,

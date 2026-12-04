@@ -3,15 +3,6 @@
 // (assets/programs/LICENSE-herdr-app.txt), and were modified for herdr-frontend. See
 // THIRD-PARTY-NOTICES.md.
 
-//! The control socket and `horde ls | do | status | commands` (`docs/cli.md`): Eli's
-//! tools drive the running window the way they drive `herdr-app`, with the same arguments, JSON
-//! and exit codes.
-//!
-//! The window serves `horde.sock` in its state folder ([`state_home`], [`Control`]), one JSON line
-//! each way, as herdr-app serves `herdr-app.sock` (`app:src/control.rs`). A thread per connection
-//! reads the request and hands it to the UI thread; [`Control::drain`] runs it against the model
-//! there, so the model stays the one place state changes. [`client`] is the command line side.
-
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -23,34 +14,21 @@ use std::time::Duration;
 use model::{Call, CallId, Effect, Effects, Model};
 use serde_json::{Map, Value, json};
 
-/// Picks another home, as `HERDR_APP_HOME` does for herdr-app.
 pub const HOME_VAR: &str = "HORDE_HOME";
-/// The socket's file name in the home.
 pub const SOCKET: &str = "horde.sock";
-/// How long a connection waits for the window's answer (herdr-app's 5 s).
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long the client waits for the socket's reply: the window's timeout and some.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a connection may take to send its request line.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The subcommands [`client`] runs instead of opening the window.
 pub const SUBCOMMANDS: [&str; 4] = ["ls", "do", "status", "commands"];
 
 const USAGE: &str = "usage: horde ls | horde commands | horde status | horde do <command> \
                      [--arg value ... | json]";
 
-/// Horde's config folder, the files the person writes (`crate::home`):
-/// `$HORDE_HOME`, else `$XDG_CONFIG_HOME/horde`, else
-/// `~/.config/horde`, as herdr-app finds its own (`app:src/mods.rs` `app_dir`). Empty
-/// variables count as unset.
 pub fn config_home() -> PathBuf {
     xdg_home("XDG_CONFIG_HOME", ".config")
 }
 
-/// Horde's state folder, the files the app writes (`crate::home`), the socket among
-/// them: `$HORDE_HOME` (one folder for both), else `$XDG_STATE_HOME/horde`,
-/// else `~/.local/state/horde`. Empty variables count as unset.
 pub fn state_home() -> PathBuf {
     xdg_home("XDG_STATE_HOME", ".local/state")
 }
@@ -66,15 +44,10 @@ fn xdg_home(xdg: &str, fallback: &str) -> PathBuf {
         .join("horde")
 }
 
-/// The window's control socket, in the state folder.
 pub fn socket_path() -> PathBuf {
     state_home().join(SOCKET)
 }
 
-/// Where a window may be answering, in the order to try: [`socket_path`], then the config
-/// folder's socket, where a window of 0.1.1 or older still serves until it closes (right after
-/// an install, say). Without that, tools would find no window and a bare launch would open a
-/// second one.
 pub fn socket_paths() -> Vec<PathBuf> {
     let state = socket_path();
     let old = config_home().join(SOCKET);
@@ -85,7 +58,6 @@ pub fn socket_paths() -> Vec<PathBuf> {
     }
 }
 
-/// A connection to the first of `sockets` that answers; with none, the first one's error.
 fn connect(sockets: &[PathBuf]) -> Result<UnixStream, (&Path, io::Error)> {
     let mut first = None;
     for socket in sockets {
@@ -104,47 +76,34 @@ fn connect(sockets: &[PathBuf]) -> Result<UnixStream, (&Path, io::Error)> {
     }))
 }
 
-/// One request from a connection, and where its reply goes.
 struct Request {
     cmd: Value,
     reply: mpsc::Sender<Value>,
 }
 
-/// A harness request (`crate::e2e`) for the window to answer itself: keys, its tree or its
-/// window number.
 pub struct Probe {
     pub cmd: Value,
     reply: mpsc::Sender<Value>,
 }
 
 impl Probe {
-    /// Sends the answer to the connection waiting for it, if it still is.
     pub fn answer(self, reply: Value) {
         let _ = self.reply.send(reply);
     }
 }
 
-/// The window's end of the control socket: it listens while alive and removes the socket when
-/// dropped.
 pub struct Control {
     path: PathBuf,
     requests: mpsc::Receiver<Request>,
-    /// `do` calls waiting for their [`Effect::Answer`].
     waiting: BTreeMap<CallId, mpsc::Sender<Value>>,
     next: u64,
     stop: Arc<AtomicBool>,
-    /// Whether harness requests are served ([`Control::with_probes`]), and those waiting.
     probes: Option<Vec<Probe>>,
-    /// A launch asked for the window to come forward since [`Control::take_raise`].
     raise: bool,
-    /// `horde update` asked the window to restart since [`Control::take_restart`].
     restart: bool,
 }
 
 impl Control {
-    /// Serves `path`. `wake` is called from a connection's thread when a request arrives, so the
-    /// UI thread drains it on its next frame (Rune's waker). Fails when another window answers
-    /// on `path`: one window per home.
     pub fn listen(
         path: impl Into<PathBuf>,
         wake: impl Fn() + Send + Sync + 'static,
@@ -159,14 +118,10 @@ impl Control {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        // Nobody answers on it: a socket left by a window that didn't close cleanly.
         match std::fs::remove_file(&path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }
-        // Made while no child starts, and its connections accepted the same way: a child that
-        // inherited the listener, a session-long `hc connect` say, would keep it listening after
-        // this window died, and one that inherited a connection would keep it open.
         let listener = herdr_client::process::without_children(|| UnixListener::bind(&path))?;
         let (tx, requests) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -197,14 +152,11 @@ impl Control {
         })
     }
 
-    /// Serves the harness requests too (`crate::e2e`): [`Control::drain`] queues them for
-    /// [`Control::take_probes`] instead of refusing them.
     pub fn with_probes(mut self) -> Control {
         self.probes = Some(Vec::new());
         self
     }
 
-    /// The harness requests that came in since the last call, for the window to answer.
     pub fn take_probes(&mut self) -> Vec<Probe> {
         self.probes.as_mut().map(std::mem::take).unwrap_or_default()
     }
@@ -213,27 +165,14 @@ impl Control {
         &self.path
     }
 
-    /// Whether a launch asked for the window to come forward ([`raise_running`]) since the last
-    /// call.
     pub fn take_raise(&mut self) -> bool {
         std::mem::take(&mut self.raise)
     }
 
-    /// Whether `horde update` asked the window to restart into the app it installed
-    /// ([`restart_running`]) since the last call.
     pub fn take_restart(&mut self) -> bool {
         std::mem::take(&mut self.restart)
     }
 
-    /// Runs the requests that arrived, on the UI thread. `ls` and `status` read `model`; a `do`
-    /// steps it with a [`Call`] at app clock `now`. `window` is what only the window knows for
-    /// `status` (`zoom`, `font_size`, `ui_font_size`, …): its keys go in as given, except
-    /// `errors`, which go before the model's.
-    ///
-    /// Returns the steps' effects for the app to carry out, or `None` when no request came in
-    /// (so nothing changed). Answers among them are sent here and left out; one that comes in a
-    /// later step (a `space.new` waiting for its terminal) goes to [`Control::answer`]. Harness
-    /// requests wait in [`Control::take_probes`] when served.
     pub fn drain(
         &mut self,
         model: &mut Model,
@@ -292,8 +231,6 @@ impl Control {
         any.then_some(fx)
     }
 
-    /// Sends a call's answer ([`Effect::Answer`]) to the connection waiting for it. A connection
-    /// that gave up is gone already; its answer is dropped.
     pub fn answer(&mut self, id: CallId, reply: Value) {
         if let Some(waiting) = self.waiting.remove(&id) {
             let _ = waiting.send(reply);
@@ -303,14 +240,12 @@ impl Control {
 
 impl Drop for Control {
     fn drop(&mut self) {
-        // Wake the accept loop so its thread ends, then take the socket away.
         self.stop.store(true, Ordering::SeqCst);
         let _ = UnixStream::connect(&self.path);
         let _ = std::fs::remove_file(&self.path);
     }
 }
 
-/// `status`: the model's, with the window's own facts.
 fn status(model: &Model, window: &Map<String, Value>) -> Map<String, Value> {
     let mut status = model.status();
     for (key, value) in window {
@@ -327,7 +262,6 @@ fn status(model: &Model, window: &Map<String, Value>) -> Map<String, Value> {
     status
 }
 
-/// One connection: a request line in, the window's answer line out.
 fn serve(stream: UnixStream, tx: &mpsc::Sender<Request>, wake: &(dyn Fn() + Send + Sync)) {
     let _ = stream.set_read_timeout(Some(REQUEST_TIMEOUT));
     let mut line = String::new();
@@ -350,9 +284,6 @@ fn serve(stream: UnixStream, tx: &mpsc::Sender<Request>, wake: &(dyn Fn() + Send
     let _ = (&stream).write_all(format!("{answer}\n").as_bytes());
 }
 
-/// One window per home: a launch with no arguments asks the window serving [`socket_paths`] to
-/// come forward, as `herdr-app` does (`app:src/control.rs` `raise_running`), and opens none of
-/// its own. True when one answered on the socket, even too busy to reply in time.
 pub fn raise_running() -> bool {
     raise_running_at(&socket_paths())
 }
@@ -371,8 +302,6 @@ fn raise_running_at(sockets: &[PathBuf]) -> bool {
     true
 }
 
-/// The window serving [`socket_paths`], if one answers: the version its `status` reports
-/// (`None` from herdr-frontend 0.1.4 and older, which report none).
 pub fn window_version() -> Option<Option<String>> {
     let status = request(&socket_paths(), &json!({ "status": true })).ok()?;
     Some(
@@ -383,23 +312,12 @@ pub fn window_version() -> Option<Option<String>> {
     )
 }
 
-/// Why [`restart_running`] didn't restart the window.
 #[derive(Debug, PartialEq)]
 pub enum Restart {
-    /// The window doesn't serve `restart`: herdr-frontend 0.1.4 or older.
     Refused,
-    /// It answered with an error, didn't go, or no window answered after it.
     Failed(String),
 }
 
-/// Asks the window serving [`socket_paths`] to restart (`{"restart": true}`, which answers with
-/// its process id), waits for that process to end and for a window to answer `status` again, up
-/// to `timeout`, and returns the version that window reports (`None` from one that reports
-/// none).
-///
-/// The window starts itself again. One that can't (`crate::update::start_after`) gets
-/// `start`: a binary started here, with this command's environment, when no window has answered
-/// that long after the old process ended.
 pub fn restart_running(
     timeout: Duration,
     start: Option<(&Path, Duration)>,
@@ -407,22 +325,16 @@ pub fn restart_running(
     restart_running_at(&socket_paths(), timeout, start)
 }
 
-/// The binary of the process serving [`socket_paths`], from the connection's peer
-/// (`LOCAL_PEERPID`, then `proc_pidpath`): `None` with no window or where it can't be told (on
-/// Linux), `Some(None)` when its file is gone already.
 pub fn window_binary() -> Option<Option<PathBuf>> {
     peer_binary(&connect(&socket_paths()).ok()?)
 }
 
-/// The binary of the process at the other end of `stream`: `None` when the process can't be
-/// told, `Some(None)` when it's known but its binary isn't there any more.
 #[cfg(target_os = "macos")]
 fn peer_binary(stream: &UnixStream) -> Option<Option<PathBuf>> {
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStringExt;
     let mut pid: libc::pid_t = 0;
     let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
-    // SAFETY: `pid` and `len` outlive the call, and `len` is `pid`'s size.
     let got = unsafe {
         libc::getsockopt(
             stream.as_raw_fd(),
@@ -436,7 +348,6 @@ fn peer_binary(stream: &UnixStream) -> Option<Option<PathBuf>> {
         return None;
     }
     let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // SAFETY: `path` is a buffer of the size passed.
     let n = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
     if n <= 0 {
         return Some(None);
@@ -450,7 +361,6 @@ fn peer_binary(_stream: &UnixStream) -> Option<Option<PathBuf>> {
     None
 }
 
-/// [`restart_running`] against `sockets`.
 fn restart_running_at(
     sockets: &[PathBuf],
     timeout: Duration,
@@ -461,8 +371,6 @@ fn restart_running_at(
         let error = error
             .as_str()
             .map_or_else(|| error.to_string(), str::to_owned);
-        // An old window answers a request it doesn't know with what it does know; any other
-        // error (a window too busy to answer, say) is a failure.
         return Err(if error.starts_with("expected {") {
             Restart::Refused
         } else {
@@ -502,8 +410,6 @@ fn restart_running_at(
     }
 }
 
-/// Starts the window `binary` is, on its own: in a process group of its own, so this command's
-/// terminal doesn't take it along, with nothing on its standard streams.
 fn start_window(binary: &Path) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let mut window = std::process::Command::new(binary);
@@ -517,7 +423,6 @@ fn start_window(binary: &Path) -> Result<(), String> {
         .map_err(|e| format!("can't start {}: {e}", binary.display()))
 }
 
-/// Whether process `pid` still runs: `kill -0`, which signals nothing.
 fn alive(pid: u64) -> bool {
     herdr_client::process::spawn(
         std::process::Command::new("/bin/kill")
@@ -528,7 +433,6 @@ fn alive(pid: u64) -> bool {
     .is_ok_and(|s| s.success())
 }
 
-/// One request to the first of `sockets` that answers, and its reply.
 fn request(sockets: &[PathBuf], cmd: &Value) -> Result<Value, String> {
     let mut stream = connect(sockets)
         .map_err(|(socket, e)| format!("no Herdr window at {}: {e}", socket.display()))?;
@@ -543,16 +447,11 @@ fn request(sockets: &[PathBuf], cmd: &Value) -> Result<Value, String> {
     serde_json::from_str(&line).map_err(|e| format!("the window's answer isn't JSON: {e}"))
 }
 
-/// Whether these arguments (after the program name) are a control subcommand, not a window.
 pub fn is_subcommand(args: &[String]) -> bool {
     args.first()
         .is_some_and(|a| SUBCOMMANDS.contains(&a.as_str()))
 }
 
-/// `horde ls | do | status | commands`, against the window serving [`socket_paths`].
-/// Prints the reply as pretty JSON and returns the exit code: 0, 1 for an `{error}` reply, and 2
-/// for a usage error or no window (herdr-app's codes; its "no Herdr window at" message, which
-/// tools match).
 pub fn client(args: &[String]) -> i32 {
     client_at(&socket_paths(), args, &mut io::stdout(), &mut io::stderr())
 }
@@ -602,8 +501,6 @@ fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
-/// `--name api --argv '["pi"]'` (a value that parses as JSON other than a string is that JSON),
-/// or one JSON object (`app:src/control.rs` `parse_args`).
 fn parse_args(rest: &[String]) -> Result<Value, String> {
     match rest {
         [] => Ok(Value::Null),
@@ -693,8 +590,6 @@ mod tests {
         assert_eq!(status["errors"], json!(["keys: bad chord"]));
     }
 
-    /// A window on `path` that answers each request with `answer`'s reply (none for `null`),
-    /// until dropped.
     fn fake_window(
         path: &Path,
         answer: impl Fn(&Value) -> Value + Send + 'static,
@@ -713,7 +608,6 @@ mod tests {
                     return;
                 };
                 let reply = answer(&cmd);
-                // `null` hangs up without an answer, as a window that's still starting.
                 if !reply.is_null() {
                     let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
                 }
@@ -743,7 +637,6 @@ mod tests {
     #[test]
     fn restart_running_waits_for_the_old_window_to_go_and_a_window_to_answer() {
         let path = std::env::temp_dir().join(format!("hf-restarted-{}.sock", std::process::id()));
-        // The old window's process: gone (and reaped) after a moment.
         let mut old =
             herdr_client::process::spawn(std::process::Command::new("sleep").arg("0.3")).unwrap();
         let pid = old.id();
@@ -766,13 +659,11 @@ mod tests {
             "it waited for the old process"
         );
 
-        // A window too old to know `restart` refuses it.
         let _old = fake_window(&path, |_| json!({ "error": "expected { do }, ..." }));
         assert_eq!(
             restart_running_at(&sockets, Duration::from_secs(1), None),
             Err(Restart::Refused)
         );
-        // A window that's slow to answer isn't too old.
         let _slow = fake_window(&path, |_| json!({ "error": "the window did not answer" }));
         assert_eq!(
             restart_running_at(&sockets, Duration::from_secs(1), None),
@@ -792,12 +683,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("horde.sock");
-        // The old window's process, gone after a moment; its own restart starts nothing.
         let mut old =
             herdr_client::process::spawn(std::process::Command::new("sleep").arg("0.3")).unwrap();
         let pid = old.id();
         std::thread::spawn(move || old.wait());
-        // The installed app's binary: it notes when it started, after the old process ended.
         let started = dir.join("started");
         let binary = dir.join("horde");
         std::fs::write(
@@ -810,7 +699,6 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        // A window answers again only once that one has started.
         let up = started.clone();
         let _window = fake_window(&path, move |cmd| {
             if cmd.get("restart").is_some() {
@@ -853,7 +741,6 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        // The window's own restart: it answers once the old process has gone.
         let _window = fake_window(&path, move |cmd| {
             if cmd.get("restart").is_some() {
                 json!({ "ok": true, "pid": pid })
@@ -970,8 +857,6 @@ mod tests {
 
     #[test]
     fn a_window_of_an_older_version_still_answers_on_the_config_folders_socket() {
-        // Right after an install, the old window serves the config folder's socket until it
-        // closes: the CLI and a bare launch find it there when the state folder has none.
         let dir = PathBuf::from(format!("/tmp/hf-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1016,7 +901,6 @@ mod tests {
         );
         assert!(control.take_raise());
 
-        // The state folder's window comes first.
         let mut current = Control::listen(&state, || {}).unwrap();
         let asking = std::thread::spawn(move || raise_running_at(&sockets));
         pump(&|| asking.is_finished(), &mut current);

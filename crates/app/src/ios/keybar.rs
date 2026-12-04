@@ -1,28 +1,12 @@
-//! The software key bar above the on-screen keyboard (`docs/ios.md` "Key bar"): Escape, and the
-//! modifiers ctrl, option and cmd, the prefix (ctrl-g) and shift.
-//!
-//! A single tap on a modifier applies it to the next key only. A double tap latches it: every
-//! key typed after carries it until it's tapped again (double-tap ctrl, then type `a s t` to send
-//! ctrl-a ctrl-s ctrl-t). The prefix sends ctrl-g before the key it applies to. Shift types what
-//! the key types with Shift on a US layout (`A` for `a`, `!` for `1`), as the desktop does.
-//!
-//! The on-screen keyboard's own Shift is a case key: UIKit hands over the capital it typed and no
-//! modifier flags (`UIKeyInput` has none), and its Return and Backspace never say it was down. So
-//! a capital or a shifted symbol it typed carries Shift here, as a hardware keyboard reports it,
-//! and the bar's shift is the one that reaches Return, Tab, the arrows and End.
-
 use rune::{Key, KeyEvent, Mods};
 
-/// A second tap this soon after the first latches the modifier (seconds).
 pub const DOUBLE_TAP: f64 = 0.4;
 
-/// The key bar's modifiers, in the order the bar shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Modifier {
     Ctrl,
     Option,
     Cmd,
-    /// The prefix, ctrl-g: sent before the key.
     Prefix,
     Shift,
 }
@@ -57,18 +41,14 @@ impl Modifier {
     }
 }
 
-/// One modifier's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Hold {
     #[default]
     Off,
-    /// For the next key, tapped at this time.
     Once(f64),
-    /// For every key until tapped again.
     Latched,
 }
 
-/// The bar's modifiers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct KeyBar {
     holds: [Hold; 5],
@@ -79,8 +59,6 @@ impl KeyBar {
         self.holds[m as usize]
     }
 
-    /// `m` was tapped at `now`: off to once, once to latched (if soon enough, else off), latched
-    /// to off.
     pub fn tap(&mut self, m: Modifier, now: f64) {
         let hold = &mut self.holds[m as usize];
         *hold = match *hold {
@@ -90,13 +68,10 @@ impl KeyBar {
         };
     }
 
-    /// Whether any modifier applies to the next key.
     pub fn active(&self) -> bool {
         self.holds.iter().any(|h| *h != Hold::Off)
     }
 
-    /// The modifiers that apply to the next key, in the keymap's terms, and whether the prefix
-    /// does: what the which-key popup lists at once (`model::Model::which_key_armed`).
     pub fn armed(&self) -> (model::Mods, bool) {
         let on = |m: Modifier| self.hold(m) != Hold::Off;
         let mods = model::Mods {
@@ -108,8 +83,6 @@ impl KeyBar {
         (mods, on(Modifier::Prefix))
     }
 
-    /// The presses typing `event` sends with the bar's modifiers on it, in order: ctrl-g first
-    /// for the prefix. Modifiers held once are spent; latched ones stay.
     pub fn apply(&mut self, event: KeyEvent) -> Vec<Press> {
         let on = |m: Modifier| self.hold(m) != Hold::Off;
         let (ctrl, alt, cmd, prefix, shift) = (
@@ -150,8 +123,6 @@ impl KeyBar {
     }
 }
 
-/// What `c` types with Shift on a US layout: its capital, or the shifted symbol on its key.
-/// Anything else stays as it is.
 fn shifted(c: char) -> char {
     let mut upper = c.to_uppercase();
     match (upper.next(), upper.next()) {
@@ -160,8 +131,6 @@ fn shifted(c: char) -> char {
     }
 }
 
-/// Whether `key` is one character a keyboard types only with Shift: a capital, or a shifted
-/// symbol on a US layout (`:`, `!`).
 fn typed_with_shift(key: &Key) -> bool {
     match single(key) {
         Some(c) => c.is_uppercase() || crate::chord::us_unshifted(c).is_some(),
@@ -169,7 +138,6 @@ fn typed_with_shift(key: &Key) -> bool {
     }
 }
 
-/// The one character `key` types, if it's one.
 fn single(key: &Key) -> Option<char> {
     match key {
         Key::Text(t) => {
@@ -184,7 +152,6 @@ fn single(key: &Key) -> Option<char> {
     }
 }
 
-/// A key as the host sends it: the event and the character its key types unmodified.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Press {
     pub event: KeyEvent,
@@ -192,13 +159,10 @@ pub struct Press {
 }
 
 impl Press {
-    /// `c` with `mods`, as a hardware keyboard reports it on the Mac: a `Command` key with cmd.
     pub fn chord(c: char, mods: Mods) -> Press {
         Press::of(Key::Text(c.to_string()), mods)
     }
 
-    /// `key` with `mods`. A single character typed with cmd becomes `Key::Command`. Its base is
-    /// the character its key types unmodified on a US layout: `a` for `A`, `;` for `:`.
     pub fn of(key: Key, mods: Mods) -> Press {
         let single = single(&key);
         let base = single.map(|c| {
@@ -252,7 +216,6 @@ mod tests {
         bar.tap(Modifier::Ctrl, 1.0);
         bar.tap(Modifier::Ctrl, 1.2);
         assert_eq!(bar.hold(Modifier::Ctrl), Hold::Latched);
-        // ctrl-a ctrl-s ctrl-t.
         for c in ["a", "s", "t"] {
             let presses = bar.apply(typed(c));
             assert_eq!(presses[0].event.key, Key::Text(c.into()));
@@ -324,7 +287,6 @@ mod tests {
         assert!(!bar.active(), "once is spent");
         assert!(!bar.apply(typed("a"))[0].event.mods.shift);
 
-        // Symbols on a US layout: `!` from `1`, `:` from `;`, each with its key as the base.
         for (plain, with_shift) in [("1", '!'), (";", ':'), ("/", '?'), ("'", '"')] {
             bar.tap(Modifier::Shift, 2.0);
             let p = &bar.apply(typed(plain))[0];
@@ -332,7 +294,6 @@ mod tests {
             assert!(p.event.mods.shift);
             assert_eq!(p.base, plain.chars().next(), "{plain}");
         }
-        // Already shifted, or no shifted form: as typed, with Shift.
         bar.tap(Modifier::Shift, 3.0);
         let p = &bar.apply(typed("A"))[0];
         assert_eq!(
@@ -379,7 +340,6 @@ mod tests {
         let p = &bar.apply(named(Key::Right))[0];
         assert!(p.event.mods.shift && p.event.mods.alt);
 
-        // ⇧⌘] as a hardware keyboard reports it: `}` as a command key, its base `]`.
         bar.tap(Modifier::Shift, 3.0);
         bar.tap(Modifier::Cmd, 3.0);
         let p = &bar.apply(typed("]"))[0];
@@ -395,7 +355,6 @@ mod tests {
         );
         assert!(p.event.mods.shift);
 
-        // The prefix's ctrl-g goes first, unshifted.
         bar.tap(Modifier::Shift, 5.0);
         bar.tap(Modifier::Prefix, 5.0);
         let presses = bar.apply(typed("t"));
@@ -407,8 +366,6 @@ mod tests {
 
     #[test]
     fn a_capital_or_shifted_symbol_the_keyboard_typed_carries_shift() {
-        // The on-screen keyboard's Shift hands over `A` and no flags: it goes as a hardware
-        // keyboard's Shift+A, and `:` as Shift+;.
         let mut bar = KeyBar::default();
         let p = &bar.apply(typed("A"))[0];
         assert!(p.event.mods.shift);
@@ -416,8 +373,6 @@ mod tests {
         let p = &bar.apply(typed(":"))[0];
         assert!(p.event.mods.shift);
         assert_eq!(p.base, Some(';'));
-        // Lowercase, unshifted symbols, other scripts' letters with no case and runs of text
-        // don't.
         for t in ["a", ";", "1", " ", "ש", "Hello"] {
             assert!(!bar.apply(typed(t))[0].event.mods.shift, "{t}");
         }
