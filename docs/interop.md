@@ -2,7 +2,7 @@
 
 Horde and Herdr app can be open at the same time on the same herdr-core, showing the
 same spaces and the same terminals. This page covers what each app does to a shared terminal's
-size, how that is tested, and the checklist for trying both apps by hand.
+size, and the checklist for trying both apps by hand.
 
 The protocol facts behind it are in `docs/research/herdr-core-protocol.md` §4: "Who owns the PTY
 size", the viewer policy, and what herdr-app does that causes wrong sizes.
@@ -14,7 +14,7 @@ recently. A viewer becomes active when it attaches without `resumed`, sends DATA
 RESIZE (even at an unchanged grid), or sends FOCUS(1). FOCUS(1) applies the grid that viewer
 reported last. AUTOMATIC_INPUT, FACTS and FOCUS(0) are not activity.
 
-What Horde does (`crates/app/src/state.rs`):
+What Horde does:
 
 | When | What it sends |
 | --- | --- |
@@ -27,7 +27,7 @@ What Horde does (`crates/app/src/state.rs`):
 | The pane stops being in use (another pane, the window to the background) | FOCUS(0). |
 | A pane stops being shown, or the window goes to the background | Nothing. It doesn't take the size again until it is shown in the front window again. |
 | A click in the pane in use after another viewer moved its grid | RESIZE, which takes the size back. Herdr app does the same on a mouse-down. |
-| On the desktop, the pointer moving over a shown pane, the window in front, after another viewer moved its grid or another Horde window labelled the terminal `herdr.owner` (the phone, say) | RESIZE, which takes the size back: moving the mouse over the window takes the terminal back from the phone (`State::take_back`). |
+| On the desktop, the pointer moving over a shown pane, the window in front, after another viewer moved its grid or another Horde window labelled the terminal `herdr.owner` (the phone, say) | RESIZE, which takes the size back: moving the mouse over the window takes the terminal back from the phone. |
 | Typing in the pane in use | DATA. The core applies the grid told last. |
 | The wheel over any pane whose program hears it (wheel buttons while it tracks the mouse, arrows on the alternate screen), in use or not, the window in front or not | DATA, as typing. A pane shown in the front window told its grid already; in a window in the background, the row below. Scrolling a pane's scrollback sends nothing. |
 | DATA from a pane that isn't shown in the front window (a drop or paste into a window in the background, a file landing after `terminal.put`) | RESIZE first, with its pane's grid, or with the core's grid when no shown pane draws it. That way the core never applies a stale grid. |
@@ -46,7 +46,7 @@ leaves under whole rows is background above the grid, so a grid at the pane's si
 bottom row on the pane's bottom edge, and the rows of a grid at another size stay where they are
 when the resize lands. Split panes are laid out in whole cells, so a grid that holds its pane's size fills it to
 the divider. When the top panes' leftover is close to a whole row, the tab bar lends them its
-padding for it (`crates/app/src/view/top_bar.rs`), so the grid told to the core is that row
+padding for it, so the grid told to the core is that row
 taller. Horde takes the size only for panes it shows while its window is in front,
 and takes it back from another viewer only on real use (focusing the pane, a click, typing, the
 wheel going to its program, the mouse moving over it on the desktop) or when the pane's grid
@@ -138,34 +138,6 @@ What's left, with Herdr app open:
 
 Each way Neovim keeps Herdr app's grid until the pane is focused again in Horde, or
 its grid changes. Quitting Herdr app ends it.
-
-## Tests
-
-- `crates/herdr-client/tests/multi_viewer.rs`: two framed connections on an isolated core check
-  the core's rules the policy depends on. Last active wins. A resumed attach takes nothing.
-  FOCUS(1) applies the grid reported last. AUTOMATIC_INPUT and FOCUS(0) aren't activity. A
-  RESIZE at an unchanged grid is. The leader leaving hands the size back, and no viewer left
-  means 200×120. Resumed viewers alone go by the last attached. Only an observer gets RESIZE
-  (before its first paint, and before each repaint, which starts with CAN).
-- `crates/app/tests/suite/multi_viewer.rs`: the app next to a second connection that plays Herdr app
-  on an isolated core. Every pane shown in the front window takes its size, the unfocused one
-  too, and takes it again when its grid changes. A pane in a hidden tab follows Herdr app's
-  grid. A mode-2048 report from the app carries the core's grid, and as AUTOMATIC_INPUT it
-  doesn't move the size. The app never takes the size back while idle or in the background. A
-  click or typing takes it back. After a core restart, the app's `resumed` reattach leaves
-  Herdr app's new grid alone.
-- `crates/app/tests/suite/two_viewers.rs`: the app next to a second connection that answers mode-2048
-  queries at its own grid. A terminal the app opens in a new tab starts at its pane's grid, so a
-  viewer attaching it at the record's grid right away gets the app's grid, not 200×120. After
-  the other viewer's report came last, focusing the pane in the app makes the program's last
-  report the app's grid again. A program that turns mode 2048 on in the pane in use, with the
-  other viewer answering right after the app, ends at the app's grid; in a pane that isn't in
-  use it keeps the other viewer's answer.
-- `crates/app/tests/suite/resize_redraw.rs`: a program that redraws its whole screen on SIGWINCH, in
-  a shown pane, while the window grows and shrinks. After each resize the app shows exactly
-  the core's screen at the core's grid.
-- `crates/app/tests/suite/shell.rs` and `input.rs` check the same policy frame by frame on the fake
-  core.
 
 ## Checklist: both apps open
 

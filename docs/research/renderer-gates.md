@@ -37,71 +37,44 @@ Follow-ups for later tickets:
   supplement) and branch drawing (U+F5D0 to U+F60D) still come from the font. `pixel-diff` lists
   them as `FontSprite`.
 
-## What was built
+## What the renderer does
 
-The renderer lives in `crates/app/src/view/terminal/`:
-
-- `font.rs`: registers a font's faces with Rune and measures Ghostty's whole-pixel cell for it at
-  a display scale (`terminal::Metrics`, ticket 010). The row text style is the face at the pixel
-  size its cell was measured at (`Face::text_points`, the point size adjusted for Ghostty's
-  whole-number DPI; see [Zoomed scales](#zoomed-scales)), one cell tall, with tracking of
-  `cell − advance` so glyphs land exactly one cell apart, and `calt` and `liga` off. It also says which characters the regular face has glyphs for.
-- `rows.rs`: the `GridRow` builder, a port of Ghostty's `rebuildRow` color rules onto the grid.
+- **The cell** is Ghostty's whole-pixel cell for the font at the display scale (ticket 010). Row
+  text is the face at the pixel size its cell was measured at (the point size adjusted for
+  Ghostty's whole-number DPI; see [Zoomed scales](#zoomed-scales)), one cell tall, with tracking
+  of `cell − advance` so glyphs land exactly one cell apart, and `calt` and `liga` off.
+- **Rows** follow Ghostty's `rebuildRow` color rules:
   - Inverse swaps foreground and background, defaults included.
   - Selection takes `selection-background`. When that isn't set, it's the default background on
     the default foreground, as in Ghostty. A wide character's spacer is selected with it.
   - Faint text gets `faint-opacity` (0.5). Invisible text isn't drawn, read or decorated, even
     under a block cursor.
   - The narrow cells the regular face covers go into the row's line, with a span wherever color,
-    weight or slant changes.
-  - Backgrounds merge into fills.
+    weight or slant changes. Backgrounds merge into fills.
   - Wide characters, multi-code-point clusters and characters the face lacks are pinned to their
     column.
   - Underline (single and double), strikethrough and overline are boxes at Ghostty's positions
     and thicknesses.
-  - The part of a sprite below the row, an undercurl's lower half, is kept apart. The pane draws
-    it over the grid, so it isn't hidden under the next row's background fill.
-  - `RowCache` hands an unchanged row (the same snapshot `Arc`) back as the same `Rc<GridRow>`. A
-    new face, look or default color clears it.
-- `sprite/`: Ghostty's sprite face (ticket 018; see [Fidelity](#fidelity)). The character stays
-  in the line, drawn transparent, so a screen reader still reads it.
-- `glyph/`: the glyph atlas for wide, fallback, emoji and icon cells (ticket 018; see
+  - The part of a sprite below the row, an undercurl's lower half, is drawn over the grid, so it
+    isn't hidden under the next row's background fill.
+  - An unchanged row isn't built again.
+- **Sprites** are Ghostty's sprite face (ticket 018; see [Fidelity](#fidelity)). The character
+  stays in the line, drawn transparent, so a screen reader still reads it.
+- **The glyph atlas** draws wide, fallback, emoji and icon cells (ticket 018; see
   [Fidelity](#fidelity)).
-- `cursor.rs`: block, bar, underline and hollow block in Ghostty's geometry
-  (`sprite/draw/special.zig`), as an overlay. An unfocused pane shows a hollow block, and so does
-  the focused one while a popup or the peek has the keyboard, as in Herdr app. A cursor on
-  a wide character covers both cells. The glyph under a block cursor is drawn again in the
-  cursor-text color (the terminal's background by default). The grid's accessibility caret
-  follows the cursor.
-- `mod.rs`: `TerminalPane`, which draws one snapshot at its own grid (the terminal's, not the
-  pane's) over the terminal's background, with the rows' sprite spill, the atlas cells and the
-  cursor over it. The grid hugs the pane's top left, after an optional
-  padding. That's Ghostty's `window-padding-balance = false`, and it's the "pin to top" Eli wants
-  (`feature-inventory.md` §1, "Terminal grid centering"). A caller that wants balanced padding
-  computes it with `terminal::Size` and passes it in.
-- `look.rs`: the colors a view adds (selection, cursor, cursor text, faint opacity), and Eli's
-  arctic theme.
-- `images.rs`: kitty images in their three layers (ticket 042; see
-  [Kitty graphics](#kitty-graphics)).
+- **The cursor**: block, bar, underline and hollow block in Ghostty's geometry
+  (`sprite/draw/special.zig`). An unfocused pane shows a hollow block, and so does the focused one
+  while a popup or the peek has the keyboard, as in Herdr app. A cursor on a wide character covers
+  both cells. The glyph under a block cursor is drawn again in the cursor-text color (the
+  terminal's background by default). The grid's accessibility caret follows the cursor.
+- **The grid** is the terminal's, not the pane's, over the terminal's background. It hugs the
+  pane's top left: Ghostty's `window-padding-balance = false`, the "pin to top" Eli wants
+  (`feature-inventory.md` §1, "Terminal grid centering").
+- **Kitty images** draw in their three layers (ticket 042; see [Kitty graphics](#kitty-graphics)).
+- **Font smoothing is off** for the whole window. That's how Ghostty rasterizes by default
+  (`font-thicken = false`); see [Font smoothing](#font-smoothing).
 
-`herdr_frontend::app()` turns Rune's font smoothing off (`FontSmoothing::Off`) for the whole
-window. That's how Ghostty rasterizes by default (`font-thicken = false`); see
-[Font smoothing](#font-smoothing).
-
-The scenes `terminal-colors`, `terminal-boxes`, `terminal-nvim`, `terminal-nvim-checklist`,
-`terminal-selection` and `terminal-panes` draw the fixture screens in `crates/app/fixtures/`
-(`just snap terminal-nvim`), and `terminal-images` draws the `kitten icat` recording in
-`crates/terminal/tests/streams/`.
-`tests/suite/terminal_view.rs` checks them headless:
-
-- the grid is the terminal's size at the pane's top left;
-- every row reads as the terminal's text;
-- the cursor sits on its cell;
-- four panes each draw;
-- an unchanged row isn't built again.
-
-The unit tests in `rows.rs`, `cursor.rs`, `sprite/` and `glyph/` pin the color rules, runs, pinning,
-decorations, sprite boxes and cursor shapes.
+The `terminal-*` scenes draw the fixture screens (`just snap terminal-nvim`).
 
 ## The pixel diff
 
@@ -208,7 +181,7 @@ quarter to half a cell from their columns, the cursor and selection over the wro
 cell is measured at Ghostty's DPI, `round(scale × 72)` (158 at 2.2, not 158.4), and the tracking
 that spaces the line's glyphs one cell apart was taken from that face's advance, but Rune shaped
 the line at `points × scale` pixels, a slightly bigger or smaller face. At 1x and 2x the DPI is
-exact, so the two agreed. `Face::text_points` now draws the line (and the cursor's and the IME's
+exact, so the two agreed. The line is now drawn (and the cursor's and the IME's
 text) at the cell's own pixel size.
 
 Measured with `--snap` on a 200-column line of `|`, the mean distance between neighboring glyphs
@@ -221,9 +194,8 @@ over the line, against the cell:
 | Operator Mono Book 17 pt | 2.2, 2.4, 2.6, 3 | 21, 22, 24, 28 | | exact |
 | JetBrains Mono 14 pt | 1, 2, 2.2, 2.4, 2.6, 3 | 8, 17, 18, 20, 22, 25 | | within 0.0005 |
 
-`tests/suite/glyph_placement.rs` draws a long line at 2.2 with the cursor at columns 0, 40, 100 and
-160 and checks the glyph's ink lies inside the cursor's cell, centered in it. Before the fix it
-failed at column 40.
+A long line drawn at 2.2 with the cursor at columns 0, 40, 100 and 160 has the glyph's ink
+inside the cursor's cell, centered in it. Before the fix it failed at column 40.
 
 ## Gate 2: sprites
 
@@ -252,7 +224,7 @@ Ghostty's, most of them identical. From the `boxes` and `colors` screens:
 
 ## Gate 3: many panes
 
-`just pane-budget` (`crates/app/examples/pane-budget.rs`, release build) drives N panes through
+`just pane-budget` (release build) drives N panes through
 Rune's real runtime with no window. Each frame:
 
 1. every pane's terminal takes new output and hands over a snapshot, as its worker thread would;
@@ -339,12 +311,11 @@ Ticket 018, stage 5 of [`terminal-rendering.md` §8](terminal-rendering.md#stage
 
 ### Sprites
 
-`crates/app/src/view/terminal/sprite/` is Ghostty's sprite face (`ghostty:src/font/sprite/` at
-`v1.4.0`):
+The sprites are Ghostty's sprite face (`ghostty:src/font/sprite/` at `v1.4.0`):
 
-- `canvas.rs` is its canvas: an alpha-only surface the cell's size plus a quarter cell of padding
+- Its canvas: an alpha-only surface the cell's size plus a quarter cell of padding
   on each side, so a sprite can reach past its cell as Ghostty's do.
-- `raster.rs` ports the z2d 0.13 fill Ghostty pins (`40af3e84`):
+- The z2d 0.13 fill Ghostty pins (`40af3e84`):
   - curves flattened by de Casteljau subdivision to 0.1 px, and arcs split as z2d splits them;
   - edges at 4× scale, sampled 4 × 4 a pixel, crossings rounded to a quarter pixel;
   - alpha `16 × coverage − 1`, composited in z2d's integer arithmetic.
@@ -352,9 +323,9 @@ Ticket 018, stage 5 of [`terminal-rendering.md` §8](terminal-rendering.md#stage
   Strokes become fills of the same region: a quad per segment, z2d's pen as a disc at round
   joins and caps, a wedge at miter joins, all wound the same way. That region is what z2d's own
   outline encloses, and the measured arcs, diagonals and undercurl match its pixels.
-- `box_drawing.rs`, `blocks.rs` (blocks, braille, geometric shapes), `powerline.rs` and
-  `special.rs` (the underline styles, strikethrough, overline) port the `sprite/draw/*.zig`
-  files of those ranges.
+- Box drawing, blocks (blocks, braille, geometric shapes), Powerline and the special sprites (the
+  underline styles, strikethrough, overline) follow the `sprite/draw/*.zig` files of those
+  ranges.
 
 A finished canvas becomes boxes of one alpha each, merged along rows and down columns. The row's
 vector layer fills them at whole device pixels in the cell's color at that alpha. Rune blends
@@ -383,7 +354,7 @@ Where it differs from Ghostty:
 
 ### Glyph atlas
 
-`crates/app/src/view/terminal/glyph/` draws the cells the row's line can't place the way Ghostty
+The glyph atlas draws the cells the row's line can't place the way Ghostty
 does: wide characters, characters the terminal font lacks, emoji and Nerd Font icons, and the
 terminal font's own glyphs that Ghostty constrains. Each is rasterized once, with the same
 CoreText calls as Ghostty's `coretext.zig` `renderGlyph`, and drawn as an image over the grid at
@@ -396,7 +367,7 @@ its device pixels. Its pinned text stays in the row, drawn transparent, so the r
   3. the Symbols Nerd Font 3.4.0 Ghostty embeds (bundled in `assets/fonts/`, MIT);
   4. Apple Color Emoji for emoji presentation;
   5. fallback faces already loaded;
-  6. Ghostty's discovery (`glyph/discovery.rs`, from `discovery.zig` `discoverFallback`). For a
+  6. Ghostty's discovery (`discovery.zig` `discoverFallback`). For a
      Han ideograph (U+4E00 to U+9FFF), it takes CoreText's fallback from the terminal font. For
      anything else, it takes the fonts CoreText matches for the character, sorted by Ghostty's
      score: has the character, then monospace, then the style name, then not italic, then not
@@ -412,8 +383,7 @@ its device pixels. Its pinned text stays in the row, drawn transparent, so the r
 - **Constraints** port `RenderOptions.Constraint`, for every glyph as Ghostty's `addGlyph` does,
   whatever face it comes from:
   - every emoji covers its cells, centered, with 2.5% side padding;
-  - Nerd Font icons follow Ghostty's generated table (`glyph/tables.rs`, from
-    `scripts/gen_ghostty_tables.py`);
+  - Nerd Font icons follow Ghostty's generated table;
   - other symbol-like characters shrink to fit;
   - a symbol followed by a blank cell may take two cells (`constraintWidth`).
 
@@ -470,8 +440,7 @@ What it doesn't take yet:
 
 ### Neovim checklist
 
-`fixtures/nvim-checklist.bin` (scene `terminal-nvim-checklist`, `tests/suite/terminal_view.rs`)
-and the `nvim-checklist` screen of `scripts/ghostty-diff` run `fixtures/nvim-checklist.lua`.
+`fixtures/nvim-checklist.bin` (scene `terminal-nvim-checklist`) and the `nvim-checklist` screen of `scripts/ghostty-diff` run `fixtures/nvim-checklist.lua`.
 Ticket 037 measured it in Ghostty at 177 × 51, the regions as `ghostty-diff` names them:
 
 | item | how it draws | Ghostty diff (pixels differing, > 16, > 64) |
@@ -568,7 +537,7 @@ Rune draws text on macOS with CoreText's font smoothing on by default
 smooth unless `font-thicken` is set, and Eli's config doesn't set it. In the earlier run, our text
 carried 29% more ink than Ghostty's (ratio 1.294).
 
-So `herdr_frontend::app()` sets `FontSmoothing::Off`, Rune's CoreText pipeline without the
+So Horde sets `FontSmoothing::Off`, Rune's CoreText pipeline without the
 dilation. Rune applies it per window, so the app's own text (sidebar, tabs, palette) draws the
 same way. With it off, the ratio is 1.000 ([Gate 1](#gate-1-glyph-placement)). Herdr app's panels
 are smoothed, so the panels draw in Operator Mono Medium to keep Herdr app's weight

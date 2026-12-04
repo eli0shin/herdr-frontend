@@ -6,20 +6,13 @@ are added to the local core (`hc machine add`), never dialed by Horde: their ter
 come in the same snapshot and events as `devbox/t4`, and their layouts are each machine's own
 `herdr-app` document.
 
-The rules are pure model code (`crates/model/src/machines.rs`, the machine parts of
-`crates/model/src/world.rs`); the window draws them (`crates/app/src/view/machines.rs`) and makes
-the calls (`crates/app/src/machines.rs`, `Link::machine`). Tests: `crates/model/src/machines.rs`,
-`crates/app/tests/suite/machines.rs` (headless, on `fixtures::machines_core`) and
-`crates/app/tests/suite/remote_machine.rs` (real isolated cores, below). Scenes: `shell-machine-filter`,
-`shell-machines`, `shell-machine-add`.
-
 ## Spaces and terminals on other machines
 
 - `machine.list` is polled every 2.5 s, at once on each connection, after terminals come or go,
-  and right after every machine call (herdr-client's `MachineWatcher`). Temporary machines
+  and right after every machine call. Temporary machines
   (agents' sandboxes) are left out, with their spaces.
-- Each machine that is connected has its layout read from its own `herdr-app` document, through
-  its own `Mirror` (`doc.*` with `on`), and written back the same way under compare-and-set. A
+- Each machine that is connected has its layout read from its own `herdr-app` document
+  (`doc.*` with `on`), and written back the same way under compare-and-set. A
   machine's document holds bare ids; Horde qualifies them (`devbox/sp…`, `devbox/t4`)
   and spaces show this computer's first, then each machine's by name. A machine that is down
   keeps its spaces as last read; edits to it are refused with "This machine's layout is
@@ -95,16 +88,6 @@ The shipped `machine-add` mod, as a 560-wide dialog.
   password, a new host key, herdr-core installed there), it says to run `hc machine add <target>`
   in a terminal, and Enter on that row copies the command. Failures are forgotten when the
   dialog closes, so opening it again tries again.
-
-## Tests with a fake second machine
-
-`crates/app/tests/suite/remote_machine.rs` runs on two isolated cores (`test-*` sessions with scratch
-dirs, `docs/plan.md` "Testing rules"). The second is added to the first as `devbox` with
-`hc machine add --via '<env …> sh -c' --name devbox` (`IsolatedCore::via`): like ssh, the via
-command runs the line it is given, here under the second core's session on this computer. The
-app then reads devbox's own document, draws and types into its terminal, counts its agent in
-the filter and hides it, shows its line and hc version in the Machines dialog, connects to it,
-fails to add an unreachable target, renames it (its space follows) and forgets it.
 
 ## Where it differs from Herdr app
 

@@ -3,8 +3,7 @@
 Horde reads its look and preferences from files in its config folder
 (`$XDG_CONFIG_HOME/horde`, else `~/.config/horde`). With no files at all it
 looks like Eli's Herdr app (`docs/research/feature-inventory.md` §2): the arctic theme,
-Operator Mono's Book weight (and its own Bold) at 17 pt, zoom 1.1. The code is
-`crates/app/src/config/`.
+Operator Mono's Book weight (and its own Bold) at 17 pt, zoom 1.1.
 
 | File | What it is |
 | --- | --- |
@@ -48,11 +47,11 @@ config folder's copy is deleted. A control socket left there that nobody answers
 too. While an older window still answers on that socket (right after an install, before it's
 quit), nothing moves, since that window would write its files back. The CLI and a bare launch
 reach that window there instead (`docs/cli.md` "Transport"), and the files move at the first
-launch after it closes. The code is `crates/app/src/home.rs`.
+launch after it closes.
 
 ## Live reload
 
-A thread looks at these files twice a second (`config::Watcher`). When one changes, it reads them
+The window looks at these files twice a second. When one changes, it reads them
 all again and the window applies the result at once: a new font, size or line height re-measures
 the cell and tells the core (FACTS, then RESIZE for the pane in use); a new theme recolors the
 panels and every terminal on screen; a new zoom lays the window out again. A file that can't be
@@ -78,7 +77,7 @@ which is Horde's own. Every key is optional; a missing one takes the default, wh
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `zoom` | `1.1` | The zoom the window starts at, which the [zoom keys](#zoom-keys) step from. It scales the whole window: terminals, panels and the layout's sizes (0.5 to 3). Rune's page zoom (`Cx::zoom`): the view lays out in `1 / zoom` as many points at `zoom` times the display scale, so cells stay whole device pixels. |
+| `zoom` | `1.1` | The zoom the window starts at, which the [zoom keys](#zoom-keys) step from. It scales the whole window: terminals, panels and the layout's sizes (0.5 to 3). Cells stay whole device pixels at every zoom. |
 | `font` | `"Operator Mono"` | The terminals' font family, an installed one (Ghostty's `font-family`; see [Fonts](#fonts)). |
 | `font_style` | `"Book"` | The style name of the face regular text draws with (Ghostty's `font-style`). `null` finds the family's regular face by its traits. |
 | `font_style_bold` | `"Bold"` | The same for bold text (`font-style-bold`); `null` finds the family's bold face. |
@@ -106,9 +105,7 @@ and `clipboard_write` (the input and clipboard tickets read their own).
 
 ### Zoom keys
 
-`cmd-=` / `cmd-+` zoom in a tenth, `cmd--` out, `cmd-0` back to 1, as Herdr app's do. They reach
-the window as `AppCommand::ZoomIn`, `ZoomOut` and `ZoomReset` effects of `model::step`
-(`State::zoom_by`). The zoom they set is state, not config. It's saved in the state folder's
+`cmd-=` / `cmd-+` zoom in a tenth, `cmd--` out, `cmd-0` back to 1, as Herdr app's do. The zoom they set is state, not config. It's saved in the state folder's
 `zoom.json` as `{"zoom": 1.3, "settings": 1.1}`, which also records the `settings.json` zoom it
 was set over. `settings.json` is never written.
 
@@ -127,18 +124,17 @@ A theme file is Herdr app's format:
   "colors": { "canvas": "#1e1e1e", "raised": "#2A2D2E", "working": "#3794FF" } }
 ```
 
-The panel colors not in `colors` are derived from the palette as Herdr app derives them
-(`config::theme::resolve`, a port of `app:src/settings.rs` `resolve`). The window uses three
-views of the result:
+The panel colors not in `colors` are derived from the palette as Herdr app derives them. A theme
+colors three things:
 
-- **Terminals** (`Theme::terminal`, `Theme::look`): background, foreground, cursor, the 16 ANSI
+- **Terminals**: background, foreground, cursor, the 16 ANSI
   colors and the selection, set on every terminal worker and reported to the core in FACTS.
-- **Panels** (`Theme::chrome`, the `Chrome` struct): `canvas`, `chrome`, `surface`, `popover`,
+- **Panels**: `canvas`, `chrome`, `surface`, `popover`,
   `raised`, `hover`, `selected`, `border`, `input`, `foreground`, `muted`, `dim`, `accent`,
   `accent_foreground`, `ring`, `working`, `blocked`, `done`, `idle`.
-- **Rune's tokens** (`Theme::tokens`, a `rune::tok::Theme`): `bg` is canvas, `card` surface,
+- **What Rune draws with its own tokens**: `bg` is canvas, `card` surface,
   `text` foreground, `text_secondary` muted, `separator` border, `hover` and `press` hover and
-  selected, for what Rune draws with its own tokens.
+  selected.
 
 `assets/themes/arctic.json` is Eli's arctic. The config folder's `themes/arctic.json` replaces it.
 
@@ -146,10 +142,8 @@ views of the result:
 
 The terminal font is found among the fonts installed on the Mac (`~/Library/Fonts`,
 `/Library/Fonts`, the system's), or those fontconfig knows on Linux (`~/.local/share/fonts`,
-`/usr/share/fonts`), the way Ghostty finds its `font-family` (`crates/app/src/config/fonts.rs`, a
-port of `ghostty:src/font/SharedGridSet.zig` `Key.init` and `collection` and
-`src/font/discovery.zig` at `v1.4.0`, `83fb9562`). On Linux the lookup is Ghostty's fontconfig
-one (`config/fonts/fontconfig.rs`): fontconfig sorts the installed faces and the first one of the
+`/usr/share/fonts`), the way Ghostty v1.4.0 finds its `font-family`. On Linux the lookup is
+Ghostty's fontconfig one: fontconfig sorts the installed faces and the first one of the
 family draws the style, with fontconfig's order standing in for CoreText's `Score`. It takes a
 face only of the asked family, where Ghostty takes whatever fontconfig sorts first, so a family
 that isn't installed falls back to JetBrains Mono on both. To use a font, install it;
@@ -202,22 +196,19 @@ span asks its family for weight 700 and fontique picks the face whose `OS/2` wei
 closest. Operator Mono's weight classes collide (Book is 325, Bold is 400), so a 400 request would
 draw Bold. So each face Ghostty's discovery chose is read from its installed file and handed to
 Rune, in memory, as a font of its own in a family named for those faces alone, tagged 400 or 700,
-upright or italic (`config/fonts/sfnt.rs`). Only the `name` table and those tags change; the
+upright or italic. Only the `name` table and those tags change; the
 outlines and metrics are the face's own, and nothing is written to disk.
 
 A terminal font other than JetBrains Mono keeps Ghostty's fallback order: its own faces, then the
-JetBrains Mono Ghostty embeds as its backup (`ghostty:src/font/SharedGridSet.zig:260-316`), then
-what the system finds. The text style names the font's private family, then `"JetBrains Mono"`,
-so Rune tries them in that order before its own fallback, and the glyph atlas (cells the font
-lacks) tries JetBrains Mono, resized by its ideograph width as Ghostty resizes a fallback, before
+JetBrains Mono Ghostty embeds as its backup, then what the system finds. Cells the font lacks try
+JetBrains Mono, resized by its ideograph width as Ghostty resizes a fallback, before
 the Symbols Nerd Font, Apple Color Emoji and CoreText's discovery.
 
 ## Programs
 
 The tab strip draws each tab's program icon: its first agent's, else its first pane's. A program
 comes from the terminal's status `app` (an agent's OSC 7501 name), else its foreground argv, else
-the argv it started with, resolved through the table as Herdr app resolves it
-(`config::programs`, a port of `app:src/programs.rs`). One-color glyphs (`tint`) are drawn in the
+the argv it started with, resolved through the table as Herdr app resolves it. One-color glyphs (`tint`) are drawn in the
 program's `color`, else the theme's accent; pictures keep their colors.
 
 The table is Herdr app's built-in one (`assets/programs/herdr.json`, its icons in
@@ -228,6 +219,5 @@ relative to the config folder: a file there wins, else the bundled one by the sa
 
 ## `status`
 
-`State::window_status` is what only the window knows for `horde status`: `zoom`,
-`font_size`, `ui_font_size` (13) and `errors` from the files. The control socket's frame-loop
-wiring (ticket 036) passes it to `Control::drain`.
+`horde status` reports the window's `zoom`, `font_size`, `ui_font_size` (13) and the files'
+`errors`.

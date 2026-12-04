@@ -21,7 +21,7 @@ Scope rules are in `AGENTS.md`.
   state. Protocol rules 1-10 (`herdr-core-protocol.md` "The rules in one place") are binding.
 - **Terminals:** libghostty-vt 1.0.2, from the pinned and checksummed xcframework (macOS slice,
   no Zig; CI's Linux runner builds the release's source with the pinned Zig), behind our own
-  `ghostty-vt-sys`. Each terminal runs on its own worker thread and
+  bindings. Each terminal runs on its own worker thread and
   hands out one snapshot per frame. We draw it ourselves, first on `rune::grid`. Cell metrics
   are Ghostty's, computed in whole device pixels. Ligatures are off.
 - **The terminal is Ghostty with Herdr around it.** Its font is an installed family found the way
@@ -59,20 +59,6 @@ Scope rules are in `AGENTS.md`.
   The setting is `${XDG_CONFIG_HOME:-$HOME/.config}/horde/frontend`, in
   Horde's own config folder (`docs/cli.md` "Frontend selection").
 
-## Workspace layout
-
-```text
-crates/
-  ghostty-vt-sys/   libghostty-vt bindings + link of the pinned release (xcframework; Linux: Zig build)
-  herdr-proto/      pure: frame codec, JSON-RPC types, Event, TerminalSet::apply
-  herdr-client/     I/O: Connection (hc connect / socket), threads, calls, attach, subscribe, Supervisor
-  herdr-shared/     pure: lossless herdr-app Document, Mirror with CAS replay, labels, seen, attention, adoption
-  copy-mode/        pure: copy mode's Vim grammar, motions and text objects over a Buffer of rows
-  terminal/         libghostty-vt wrapper, per-terminal worker, snapshots, input encoders, metrics
-  model/            pure app state: spaces/tabs/pane trees from the mirror, focus, view state, Intents
-  app/              Rune binary: views, keymap, scenes, headless tests, control CLI
-```
-
 ## Tickets and order
 
 The tracker holds the dependency graph. These are the stages:
@@ -102,20 +88,19 @@ The tracker holds the dependency graph. These are the stages:
 - Never touch Eli's live core except for read-only calls. Integration tests start an isolated
   core (`HC_SESSION=test-*` with scratch XDG dirs, as `herdr-core-protocol.md` "Probe" does) and
   an isolated Horde home.
-- UI is checked headlessly: Rune scenes, `--snap`, `--tree`, `--script`, and
-  `App::headless_runtime` tests. Never drive input on Eli's real display.
+- UI is checked headlessly: Rune scenes, `--snap`, `--tree`, `--script`, and headless runtime
+  tests. Never drive input on Eli's real display.
 - A test where other threads spawn long-lived children (a window's or a core connection's
   `hc connect`, in this test or one running beside it) never waits for a child's output pipe to
   close. On macOS a pipe is made close-on-exec only after it is made, so a child that another
   thread spawns in between inherits its write end, and the pipe closes only when that child
-  exits too. Those test children write to files instead
-  (`crates/herdr-client/tests/support/child.rs`), and are killed when the test lets go of them.
-- Every child a test starts goes through `herdr_client::process::spawn` (or `output`, or
-  `child.rs`, which use it). A test binds a listener in `herdr_client::process::without_children`
-  (and accepts with `process::accept`): a child that starts meanwhile would keep it open after
-  it's dropped. A test that needs a dropped listener gone waits for `process::unanswered`: a child
-  that is starting, or failed to start, holds a copy for a moment either way.
-- The window tests (`crates/app/tests/window/`) watch every step that can block: opening and
+  exits too. Those test children write to files instead, and are killed when the test lets go
+  of them.
+- A listener a test binds can't be inherited by a child another thread starts meanwhile, which
+  would keep it open after it's dropped. A test that needs a dropped listener gone waits until no
+  child is starting: a child that is starting, or failed to start, holds a copy for a moment
+  either way.
+- The window tests watch every step that can block: opening and
   closing the window, frame loops, CLI calls, core calls. A step that times out fails with what
   it waited on: the command, the socket, the window's state and the child processes still alive.
   A step stuck in a call that never returns trips the watchdog, which prints the same report,
@@ -125,7 +110,7 @@ The tracker holds the dependency graph. These are the stages:
 - Two harnesses are the exceptions that open windows on his display, each app on an isolated
   core and home, with keys sent to Horde through its control socket, never OS-level
   input. The end-to-end harness (`just e2e`, `docs/e2e.md`) runs the full app and Herdr app;
-  feature tickets add their steps to `crates/app/tests/e2e/scenarios/`. The latency harness
+  feature tickets add their steps to its scenarios. The latency harness
   (`just latency`, `docs/latency.md`) runs the release app and times its keys to the screen.
 - PR CI is the check before a merge (Eli, 2026-11-30): GitHub Actions runs the full test suite
   and the e2e scenarios on macOS and Linux runners, and every job must be green. Nobody runs

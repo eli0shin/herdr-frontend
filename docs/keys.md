@@ -1,17 +1,16 @@
 # Keys: the keymap, the key file and the keys help
 
-Horde has one keymap and one mode machine (`docs/plan.md`). The keymap is data in
-`crates/model` (`keys.rs`), and the model's `Mode` holds the sequence, popup or copy mode in
-progress. The app turns each Rune key event into a press and steps the model with it.
+Horde has one keymap and one mode machine (`docs/plan.md`): a key sequence, a popup or copy mode
+in progress decides what the next key does. A key Horde uses goes nowhere else, and no key is
+matched twice.
 
 ## The key file
 
 `keys.json` sits in Horde's config folder (`$XDG_CONFIG_HOME/horde`, else
 `~/.config/horde`; `docs/settings.md` "Config and state"). It uses the format of Eli's
-Herdr app `keys.json`, and the default file is that file verbatim (`crates/model/src/keys.json`,
-the table of `research/feature-inventory.md` §22). On Linux the default is
-`crates/model/src/keys-linux.json`: the same file with Ghostty's Linux keys beside it
-([On Linux](#on-linux)).
+Herdr app `keys.json`, and the default file is that file verbatim (the table of
+`research/feature-inventory.md` §22). On Linux the default is the same file with Ghostty's Linux
+keys beside it ([On Linux](#on-linux)).
 
 ```json
 {
@@ -33,7 +32,7 @@ the table of `research/feature-inventory.md` §22). On Linux the default is
   `-`, and a sequence separated by spaces (`ctrl-g shift-q`: press Ctrl+G, release, then
   Shift+Q). A shifted key matches when written either way: `ctrl-g shift-1` and `ctrl-g !`, or
   `cmd-shift-]` and `cmd-}`. Popups and copy mode take single keys only.
-- **Actions** are command names (`model::Action::parse`, including Herdr app's names such as
+- **Actions** are command names (including Herdr app's names such as
   `navigator-status.tab-next` and `mod.open:picker`) or `send:<text>`. The action `"terminal"`
   passes the key to the program over a less specific binding. It takes a single key, outside
   popups and copy mode.
@@ -43,8 +42,7 @@ the table of `research/feature-inventory.md` §22). On Linux the default is
 
 ### Live reload
 
-A background thread (`crates/app/src/keyfile.rs`) reads the file every 500 ms and parses each
-new text off the UI thread. A good file replaces the keymap at once. A bad file keeps the last
+The file is read every 500 ms, off the UI thread. A good file replaces the keymap at once. A bad file keeps the last
 good keys. Its problems, every one with its section and key, go to an error toast and to
 `keys.error` in the state folder, which is removed once the file is good again. A text that doesn't
 parse counts as bad only after it stays the same for another look, so the app doesn't report a
@@ -54,13 +52,11 @@ That and the escape hatch above are the only writes the app makes in the config 
 ## On Linux
 
 `cmd` is Super, the key in ⌘'s place, and `ctrl` is the Control key, so one `keys.json` means
-the same keys on both machines (`chord::command`). Rune reports Ctrl as its `cmd` on Linux (its
-primary shortcut key). The app reads Super for `cmd` instead.
+the same keys on both machines.
 
 Omarchy keeps most Super chords for itself, so they never reach the window
 (`docs/research/linux.md` "Keys"). The Linux default file adds, beside Eli's keys, the Ghostty
-Linux keys Eli's Linux Ghostty runs, for the actions only those Super chords reach
-(`model::keys::LINUX_ADDITIONS`):
+Linux keys Eli's Linux Ghostty runs, for the actions only those Super chords reach:
 
 | Keys | Action | macOS key |
 | --- | --- | --- |
@@ -79,27 +75,12 @@ which copies; README "With Hyprland" has the rule that tags it. Eli's Super+V se
 pastes (`ctrl-v`), and `ctrl-shift-v` stays the image paste. The picker, help and pane swap stay
 on the `ctrl-g` sequences.
 
-## How a key travels
-
-1. `chord::press` names the key by what it types with no modifiers (`Tx::key_base`). When Shift
-   changed the character, the press carries that spelling too. A headless key with no base
-   counts a shifted US symbol as its key.
-2. While something has focus, the window root's `on_key_preview` (`State::preview_key`) steps
-   the model with the press, before the focused pane sees the key. The terminal context applies
-   when the focused element is a pane.
-3. While nothing has focus, previews don't run. `AppSpec::on_key` (`State::on_key`) steps the
-   model instead, and types an unused key into the model's focused pane. Keys a focused element
-   passed on reach `AppSpec::on_key` with `tx.focused()` set and go nowhere, so no key is
-   matched twice.
-4. When the model uses a key (`Effects::handled`), nothing else gets it. Otherwise the focused
-   pane's `on_key` types it.
-
 ## On the review
 
 While the review has the keyboard (its pane focused, no peek open), a key bound to the machine
 filter (`popup.agent-machines`, Eli's `ctrl-g /`) opens "Review on" instead: which machine's
-review shows (`docs/review-and-peek.md` "Review on another machine"). The rule is the model's
-(`Model::review_key`), not a key file section, so Eli's key file needs no new binding; elsewhere
+review shows (`docs/review-and-peek.md` "Review on another machine"). It isn't a key file
+section, so Eli's key file needs no new binding; elsewhere
 the key stays the machine filter. The keys help lists it as "Review on", labelled "on the
 review", and the which-key popup titles the key "Review on" while the review has the keyboard.
 `popup.review-on` names the dropdown in a key file, as any popup's name does.
@@ -119,15 +100,15 @@ review", and the which-key popup titles the key "Review on" while the review has
   key; prompts and confirm dialogs read Enter and Esc. What each popup lists is `docs/popups.md`.
 - **H/J/K/L in a popup without a text field.** The settings dialog, the Machines dialog, the
   machine filter, "Review on", the sort menu, the context menus and the confirm dialog have no
-  field, so plain H, J, K and L stand for ←, ↓, ↑ and → there and do what that popup's arrow does
-  (`model::mode::popup_key`, one place for all of them): J and K move the cursor, wrapping as ↓
+  field, so plain H, J, K and L stand for ←, ↓, ↑ and → there and do what that popup's arrow does:
+  J and K move the cursor, wrapping as ↓
   and ↑ do. No popup reads ← or → yet, so H and L do nothing, and the confirm dialog reads no
   arrow, so none of the four does anything there. A popup with a field (the palette, the pickers,
   the keys help, the add-a-machine dialog, the prompt) types the letters into it. The agent-jump
   bar takes them as labels. With Shift, Ctrl, Cmd or Alt they are other keys. The key file's
   `popup` section still comes first.
 - **Copy** (`ctrl-g [`). The file's `copy` keys come first, then Cmd+C (copy and leave), then
-  copy mode's Vim grammar (`crates/copy-mode`, `model::mode::vim_key`), then one-key global
+  copy mode's Vim grammar, then one-key global
   bindings for keys the grammar doesn't read (Cmd and Alt chords, Ctrl-H/J/K/L). `tab.close` and
   `pane.close` leave copy mode instead. A key the file binds to `copy_mode.<name>` stands for the
   keys that name (`copy_mode.top` is `g g`, `copy_mode.yank` is Enter). Copy mode holds the
@@ -156,18 +137,16 @@ review", and the which-key popup titles the key "Review on" while the review has
   The bar (420 × 32 at the top) says COPY, or VISUAL, VISUAL LINE or VISUAL BLOCK, then the hints,
   the `/` prompt or what the last command said, the keys typed so far, and the cursor's row of
   all the rows. How it runs on the terminal's buffer is `research/terminal-rendering.md` §6.
-  Scene: `shell-copy-mode`.
 
 ## Which key
 
 A popup of the keys that can come next, as Eli's Neovim shows them (folke/which-key.nvim,
-`preset = 'helix'`), drawn natively in Horde's theme and font. `model::which_key` builds its
-rows from the effective keymap; `view::which_key` draws them.
+`preset = 'helix'`), drawn natively in Horde's theme and font, from the effective keymap.
 
 - **When.** A prefix part-way through (`ctrl-g`) shows the keys that can follow it, at once; a
   further prefix moves it to that level, Backspace goes back one, and Esc or an unbound key
   closes it with the prefix; it stays until then. Cmd, Ctrl or Alt held on their own for 100 ms
-  (`which_key::HOLD_DELAY`), with or without Shift, show every binding whose first key is held
+  with or without Shift, show every binding whose first key is held
   with exactly those modifiers (Ctrl: `ctrl-1`, `ctrl-h`, `ctrl-g`, …; Ctrl+Shift:
   `ctrl-shift-tab`, …). A modifier tapped and let go within 100 ms shows nothing; Shift alone
   never does (typing capitals holds it). A key pressed while they're held runs as ever and hides
@@ -182,13 +161,13 @@ rows from the effective keymap; `view::which_key` draws them.
   held modifiers the key alone, `1`, `tab`), `➜`, the action's icon where the window already draws
   one for it (the menus' rename, new, close, split and zoom, the palette's and picker's fields,
   the machine filter's monitor, the Machines row's server; none otherwise), and its title, the
-  one the keys help and palette show (`help::title`). A key that leads to more keys is a group,
+  one the keys help and palette show. A key that leads to more keys is a group,
   `+N keymaps`. Rows are what pressing the key would do: `layout:eli` over `global`, `terminal`
   over both while a terminal has the keyboard, and a key the program gets is left out. A shifted
   symbol bound both ways (`layout:eli`'s `ctrl-g shift-1` and `ctrl-g !`) is one key, as it types.
   A run of keys that does one thing in turn is one row too, at every level (after the prefix and
   for any held modifiers), its keys in the key hints' style and the title without the number or
-  direction (`which_key::collapse`): digits bound to `tab.select`, `space.select` or
+  direction: digits bound to `tab.select`, `space.select` or
   `agent.select` at their own numbers (0 for 10), two or more in a row (`ctrl-g 1`…`9`,
   `cmd-1`…`9`: `1–9 ➜ Go to tab`; `ctrl-1`…`9`: `1–9 ➜ Go to space`; ⌃G and Shift on the iOS key
   bar: `1–9 · 0 ➜ Go to agent row`), the shifted symbols of such digits as they type, first and
@@ -204,36 +183,32 @@ rows from the effective keymap; `view::which_key` draws them.
 - **Popups and copy mode** list their own section's keys (the key file's `popup` or `copy`,
   the keys help's popups and copy mode rows), not the global ones; Eli's file has none but copy
   mode's Esc, so holding a modifier there shows nothing.
-- **iOS.** A hardware keyboard's modifiers are read as on the desktop (the host's
-  `State::on_modifiers`). On the software key bar a modifier applies to the next key, so the
+- **iOS.** A hardware keyboard's modifiers are read as on the desktop. On the software key bar a modifier applies to the next key, so the
   popup shows at once: ⌃G armed lists `ctrl-g`'s next keys, and ctrl, opt or cmd armed or latched
-  list theirs (`Model::which_key_armed`). With ⌃G and a modifier armed together, or a prefix
+  list theirs. With ⌃G and a modifier armed together, or a prefix
   part-way through while one is, it lists the keys after the prefix held with exactly those
   modifiers, which is what the next key sends: ⌃G and ctrl show `s` as the new-space picker
   (`ctrl-g ctrl-s`), titled `ctrl-g ctrl`. Shift armed keeps only shifted keys; without it the
   keyboard's capitals and symbols still reach them. The key that spends it, or the tap that turns it off,
   closes it.
 
-Scenes: `shell-which-key` (the prefix), `shell-which-key-held` (Ctrl held).
-
 ## Not yet
 
-Every action goes through `model::step`. An action whose feature isn't built yet shows a
+An action whose feature isn't built yet shows a
 "Not yet" toast that names the command. A popup the window doesn't draw yet closes at once with
 that toast, so it can't hold the keyboard unseen. The window draws the keys help, the palette,
 the pickers (the new-space folder picker and the PR finder too), the prompt and confirm
 dialogs, the menus, the settings dialog (`docs/popups.md`), the sidebar's sort menu, the
 agent-jump bar (`docs/sidebar.md`), the machine popups (`docs/machines.md`) and copy mode's bar
 (above). The terminal's sends, paste, copy, paste-image, select all and copy mode run in the
-terminal that has the keyboard (`Model::keyboard_terminal`): the peeked one while a peek is open
+terminal that has the keyboard: the peeked one while a peek is open
 (`docs/review-and-peek.md`), else the focused pane's (`docs/research/terminal-rendering.md` §3).
 So does find (`cmd-f`, the terminal's find bar, §2 "What Horde does (ticket 019)"): its
 bar opens over the peek while one is open, else over the focused pane.
 
 ## Keys help
 
-`cmd-/` (or `cmd-shift-/`) opens a 640 × 520 dialog. `model::help::rows` builds its rows from the
-effective keymap. A `global` key that `layout:eli` rebinds shows only under its new action. Each
+`cmd-/` (or `cmd-shift-/`) opens a 640 × 520 dialog of the effective keymap. A `global` key that `layout:eli` rebinds shows only under its new action. Each
 row lists its prefix sequences first, then its single keys (`ctrl-g t, cmd-t`), the order every
 key hint follows (`docs/popups.md`). Rows
 are grouped spaces, tabs, panes, agents, terminal and window, then popups and copy mode. Keys
@@ -241,9 +216,9 @@ from the `terminal`, `popup` and `copy` sections carry their section's name. The
 filter's keys are listed a second time as "Review on", labelled "on the review"
 ([On the review](#on-the-review)). Typing filters by
 substring over titles, command names and keys. Esc, `cmd-/` again or a click outside closes the
-dialog. Scenes: `shell-keys-help`, `shell-not-yet`.
+dialog.
 
-A row's title (`help::title`) is also the palette's and the which-key popup's. A `send:` binding
+A row's title is also the palette's and the which-key popup's. A `send:` binding
 is titled by what its text does in the shell: `\u000c` (ctrl-l) "Clear screen", `ESC b` and
 `ESC f` "Word back" and "Word forward", `\u0017` (ctrl-w) "Delete word", `\u0001`
 and `\u0005` (ctrl-a, ctrl-e) "Line start" and "Line end", `\u0015` (ctrl-u)

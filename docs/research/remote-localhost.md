@@ -11,7 +11,7 @@ built. No app code changes.
 | Source | Version |
 |---|---|
 | This repo (`repo:`) | `main` at `7057c0b` |
-| russh | 0.65.4, the version `crates/herdr-client/Cargo.toml` pins (`~/.cargo/registry/src/*/russh-0.65.4`) |
+| russh | 0.65.4, the version this repo pins (`~/.cargo/registry/src/*/russh-0.65.4`) |
 | herdr-core (`core:`), github.com/herdrdev/herdr-core | `hc schema` from the installed hc 0.1.22, and `master` at `9b1208b` (2026-11-30) for the source |
 | OpenSSH | `openssh-portable` `master` at `7eb0ba1` (`channels.c`); `sshd_config(5)` on this Mac (OpenSSH 10.3p1) |
 | Apple | the developer documentation, technotes, App Review Guidelines and DTS forum posts linked where they're used |
@@ -62,10 +62,9 @@ built. No app code changes.
 
 ### 1.1 What the app has now
 
-`crates/herdr-client/src/ssh.rs` dials a machine with russh, opens one session channel, runs
-`hc connect` there (`Target::connect`), and hands the session to `bridge` (`ssh.rs:213`, `:232`),
-which copies bytes until either side ends and then disconnects. The session has keepalives
-(15 s, 3 missed) and pins the host key. Only `bridge` holds the session handle.
+The app dials a machine with russh, opens one session channel, runs `hc connect` there, and
+copies bytes until either side ends and then disconnects. The session has keepalives (15 s, 3
+missed) and pins the host key. Nothing else holds the session.
 
 ### 1.2 Forwarding over it
 
@@ -75,10 +74,8 @@ which copies bytes until either side ends and then disconnects. The session has 
   `hc connect` channel and any number of forwards. `Channel::into_stream` turns a channel into
   `AsyncRead + AsyncWrite` (`src/channels/mod.rs:663`), so each forward is one
   `tokio::io::copy_bidirectional` between the accepted socket and the channel.
-- What changes in `ssh.rs`: the session handle goes into an `Arc` that `bridge` and a forwarder
-  share. A forwarder owns a `127.0.0.1` listener per forwarded port and a task per connection.
-  Forwards end with the session, so when the app goes to the background (`State::disconnect`,
-  `crates/app/src/state/ios.rs:669`) they go too, and come back with the reconnect.
+- What changes: the session handle is shared between the `hc connect` bridge and a forwarder. A forwarder owns a `127.0.0.1` listener per forwarded port and a task per connection.
+  Forwards end with the session, so when the app lets the core go in the background they go too, and come back with the reconnect.
 - **The server side.** sshd's `AllowTcpForwarding` defaults to `yes` (`sshd_config(5)`). This Mac's
   `/etc/ssh/sshd_config` and `sshd_config.d` don't change it, and macOS Remote Login is that
   sshd. A machine that sets `AllowTcpForwarding no`, `DisableForwarding` or a narrow `PermitOpen`
@@ -271,7 +268,7 @@ Linux remotes):
   - Poll it only while the ports list is open, or when a terminal's foreground changes, not on a
     timer.
 - **URLs printed in the terminal.** The app already finds links on screen: OSC 8 hyperlinks, and
-  URLs by Ghostty's pattern (`crates/terminal/src/vt/link.rs`). A link whose host is `localhost`,
+  URLs by Ghostty's pattern. A link whose host is `localhost`,
   `127.0.0.1`, `0.0.0.0` or `[::1]` in a terminal on another machine opens through a forward to
   that machine. VS Code matches the same hosts (`vscode:src/vs/workbench/contrib/remote/browser/urlFinder.ts`,
   `localUrlRegex`).
@@ -284,8 +281,7 @@ Linux remotes):
   <target>`, with `target` from `machine.list`. That's the same ssh config and keys herdr-core
   uses, so it works where the machine is connected. A `via` machine can't be forwarded this way.
   The relayed TCP stream from §1.3 would replace it.
-- **A bug it fixes now.** Cmd-click on a link opens it with the system's opener
-  (`State::open_externally`, `crates/app/src/state.rs:1869`), whichever machine the terminal is on.
+- **A bug it fixes now.** Cmd-click on a link opens it with the system's opener, whichever machine the terminal is on.
   `http://localhost:5173` printed by a dev server on devbox opens the MacBook's port 5173: nothing,
   or the wrong app. With a forward, the same click opens devbox's server in the default browser.
   Unlike iOS, the desktop process keeps running, so the browser is the real one.
@@ -305,7 +301,7 @@ Linux remotes):
 
 ## Recommendation
 
-1. **Build A on iOS first.** Share the session handle in `ssh.rs` and add a forwarder that listens
+1. **Build A on iOS first.** Share the session handle and add a forwarder that listens
    on `127.0.0.1` at the remote's port. Open the page in SFSafariViewController, presented without
    animation. List the machine's listening ports through `machine.exec`, matched to terminals, and
    make tapping a localhost link in a remote terminal open through the forward. On the iPad the

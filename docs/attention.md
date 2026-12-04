@@ -5,12 +5,6 @@ Agent status, seen handling and toasts (`docs/research/feature-inventory.md` §8
 the app only: the sidebar, the tab bar's marks and in-app toasts. Horde never posts a
 native notification or plays a sound.
 
-The rules are pure logic: `crates/herdr-shared/src/attention.rs` (`Attention`, `alert`) and
-`labels.rs` (`SeenTracker`). `crates/model/src/model.rs` runs them on every step, and the app
-draws toasts in `crates/app/src/toast.rs`. `crates/model/tests/suite/attention.rs` and
-`crates/app/tests/suite/attention.rs` test them headless, and the `shell-alerts` scene shows two
-alert toasts (`just snap shell-alerts`).
-
 ## Status and markers
 
 An agent shows as blocked (blocked or error), working, done, or idle. Done means it finished
@@ -21,17 +15,16 @@ working and a dot when blocked or done.
 
 ## Seen, shared through `herdr.seen`
 
-After every step, the model looks at the agents drawn on screen while the window is in the
-foreground. It writes `herdr.seen=<turn>` for each one with `terminal.label`, the way Herdr app's
-`share_seen` does:
+Horde looks at the agents drawn on screen while the window is in the foreground. It writes
+`herdr.seen=<turn>` for each one with `terminal.label`, as Herdr app does:
 
 - The write happens once per turn while the agent stays on screen, and only when it raises the
   label (or the label is missing). So when another client marks an agent unread, a screen that is
   just sitting on that agent doesn't undo it. Looking away and back marks it seen again.
 - The agent shows as seen at once, without waiting for the core's echo. A write the core hasn't
-  echoed yet still counts, using the per-batch `herdr.seen` highs (`TerminalUpdate::seen`).
-- A failed write is forgotten and tried again after the core's next news, not in the step that
-  failed, so a write that keeps failing (a machine that is down) can't loop. A new connection
+  echoed yet still counts.
+- A failed write is forgotten and tried again after the core's next news, not at once, so a write
+  that keeps failing (a machine that is down) can't loop. A new connection
   starts over.
 - When any client writes the label, a done agent turns idle here too.
 
@@ -40,13 +33,13 @@ foreground. It writes `herdr.seen=<turn>` for each one with `terminal.label`, th
 An agent in a pane alerts when it becomes blocked or errors, and when it finishes while the
 person isn't looking. Sub-agents never alert, and nothing alerts on the first listing. An alert
 always brings its settled tab back. It shows a toast only when the person isn't looking at that
-agent (`Model::alert_toast`):
+agent:
 
 - Title: "<name> needs you" (error) or "<name> finished" (info). The name is the terminal's own
   `name`, else the program table's name for its status's `app` ("Claude Code", "Pi"), else "An
   agent".
 - Body: "<space> / <tab>".
-- Click: `Action::FocusAgent` on the agent.
+- Click: focuses the agent.
 
 ## Toasts
 
@@ -59,12 +52,12 @@ agent (`Model::alert_toast`):
 - A toast goes after 5 s, or 8 s for errors and warnings.
 - Clicking one dismisses it and runs its action.
 - A toast whose click goes to a terminal on a machine in `dotfiles.agents.hidden-machines` closes
-  at once (`eli-toast/filter.js`), so an agent the Agents list hides stays out of view.
+  at once, as `eli-toast` filters it, so an agent the Agents list hides stays out of view.
 
 ## Other toasts
 
 - **Terminal failed to start** (error): a terminal this window started exited on its own with a
-  non-zero code within 2 s of starting (`app:src/window.rs` `launch_failure`). The body is "Exit
+  non-zero code within 2 s of starting. The body is "Exit
   code N" and the last five lines it wrote that aren't blank (`terminal.read`), joined with " · "
   on its one line. Herdr app puts those lines on lines of their own, and `eli-toast` shows a
   body's first line only, so Eli's card there reads just "Exit code N". Its tab or pane goes, as
@@ -81,7 +74,7 @@ agent (`Model::alert_toast`):
   machine that needs a login or an update shows that in the sidebar.
 - Version conflicts say nothing. On a conflict the window replays its edits on the core's copy;
   one whose target is gone is dropped, and the window shows the core's layout. After
-  `MAX_REPLAYS` conflicts in a row it gives the rest up, silently too: a "Layout kept changing
+  several conflicts in a row it gives the rest up, silently too: a "Layout kept changing
   elsewhere; edits were not saved" notice showed often with nothing actually wrong. Herdr app's
   "Layout changed elsewhere" toast has no counterpart.
 - **Not yet**: a command whose feature isn't built.

@@ -27,7 +27,7 @@ the app replaces it within seconds instead (§10). §1 to §9 describe the app a
 | QUIC | [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000) §9 (connection migration) and §10.1 (idle timeout) |
 | WireGuard | [Donenfeld, NDSS 2017](https://www.ndss-symposium.org/wp-content/uploads/2017/09/ndss2017_04A-3_Donenfeld_paper.pdf) §II-A (endpoints and roaming); Tailscale's [About WireGuard](https://tailscale.com/docs/concepts/wireguard) |
 | Apple | [TN2277 Networking and Multitasking](https://developer.apple.com/library/archive/technotes/tn2277/_index.html), [Improving network reliability using Multipath TCP](https://developer.apple.com/documentation/foundation/improving-network-reliability-using-multipath-tcp), WWDC21 [10094](https://developer.apple.com/videos/play/wwdc2021/10094/) (QUIC in Network.framework) |
-| russh | 0.65.4, the version `crates/herdr-client/Cargo.toml` pins, from `~/.cargo/registry` |
+| russh | 0.65.4, the version this repo pins, from `~/.cargo/registry` |
 | OpenSSH | 10.3p1 on this Mac, `sshd_config(5)` |
 | Measurements | A throwaway probe and shaper, not committed ([Appendix](#appendix-reproducing-the-measurements)). Apple M1 Pro, macOS 27.0.1 |
 
@@ -74,13 +74,11 @@ the app replaces it within seconds instead (§10). §1 to §9 describe the app a
 
 ### The path
 
-After `Ios::connect` asks it to, the host dials the machine with russh, authenticates with the
-app's key, opens a session channel and runs `hc connect` there
-(`repo:crates/herdr-client/src/ssh.rs`). Then the same steps as on the desktop
+To connect, the app dials the machine with russh, authenticates with the app's key, opens a
+session channel and runs `hc connect` there. Then the same steps as on the desktop
 (`repo:docs/research/herdr-core-protocol.md` §1 "Reconnect"): `hello`, `events.subscribe` for a fresh snapshot of every terminal, `doc.get herdr-app` for each machine,
 then `terminal.attach` with `history: 2000` and `resumed: true` for every pane on screen
-(`repo:crates/app/src/state.rs`, `HISTORY`). In the background the app ends the session
-(`repo:crates/ios/src/host/view.rs` `background`, `State::disconnect`), and in the foreground it
+In the background the app ended the session, and in the foreground it
 runs all of this again.
 
 herdr-core keeps nothing for a client that left. `seq` restarts with each core process, so a
@@ -97,8 +95,7 @@ connection.
 
 **Setup.** An isolated core (`HC_SESSION=test-080`, its own state and config folders), a private
 sshd on `127.0.0.1:22080` with its own host key and `authorized_keys`, and a probe that runs the
-app's own code: `Connection::open` over `Transport::Ssh`, with russh configured as `ssh.rs`
-configures it. The core held 44 live terminals (four of them panes with 3000 lines of colored
+app's own connection code over SSH, with russh configured as the app configures it. The core held 44 live terminals (four of them panes with 3000 lines of colored
 output each) and 240 finished ones, a 158 KB snapshot (Eli's is 176 KB), and a 9 KB `herdr-app`
 document. The
 probe attaches at 120×40 with 2000 lines of history and stops at the first paint's last byte.
@@ -156,7 +153,7 @@ russh 0.65.4 offers `zlib@openssh.com` only with its `flate2` feature, which the
 (`russh/src/negotiation.rs`, `COMPRESSION_ORDER`), and the client's order decides. OpenSSH's sshd
 compresses after authentication by default (`sshd_config(5)` "Compression: … The default is
 yes"). Compression was measured by turning on `flate2` and listing `zlib@openssh.com` first in
-`ssh.rs`, temporarily (not committed):
+the app's SSH settings, temporarily (not committed):
 
 | Link | 1 pane, today | 1 pane, compressed | 4 panes, today | 4 panes, compressed |
 |---|---|---|---|---|
@@ -236,9 +233,8 @@ authenticated packet resume it from wherever it is now. §4.2 and §4.4 apply th
 
 ## 3. What the app does today
 
-- **Durable within limits.** The supervisor reconnects with backoff (250 ms doubling to 1 s,
-  `repo:crates/herdr-client/src/supervisor.rs` `Backoff`), and SSH keepalives every 15 s, given up
-  after 3 unanswered (`ssh.rs`), find a connection that went quiet. A connection that dies
+- **Durable within limits.** The supervisor reconnects with backoff (250 ms doubling to 1 s),
+  and SSH keepalives every 15 s, given up after 3 unanswered, find a connection that went quiet. A connection that dies
   silently is noticed when a write fails or, on a quiet one, after 45 to 60 s of keepalives.
 - **In the background it lets go.** The session ends the moment the scene goes to the
   background, so the size goes back to the desktop at once and the core never holds a suspended
@@ -484,16 +480,15 @@ and quick-switch times, typing with compression, and a handoff over Tailscale.
 ### What the app does now
 
 - **Compression.** russh is built with `flate2`, and the client asks for `zlib@openssh.com`,
-  then `zlib`, then none (`repo:crates/herdr-client/src/ssh.rs` `COMPRESSION`).
+  then `zlib`, then none.
 - **Kept through a quick switch.** In the background every pane detaches at once (FOCUS lost,
   CLOSE), and the SSH session and the subscription stay under a `beginBackgroundTask`. Back
   within its time, the panes reattach over the same connection. When it runs out, the
-  expiry handler lets the core go as before (`repo:crates/ios/src/host/view.rs` `keep_core`,
-  `let_go`; `State::pause`, `State::resume`).
+  expiry handler lets the core go as before.
 - **The network changing.** The path monitor's changes that matter (other interfaces, or back
-  after none: `repo:crates/ios/src/network.rs`) reach the supervisor. It replaces a connection
+  after none) reach the supervisor. It replaces a connection
   whose local address the device no longer has, and tests any other with `server.status`,
-  replacing it if no answer comes within 5 s (`SupervisorHandle::network_changed`).
+  replacing it if no answer comes within 5 s.
 
 ### On the Mac
 
@@ -601,11 +596,11 @@ The probe and shaper are throwaway code, not committed. In outline:
 2. A private sshd: `/usr/sbin/sshd -f <config>` with `Port 22080`, `ListenAddress 127.0.0.1`, its
    own `HostKey` and `AuthorizedKeysFile`, `UsePAM no`, holding the probe's key.
 3. The probe, a Rust binary depending on this repo's `herdr-client` (feature `ssh`) and
-   `herdr-proto`, with `Target.command` set to `env HC_SESSION=test-080 … ` followed by
-   `ssh::HC_CONNECT`, so the remote side runs the app's own command line against the isolated
-   core. It times `Connection::open`, `subscribe`, `doc.get`, `attach` and the first paint, and,
+   `herdr-proto`, with the remote command set to `env HC_SESSION=test-080 … ` followed by the
+   app's own `hc connect` line, against the isolated core. It times the connection's open,
+   `subscribe`, `doc.get`, `attach` and the first paint, and,
    separately, russh's key exchange, authentication, channel and `exec` up to `hello`.
 4. The shaper, a Python asyncio proxy that delays each chunk by the one-way delay and spaces
    chunks by the bandwidth cap, in each direction, without loss.
 5. For compression, the same runs with russh's `flate2` feature and
-   `Preferred { compression: [ZLIB_LEGACY, NONE], ..DEFAULT }` in `ssh.rs`.
+   `Preferred { compression: [ZLIB_LEGACY, NONE], ..DEFAULT }`.

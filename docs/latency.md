@@ -29,7 +29,7 @@ comes back the same way. `sent` to `echo` is herdr-core, the program and the pty
 
 ## Measuring it
 
-`HORDE_LATENCY=<file>` turns on the tracer (`crates/terminal/src/latency.rs`). It
+`HORDE_LATENCY=<file>` turns on the tracer. It
 follows one interaction at a time through every stage. A stage counts only after the stage
 before it, on the same terminal, so output from another terminal or a timer isn't taken for
 the echo. It also writes every frame: when it started and was drawn, the display link's target
@@ -160,7 +160,7 @@ Rune polls once before a frame's input handlers run and once right after them. T
 encodes a key on its own thread a few microseconds after the handler hands it over, which races
 that second poll. When the poll won, the bytes waited for the next frame's poll, a full refresh
 later (16.7 ms at 60 Hz), before going out as DATA. Each key press, IME commit, and click
-or release a program tracks now waits for the worker to encode it (`Terminal::handled`), for at
+or release a program tracks now waits for the worker to encode it, for at
 most 2 ms, so the poll right after the handler sends it in the same frame. An idle worker
 answers in microseconds. Behind a flood of output the wait times out and the bytes go out a frame
 later, as before.
@@ -178,7 +178,7 @@ Nothing else on a key's path into a quiet terminal waits, throttles or batches:
 - The one-slot handoff waits only while the UI hasn't taken the last snapshot, and the UI takes
   one every frame.
 - Synchronized output (mode 2026) holds a frame only while the program asks it to, for at most
-  one second, as Ghostty does (`Vt::expire_hold`).
+  one second, as Ghostty does.
 - No timer or `ambient_fps` cap paces the window. Rune draws on the display link's refresh, and
   the first frame after the window rests draws at once. A frame that sends a key waits a moment
   for its echo, and an echo that comes later draws in an urgent frame
@@ -203,7 +203,7 @@ whose layer drew a snapshot as soon as it was published, put a key on screen 15 
 - **The frame that sends the key waits for the echo.** The terminal worker marks a key press,
   an input method's commit, `send:` text, or a click or release the program tracks, before the
   bytes go out. When `poll` sends that DATA, it waits for the worker to publish the snapshot that
-  answers it (`Terminal::await_answer`), then takes it, so the key's own frame draws the echo.
+  answers it, then takes it, so the key's own frame draws the echo.
   The answer is output parsed after the input, or the screen the input changed itself (back to
   the bottom). Motion and the wheel reported to a program that tracks the mouse don't wait; the
   arrow keys the wheel sends on the alternate screen of a program that doesn't track it are keys,
@@ -211,7 +211,7 @@ whose layer drew a snapshot as soon as it was published, put a key on screen 15 
   frame doesn't hold it up key by key. The wait ends early when there's nothing to wait for, or
   a snapshot is ready anyway (output that was already coming).
 - **A later echo draws in an urgent frame.** An echo that misses the wait, but comes within
-  100 ms of its input (`ANSWER_WITHIN`), wakes the UI through Rune's `AppHandle::wake_urgent`
+  100 ms of its input, wakes the UI through Rune's `AppHandle::wake_urgent`
   instead of the plain waker. That frame skips the display link's wait. Each input gets one at
   most, and output with no input never gets one, so streams and floods keep the display's pace.
 
@@ -392,8 +392,7 @@ Mac, each a `.jsonl` trace with the report `just latency` printed for it:
 
 `just latency` runs on Linux as it does on macOS, with the same report. "On screen" is the
 compositor's own presented time: Rune asks for `wp_presentation` feedback on each frame's commit
-(`rune:crates/rune/src/platform/wayland/presentation.rs`), and the app records it as on macOS
-(`App::on_frame_presented`).
+(`rune:crates/rune/src/platform/wayland/presentation.rs`), and the app records it as on macOS.
 
 On Eli's Omarchy machine (Intel Iris Xe, Hyprland), release build, the window tiled alone on the
 4K HDMI monitor at 1.333 and 60 Hz, three runs (with the rings in subsurfaces,
@@ -448,7 +447,7 @@ For each phase the report gives:
 - Horde's GPU time and the compositor's (WindowServer on macOS), in ms per second;
 - how busy the GPU was.
 
-The counters are the system's own (`tests/latency/gpu.rs`). On Linux, see [On Linux](#on-linux).
+The counters are the system's own. On Linux, see [On Linux](#on-linux).
 
 GPU time is each process's `accumulatedGPUTime` from its Metal clients in the I/O Registry
 (`ioreg -r -c AGXDeviceUserClient`), summed per process. Within each client's entry, the
@@ -523,7 +522,7 @@ There are four causes:
   presenting a clear color full size at 30 fps (`present.swift` below) reproduces it: about
   70 ms/s for WindowServer and 7% busy without a shadow, about 320 ms/s and 40% with one.
   Ghostty pays the same per frame, but it presents nothing at rest. The spinners present 30 to
-  40 frames a second. Eli chose to drop the shadow (`window::mac`).
+  40 frames a second. Eli chose to drop the shadow.
 - **v0.1.3 drew whole frames at every refresh while output streamed.** That's each of the
   above at 60 frames a second: about 13 ms of Horde's GPU and 8 ms of WindowServer's
   per frame, which fills the GPU. That's Eli's 90 to 98%.
@@ -558,8 +557,7 @@ in `real/`.
 
 ### Spinners in their own layers (ticket 064)
 
-A step of a working ring now redraws only that ring (`docs/sidebar.md` "Spinners",
-`src/spinners.rs`). Each ring is a Core Animation layer about 12 points square over Rune's Metal
+A step of a working ring now redraws only that ring (`docs/sidebar.md` "Spinners"). Each ring is a Core Animation layer about 12 points square over Rune's Metal
 layer, turned by one timer, and Rune lays out an empty box where it goes. The Metal layer
 presents nothing while nothing else changes, and WindowServer composites only the ring's rect.
 The rings also turn in 12 steps a turn instead of 36, about 13 steps a second instead of 40.
@@ -621,7 +619,7 @@ on Eli's Mac: `real.txt` (Eli's setup, from `real.sh` and `gpu.py`), `idle-main.
 ### Popups over the rings
 
 What's drawn over the shell (a popup, menu, dialog, copy mode's bar, the peek) now has a surface
-of its own above the rings' layers (`src/over.rs`, `docs/sidebar.md` "Spinners"), so the rings
+of its own above the rings' layers (`docs/sidebar.md` "Spinners"), so the rings
 stay in their layers while one is open. A frame with something over the shell draws the window
 whole and the upper surface too, where one without draws as before.
 
@@ -691,7 +689,7 @@ monitor, measured from the same counters:
 #### Rings in subsurfaces
 
 So on Linux under Wayland the rings are subsurfaces of the window's own surface
-(`src/spinners/wayland.rs`, `docs/sidebar.md` "Spinners"), each with its twelve steps drawn once
+(`docs/sidebar.md` "Spinners"), each with its twelve steps drawn once
 into shared-memory buffers. A step commits only that ring's small surface. The same run, the
 window full screen on the 4K monitor at 1.333:
 
@@ -719,7 +717,7 @@ zoom steps and live resizes showed:
 - **A scroll**: no ring off its row. Rune reports where a box went (`Runtime::motion_elements`) a
   frame after a scroll moves it, which put a ring a frame behind its row on a wheel's notch, so a
   frame that scrolls the Agents list or the tab strip draws its rings in Rune and hands them
-  back once the list has been still for 150 ms (`spinners::SCROLL_HANDOVER`).
+  back once the list has been still for 150 ms.
 - **A zoom**: in 2 of the 6 steps the recorder caught (it takes about 36 of the 60 composites a
   second), the rings landed a frame after their rows.
 - **A live resize**: a frame where Hyprland still showed Rune's previous buffer, partly blank,

@@ -48,13 +48,11 @@ where that terminal was running."
 1. Pi runs fullscreen: `"tuiMode": "fullscreen"` (`~/.dotfiles/home/.pi/agent/settings.json:7`).
    Its fullscreen TUI turns on mouse reporting (`CSI ?1000h ?1002h ?1006h`,
    `pi-tui/dist/tui-alt-screen.js:16`).
-2. Pi marks links with OSC 8. Horde starts its terminals with `TERM_PROGRAM=herdr`
-   (`crates/model/src/model.rs:969`), and Pi turns hyperlinks on for herdr
+2. Pi marks links with OSC 8. Horde starts its terminals with `TERM_PROGRAM=herdr`, and Pi turns hyperlinks on for herdr
    (`pi-tui/dist/terminal-image.js:57`).
-3. A finger lifting where it landed is a tap (`crates/app/src/state/ios.rs:293`
-   `finger_drag`). The tap brings up the keyboard. For a program that tracks the mouse,
-   `tap_click` (`ios.rs:360`) sends a left press and release at that cell. Nothing checks for
-   a link there first.
+3. A finger lifting where it landed is a tap. The tap brings up the keyboard. For a program that
+   tracks the mouse, it sends a left press and release at that cell. Nothing checked for a link
+   there first.
 4. Pi saw a press on a cell holding an OSC 8 link. It kept the URL as `pressedUrl`
    (`tui-alt-screen.js:1188`). Then it saw the release on the same cell, so the gesture was a
    click, and it called `openUrl` (`tui-alt-screen.js:1130-1136`). That's `openBrowser`
@@ -112,16 +110,14 @@ where that terminal was running."
 
 ### Horde, desktop
 
-- **Cmd-hover underlines the link under the pointer, and Cmd-click opens it** (`crates/terminal/src/vt/link.rs`).
+- **Cmd-hover underlines the link under the pointer, and Cmd-click opens it.**
   The link is an OSC 8 URI, or else a URL or path in the text, found with Ghostty's pattern.
   The Cmd-click is taken "whatever the program does with the mouse": the program never hears
-  it (`crates/app/src/state.rs:3704-3711`). So Cmd-click works the same in Pi, in Neovim and in
+  it. So Cmd-click works the same in Pi, in Neovim and in
   a shell.
-- **A URL opens on this device** (`crates/model/src/actions.rs:468` `open_link`, then
-  `Effect::Open`). `State::open_externally` (`state.rs:1941`) uses Rune's `open_url`:
-  `NSWorkspace openURL:` on macOS, `xdg-open` on Linux. A path or `file:` URI is looked up on
-  the pane's machine. A Neovim file opens in a split there, and anything else opens here only
-  when the pane is on this machine (`actions.rs:510` `link_found`).
+- **A URL opens on this device**, through Rune's `open_url`: `NSWorkspace openURL:` on macOS,
+  `xdg-open` on Linux. A path or `file:` URI is looked up on the pane's machine. A Neovim file
+  opens in a split there, and anything else opens here only when the pane is on this machine.
 - **A plain click goes to the program if it tracks the mouse.** Otherwise it starts a selection.
   So a plain click on a link in Pi opens it on Pi's machine. When the pane is on another
   machine, that's the wrong device: the same bug as on the phone.
@@ -131,20 +127,19 @@ where that terminal was running."
 - **A finger tap never opens a link.** For a program that tracks the mouse, it's a click sent to
   the program (above). Otherwise it brings up the keyboard and does nothing else
   (`docs/ios.md` "Touch"). A long press selects the word under the finger.
-- **The pointer (an iPad trackpad) goes the desktop's way** (`finger_drag` returns false when
-  the touch isn't a finger). With a hardware keyboard, Cmd-click finds the link and raises
-  `Effect::Open`. `tx.open_url` then does nothing, without an error:
+- **The pointer (an iPad trackpad) goes the desktop's way.** With a hardware keyboard,
+  Cmd-click finds the link and asks Rune to open it. `tx.open_url` then does nothing, without an
+  error:
   - The iOS app embeds Rune through `rune::embed::LayerHost`. Rune only opens URLs itself for
     its own windows (`open_urls_natively`, `rune/src/runtime/window_requests.rs:215`; set in
     `window/host.rs:561`). Otherwise it queues the URL for the host
     (`rune/src/open_url.rs:240`, `push_url_request`) and returns `Ok`. Rune also has no iOS
     opener (`open_url.rs:352`).
   - The host would collect the queue with `Runtime::take_url_requests` (`runtime/api.rs:782`).
-    The iOS host only collects `take_ios_requests` (`crates/ios/src/host/view.rs:150`). So
-    every URL Horde opens on iOS is dropped.
-- So no gesture on an iPhone or iPad opens a link on the device. Path links behave the same
-  way: on iOS the connected core counts as "local", so `link_found` sends a path on the Mac to
-  the device's opener, where Rune drops it too.
+    Horde's iOS host didn't, so every URL Horde opened on iOS was dropped.
+- So no gesture on an iPhone or iPad opened a link on the device. Path links behaved the same
+  way: on iOS the connected core counted as "local", so a path on the Mac went to the device's
+  opener, where Rune dropped it too.
 
 ## What Horde can know about which window clicked
 
@@ -154,7 +149,7 @@ where that terminal was running."
   that isn't the leader gets only `size` events. Those don't change when two viewers have the
   same grid, and they say nothing about which client is behind them (`hc schema` 0.1.23).
 - **Each window knows what it did itself.** It knows when it last sent DATA to a terminal, and
-  whether another viewer has moved that terminal's grid since (`state.rs` `Viewer::moved`). It
+  whether another viewer has moved that terminal's grid since. It
   can't know whether a window on another device typed later. Comparing timestamps across
   devices would need their clocks to agree.
 - **So the windows have to say so, through herdr-core**, as tickets 106 and 107 did for focus.
@@ -172,14 +167,14 @@ where that terminal was running."
 
 ### Links Horde can see (clicks and taps)
 
-The terminal engine already knows where every link is (`Vt::link_at_cell`). OSC 8 links are
+The terminal engine already knows where every link is. OSC 8 links are
 the program saying "this is a link", and Pi's are all OSC 8.
 
 | Option | Covers | Cost |
 |---|---|---|
-| **A. iOS: a tap on a link opens it on the device.** On an OSC 8 link the program doesn't hear the tap. On a URL found in the text, the same, but only when the program doesn't track the mouse: in Pi or Neovim, a tap on plain text stays the program's. Paths and `file:` URIs stay as they are. | Pi on the phone and iPad. Links in a shell. Neovim's markdown links. | `finger_drag` asks the terminal for the link at the tapped cell before `tap_click`. Opening needs the host change (C). A tap on a link doesn't bring up the keyboard. |
-| **B. Desktop: a plain click on an OSC 8 link in a program that has the mouse opens it on the device, when the terminal runs on another machine.** The press is held until the button lets go. A release on the same cell opens the link and sends nothing. Moving off the cell sends the held press, then the motion, so a drag-select that starts on a link still works. | Pi on a remote pane from either desktop (the Mac viewing the Linux box, or the reverse). | A small state in `pane_drag`. A terminal on this machine keeps Ghostty's behavior: the program hears the click, and Pi opens the link here anyway. |
-| **C. The iOS host opens URLs.** Every frame it collects `take_url_requests()` and calls `UIApplication.openURL:options:completionHandler:`. Path requests stay unopened. The model treats the iOS app's core as another machine for paths, so a path on the Mac is never sent to the device's opener. | Every iOS open: A, and Cmd-click with an iPad's keyboard and trackpad. | A few lines in `crates/ios/src/host/view.rs`, beside `take_ios_requests`. |
+| **A. iOS: a tap on a link opens it on the device.** On an OSC 8 link the program doesn't hear the tap. On a URL found in the text, the same, but only when the program doesn't track the mouse: in Pi or Neovim, a tap on plain text stays the program's. Paths and `file:` URIs stay as they are. | Pi on the phone and iPad. Links in a shell. Neovim's markdown links. | A tap asks the terminal for the link at the tapped cell before it clicks. Opening needs the host change (C). A tap on a link doesn't bring up the keyboard. |
+| **B. Desktop: a plain click on an OSC 8 link in a program that has the mouse opens it on the device, when the terminal runs on another machine.** The press is held until the button lets go. A release on the same cell opens the link and sends nothing. Moving off the cell sends the held press, then the motion, so a drag-select that starts on a link still works. | Pi on a remote pane from either desktop (the Mac viewing the Linux box, or the reverse). | A held press. A terminal on this machine keeps Ghostty's behavior: the program hears the click, and Pi opens the link here anyway. |
+| **C. The iOS host opens URLs.** Every frame it collects `take_url_requests()` and calls `UIApplication.openURL:options:completionHandler:`. Path requests stay unopened. The model treats the iOS app's core as another machine for paths, so a path on the Mac is never sent to the device's opener. | Every iOS open: A, and Cmd-click with an iPad's keyboard and trackpad. | A few lines in the iOS host. |
 | Always take plain clicks on OSC 8 links, on local terminals too | Nothing more than B: Pi opens local links on this device already | Departs from Ghostty everywhere. Plain-clicking a markdown link in a local Neovim would open it instead of moving the cursor. |
 
 ### Programs that open links themselves
@@ -211,7 +206,7 @@ the program saying "this is a link", and Pi's are all OSC 8.
      arrive, it prints "No Horde window opened it: <url>" to stderr and exits 1.
    - Without the label, or outside herdr-core, it runs `open` or `xdg-open`.
 4. **Horde acts when `herdr.open_url` changes**, as 107's `focus_from` does. The window whose id
-   `herdr.input_from` names opens the URL (`Effect::Open`; on iOS through C) and writes
+   `herdr.input_from` names opens the URL (on iOS through C) and writes
    `herdr.opened=<nonce>`. Every other window ignores it. So does a window that first sees the
    label in a resync, after a reconnect or on starting: an iPhone coming back from the
    background doesn't open a request that has already timed out.
@@ -226,7 +221,7 @@ the program saying "this is a link", and Pi's are all OSC 8.
 | Where | Change |
 |---|---|
 | Horde, iOS host | C: open URL requests with `UIApplication`. |
-| Horde, app (`state/ios.rs`, `state.rs`, `crates/model`) | A and B. The window id. `herdr.input_from` on input, never holding the input for it. Act on `herdr.open_url` and answer with `herdr.opened`. iOS treats its core as another machine for paths. Label constants in `crates/herdr-shared/src/labels.rs`, model tests, `docs/cli.md` (the labels), `docs/ios.md` "Touch", and a changeset. |
+| Horde, app | A and B. The window id. `herdr.input_from` on input, never holding the input for it. Act on `herdr.open_url` and answer with `herdr.opened`. iOS treats its core as another machine for paths. `docs/cli.md` (the labels), `docs/ios.md` "Touch", and a changeset. |
 | Eli's dotfiles | `horde-open`. The `vim.ui.open` override. `BROWSER` in fish for herdr-core terminals. |
 | Pi config | Nothing. Pi keeps its fullscreen mode and its own clicks. Horde takes the clicks that would open on the wrong device. |
 | herdr-core | Nothing. |

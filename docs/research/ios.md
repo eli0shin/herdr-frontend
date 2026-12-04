@@ -111,9 +111,8 @@ an active viewer or send input another way. Its source isn't public, so this can
 ### Recommended transport
 
 An SSH client inside the app, opening one exec channel that runs `hc connect` on the Mac.
-herdr-client already gets a connection's input and output as boxed `Read` and `Write`
-(`crates/herdr-client/src/transport.rs`, `Opened`), so an SSH channel is a new `Transport`
-variant next to `Hc` and `Socket`. Reconnects, the supervisor, flow control and everything above
+herdr-client already gets a connection's input and output as a plain reader and writer, so an SSH
+channel is one more transport next to `hc connect` and the socket. Reconnects, the supervisor, flow control and everything above
 it stay as they are.
 
 - **SSH library.** A pure-Rust client (russh is the usual one) keeps the whole client in Rust.
@@ -182,7 +181,7 @@ wait) or TCP's own timeouts. The desktop's next real use takes the size back soo
   `pointer_*`, `key`, `key_with` and `physical_key_input`, and `ime(Ime)`
   (`rune:crates/rune/src/runtime/input/api.rs`). Taps, long presses, pans, pinches and drags are
   recognized from touches (the `touch-*` entries in `rune:changelog/unreleased/`).
-  `chord::press` names a key by `tx.key_base()`, the character it types with no modifiers.
+  The keymap names a key by `tx.key_base()`, the character it types with no modifiers.
   Rune's winit path has no base on iOS (`rune:crates/rune/src/window/keys.rs`), but under
   `LayerHost` the host supplies it: `key_with` and `physical_key_input` take a `base`, which the
   UIKit host fills from `UIKey.charactersIgnoringModifiers`.
@@ -207,8 +206,8 @@ wait) or TCP's own timeouts. The desktop's next real use takes the size back soo
 
 The 1.0.2 xcframework `ghostty-vt-sys` already downloads holds `ios-arm64/libghostty-vt-fat.a`
 and `ios-arm64-simulator/libghostty-vt-fat.a`, each arm64 (`lipo -info`), with their headers
-(`terminal-rendering.md` "Building and linking from Rust"). `crates/ghostty-vt-sys/build.rs`
-panics on any OS but macOS and Linux. Linking iOS means picking the slice for `ios` and
+(`terminal-rendering.md` "Building and linking from Rust"). The bindings' build refused any OS
+but macOS and Linux. Linking iOS means picking the slice for `ios` and
 `ios-sim` and copying its archive, with no `lipo -thin`.
 
 ### Our crates
@@ -219,33 +218,31 @@ panics on any OS but macOS and Linux. Linking iOS means picking the slice for `i
 |---|---|---|
 | herdr-proto, herdr-shared, copy-mode, font-shift, model | Yes, as they are | Nothing. They are pure Rust. |
 | herdr-client | Yes | `Transport::Hc` spawns `hc connect` and `find_hc` runs a login shell. Both compile but can't run on iOS. Add an SSH transport (§1). `Socket` goes unused. |
-| ghostty-vt-sys | No: `build.rs` panics on `ios` | Link the iOS slice. With that change made locally, everything below passed `cargo check`. |
-| terminal | Yes, given ghostty-vt-sys | `face::DEFAULT_DPI` is 72 only under `target_os = "macos"`; on iOS it would be 96. Use `target_vendor = "apple"`. |
+| ghostty-vt-sys | No: its build refuses `ios` | Link the iOS slice. With that change made locally, everything below passed `cargo check`. |
+| terminal | Yes, given ghostty-vt-sys | The 72 DPI is only under `target_os = "macos"`; on iOS it would be 96. Use `target_vendor = "apple"`. |
 | app (herdr-frontend) | Yes, lib and bins, given ghostty-vt-sys | It runs as a winit window (`App::run`). iOS needs `LayerHost` under the UIKit host, and the macOS-only parts below. |
 
-Compiling isn't running. These parts of `crates/app` are macOS-only or desktop-only:
+Compiling isn't running. These parts of the app were macOS-only or desktop-only:
 
 - **The glyph atlas.** Terminal glyphs are rasterized with CoreText under
-  `#[cfg(target_os = "macos")]`, and elsewhere `rasterize` returns `None`
-  (`view/terminal/glyph/mod.rs`, `coretext.rs`), so an iOS build would draw no terminal text.
+  macOS-only, and elsewhere rasterized nothing, so an iOS build would draw no terminal text.
   CoreText is on iOS too, so this is mostly widening the `cfg` to `target_vendor = "apple"` and
   checking that the `objc2-core-text` and `objc2-core-graphics` features build there.
-- **Fonts.** Discovery goes through `CTFontCollection` (`config/fonts.rs`, `glyph/discovery.rs`).
+- **Fonts.** Discovery goes through `CTFontCollection`.
   On iOS that sees only system fonts and fonts the app registers, so Operator Mono would have to
   ship in the app bundle. It's a commercial font, so whether its license allows embedding in an
   app is Eli's call (decision 6). SF Mono and Menlo are on every iPhone.
-- **The window.** Borderless, its frame saved, no double-click zoom, AeroSpace (`window.rs`,
-  `macos_window`). None of this applies on iOS. Native spinners put `CALayer`s on the window's
-  AppKit view (`spinners.rs`, `RawWindowHandle::AppKit`); off macOS `native_spinners` is already false (`lib.rs`), so Rune
-  draws the rings itself.
-- **The control socket and CLI** (`control.rs`, a Unix socket in the state folder;
+- **The window.** Borderless, its frame saved, no double-click zoom, AeroSpace. None of this
+  applies on iOS. Native spinners put `CALayer`s on the window's AppKit view; off macOS Rune draws
+  the rings itself.
+- **The control socket and CLI** (a Unix socket in the state folder;
   `herdr-frontend ls | do | status`). There's no shell on the phone to run them, so drop them.
   Pi names tabs through the Mac's CLI, and the phone sees the new name in the layout document.
-- **Auto-update and install** (`update.rs`, `install.sh`, `just install`). On iOS the App Store
+- **Auto-update and install** (`install.sh`, `just install`). On iOS the App Store
   or TestFlight updates the app. Drop them.
-- **`reveal` and opening things.** `open` in Finder (`lib.rs` `reveal`) doesn't exist on iOS;
+- **`reveal` and opening things.** `open` in Finder doesn't exist on iOS;
   links open in Safari through the host.
-- **Paths.** `home.rs` resolves XDG folders under the home directory. On iOS they move into the
+- **Paths.** XDG folders resolve under the home directory. On iOS they move into the
   app's container.
 
 ### Distribution
@@ -274,9 +271,9 @@ Compiling isn't running. These parts of `crates/app` are macOS-only or desktop-o
   setting
   [`wantsPriorityOverSystemBehavior`](https://developer.apple.com/documentation/uikit/uikeycommand/wantspriorityoversystembehavior)
   on a key command reverses that. The terminal view should take raw presses (`pressesBegan`) so
-  that every key, Ctrl-G included, reaches `chord::press` and the keymap, as on the desktop.
+  that every key, Ctrl-G included, reaches the keymap, as on the desktop.
   The host builds each key's `Mods` itself: ⌘ as `cmd` and Control as `ctrl`, as on macOS. Off
-  macOS Rune's winit path reports Ctrl as `cmd`, which breaks every Ctrl chord in `chord.rs`
+  macOS Rune's winit path reports Ctrl as `cmd`, which breaks every Ctrl chord
   (`linux.md` "Keys"); under `LayerHost` that path isn't used.
 - **⌘ shortcuts.** The desktop's ⌘ bindings (⌘T, ⌘W, ⌘D, ⌘P, ⌘[ and ⌘]) work as key commands.
   iPadOS keeps a few for itself (⌘Tab, ⌘Space, ⌘H and the Globe key's shortcuts), so the keymap
@@ -320,7 +317,7 @@ Compiling isn't running. These parts of `crates/app` are macOS-only or desktop-o
   character-precise selection with drag handles (`UITextInteraction`) is possible, but line
   selection covers copying a command or an error.
 - **Copy mode.** ⌃G [ works as on the desktop, from the key bar or a hardware keyboard, with the
-  whole Vim grammar of `crates/copy-mode` over the terminal's buffer.
+  whole Vim grammar over the terminal's buffer.
 - **Links.** A tap on a URL or a file link opens a small menu: Open (Safari, or the peek for a
   terminal address) and Copy. A file path can open in Neovim on that machine, as the desktop's
   link handler does (`feature-inventory.md` §17).
@@ -358,11 +355,11 @@ can't be confirmed.
 
 ### How an iOS herdr-frontend would behave
 
-It keeps the desktop's rules (`docs/interop.md` "The size of a shared terminal"), all of which
-are in `crates/app/src/state.rs` and carry over unchanged:
+It keeps the desktop's rules (`docs/interop.md` "The size of a shared terminal"), which carry over
+unchanged:
 
 1. **Draw at the core's grid and answer at it.** Each pane's terminal follows the record's
-   `size` events, so its mode 2048 answers (sent as AUTOMATIC_INPUT, `State::send_reply`) always
+   `size` events, so its mode 2048 answers (sent as AUTOMATIC_INPUT) always
    match the pty, whoever holds the size. Two herdr-frontends, desktop and phone, always agree,
    which is what ends the 059 race. Only Herdr app's stale answers can still disagree, as today.
 2. **Take the size only for panes shown in the foreground.** A pane the phone shows takes the
