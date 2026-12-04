@@ -439,6 +439,9 @@ struct Ui {
     focus_key: Option<String>,
     /// URLs and paths for the system's opener.
     open: Vec<String>,
+    /// Links programs asked for on this device, as their URL, terminal and nonce
+    /// ([`Effect::OpenFor`]).
+    open_for: Vec<(String, String, String)>,
     /// A list row to scroll into view: the list's scroll viewport and the row's place in it.
     reveal: Option<(&'static str, String)>,
 }
@@ -1739,6 +1742,14 @@ impl State {
                 self.ui.open.push(target);
                 self.redraw = true;
             }
+            Effect::OpenFor {
+                url,
+                terminal,
+                nonce,
+            } => {
+                self.ui.open_for.push((url, terminal, nonce));
+                self.redraw = true;
+            }
             Effect::Terminal { address, command } => self.terminal_command(&address, command),
             // A `do` call's answer that came in a later step: `space.new`'s, once its terminal
             // runs.
@@ -2008,6 +2019,31 @@ impl State {
         }
     }
 
+    /// Opens a link a program asked for on this device (`herdr.open_url`), and answers
+    /// `herdr.opened` once the system took it ([`model::Model::link_opened`]). One the opener
+    /// refuses (a scheme it doesn't open) or fails to open gets no answer, so `horde-open` says
+    /// nothing opened it, and the window says why.
+    fn open_for(&mut self, url: &str, terminal: String, nonce: String, tx: &mut Tx) {
+        let asked = tx.open_url_then(url, move |s: &mut State, result, _| match result {
+            Ok(()) => {
+                let answer = s.model.link_opened(&terminal, &nonce);
+                s.carry_out(answer);
+            }
+            Err(why) => s.toast(Toast::new(
+                Level::Warning,
+                "Can't open the link",
+                why.to_string(),
+            )),
+        });
+        if let Err(why) = asked {
+            self.toast(Toast::new(
+                Level::Warning,
+                "Can't open the link",
+                why.to_string(),
+            ));
+        }
+    }
+
     /// Hands the focus, the window commands, the clipboard and the wakes asked for to Rune.
     fn apply_ui(&mut self, tx: &mut Tx) {
         self.ios_native_popups();
@@ -2024,6 +2060,9 @@ impl State {
         }
         for target in std::mem::take(&mut self.ui.open) {
             self.open_externally(&target, tx);
+        }
+        for (url, terminal, nonce) in std::mem::take(&mut self.ui.open_for) {
+            self.open_for(&url, terminal, nonce, tx);
         }
         for command in std::mem::take(&mut self.ui.window) {
             match command {

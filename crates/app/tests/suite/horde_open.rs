@@ -186,9 +186,16 @@ fn only_the_owner_opens_a_link() {
     assert_eq!(rt.take_url_requests(), [URL]);
     assert_eq!(fake_label(&fake, "t1", OPENED).as_deref(), Some("n2"));
 
+    // A link the system's opener refuses (only http, https and mailto open) gets no answer, so
+    // `horde-open` says nothing opened it.
+    label_elsewhere(&fake, "t1", OPEN_URL, "n3 slack://open");
+    frames(&mut rt, 3);
+    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(fake_label(&fake, "t1", OPENED).as_deref(), Some("n2"));
+
     // Owned by another window: that one opens it, not this one.
     label_elsewhere(&fake, "t1", OWNER, "iphone-1");
-    label_elsewhere(&fake, "t1", OPEN_URL, &format!("n3 {URL}"));
+    label_elsewhere(&fake, "t1", OPEN_URL, &format!("n4 {URL}"));
     frames(&mut rt, 3);
     assert!(rt.take_url_requests().is_empty());
     assert_eq!(fake_label(&fake, "t1", OPENED).as_deref(), Some("n2"));

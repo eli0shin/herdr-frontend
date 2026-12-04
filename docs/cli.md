@@ -91,12 +91,12 @@ program runs. Herdr app ignores these labels.
 | Label | Who writes it | What it does |
 | --- | --- | --- |
 | `herdr.owner=<window id>` | Each Horde window, on taking the terminal's size | Names the window that holds the terminal's size: the one that last sent it RESIZE, typing or FOCUS(1) (focusing the pane, a click, typing, the window coming to the front, a grid change, and on the desktop the mouse moving over the pane; [`interop.md`](interop.md)). A window writes it only when it names another window, or none. Until that write answers, the window holds its typing for the terminal, so a key that makes the program open a link reaches the program after the label names this window. |
-| `herdr.open_url=<nonce> <url>` | `horde-open` | The window `herdr.owner` names opens the URL on its device, as Cmd-click does (the iOS app hands it to the system once ticket 109 wires its opener). No other window acts. The nonce makes the same link asked for again a change; a window acts only when the label changes, never on one it first sees when it connects. A path or `file:` URI gets no answer: it names a file on the terminal's machine. |
-| `herdr.opened=<nonce>` | The owner window | Its answer, once it opened the request with that nonce. |
+| `herdr.open_url=<nonce> <url>` | `horde-open` | The window `herdr.owner` names opens the URL on its device, as Cmd-click does (the iOS app hands it to the system once ticket 109 wires its opener). No other window acts. The nonce makes the same link asked for again a change; a window acts only when the label changes, never on one it first sees when it connects. A path or `file:` URI gets no answer: it names a file on the terminal's machine. Nor does a link the system's opener refuses (only `http:`, `https:` and `mailto:` open) or fails to open; the window shows "Can't open the link". |
+| `herdr.opened=<nonce>` | The owner window | Its answer, once the system took the link with that nonce (`Tx::open_url_then`). |
 
 A window id is the device's name and 16 random hex digits (`mac-3f9a…`, `iphone-…`), made when
-the window opens (`crate::owner`). The iOS app's window opens nothing while it's in the
-background; its next connection is a new window, with a new id.
+the window opens (`crate::owner`), and kept for its life, across reconnects. The iOS app's
+window keeps its id through the background and back, and opens nothing while it's away.
 
 `horde-open` is a POSIX shell script, `assets/bin/horde-open`, for Eli's dotfiles to install
 on every machine programs run on (Horde itself isn't installed on a server):

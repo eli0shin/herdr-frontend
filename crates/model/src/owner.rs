@@ -8,8 +8,8 @@
 //!   runs beside the stream's DATA in the core, and the label must lead the input that could make
 //!   the program open something.
 //! - `horde-open <url>` labels its terminal [`labels::OPEN_URL`] `<nonce> <url>`. The window the
-//!   owner label names opens the URL on its device and answers [`labels::OPENED`] `<nonce>`. No
-//!   other window acts, nor one that first sees the request in a resync: that request is from
+//!   owner label names opens the URL on its device and, once the system took it, answers
+//!   [`labels::OPENED`] `<nonce>` ([`Model::link_opened`]). No other window acts, nor one that first sees the request in a resync: that request is from
 //!   before this window connected, and `horde-open` has given up on it.
 
 use std::collections::BTreeMap;
@@ -128,15 +128,15 @@ impl Model {
     }
 
     /// A terminal's [`labels::OPEN_URL`] changed to a request, outside a resync, and its owner
-    /// label names this window: the URL opens on this device, and the window answers with
-    /// [`labels::OPENED`]. A request this window can't open (no scheme, or a `file:` URI, which
-    /// names a file on the terminal's machine) gets no answer, so `horde-open` says so.
+    /// label names this window: the URL opens on this device ([`Effect::OpenFor`]), and the
+    /// window answers once the system took it. A request this window can't open (no scheme, or
+    /// a `file:` URI, which names a file on the terminal's machine) gets no answer, so
+    /// `horde-open` says so.
     pub(crate) fn open_requests(&mut self, resynced: bool, fx: &mut Effects) {
         let world = &self.world;
         let (id, away) = (self.owner.id.as_str(), self.owner.away);
         let seen = &mut self.owner.open_urls;
         seen.retain(|a, _| world.is_live(a));
-        let mut opened = Vec::new();
         for t in world.live() {
             let request = t
                 .label(labels::OPEN_URL)
@@ -161,19 +161,24 @@ impl Model {
             {
                 continue;
             }
-            fx.push(Effect::Open(url.to_owned()));
-            opened.push((t.address.clone(), nonce.to_owned()));
+            fx.push(Effect::OpenFor {
+                url: url.to_owned(),
+                terminal: t.address.clone(),
+                nonce: nonce.to_owned(),
+            });
         }
-        for (address, nonce) in opened {
-            self.call(
-                fx,
-                Request::Label(TerminalLabel {
-                    terminal: address,
-                    labels: [(labels::OPENED.to_owned(), nonce)].into(),
-                    ..Default::default()
-                }),
-                None,
-            );
+    }
+
+    /// The system took the link [`Effect::OpenFor`] asked for: the answer to `horde-open`,
+    /// [`labels::OPENED`] `<nonce>` on `terminal`.
+    pub fn link_opened(&mut self, terminal: &str, nonce: &str) -> Effect {
+        Effect::Call {
+            token: self.token(),
+            request: Request::Label(TerminalLabel {
+                terminal: terminal.to_owned(),
+                labels: [(labels::OPENED.to_owned(), nonce.to_owned())].into(),
+                ..Default::default()
+            }),
         }
     }
 }

@@ -177,6 +177,14 @@ pub enum Effect {
     NotYet(Action),
     /// Hand a URL, or a path on this machine, to the system's opener (`open` on macOS).
     Open(String),
+    /// A program asked for `url` on this device (`herdr.open_url` on `terminal`, this window
+    /// its owner): hand it to the system's opener, and once the system took it, answer
+    /// [`crate::Model::link_opened`]. A link the opener refuses gets no answer.
+    OpenFor {
+        url: String,
+        terminal: String,
+        nonce: String,
+    },
     /// Step [`crate::Event::Tick`] at this clock time (seconds) or later.
     WakeAt(f64),
     /// The per-screen view changed: write [`crate::Model::saved_view`] to herdr-frontend's home.

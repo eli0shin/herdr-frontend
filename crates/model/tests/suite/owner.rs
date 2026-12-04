@@ -50,13 +50,29 @@ fn take(m: &mut Model, core: &mut Core) {
     assert!(!m.claiming("t1"));
 }
 
-fn opened(fx: &[Effect]) -> Vec<&str> {
-    fx.iter()
-        .filter_map(|e| match e {
-            Effect::Open(url) => Some(url.as_str()),
-            _ => None,
-        })
-        .collect()
+/// The links `fx` opens. The app answers each once the system took it: `drive` answers them
+/// all, as a headless run does.
+fn opened(m: &mut Model, core: &mut Core, fx: &[Effect]) -> Vec<String> {
+    let mut urls = Vec::new();
+    for e in fx {
+        if let Effect::OpenFor {
+            url,
+            terminal,
+            nonce,
+        } = e
+        {
+            urls.push(url.clone());
+            let answer = m.link_opened(terminal, nonce);
+            run_effects(m, core, vec![answer]);
+        }
+    }
+    urls
+}
+
+/// `m` hears `event`; the links it opens, each answered as the system took it.
+fn ask(m: &mut Model, core: &mut Core, event: Event) -> Vec<String> {
+    let fx = drive(m, core, event);
+    opened(m, core, &fx)
 }
 
 fn answers(core: &Core) -> Vec<String> {
@@ -140,8 +156,8 @@ fn only_the_owner_opens_a_link_and_answers() {
 
     let asked = core.label_elsewhere("t1", OPEN_URL, "n1 https://x.dev/a#b");
     assert_eq!(
-        opened(&drive(&mut mac, &mut core, asked.clone())),
-        Vec::<&str>::new()
+        ask(&mut mac, &mut core, asked.clone()),
+        Vec::<String>::new()
     );
     assert_eq!(
         answers(&core),
@@ -149,7 +165,12 @@ fn only_the_owner_opens_a_link_and_answers() {
         "the Mac doesn't answer"
     );
     let fx = drive(&mut phone, &mut core, asked);
-    assert_eq!(opened(&fx), ["https://x.dev/a#b"]);
+    assert_eq!(
+        answers(&core),
+        Vec::<String>::new(),
+        "not before the system took it"
+    );
+    assert_eq!(opened(&mut phone, &mut core, &fx), ["https://x.dev/a#b"]);
     assert_eq!(label(&core, "t1", OPENED), Some("n1"));
     assert_eq!(answers(&core), ["n1"]);
 }
@@ -163,13 +184,13 @@ fn a_fresh_nonce_asks_again_and_nothing_else_does() {
 
     for nonce in ["n1", "n2"] {
         let asked = core.label_elsewhere("t1", OPEN_URL, &format!("{nonce} {url}"));
-        assert_eq!(opened(&drive(&mut mac, &mut core, asked)), [url], "{nonce}");
+        assert_eq!(ask(&mut mac, &mut core, asked), [url], "{nonce}");
     }
     assert_eq!(answers(&core), ["n1", "n2"]);
 
     // Other news of the terminal, with the request unchanged, opens nothing.
     let other = core.label_elsewhere("t1", "x", "1");
-    assert!(opened(&drive(&mut mac, &mut core, other)).is_empty());
+    assert!(ask(&mut mac, &mut core, other).is_empty());
     // Nor a request first seen in a resync: it's from before this window connected.
     core.terminals
         .get_mut("t1")
@@ -177,12 +198,12 @@ fn a_fresh_nonce_asks_again_and_nothing_else_does() {
         .labels
         .insert(OPEN_URL.into(), format!("n3 {url}"));
     let snapshot = core.snapshot();
-    assert!(opened(&drive(&mut mac, &mut core, snapshot)).is_empty());
+    assert!(ask(&mut mac, &mut core, snapshot).is_empty());
 
     // Nor one while the app is away (the iOS app in the background).
     mac.set_away(true);
     let asked = core.label_elsewhere("t1", OPEN_URL, &format!("n4 {url}"));
-    assert!(opened(&drive(&mut mac, &mut core, asked)).is_empty());
+    assert!(ask(&mut mac, &mut core, asked).is_empty());
     mac.set_away(false);
 
     // Paths and `file:` URIs name files on the terminal's machine: no answer, so `horde-open`
@@ -193,10 +214,7 @@ fn a_fresh_nonce_asks_again_and_nothing_else_does() {
         ("n7", ""),
     ] {
         let asked = core.label_elsewhere("t1", OPEN_URL, &format!("{nonce} {target}"));
-        assert!(
-            opened(&drive(&mut mac, &mut core, asked)).is_empty(),
-            "{target}"
-        );
+        assert!(ask(&mut mac, &mut core, asked).is_empty(), "{target}");
     }
     assert_eq!(answers(&core), ["n1", "n2"]);
 }
