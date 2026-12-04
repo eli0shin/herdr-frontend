@@ -221,6 +221,14 @@ pub struct View {
     pub seen: BTreeMap<String, SeenRecord>,
     /// The palette's commands by name, most recent first ([`PALETTE_RECENT`] at most).
     pub palette: Vec<String>,
+    /// The machine whose review this screen showed last (`""` is this computer): where `cmd-r`
+    /// goes ([`crate::review`]). `None` until a review was shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<String>,
+    /// The space last shown on each machine (`""` is this computer): where a review starts on a
+    /// machine with none running.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub machine_spaces: BTreeMap<String, String>,
     #[serde(skip)]
     pub jumps: JumpList,
 }
@@ -454,6 +462,8 @@ impl View {
         }
         self.spaces
             .retain(|space, tab| world.space(space).is_none_or(|s| s.tab(tab).is_some()));
+        self.machine_spaces
+            .retain(|_, id| !gone(id, world.space(id).is_some()));
         // The space shown.
         if let Some(active) = self.active.clone()
             && gone(&active, world.space(&active).is_some())
@@ -642,6 +652,9 @@ mod tests {
                 seen: false,
             },
         );
+        v.reviewed = Some("devbox".into());
+        v.machine_spaces
+            .insert("devbox".into(), "devbox/sp8".into());
         v.jumps.shown(Some("tb1"), 0.0);
         let back = View::from_json(&v.to_json()).unwrap();
         assert_eq!(back.active, v.active);
@@ -649,6 +662,8 @@ mod tests {
         assert_eq!(back.tabs, v.tabs);
         assert_eq!(back.recent, v.recent);
         assert_eq!(back.seen, v.seen);
+        assert_eq!(back.reviewed, v.reviewed);
+        assert_eq!(back.machine_spaces, v.machine_spaces);
         assert_eq!(back.jumps, JumpList::default());
     }
 

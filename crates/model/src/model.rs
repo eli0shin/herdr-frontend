@@ -516,7 +516,9 @@ impl Model {
                 which_key::held(&self.keymap, self.held_contexts(terminal), mods)
             }),
         };
-        popup.filter(|w| !w.rows.is_empty())
+        popup
+            .map(|w| self.review_which_key(w))
+            .filter(|w| !w.rows.is_empty())
     }
 
     /// The which-key popup for modifiers armed on iOS's key bar, which apply to the next key
@@ -545,7 +547,7 @@ impl Model {
             }
             _ => return None,
         };
-        Some(popup).filter(|w| !w.rows.is_empty())
+        Some(self.review_which_key(popup)).filter(|w| !w.rows.is_empty())
     }
 
     /// Where held modifiers' keys come from: the open popup's or copy mode's own section, else
@@ -1931,11 +1933,12 @@ impl Model {
     }
 
     /// Runs a key's action. With the peek open, closing a tab or pane closes the peek instead,
-    /// not the terminal behind it (`app:src/window.rs` `run_key`).
+    /// not the terminal behind it (`app:src/window.rs` `run_key`). On the review, the machine
+    /// filter's key opens "Review on" ([`Model::review_key`]).
     fn run_key(&mut self, action: Action, fx: &mut Effects) {
         let action = match action {
             Action::TabClose | Action::PaneClose if self.peek.is_some() => Action::ClosePeek,
-            action => action,
+            action => self.review_key(action),
         };
         self.run(action, fx);
     }
@@ -2080,6 +2083,8 @@ impl Model {
             .is_some_and(|a| a != space_id && !self.world.loaded_for(a));
         if !waiting {
             self.view.active = Some(space_id.clone());
+            let machine = machine_of(&space_id).unwrap_or_default().to_owned();
+            self.view.machine_spaces.insert(machine, space_id.clone());
         }
         self.view.spaces.insert(space_id, tab_id.clone());
         if let Some(pane) = pane {

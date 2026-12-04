@@ -87,10 +87,12 @@ pub enum Popup {
     Machines,
     /// Add a machine ssh reaches (the shipped `machine-add` mod).
     MachineAdd,
+    /// `ctrl-g /` on the review: which machine's review shows (`docs/review-and-peek.md`).
+    ReviewOn,
 }
 
 impl Popup {
-    pub const ALL: [Popup; 12] = [
+    pub const ALL: [Popup; 13] = [
         Popup::Palette,
         Popup::Settings,
         Popup::Help,
@@ -103,6 +105,7 @@ impl Popup {
         Popup::SortMenu,
         Popup::Machines,
         Popup::MachineAdd,
+        Popup::ReviewOn,
     ];
 
     /// The popup's name in command names (`popup.<name>`).
@@ -120,6 +123,7 @@ impl Popup {
             Popup::SortMenu => "sort-menu",
             Popup::Machines => "machines",
             Popup::MachineAdd => "machine-add",
+            Popup::ReviewOn => "review-on",
         }
     }
 

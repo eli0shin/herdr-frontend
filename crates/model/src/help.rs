@@ -25,13 +25,17 @@ pub const GROUPS: [&str; 8] = [
     "copy mode",
 ];
 
+/// The keys help's label for keys that do something else on the review: the machine filter's
+/// open "Review on" there.
+pub const REVIEW_SECTION: &str = "on the review";
+
 /// One action and the keys that run it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelpRow {
     /// One of [`GROUPS`].
     pub group: &'static str,
     /// The key file section, for keys outside `global` and `layout:eli`: `terminal`, `popup`,
-    /// `copy`.
+    /// `copy`; or [`REVIEW_SECTION`] for the keys that do something else on the review.
     pub section: Option<&'static str>,
     pub title: String,
     /// The command name ([`Action::name`]).
@@ -83,6 +87,29 @@ pub fn rows(keymap: &Keymap) -> Vec<HelpRow> {
                 keys: vec![keys],
             }),
         }
+    }
+    // On the review, the machine filter's keys open "Review on" ([`crate::review`]).
+    let filter = Action::Open(Popup::AgentMachines);
+    let mut on_review: Vec<String> = Vec::new();
+    for b in keymap.effective() {
+        let normal = matches!(
+            b.context,
+            Context::Global | Context::Layout | Context::Terminal
+        );
+        let keys = sequence(&b.keys);
+        if normal && b.action.as_ref() == Some(&filter) && !on_review.contains(&keys) {
+            on_review.push(keys);
+        }
+    }
+    if !on_review.is_empty() {
+        let review_on = Action::Open(Popup::ReviewOn);
+        rows.push(HelpRow {
+            group: group(&review_on, Context::Global),
+            section: Some(REVIEW_SECTION),
+            title: title(&review_on),
+            name: review_on.name().unwrap_or_default(),
+            keys: on_review,
+        });
     }
     for row in &mut rows {
         row.keys.sort_by_key(|k| key_order(k));
@@ -169,7 +196,11 @@ fn group(action: &Action, context: Context) -> &'static str {
         | Action::AgentSelect(_)
         | Action::Review
         | Action::Open(
-            Popup::AgentJump | Popup::AgentMachines | Popup::PrFinder | Popup::SortMenu,
+            Popup::AgentJump
+            | Popup::AgentMachines
+            | Popup::PrFinder
+            | Popup::SortMenu
+            | Popup::ReviewOn,
         ) => "agents",
         Action::Terminal(_) | Action::CopyMode => "terminal",
         Action::Popup(_) | Action::AgentJumpKey(_) => "popups",
@@ -210,6 +241,7 @@ pub fn title(action: &Action) -> String {
             Popup::SortMenu => "Sort agents",
             Popup::Machines => "Machines",
             Popup::MachineAdd => "Add a machine",
+            Popup::ReviewOn => "Review on",
         }
         .into(),
         Action::CopyMode => "Copy mode".into(),
@@ -413,6 +445,19 @@ mod tests {
     }
 
     #[test]
+    fn the_machine_filters_keys_are_review_on_on_the_review() {
+        let rows = rows(&Keymap::eli());
+        let review_on = row(&rows, "popup.review-on", Some(REVIEW_SECTION));
+        assert_eq!(review_on.keys, ["ctrl-g /"]);
+        assert_eq!(review_on.title, "Review on");
+        assert_eq!(review_on.group, "agents");
+        assert_eq!(row(&rows, "popup.agent-machines", None).keys, ["ctrl-g /"]);
+        // A key file without the machine filter has no "Review on" row either.
+        let k = Keymap::from_json(r#"{"global": {"cmd-k": "tab.new"}}"#).unwrap();
+        assert!(super::rows(&k).iter().all(|r| r.name != "popup.review-on"));
+    }
+
+    #[test]
     fn eli_send_bindings_say_what_they_do() {
         let rows = rows(&mac());
         for (key, name, title) in [
@@ -475,7 +520,10 @@ mod tests {
                 .map(|r| r.name.clone())
                 .collect()
         };
-        assert_eq!(names("ctrl-g /"), ["popup.agent-machines"]);
+        assert_eq!(
+            names("ctrl-g /"),
+            ["popup.agent-machines", "popup.review-on"]
+        );
         assert_eq!(names("Space PICKER"), ["popup.space-picker"]);
         assert_eq!(names("split:right"), ["pane.split:right"]);
         // A key's start finds every key it begins.

@@ -644,3 +644,35 @@ pub fn machines_core() -> crate::link::Fake {
     }
     fake
 }
+
+/// [`machines_core`] with this computer's review running: `t-review`, labelled
+/// `dotfiles.review`, in a hidden tab of the `herdr-frontend` space (the review scenes and
+/// tests).
+pub fn review_core() -> crate::link::Fake {
+    let fake = machines_core();
+    {
+        let mut core = fake.core();
+        let doc = &mut core
+            .docs
+            .get_mut(&None)
+            .expect("this computer's document")
+            .0;
+        let tabs = doc["spaces"][0]["tabs"]
+            .as_array_mut()
+            .expect("the first space's tabs");
+        tabs.push(tab(
+            "tb-review",
+            "review",
+            split("tb-review", "row", vec![pane("pn-review", "t-review")]),
+        ));
+        let mut review = terminal("t-review", COLS, ROWS);
+        review.labels.insert(model::REVIEW_LABEL.into(), "1".into());
+        core.screens.insert(
+            "t-review".into(),
+            b"Review Queue\r\n\r\n  #188  ci: the macos e2e runs last, alone\r\n  #187  ci: re-run jobs github cancelled\r\n"
+                .to_vec(),
+        );
+        core.terminals.insert(review.address.clone(), review);
+    }
+    fake
+}

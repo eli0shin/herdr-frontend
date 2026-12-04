@@ -17,6 +17,7 @@
 //! | Agent-jump bar (`ctrl-;`) | [`jump`] | 360 × 32, 6 from the top (8 window points at least) |
 //! | Copy mode's bar (`ctrl-g [`) | [`crate::view::copy`] | 420 × 32, as the jump bar hangs |
 //! | Machine filter (`ctrl-g /`) | [`machines`] | 340 wide, 40 from the top |
+//! | Review on (`ctrl-g /` on the review) | [`machines`] | 340 wide, 40 from the top |
 //! | Machines, Add a machine | [`machines`] | dialogs 520 and 560 wide |
 
 use model::mode::{ListPopup, PopupState};
@@ -70,6 +71,7 @@ pub fn drawn(popup: Popup) -> bool {
             | Popup::AgentMachines
             | Popup::Machines
             | Popup::MachineAdd
+            | Popup::ReviewOn
     )
 }
 
@@ -127,6 +129,11 @@ pub fn listing(s: &State, list: &ListPopup) -> Option<Listing> {
         Popup::MachineAdd => {
             Listing::flat(machines::add_rows(s, list).len(), 0, machines::ADD_ROWS)
         }
+        Popup::ReviewOn => {
+            let rows = model::review::machine_rows(&s.model);
+            let start = model::review::machine_cursor(&rows);
+            Listing::flat(rows.len(), start, machines::REVIEW_ROWS)
+        }
         _ => return None,
     })
 }
@@ -156,6 +163,7 @@ fn box_key(state: &PopupState) -> &'static str {
             Popup::AgentMachines => "agent-machines",
             Popup::Machines => "machines",
             Popup::MachineAdd => "machine-add",
+            Popup::ReviewOn => "review-on",
             _ => "popup",
         },
         PopupState::Prompt(_) => "prompt",
@@ -197,6 +205,7 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
             Popup::AgentMachines => (machines::FILTER_PLACE, machines::filter_view(s, list)),
             Popup::Machines => (machines::MACHINES_PLACE, machines::machines_view(s, list)),
             Popup::MachineAdd => (machines::ADD_PLACE, machines::add_view(s, list)),
+            Popup::ReviewOn => (machines::REVIEW_PLACE, machines::review_view(s, list)),
             _ => return None,
         },
         PopupState::Prompt(prompt) => (dialog::PLACE, dialog::prompt(s, prompt)),

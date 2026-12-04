@@ -64,7 +64,11 @@ impl PopupState {
         match self {
             PopupState::List(list) => !matches!(
                 list.popup,
-                Popup::Settings | Popup::SortMenu | Popup::AgentMachines | Popup::Machines
+                Popup::Settings
+                    | Popup::SortMenu
+                    | Popup::AgentMachines
+                    | Popup::Machines
+                    | Popup::ReviewOn
             ),
             PopupState::Prompt(_) => true,
             PopupState::Jump(_) | PopupState::Confirm(_) | PopupState::Menu(_) => false,
@@ -391,6 +395,7 @@ pub fn popup_key(state: &PopupState, chord: Chord) -> Option<Action> {
             (Key::Char('q'), Mods::NONE) => list(P::Close),
             _ => None,
         },
+        (Key::Char('q'), Mods::NONE) if popup.popup == Popup::ReviewOn => list(P::Close),
         _ => None,
     }
 }
@@ -613,6 +618,7 @@ mod tests {
             Popup::SortMenu,
             Popup::AgentMachines,
             Popup::Machines,
+            Popup::ReviewOn,
         ]
         .map(list);
         let menu = PopupState::Menu(Menu::tab("tb1", "sp1"));
@@ -693,6 +699,23 @@ mod tests {
         ] {
             assert_eq!(popup_key(&s, chord(k)), Some(Action::Popup(a)), "{k}");
         }
+    }
+
+    #[test]
+    fn review_on_reads_j_k_q_enter_and_escape_but_not_space() {
+        let s = list(Popup::ReviewOn);
+        for (k, a) in [
+            ("j", PopupAction::Down),
+            ("k", PopupAction::Up),
+            ("down", PopupAction::Down),
+            ("up", PopupAction::Up),
+            ("q", PopupAction::Close),
+            ("enter", PopupAction::Choose),
+            ("escape", PopupAction::Close),
+        ] {
+            assert_eq!(popup_key(&s, chord(k)), Some(Action::Popup(a)), "{k}");
+        }
+        assert_eq!(popup_key(&s, chord("space")), None, "a single choice");
     }
 
     #[test]
