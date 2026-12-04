@@ -60,7 +60,7 @@ and runs `tickets lint`. Only the orchestrator runs `tickets done`.
   Eli's other repos. The `changeset check` workflow fails a PR that changes the app's sources
   without one; a change there that Eli wouldn't see adds `bunx changeset --empty`. Never edit the
   version by hand: the "chore: version packages" PR sets it (`docs/release.md`).
-- Docs never describe code; the code describes the code.
+- Docs and comments never describe code; the code itself describes the code.
 
 ## Safety
 
